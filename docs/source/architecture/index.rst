@@ -15,7 +15,7 @@ the tool interface, and **pluggable connectors** for protocol-agnostic hardware 
 Ten pages break that picture down — how a write is guarded on its way to the
 machine, how reading differs from writing, how one facility description feeds
 every service and how its code splits into packages, the subsystems with
-architecture of their own, the two toolkits it hosts, and how all of it is
+architecture of their own, the toolkits it hosts, and how all of it is
 tested:
 
 .. grid:: 1 1 2 2
@@ -91,14 +91,15 @@ tested:
       map, the two transports, and the model seam that makes the physics
       replaceable.
 
-   .. grid-item-card:: pyAML Under OSPREY
-      :link: pyaml
+   .. grid-item-card:: Guest Toolkits
+      :link: toolkits
       :link-type: doc
       :shadow: md
 
-      What pyAML and Bluesky each get from OSPREY — a description from the
-      facility file, hardware access through the connector, gated tools — and
-      what stays their own.
+      What pyAML, Bluesky and the optimizer each get from OSPREY — a
+      description from the facility file, hardware access through the
+      connector, gated tools, the run lock — and what the optimizer does
+      without.
 
    .. grid-item-card:: Testing
       :link: testing
@@ -128,5 +129,5 @@ tested:
    facility-relations
    facility-packages
    virtual-accelerator
-   pyaml
+   toolkits
    testing

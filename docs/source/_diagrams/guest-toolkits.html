@@ -1,0 +1,107 @@
+<div class="osprey-diagram">
+<svg viewBox="0 0 960 612" role="img" aria-labelledby="guest-toolkits-title guest-toolkits-desc">
+  <title id="guest-toolkits-title">pyAML, Bluesky and the optimizer as three guest toolkits on one host</title>
+  <desc id="guest-toolkits-desc">An operator asks the OSPREY agent, which reaches three toolkits through tools and skills; a tool that writes passes the writes check and the approval prompt. On the left is pyAML, from the light-source community, with the tools pyaml_measure, pyaml_correct, pyaml_apply and model_response_matrix. In the middle is Bluesky, from the experiment-control community, with its queue and plan tools and the shipped plans orm, grid_scan and orbit_bump_sweep. On the right is the optimizer, which runs Xopt: the agent drafts a run with create_draft and update_draft, may pause or cancel it, and a person starts it. pyAML and Bluesky each stand on a description written by osprey build from the facility file: a pyAML view per measured model, and a device file for the Bluesky worker. The optimizer has no such description: its environments are files written by hand, and no arrow reaches it from the facility file. Each toolkit has hardware access: pyAML's control-system backend pyaml-cs-osprey, Bluesky's connector devices, and the optimizer's connector interface, which an environment plugin is not held to. An existing pyAML configuration enters the facility description through osprey facility import pyaml. A pyAML or Bluesky run that writes holds one run lock per control target; the optimizer's writes go to the connector without it. Reads and writes go through the OSPREY connector, which checks limits, verifies and records, and reaches the control system or the virtual accelerator.</desc>
+  <defs>
+    <marker id="guest-toolkits-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
+      <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
+    </marker>
+  </defs>
+
+  <!-- operator and agent -->
+  <rect class="nb-ext" x="380" y="12" width="200" height="32" rx="6"/>
+  <text class="tn" x="480" y="32" text-anchor="middle">operator</text>
+  <line class="e" x1="480" y1="44" x2="480" y2="58" marker-end="url(#guest-toolkits-arr)"/>
+  <rect class="nb" x="40" y="60" width="880" height="52" rx="6"/>
+  <text class="tn" x="480" y="83" text-anchor="middle">OSPREY agent</text>
+  <text class="ts" x="480" y="98" text-anchor="middle">tools and skills per toolkit · a tool that writes passes the writes check and the approval prompt</text>
+  <line class="e" x1="180" y1="112" x2="180" y2="132" marker-end="url(#guest-toolkits-arr)"/>
+  <line class="e" x1="480" y1="112" x2="480" y2="132" marker-end="url(#guest-toolkits-arr)"/>
+  <line class="e" x1="780" y1="112" x2="780" y2="132" marker-end="url(#guest-toolkits-arr)"/>
+
+  <!-- the three guests -->
+  <rect class="nb-foc" x="40" y="134" width="280" height="128" rx="8"/>
+  <text class="te" x="54" y="156">LIGHT-SOURCE COMMUNITY</text>
+  <text class="tn" x="54" y="180" style="font-size:17px">pyAML</text>
+  <text class="ts" x="54" y="202">pyaml_measure · pyaml_correct · pyaml_apply</text>
+  <text class="ts" x="54" y="219">model_response_matrix</text>
+  <text class="ts" x="54" y="236">measures: response matrices, chromaticity</text>
+  <text class="ts" x="54" y="253">corrects: tune, chromaticity</text>
+
+  <rect class="nb-foc" x="340" y="134" width="280" height="128" rx="8"/>
+  <text class="te" x="354" y="156">EXPERIMENT-CONTROL COMMUNITY</text>
+  <text class="tn" x="354" y="180" style="font-size:17px">Bluesky</text>
+  <text class="ts" x="354" y="202">queue_add · queue_start · stop_run</text>
+  <text class="ts" x="354" y="219">write_plan · validate_plan</text>
+  <text class="ts" x="354" y="236">plans: orm · grid_scan · orbit_bump_sweep</text>
+  <text class="ts" x="354" y="253">its RunEngine, queue server, run records</text>
+
+  <rect class="nb-foc" x="640" y="134" width="280" height="128" rx="8"/>
+  <text class="te" x="654" y="156">OPTIMIZATION</text>
+  <text class="tn" x="654" y="180" style="font-size:17px">Optimizer (Xopt)</text>
+  <text class="ts" x="654" y="202">create_draft · update_draft</text>
+  <text class="ts" x="654" y="219">pause_job · cancel_job</text>
+  <text class="ts" x="654" y="236">the agent drafts a run</text>
+  <text class="ts" x="654" y="253">a person starts it, from the panel</text>
+
+  <!-- what each stands on: hardware access and a description -->
+  <rect class="nb-bnd" x="40" y="280" width="132" height="56" rx="6"/>
+  <text class="tn" x="106" y="305" text-anchor="middle">pyaml-cs-osprey</text>
+  <text class="ts" x="106" y="320" text-anchor="middle">pyAML backend</text>
+  <rect class="nb-in" x="188" y="280" width="132" height="56" rx="6"/>
+  <text class="tn" x="254" y="305" text-anchor="middle">pyAML view</text>
+  <text class="ts" x="254" y="320" text-anchor="middle">by osprey build</text>
+  <line class="e-warn" x1="106" y1="262" x2="106" y2="278" marker-end="url(#guest-toolkits-arr)"/>
+  <line class="e-acc" x1="254" y1="280" x2="254" y2="264" marker-end="url(#guest-toolkits-arr)"/>
+
+  <rect class="nb-in" x="340" y="280" width="132" height="56" rx="6"/>
+  <text class="tn" x="406" y="305" text-anchor="middle">device file</text>
+  <text class="ts" x="406" y="320" text-anchor="middle">by osprey build</text>
+  <rect class="nb-bnd" x="488" y="280" width="132" height="56" rx="6"/>
+  <text class="tn" x="554" y="305" text-anchor="middle">connector devices</text>
+  <text class="ts" x="554" y="320" text-anchor="middle">the devices of a plan</text>
+  <line class="e-acc" x1="406" y1="280" x2="406" y2="264" marker-end="url(#guest-toolkits-arr)"/>
+  <line class="e-warn" x1="554" y1="262" x2="554" y2="278" marker-end="url(#guest-toolkits-arr)"/>
+
+  <!-- the optimizer: no description from the build, drawn as an empty slot -->
+  <rect class="nb-ext" x="640" y="280" width="132" height="56" rx="6" style="stroke-dasharray:5 4"/>
+  <text class="ts" x="706" y="304" text-anchor="middle">no view from the build</text>
+  <text class="ts" x="706" y="319" text-anchor="middle">environments by hand</text>
+  <rect class="nb-bnd" x="788" y="280" width="132" height="56" rx="6"/>
+  <text class="tn" x="854" y="305" text-anchor="middle">connector interface</text>
+  <text class="ts" x="854" y="320" text-anchor="middle">plugins not held to it</text>
+  <line class="e-warn" x1="854" y1="262" x2="854" y2="278" marker-end="url(#guest-toolkits-arr)"/>
+
+  <!-- the facility file, and the import into it -->
+  <rect class="nb-in" x="236" y="360" width="236" height="52" rx="6"/>
+  <text class="tn" x="354" y="383" text-anchor="middle">facility file</text>
+  <text class="ts" x="354" y="398" text-anchor="middle">one description of the facility</text>
+  <line class="e-acc" x1="254" y1="360" x2="254" y2="338" marker-end="url(#guest-toolkits-arr)"/>
+  <line class="e-acc" x1="406" y1="360" x2="406" y2="338" marker-end="url(#guest-toolkits-arr)"/>
+  <rect class="nb-ext" x="62" y="362" width="160" height="48" rx="6"/>
+  <text class="tn" x="142" y="383" text-anchor="middle">a pyAML configuration</text>
+  <text class="ts" x="142" y="398" text-anchor="middle">osprey facility import pyaml</text>
+  <line class="e" x1="222" y1="386" x2="234" y2="386" marker-end="url(#guest-toolkits-arr)"/>
+
+  <!-- hardware legs, the run lock two guests share, the connector -->
+  <line class="e-warn" x1="50" y1="336" x2="50" y2="432" marker-end="url(#guest-toolkits-arr)"/>
+  <line class="e-warn" x1="600" y1="336" x2="600" y2="432" marker-end="url(#guest-toolkits-arr)"/>
+  <rect class="nb-warn" x="40" y="434" width="580" height="40" rx="6"/>
+  <text class="tn" x="330" y="451" text-anchor="middle">run lock</text>
+  <text class="ts" x="330" y="465" text-anchor="middle">one run that writes per control target, pyAML or Bluesky</text>
+  <line class="e-warn" x1="50" y1="474" x2="50" y2="492" marker-end="url(#guest-toolkits-arr)"/>
+  <line class="e-warn" x1="600" y1="474" x2="600" y2="492" marker-end="url(#guest-toolkits-arr)"/>
+  <line class="e-warn" x1="854" y1="336" x2="854" y2="492" marker-end="url(#guest-toolkits-arr)"/>
+  <text class="ts" x="844" y="451" text-anchor="end">an optimizer run</text>
+  <text class="ts" x="844" y="465" text-anchor="end">takes no run lock</text>
+  <rect class="nb-bnd" x="40" y="494" width="880" height="52" rx="6"/>
+  <text class="tn" x="480" y="517" text-anchor="middle">OSPREY connector</text>
+  <text class="ts" x="480" y="532" text-anchor="middle">reads and writes · limits from the facility file · verification · record</text>
+  <line class="e" x1="360" y1="546" x2="360" y2="566" marker-end="url(#guest-toolkits-arr)"/>
+  <line class="e" x1="600" y1="546" x2="600" y2="566" marker-end="url(#guest-toolkits-arr)"/>
+  <rect class="nb-ext" x="260" y="568" width="200" height="32" rx="6"/>
+  <text class="tn" x="360" y="588" text-anchor="middle">control system</text>
+  <rect class="nb-ext" x="500" y="568" width="200" height="32" rx="6"/>
+  <text class="tn" x="600" y="588" text-anchor="middle">virtual accelerator</text>
+</svg>
+</div>

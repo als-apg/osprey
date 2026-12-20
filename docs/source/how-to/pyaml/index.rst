@@ -194,9 +194,9 @@ and the model's line up entry by entry.
    `pyAML source <https://github.com/python-accelerator-middle-layer/pyaml>`_
       The library itself.
 
-   :doc:`/architecture/pyaml`
-      How OSPREY hosts pyAML: where its configuration, its hardware access and
-      the agent's tools come from.
+   :doc:`/architecture/toolkits`
+      How OSPREY hosts pyAML beside Bluesky and the optimizer: where its view,
+      its hardware access and the agent's tools come from.
 
    :ref:`osprey facility import pyaml <cli-osprey-facility>`
       A facility that already has a pyAML configuration imports it as its

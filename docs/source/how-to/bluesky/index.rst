@@ -46,6 +46,9 @@ agent and a human approval step in front.
    :doc:`/how-to/control-systems/use-virtual-accelerator`
       The simulated machine the tutorial runs against.
 
+   :doc:`/architecture/toolkits`
+      What OSPREY gives Bluesky as a guest, beside pyAML and the optimizer.
+
 .. toctree::
    :hidden:
 
