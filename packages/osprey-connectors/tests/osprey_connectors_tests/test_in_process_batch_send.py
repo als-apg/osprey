@@ -86,12 +86,12 @@ def view(tmp_path: Path) -> Path:
             ],
             "channels": channels,
         },
-        "seeds.json": {
-            "seeds": {
-                A: {"nominal": 0.0},
-                B: {"nominal": 0.0},
-                C: {"nominal": 0.0},
-                MODE: {"nominal": "off"},
+        "behaviours.json": {
+            "behaviours": {
+                A: {"start": 0.0},
+                B: {"start": 0.0},
+                C: {"start": 0.0},
+                MODE: {"start": "off"},
             }
         },
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},

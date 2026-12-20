@@ -2,7 +2,7 @@
 
 An *instance* is one PyAT-backed EPICS soft-IOC container. Every project
 rendered before this feature has exactly one, and the second is opt-in
-(``virtual_accelerator.live_standin``), which makes the build write a
+(``virtual_accelerator.standin``), which makes the build write a
 ``services.live_standin`` block beside ``services.virtual_accelerator`` and
 append ``live_standin`` to ``deployed_services``. Three things are per
 instance: the compose service key (and so the in-network CA address), the

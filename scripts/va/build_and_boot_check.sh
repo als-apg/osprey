@@ -9,7 +9,7 @@
 #
 # The container serves the simulator view a build writes under
 # `<render>/data/simulator/`: `served_models.json`, `addresses.json`,
-# `variables.json`, `seeds.json`, `scenarios.json` and the decks of the
+# `variables.json`, `behaviours.json`, `scenarios.json` and the decks of the
 # deck-backed models. Given no argument, the gate renders that view from the
 # packaged example facility under src/osprey/templates/facilities/example
 # (PRESET_FACILITY), the way `osprey build` does; given a render's data root

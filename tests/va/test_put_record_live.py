@@ -157,7 +157,7 @@ def _write_view(data_dir: Path, names: dict[str, str]) -> Path:
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {names["setpoint"]: {"nominal": START}}},
+        "behaviours.json": {"behaviours": {names["setpoint"]: {"start": START}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}, {"name": REBUILD_SCENARIO}]},
     }
     view = data_dir / "simulator"

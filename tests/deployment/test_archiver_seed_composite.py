@@ -195,7 +195,7 @@ def test_two_seeds_at_different_wall_clock_times_hold_one_past(
     """The event sits at the persisted anchor plus its offset, not at the time of the seed."""
     write_texture_view(
         tmp_path,
-        {PRESSURE: {"nominal": 1e-9}},
+        {PRESSURE: {"start": 1e-9}},
         {"burst": {"archiver": [{"channel": PRESSURE, "events": [SPIKE]}]}},
     )
     _activate(tmp_path, {}, ["burst"], ANCHOR)
@@ -232,8 +232,8 @@ def _pulse_view(root: Path) -> None:
         root,
         {
             WAVE: {"value_type": "waveform"},
-            DRIVER: {"role": "setpoint", "nominal": 2.0},
-            ENABLE: {"value_type": "bool", "nominal": "TRUE"},
+            DRIVER: {"role": "setpoint", "start": 2.0},
+            ENABLE: {"value_type": "bool", "start": "TRUE"},
         },
         {"off": {"archiver": [{"channel": ENABLE, "events": [OFF]}]}},
     )
@@ -242,9 +242,9 @@ def _pulse_view(root: Path) -> None:
         if record["address"] == WAVE:
             record["shape"] = [TRACE_POINTS]
     (view / "variables.json").write_text(json.dumps(variables))
-    seeds = json.loads((view / "seeds.json").read_text())
-    seeds["seeds"][WAVE] = {"pulse": {"driver": DRIVER, "enable": ENABLE}}
-    (view / "seeds.json").write_text(json.dumps(seeds))
+    seeds = json.loads((view / "behaviours.json").read_text())
+    seeds["behaviours"][WAVE] = {"pulse": {"driver": DRIVER, "enable": ENABLE}}
+    (view / "behaviours.json").write_text(json.dumps(seeds))
 
 
 def test_the_deploy_seed_writes_the_traces_the_supply_fired_at_the_persisted_anchor(
@@ -285,7 +285,7 @@ def test_the_archive_composite_places_the_event_from_the_anchor_it_is_given(
 ) -> None:
     view = write_texture_view(
         tmp_path,
-        {PRESSURE: {"nominal": 1e-9}},
+        {PRESSURE: {"start": 1e-9}},
         {"burst": {"archiver": [{"channel": PRESSURE, "events": [SPIKE]}]}},
     )
     at = [T0.timestamp() + SPIKE_OFFSET_S]
@@ -302,10 +302,10 @@ FLAG = "SR:VAC:IP07:STATUS:FAULT"
 SETPOINT = "SR:MAG:HCM:01:CURRENT:SP"
 
 STORE_CHANNELS = {
-    PRESSURE: {"nominal": 1e-9},
-    TEMPERATURE: {"nominal": 25.0},
-    FLAG: {"value_type": "bool", "nominal": "FALSE"},
-    SETPOINT: {"role": "setpoint", "nominal": 5.0},
+    PRESSURE: {"start": 1e-9},
+    TEMPERATURE: {"start": 25.0},
+    FLAG: {"value_type": "bool", "start": "FALSE"},
+    SETPOINT: {"role": "setpoint", "start": 5.0},
 }
 #: What a spike of amplitude 3 still adds at four sigmas, where the rewrite cuts its window.
 CUT = 3.0 * math.exp(-8.0)

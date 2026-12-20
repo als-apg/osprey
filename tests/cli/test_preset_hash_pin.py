@@ -37,7 +37,7 @@ PINNED_PRESET_HASHES: dict[str, str] = {
     # A digest moves whenever its preset's resolved content does, and the commit
     # that moves it says why. A comment is not resolved content, and neither is
     # a key the hash pops before digesting, so editing either moves nothing.
-    "demo": ("sha256:e80f2eacff3fdbab63f35543bcbd817a9f54fc0ae4921b2b5aa8e7b0965f13b1"),
+    "demo": ("sha256:f69b3674849e2e8a5b0b52c7b5d64e9dd88c16dda853e5d1d6e8d7c6ea4ea8b3"),
     "hello-world": ("sha256:0a4c3a2f80c2a202fef4c2229ffaa67be304bc684726047b4c660ec7f088f064"),
     "tiers/admin": ("sha256:7a009940d0ae68c4c5861ec25cce491982376ae5cadf9fc8917739a456a9eddd"),
     "tiers/readonly": ("sha256:8d24dbff3b01876824e3fc10ac61595d9e841feddf632064894ceef7e5031a81"),

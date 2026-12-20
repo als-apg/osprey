@@ -31,8 +31,8 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
 )
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
+    BEHAVIOURS_FILE,
     SCHEMAS,
-    SEEDS_FILE,
     VARIABLES_FILE,
     SimulatorView,
 )
@@ -330,7 +330,7 @@ def test_fast_and_event_addresses_are_the_bindings_refreshing_each(tmp_path: Pat
 
 
 def _seeded(tmp_path: Path, seeds: dict[str, Any]) -> SimulatorView:
-    """The test view with a camera's channels and ``seeds`` as its ``seeds.json``."""
+    """The test view with a camera's channels and ``seeds`` as its ``behaviours.json``."""
     document = copy.deepcopy(VIEW)
     document["channels"] += [
         view_channel("CAM1:image", value_type="waveform", shape=[4, 6], element_type="uint16"),
@@ -338,14 +338,14 @@ def _seeded(tmp_path: Path, seeds: dict[str, Any]) -> SimulatorView:
         view_channel("CAM1:other", value_type="int"),
     ]
     directory = _write_view(tmp_path, document)
-    (directory / SEEDS_FILE).write_text(
-        json.dumps({"schema": SCHEMAS[SEEDS_FILE], "seeds": seeds}), encoding="utf-8"
+    (directory / BEHAVIOURS_FILE).write_text(
+        json.dumps({"schema": SCHEMAS[BEHAVIOURS_FILE], "behaviours": seeds}), encoding="utf-8"
     )
     return SimulatorView.open(directory)
 
 
 def test_a_view_whose_seeds_state_no_stream_names_none(tmp_path: Path) -> None:
-    view = _seeded(tmp_path, {"CAM1:image": {"nominal": [0] * 24}, "CAM1:count": {"nominal": 3}})
+    view = _seeded(tmp_path, {"CAM1:image": {"start": [0] * 24}, "CAM1:count": {"start": 3}})
 
     assert stream_addresses(view) == (frozenset(), frozenset())
 

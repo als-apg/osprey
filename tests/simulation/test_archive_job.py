@@ -57,7 +57,7 @@ def _project(root: Path, store: dict[str, Any] | None = None) -> Path:
     """A flat project: ``config.yml`` beside a one-channel view with one scenario."""
     write_texture_view(
         root,
-        {PRESSURE: {"nominal": 1e-9}},
+        {PRESSURE: {"start": 1e-9}},
         {"burst": {"archiver": [{"channel": PRESSURE, "events": [SPIKE]}]}},
     )
     config: dict[str, Any] = {}
@@ -679,7 +679,7 @@ def test_the_rebuild_replaces_both_collections_up_to_the_apply_time(stored_proje
     with archiver_collection(store) as collection:
         assert collection.count_documents({"recorded": True}) == 0
         manifest = collection.find_one({"_id": MANIFEST_ID})
-        assert manifest["seeded_at"].replace(tzinfo=UTC) == later
+        assert manifest["generated_until"].replace(tzinfo=UTC) == later
         assert manifest["touched_windows"]
     with archiver_collection(waveforms) as traces:
         assert traces.count_documents({"recorded": True}) == 0
@@ -808,7 +808,7 @@ def test_a_declared_plot_is_rendered_with_no_store_and_nothing_running(tmp_path:
     root = tmp_path / "project"
     write_texture_view(
         root,
-        {PRESSURE: {"nominal": 1e-9}},
+        {PRESSURE: {"start": 1e-9}},
         {
             "burst": {
                 "archiver": [{"channel": PRESSURE, "events": [SPIKE]}],

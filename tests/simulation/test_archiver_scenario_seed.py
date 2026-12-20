@@ -46,6 +46,7 @@ from osprey.simulation.apply import (
     event_window,
     persisted_scenario_anchor,
     preflight_archive_rewrite,
+    rewrite_event_windows,
     seed_archiver,
 )
 from osprey_connectors.archiver._field_names import field_name
@@ -90,9 +91,9 @@ SPIKE_REACH_S = 4 * SPIKE_WIDTH_S
 
 #: The simulator view's channels, held still so only an event moves them.
 CHANNELS = {
-    PRESSURE: {"nominal": 1e-9},
-    TEMPERATURE: {"nominal": 25.0},
-    FAULT: {"value_type": "bool", "nominal": "FALSE"},
+    PRESSURE: {"start": 1e-9},
+    TEMPERATURE: {"start": 25.0},
+    FAULT: {"value_type": "bool", "start": "FALSE"},
 }
 
 
@@ -270,7 +271,7 @@ def project(tmp_path, mongo_store):
 
 #: A channel whose address carries a field name, and a scenario moving it.
 DOTTED = "SR:VAC:IP07.RBV"
-DOTTED_CHANNELS = {**CHANNELS, DOTTED: {"nominal": 1e-9}}
+DOTTED_CHANNELS = {**CHANNELS, DOTTED: {"start": 1e-9}}
 
 
 def _dotted_machine() -> dict:
@@ -1464,8 +1465,8 @@ class TestApplyRebuildsTheArchive:
         result = apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T1)
 
         assert result.archiver.skipped is None
-        seeded_at = collection.find_one({"_id": MANIFEST_ID})["seeded_at"]
-        assert seeded_at.replace(tzinfo=UTC) == T1
+        generated_until = collection.find_one({"_id": MANIFEST_ID})["generated_until"]
+        assert generated_until.replace(tzinfo=UTC) == T1
 
     def test_the_summary_counts_the_generated_history_and_the_rewritten_windows(self, project):
         root, _collection = project
@@ -1562,3 +1563,27 @@ class TestApplyRebuildsTheArchive:
 
         assert result.archiver is None
         assert _snapshot(collection) == before
+
+
+def test_a_store_whose_manifest_states_seeded_at_is_refused_with_the_remedy(
+    tmp_path: Path,
+) -> None:
+    """``seeded_at`` is now ``generated_until``: an older store is not read."""
+    manifest = {"_id": MANIFEST_ID, "fingerprint": {}, "seeded_at": T0, "touched_windows": []}
+
+    with pytest.raises(ValueError) as refused:
+        rewrite_event_windows(
+            None,
+            None,  # type: ignore[arg-type]
+            manifest,
+            project_dir=tmp_path,
+            config={},
+            names=[],
+            anchor_s=T0.timestamp(),
+        )
+
+    message = str(refused.value)
+    assert "seeded_at" in message
+    assert "generated_until" in message
+    assert "osprey sim apply" in message
+    assert "osprey up" in message

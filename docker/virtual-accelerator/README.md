@@ -42,7 +42,7 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
 - **Bind-mount the render's data root `build/data/`** to `/data` in the
   container. The IOC serves the simulator view at `/data/simulator/`
   (`VA_DATA_DIR` names a different root): `served_models.json`,
-  `addresses.json`, `variables.json`, `seeds.json`, `scenarios.json` and the
+  `addresses.json`, `variables.json`, `behaviours.json`, `scenarios.json` and the
   decks of the lattice-backed models, re-rendered from the project's
   `facility/` on every build. Read-only; the IOC never writes it, and a
   missing view file refuses the boot by its path.

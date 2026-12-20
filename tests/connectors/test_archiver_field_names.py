@@ -56,7 +56,7 @@ RESERVED = {
     "expireAt": "%65xpireAt",
     "osprey_densified": "%6Fsprey_densified",
     "fingerprint": "%66ingerprint",
-    "seeded_at": "%73eeded_at",
+    "generated_until": "%67enerated_until",
     "touched_windows": "%74ouched_windows",
     "touched_anchor": "%74ouched_anchor",
     "coverage": "%63overage",
@@ -198,7 +198,7 @@ def test_the_reserved_list_is_every_field_the_archive_writes_besides_a_channel()
     archive._write_manifest(
         manifest,
         {"schema_version": 2},
-        seeded_at=instant,
+        generated_until=instant,
         report=archive.SeedReport(channels=1),
     )
     fields |= set(manifest.documents[0])

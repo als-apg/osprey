@@ -1267,7 +1267,7 @@ class VAConfig:
     Consumed by the build pipeline's VA-injection step to deploy the
     ``virtual_accelerator`` service (compose service ``virtual-accelerator``,
     container ``<project>-virtual-accelerator``), plus a second copy of it on
-    ``live_standin`` when that port is set. Ports are validated by
+    ``standin`` when that port is set. Ports are validated by
     :meth:`BuildProfile.validate`.
     """
 
@@ -1275,7 +1275,7 @@ class VAConfig:
     """Channel Access TCP port the soft-IOC serves PVs on (see
     src/osprey/services/virtual_accelerator/entrypoint.py's run contract)."""
 
-    live_standin: int | None = None
+    standin: int | None = None
     """Channel Access TCP port for a second copy of the soft-IOC, stood up as the
     deployment's THIRD control target (``standin``) so operators rehearse the
     write ritual against something that cannot move a magnet. ``live`` is
@@ -1283,7 +1283,7 @@ class VAConfig:
     names — so this key adds a target rather than replacing one. Absent (the
     default) means the deployment has no stand-in and only two targets.
 
-    A profile normally writes ``live_standin: true`` and lets the loader place
+    A profile normally writes ``standin: true`` and lets the loader place
     the stand-in at the layout's ``va_standin`` slot on the deployment's own
     base; the field stays an ``int | None`` because a facility may still name an
     absolute port, and every consumer downstream reads one number either way."""

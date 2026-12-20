@@ -41,7 +41,7 @@ not the ledger.
 A block that belongs to another file is recognised by its content and
 skipped (:func:`_other_file`): a Jinja template (it carries a ``{{ name`` or ``{%``);
 a list, which no config file or profile is; a mapping keyed by channel
-address whose entries are seeds, as ``simulation/seeds.yaml`` is; or a mapping whose
+address whose entries are seeds, as ``simulation/behaviours.yaml`` is; or a mapping whose
 roots are all root keys of one other file and not all config or profile keys.
 Those root sets come from the files' own schemas and loaders (the facility
 schema ``facility/schema/core.yaml``, the MML mapping loader, the bluesky
@@ -432,7 +432,7 @@ def _other_file(document: Any) -> str | None:
             ]
         )
         if all(isinstance(seed, Mapping) and set(seed) <= seed_keys for seed in document.values()):
-            return "facility/simulation/seeds.yaml: seeds keyed by channel address"
+            return "facility/simulation/behaviours.yaml: seeds keyed by channel address"
         return None
     known = _sections() | _KNOWN_PROFILE_KEYS
     if all(root.split(".")[0] in known for root in roots):
@@ -641,7 +641,7 @@ def test_a_jinja_template_is_not_checked() -> None:
     [
         ("code: erf\nname: Demo\n", "facility/identity.yaml"),
         ("records:\n  - address: X\n", "facility/limits.yaml"),
-        ("SR:BEAM:CURRENT:\n  nominal: 400\n", "facility/simulation/seeds.yaml"),
+        ("SR:BEAM:CURRENT:\n  start: 400\n", "facility/simulation/behaviours.yaml"),
         ("triggers:\n  - name: t\n", "triggers.yml"),
         ("providers:\n  local: {}\n", "providers.yml"),
         ("- id: SR\n", "a list"),

@@ -11,10 +11,10 @@ import pytest
 from osprey_facility import reading, validate
 from osprey_facility.errors import FacilityFileError
 from osprey_facility.reading import READS, check_header, load_facility
-from tests._facility_file import FACILITY_V4, write_facility_document, write_facility_v4
+from tests._facility_file import FACILITY_V5, write_facility_document, write_facility_v4
 from tests.facility._reader_roster import CHANNELS, ROSTER
 
-HEADER = "osprey.facility.facility/4"
+HEADER = "osprey.facility.facility/5"
 REBUILD = "-- rebuild with osprey build"
 
 
@@ -34,14 +34,14 @@ def test_reads_is_the_one_current_header():
 
 
 def test_the_test_writer_header_is_read():
-    assert FACILITY_V4 in READS
+    assert FACILITY_V5 in READS
 
 
 def test_reads_is_declared_as_a_literal():
     tree = ast.parse(Path(reading.__file__).read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", None) == "READS":
-            assert ast.unparse(node.value) == "frozenset({'osprey.facility.facility/4'})"
+            assert ast.unparse(node.value) == "frozenset({'osprey.facility.facility/5'})"
             return
     pytest.fail("READS is not assigned at module level")
 
@@ -92,12 +92,12 @@ def test_a_v3_document_is_refused(tmp_path):
 @pytest.mark.parametrize(
     ("header", "found"),
     [
-        ("osprey.facility.facility/5", "osprey.facility.facility/5"),
-        ("osprey.facility.facility/4 ", "'osprey.facility.facility/4 '"),
+        ("osprey.facility.facility/4", "osprey.facility.facility/4"),
+        ("osprey.facility.facility/5 ", "'osprey.facility.facility/5 '"),
         ("", "''"),
         (4, "4"),
         (None, "None"),
-        (["osprey.facility.facility/4"], "['osprey.facility.facility/4']"),
+        (["osprey.facility.facility/5"], "['osprey.facility.facility/5']"),
     ],
 )
 def test_other_headers_are_refused(tmp_path, header, found):
@@ -197,7 +197,7 @@ def test_check_header_refuses_a_header_less_document():
 
 @pytest.mark.parametrize(
     ("document", "word"),
-    [(7, "a number"), ("osprey.facility.facility/4", "a string"), ([], "a list")],
+    [(7, "a number"), ("osprey.facility.facility/5", "a string"), ([], "a list")],
 )
 def test_check_header_refuses_a_non_object_document(document, word):
     with pytest.raises(FacilityFileError) as caught:

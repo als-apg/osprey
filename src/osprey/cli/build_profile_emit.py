@@ -581,7 +581,7 @@ _COMMENTED_TEMPLATES: dict[str, tuple[str, str]] = {
         """\
 # --- Virtual accelerator -----------------------------------------------------
 # Containerized soft-IOC serving simulated channels, so the deployment can be
-# exercised without touching the machine. live_standin runs a second copy of it
+# exercised without touching the machine. standin runs a second copy of it
 # as the deployment's live target, so operators rehearse switching lanes before
 # any of it reaches the machine; delete the key to go live for real, or to save
 # the second container. Write `true` and the stand-in takes this deployment's
@@ -594,7 +594,7 @@ _COMMENTED_TEMPLATES: dict[str, tuple[str, str]] = {
 # virtual_accelerator:
 #   port: {CA_DEFAULT_PORT}
 #   pva_port: {PVA_DEFAULT_PORT}
-#   live_standin: true
+#   standin: true
 """,
     ),
     "agent_record": (

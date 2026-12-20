@@ -1,6 +1,6 @@
-"""The ``virtual_accelerator.live_standin:`` refusals.
+"""The ``virtual_accelerator.standin:`` refusals.
 
-``live_standin: <port>`` stands a SECOND soft-IOC up and gives the deployment a
+``standin: <port>`` stands a SECOND soft-IOC up and gives the deployment a
 THIRD control target, ``standin``, configured from a block of its own
 (``control_system.connector.live_standin``). ``live`` keeps meaning the
 facility's authored ``epics`` block throughout — the stand-in never takes that
@@ -64,10 +64,10 @@ def live_standin_errors(
     claimed_ports: Mapping[str, int],
     config: Any,
 ) -> list[str]:
-    """Every reason a profile's ``live_standin`` port cannot be built.
+    """Every reason a profile's ``standin`` port cannot be built.
 
     Args:
-        live_standin: The port ``virtual_accelerator.live_standin`` names.
+        live_standin: The port ``virtual_accelerator.standin`` names.
         va_port: The baseline soft-IOC's port, which the stand-in may not share.
         claimed_ports: Dotted key → port for every other port this profile
             spends, from :meth:`BuildProfile._claimed_ports`.
@@ -79,13 +79,13 @@ def live_standin_errors(
     errors: list[str] = []
 
     if not (1 <= live_standin <= 65535):
-        errors.append(f"virtual_accelerator.live_standin must be in 1..65535 (got {live_standin})")
+        errors.append(f"virtual_accelerator.standin must be in 1..65535 (got {live_standin})")
     elif live_standin == va_port:
         # The two soft-IOCs are two containers publishing on the host, so one
         # port cannot serve both — and the collision is worse than a refused
         # bind: the sandbox and the "live machine" would be the same endpoint.
         errors.append(
-            f"virtual_accelerator.live_standin must differ from "
+            f"virtual_accelerator.standin must differ from "
             f"virtual_accelerator.port (both {va_port})"
         )
     else:
@@ -94,7 +94,7 @@ def live_standin_errors(
         # fault. Sorted so the report is stable whatever order the blocks
         # were read in.
         errors.extend(
-            f"virtual_accelerator.live_standin ({live_standin}) "
+            f"virtual_accelerator.standin ({live_standin}) "
             f"collides with {key} ({claimed_ports[key]})"
             for key in sorted(claimed_ports)
             if claimed_ports[key] == live_standin
@@ -143,10 +143,10 @@ def pva_port_errors(va: VAConfig, claimed_ports: Mapping[str, int], config: Any)
             f"virtual_accelerator.pva_port must differ from "
             f"virtual_accelerator.port (both {pva_port})"
         )
-    if pva_port == va.live_standin:
+    if pva_port == va.standin:
         errors.append(
             f"virtual_accelerator.pva_port must differ from "
-            f"virtual_accelerator.live_standin (both {pva_port})"
+            f"virtual_accelerator.standin (both {pva_port})"
         )
     errors.extend(
         f"virtual_accelerator.pva_port ({pva_port}) collides with {key} ({claimed_ports[key]})"
@@ -180,7 +180,7 @@ def _gateway_collision_errors(live_standin: int, config: Any) -> list[str]:
         if isinstance(port, int) and not isinstance(port, bool) and port == live_standin:
             dotted = f"{_VA_GATEWAYS_KEY}.{role}.port"
             errors.append(
-                f"virtual_accelerator.live_standin ({live_standin}) collides with the "
+                f"virtual_accelerator.standin ({live_standin}) collides with the "
                 f"profile's `config:` {dotted} ({port}) — the virtual accelerator and "
                 f"its live stand-in are two endpoints, never one"
             )
@@ -193,7 +193,7 @@ def standin_baseline_errors(config: Any, va: VAConfig | None) -> list[str]:
     ``control_system.type: live_standin`` is a legal baseline — the deployment
     that runs the soft IOC may also start every session on it — but only where
     the deployment actually stands one up. Without
-    ``virtual_accelerator.live_standin`` the baseline names a machine no
+    ``virtual_accelerator.standin`` the baseline names a machine no
     container serves, and the failure surfaces as a connector dialing a port
     nothing is listening on, one ``osprey up`` later.
 
@@ -207,13 +207,13 @@ def standin_baseline_errors(config: Any, va: VAConfig | None) -> list[str]:
     """
     if _baseline_type(config) != LIVE_STANDIN:
         return []
-    if va is not None and va.live_standin is not None:
+    if va is not None and va.standin is not None:
         return []
     return [
         f"control_system.type: {LIVE_STANDIN} with no "
-        f"virtual_accelerator.live_standin — the baseline names a machine this "
+        f"virtual_accelerator.standin — the baseline names a machine this "
         f"deployment does not stand up, so every session would dial a port nothing "
-        f"serves. Set `virtual_accelerator.live_standin` to the port the stand-in "
+        f"serves. Set `virtual_accelerator.standin` to the port the stand-in "
         f"should serve, or set `control_system.type` back to the connector that "
         f"reaches this machine (`{EPICS}` for a facility's own)."
     ]

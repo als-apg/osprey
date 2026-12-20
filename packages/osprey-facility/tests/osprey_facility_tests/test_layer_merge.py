@@ -269,14 +269,14 @@ class TestLayerMerge:
         result = _build(
             tmp_path,
             {
-                "simulation/seeds.yaml": {"SR:X": {"nominal": 1.5, "noise": {"absolute": 0.1}}},
+                "simulation/behaviours.yaml": {"SR:X": {"start": 1.5, "noise": {"absolute": 0.1}}},
                 "imported/pairs/channels.yaml": [{"id": "SR:X", "simulation": {"follows": "none"}}],
             },
         )
         assert result.errors == []
         channel = _record(result, "channels", "SR:X")
         assert channel["simulation"] == {
-            "nominal": 1.5,
+            "start": 1.5,
             "noise": {"absolute": 0.1},
             "follows": "none",
         }
@@ -287,7 +287,7 @@ class TestLayerMerge:
         result = _build(
             tmp_path,
             {
-                "simulation/seeds.yaml": {"SR:X": {"nominal": 1.5, "follows": "none"}},
+                "simulation/behaviours.yaml": {"SR:X": {"start": 1.5, "follows": "none"}},
                 "imported/pairs/channels.yaml": [{"id": "SR:X", "simulation": {"follows": "SR:S"}}],
             },
         )
@@ -299,15 +299,15 @@ class TestLayerMerge:
         result = _build(
             tmp_path,
             {
-                "simulation/seeds.yaml": {"SR:X": {"nominal": 1.5, "noise": {"absolute": 0.1}}},
+                "simulation/behaviours.yaml": {"SR:X": {"start": 1.5, "noise": {"absolute": 0.1}}},
                 "imported/pairs/channels.yaml": [
-                    {"id": "SR:X", "simulation": {"nominal": 1.5, "follows": "none"}}
+                    {"id": "SR:X", "simulation": {"start": 1.5, "follows": "none"}}
                 ],
             },
         )
         assert result.errors == []
         assert _record(result, "channels", "SR:X")["simulation"] == {
-            "nominal": 1.5,
+            "start": 1.5,
             "noise": {"absolute": 0.1},
             "follows": "none",
         }
@@ -446,14 +446,14 @@ class TestLayerMerge:
             tmp_path,
             {
                 "imported/mml/channels.yaml": [{"id": "SR:X"}],
-                "simulation/seeds.yaml": {"SR:X": {"nominal": 0.5}},
+                "simulation/behaviours.yaml": {"SR:X": {"start": 0.5}},
             },
         )
         channel = _record(result, "channels", "SR:X")
-        assert channel["simulation"] == {"nominal": 0.5}
+        assert channel["simulation"] == {"start": 0.5}
         assert {
             "layer": "authored",
-            "file": "simulation/seeds.yaml",
+            "file": "simulation/behaviours.yaml",
             "fields": ["simulation"],
         } in channel["provenance"]["sources"]
 

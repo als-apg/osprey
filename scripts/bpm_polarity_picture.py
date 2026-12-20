@@ -12,7 +12,7 @@ Inputs, all read through the simulator view's reader:
 
 * ``scenarios.json`` -- the scenario's polarity errors;
 * ``variables.json`` -- that model's deck, settings and wiring;
-* ``seeds.json`` -- each monitor's absolute noise;
+* ``behaviours.json`` -- each monitor's absolute noise;
 * ``decks/<model>.json`` -- the lattice the model solves.
 
 Output: ``<FACILITY_DIR>/simulation/scenarios/bpm-polarity/plots/corrector_bump_test.png``,

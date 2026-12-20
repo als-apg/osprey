@@ -266,7 +266,7 @@ def test_a_second_import_leaves_the_seeded_files_byte_unchanged(cleared: Path) -
     assert first.exit_code == 0, first.output
     assert first.stdout.count("golden skipped:") == 1
     facility = _facility(cleared)
-    assert (facility / "simulation" / "seeds.yaml").is_file()
+    assert (facility / "simulation" / "behaviours.yaml").is_file()
     seeded = [path for path in _written(first) if not path.startswith(f"facility/{LAYER_DIR}")]
     assert seeded
     before = _authored(facility)
@@ -275,7 +275,7 @@ def test_a_second_import_leaves_the_seeded_files_byte_unchanged(cleared: Path) -
 
     assert second.exit_code == 0, second.output
     assert _authored(facility) == before
-    # The importer reports skipped nominals only when it seeds ``simulation/seeds.yaml``,
+    # The importer reports skipped nominals only when it seeds ``simulation/behaviours.yaml``,
     # and the verb prints no seeding line of its own.
     assert "golden skipped:" not in second.stdout
     assert [path for path in _written(second) if path in seeded] == []

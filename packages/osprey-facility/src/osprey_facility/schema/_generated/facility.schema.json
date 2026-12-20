@@ -2092,7 +2092,7 @@
       "type": "object"
     },
     "Momentary": {
-      "description": "A command that does not hold what is written to it: the written value for `for_s` seconds, then the command's `nominal`.",
+      "description": "A command that does not hold what is written to it: the written value for `for_s` seconds, then the command's `start`.",
       "properties": {
         "for_s": {
           "description": "The seconds the command reads a written value; above 0.",
@@ -3069,7 +3069,7 @@
             }
           ],
           "default": null,
-          "description": "On an int channel: the address of the waveform channel whose `stream` posts this channel counts. It starts at 0, so it carries no `nominal`.",
+          "description": "On an int channel: the address of the waveform channel whose `stream` posts this channel counts. It starts at 0, so it carries no `start`.",
           "title": "Counts"
         },
         "drift": {
@@ -3106,7 +3106,7 @@
             }
           ],
           "default": null,
-          "description": "On a waveform channel of two dimensions and an integer `element_type` that states `stream`: each post is a frame computed at the post, a background plus a spot plus noise, in place of a held value. The channel carries no `nominal` and no `nominal_file`."
+          "description": "On a waveform channel of two dimensions and an integer `element_type` that states `stream`: each post is a frame computed at the post, a background plus a spot plus noise, in place of a held value. The channel carries no `start` and no `start_file`."
         },
         "gate": {
           "anyOf": [
@@ -3118,7 +3118,7 @@
             }
           ],
           "default": null,
-          "description": "What the channel does while any of `inputs` reads its blocking label, beside `nominal`."
+          "description": "What the channel does while any of `inputs` reads its blocking label, beside `start`."
         },
         "linear": {
           "anyOf": [
@@ -3153,7 +3153,7 @@
             }
           ],
           "default": null,
-          "description": "On a command: after each write the simulated channel reads the written value for `for_s` seconds, then its `nominal`."
+          "description": "On a command: after each write the simulated channel reads the written value for `for_s` seconds, then its `start`."
         },
         "noise": {
           "anyOf": [
@@ -3165,30 +3165,6 @@
             }
           ],
           "default": null
-        },
-        "nominal": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The value at start, of the channel's value_type.",
-          "title": "Nominal"
-        },
-        "nominal_file": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "On a waveform channel, in place of `nominal`: a text file of the value at start, relative to the facility tree. Its numbers are separated by commas or white space, in the order of an inline list.",
-          "title": "Nominal File"
         },
         "pulse": {
           "anyOf": [
@@ -3214,6 +3190,30 @@
           "default": null,
           "description": "On a status: after each write to the command `to` the simulated channel reads `value` for `for_s` seconds, then its `idle`."
         },
+        "start": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The value at start, of the channel's value_type.",
+          "title": "Start"
+        },
+        "start_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a waveform channel, in place of `start`: a text file of the value at start, relative to the facility tree. Its numbers are separated by commas or white space, in the order of an inline list.",
+          "title": "Start File"
+        },
         "stream": {
           "anyOf": [
             {
@@ -3236,7 +3236,7 @@
             }
           ],
           "default": null,
-          "description": "A stored current refilled every `period_s` and decaying between refills with lifetime `lifetime_h`; it holds the level the decay averages to, so it carries no `nominal`."
+          "description": "A stored current refilled every `period_s` and decaying between refills with lifetime `lifetime_h`; it holds the level the decay averages to, so it carries no `start`."
         },
         "topoff_lifetime": {
           "anyOf": [
@@ -3754,7 +3754,7 @@
       "type": "string"
     }
   },
-  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/4.schema.json",
+  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/5.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The whole facility file.",
   "properties": {
@@ -3917,7 +3917,7 @@
       "title": "Scenarios"
     },
     "schema": {
-      "const": "osprey.facility.facility/4",
+      "const": "osprey.facility.facility/5",
       "description": "The file header, `osprey.facility.<doc>/<version>`.",
       "title": "Schema",
       "type": "string"

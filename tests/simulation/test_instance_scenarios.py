@@ -50,7 +50,7 @@ def project(tmp_path: Path) -> Path:
     """A render whose view serves one reading and a scenario that cuts it."""
     write_texture_view(
         tmp_path,
-        {READING: {"nominal": 10.0}},
+        {READING: {"start": 10.0}},
         {
             "cut": {"channel_faults": {READING: "disconnected"}},
             "other": {"description": "Changes nothing a reading shows."},

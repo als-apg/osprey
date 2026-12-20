@@ -29,7 +29,7 @@ LIVE = {"type": "epics", "connector": {"epics": {}}}
 SIMULATOR = {"type": "virtual_accelerator", "connector": {"virtual_accelerator": {}}}
 
 #: A readback seed whose motion band is ``_MOTION_SIGMAS x 0.001``.
-MOVING = {"nominal": 2.0, "noise": {"absolute": 0.001}}
+MOVING = {"start": 2.0, "noise": {"absolute": 0.001}}
 
 
 def _render(root: Path, control_system: dict[str, Any]) -> None:
@@ -258,7 +258,7 @@ def test_a_v3_facility_file_is_refused_naming_the_rebuild(repo: Path, served: Re
 
     assert str(info.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/4 -- rebuild with osprey build"
+        "osprey.facility.facility/5 -- rebuild with osprey build"
     )
     assert served.reads == []
 

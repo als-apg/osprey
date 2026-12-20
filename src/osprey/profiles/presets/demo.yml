@@ -151,7 +151,7 @@ virtual_accelerator:
   # `true` serves the stand-in on this deployment's own stand-in port, so two
   # deployments on one host never collide over it. Write a Channel Access port
   # number instead only to pin it somewhere specific.
-  live_standin: true
+  standin: true
 
 # The block's presence is the switch, and its only key — `port:` — comes from
 # this deployment's port block, so there is nothing to write inside it.

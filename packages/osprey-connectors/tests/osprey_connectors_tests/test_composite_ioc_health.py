@@ -64,7 +64,7 @@ def _view(path: Path, health: tuple[str, ...] | None = (HEARTBEAT, UPTIME, ENGIN
                 }
             ],
         },
-        "seeds.json": {"seeds": {SETPOINT: {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {SETPOINT: {"start": 5.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     # At ``data/simulator``, as in a render: a connector over it keeps its state under ``path``.

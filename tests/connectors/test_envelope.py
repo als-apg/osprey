@@ -20,7 +20,7 @@ from osprey_connectors.simulation.envelope import (
     declares_motion,
     motion_envelope,
 )
-from osprey_connectors.simulation.view import SCHEMAS, SEEDS_FILE, SimulatorView
+from osprey_connectors.simulation.view import BEHAVIOURS_FILE, SCHEMAS, SimulatorView
 from tests._simulator_view import write_scenarios_view
 
 _DRIFT = {"amplitude": 0.005, "period_s": 600.0}
@@ -36,12 +36,12 @@ def test_drift_alone_is_its_amplitude() -> None:
 
 
 def test_noise_and_drift_add() -> None:
-    seed = {"nominal": -3.0, "noise": {"absolute": 0.001}, "drift": _DRIFT}
+    seed = {"start": -3.0, "noise": {"absolute": 0.001}, "drift": _DRIFT}
 
     assert motion_envelope(seed) == pytest.approx(0.005 + 6.0 * 0.001)
 
 
-@pytest.mark.parametrize("seed", [None, {}, {"nominal": 1.0}, {"drift": None, "noise": None}])
+@pytest.mark.parametrize("seed", [None, {}, {"start": 1.0}, {"drift": None, "noise": None}])
 def test_a_seed_without_motion_has_no_envelope(seed: dict | None) -> None:
     assert motion_envelope(seed) == 0.0
 
@@ -57,9 +57,9 @@ def test_the_factor_is_six() -> None:
 
 
 def test_relative_noise_is_taken_of_the_seeds_nominal() -> None:
-    seed = {"nominal": -200.0, "noise": {"relative": 1e-4}}
+    seed = {"start": -200.0, "noise": {"relative": 1e-4}}
 
-    assert _noise_sigma(seed["noise"], seed["nominal"]) == pytest.approx(0.02)
+    assert _noise_sigma(seed["noise"], seed["start"]) == pytest.approx(0.02)
     assert motion_envelope(seed) == pytest.approx(6.0 * 0.02)
 
 
@@ -69,7 +69,7 @@ def test_a_relative_noise_without_a_nominal_is_refused() -> None:
 
 
 def test_a_scenario_noise_replaces_the_seeds() -> None:
-    seed = {"nominal": 10.0, "noise": {"absolute": 0.5}, "drift": _DRIFT}
+    seed = {"start": 10.0, "noise": {"absolute": 0.5}, "drift": _DRIFT}
 
     assert motion_envelope(seed, noise={"absolute": 0.1}) == pytest.approx(0.005 + 0.6)
     assert motion_envelope(seed, noise={"relative": 0.01}) == pytest.approx(0.005 + 0.6)
@@ -87,9 +87,9 @@ def test_couplings_add_gain_times_wander_times_driver_amplitude() -> None:
 
 def test_active_envelopes_merge_like_the_composite() -> None:
     seeds = {
-        "T:A": {"nominal": 1.0, "noise": {"absolute": 0.1}},
-        "T:B": {"nominal": 4.0, "drift": _DRIFT},
-        "T:SP": {"nominal": 3.0},
+        "T:A": {"start": 1.0, "noise": {"absolute": 0.1}},
+        "T:B": {"start": 4.0, "drift": _DRIFT},
+        "T:SP": {"start": 3.0},
     }
     scenarios = {
         "warm": {
@@ -114,7 +114,7 @@ def test_active_envelopes_merge_like_the_composite() -> None:
 
 
 def test_a_stilled_reading_has_no_envelope() -> None:
-    seed = {"nominal": 1.0, "noise": {"absolute": 0.1}, "drift": _DRIFT}
+    seed = {"start": 1.0, "noise": {"absolute": 0.1}, "drift": _DRIFT}
     couplings = [{"driver": "d1", "gain": 0.5, "drive": _DRIVE}]
 
     assert motion_envelope(seed, noise={"absolute": 0.3}, couplings=couplings, still=True) == 0.0
@@ -122,8 +122,8 @@ def test_a_stilled_reading_has_no_envelope() -> None:
 
 def test_active_envelopes_honour_still_all_and_a_list() -> None:
     seeds = {
-        "T:A": {"nominal": 1.0, "noise": {"absolute": 0.1}},
-        "T:B": {"nominal": 4.0, "drift": _DRIFT},
+        "T:A": {"start": 1.0, "noise": {"absolute": 0.1}},
+        "T:B": {"start": 4.0, "drift": _DRIFT},
     }
     scenarios = {
         "warm": {
@@ -145,8 +145,10 @@ def test_active_envelopes_honour_still_all_and_a_list() -> None:
 def test_nominal_counts_in_the_readers_envelope(tmp_path: Path) -> None:
     view = tmp_path / "data" / "simulator"
     view.mkdir(parents=True)
-    seeds = {"T:A": {"nominal": 1.0, "noise": {"absolute": 0.1}}}
-    (view / SEEDS_FILE).write_bytes(view_bytes({"schema": SCHEMAS[SEEDS_FILE], "seeds": seeds}))
+    seeds = {"T:A": {"start": 1.0, "noise": {"absolute": 0.1}}}
+    (view / BEHAVIOURS_FILE).write_bytes(
+        view_bytes({"schema": SCHEMAS[BEHAVIOURS_FILE], "behaviours": seeds})
+    )
     write_scenarios_view(tmp_path, {"nominal": {"still": ["T:A"]}, "loud": {}})
     reader = SimulatorView.open(view)
 
@@ -158,11 +160,11 @@ def test_nominal_counts_in_the_readers_envelope(tmp_path: Path) -> None:
     ("seed", "expected"),
     [
         (None, False),
-        ({"nominal": 1.0}, False),
+        ({"start": 1.0}, False),
         ({"noise": {"absolute": 0.0}}, False),
         ({"noise": {"relative": 0.0}}, False),
         ({"noise": {"absolute": 0.1}}, True),
-        ({"nominal": 2.0, "noise": {"relative": 0.01}}, True),
+        ({"start": 2.0, "noise": {"relative": 0.01}}, True),
         ({"drift": _DRIFT}, True),
     ],
 )

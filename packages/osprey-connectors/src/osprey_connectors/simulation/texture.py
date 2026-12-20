@@ -1,13 +1,13 @@
 """The texture model: the simulator's value for every channel no served model wires.
 
 :class:`TextureModel` is a ``LUMEModel`` built from two documents of the
-simulator view, ``variables.json`` and ``seeds.json``. It owns the VALUE of a
+simulator view, ``variables.json`` and ``behaviours.json``. It owns the VALUE of a
 channel whose ``owner`` is ``texture`` or names a model the view marks
 unserved, and the MOTION (keyed noise and drift) and clamp of every channel
 the view declares, so a served model's readbacks can carry the same motion.
 
 A texture channel reads ``clamp(held + drift(t) + couplings(t) + noise(t))``.
-``held`` starts at the channel's nominal: the seed's ``nominal``, else the
+``held`` starts at the channel's nominal: the behaviour's ``start``, else the
 unserved model's wiring ``default``, else the zero of the channel's
 ``value_type``. A paired readback starts at its setpoint's nominal. A
 ``linear`` channel holds the weighted sum of its inputs' held values, a
@@ -96,7 +96,7 @@ from typing_extensions import override
 from osprey_connectors.simulation import _frame as frame
 from osprey_connectors.simulation import _typed_arrays, pulse, series, topoff, values
 from osprey_connectors.simulation.envelope import declares_motion
-from osprey_connectors.simulation.view import SETPOINT
+from osprey_connectors.simulation.view import SETPOINT, retired_behaviours_spelling
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
@@ -304,13 +304,15 @@ class TextureModel(LUMEModel):
     Args:
         variables: The view's ``variables.json`` document (``models[]`` and
             ``channels[]``).
-        seeds: The view's ``seeds.json`` document (``seeds`` by address).
+        seeds: The view's ``behaviours.json`` document (``behaviours`` by address).
         clock: Returns the current instant in epoch seconds.
-        view_dir: The view's directory, which a seed's ``nominal_array`` is
+        view_dir: The view's directory, which a seed's ``start_array`` is
             read from; ``None`` for a view whose seeds name no array.
 
     Raises:
-        ValueError: A seed's ``nominal_array`` is not its channel's array: it
+        ValueError: ``seeds`` states a key under a retired name (``seeds``
+            for ``behaviours``, a record's ``nominal`` for ``start``); or a
+            seed's ``start_array`` is not its channel's array: it
             is no NumPy array file, or of another shape or element type; or a
             seed names one and ``view_dir`` is ``None``.
     """
@@ -323,11 +325,14 @@ class TextureModel(LUMEModel):
         clock: Callable[[], float] = time.time,
         view_dir: Path | None = None,
     ) -> None:
+        retired = retired_behaviours_spelling(seeds)
+        if retired is not None:
+            raise ValueError(f"behaviours.json: {retired}")
         self._clock = clock
         self._view_dir = view_dir
         self._motion_clock = clock
         self._seeds: dict[str, SeedRecord] = {
-            str(address): seed for address, seed in (seeds.get("seeds") or {}).items()
+            str(address): seed for address, seed in (seeds.get("behaviours") or {}).items()
         }
         self._channels: dict[str, ChannelRecord] = {
             str(channel["address"]): channel for channel in variables.get("channels", [])
@@ -539,10 +544,10 @@ class TextureModel(LUMEModel):
         held = topoff.held_value(seed, self._seeds.get)
         if held is not None:
             return self._coerce(address, held)
-        if seed.get("nominal") is not None:
-            return self._coerce(address, seed["nominal"])
-        if seed.get("nominal_array") is not None:
-            return self._seed_array(address, seed["nominal_array"])
+        if seed.get("start") is not None:
+            return self._coerce(address, seed["start"])
+        if seed.get("start_array") is not None:
+            return self._seed_array(address, seed["start_array"])
         if address in self._frames:
             return self._backgrounds[address][-1][1]
         if wiring_default is not None:

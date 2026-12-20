@@ -457,7 +457,7 @@ def _profile_edits(*, bench_port: int, va_port: int) -> dict[str, Any]:
         The preset's ``services:`` block holds the record archive, which runs
         the same project image, so it goes with the dispatch stack. An empty
         mapping is the spelling because a single service cannot be nulled.
-    ``virtual_accelerator.live_standin: null``
+    ``virtual_accelerator.standin: null``
         The preset ships a live stand-in on: a second virtual accelerator that
         the build installs AS the live machine, deriving the whole ``epics``
         block from it. This lane supplies its
@@ -496,7 +496,7 @@ def _profile_edits(*, bench_port: int, va_port: int) -> dict[str, Any]:
         # it derives the `epics` block below. This lane
         # brings its own live machine (the bench IOC), so the stand-in is both a
         # collision and a container nothing here talks to.
-        "virtual_accelerator": {"live_standin": None},
+        "virtual_accelerator": {"standin": None},
         # The subtraction directive: a trim spelled without restating the
         # preset's whole skills/agents inventory.
         "exclude": {

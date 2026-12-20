@@ -152,7 +152,7 @@ def isolation_settings(port: int, pva_port: int, probe: str, *, approval: bool) 
         f"config.control_system.connector={json.dumps(connector)}",
         f"virtual_accelerator.port={port}",
         f"virtual_accelerator.pva_port={pva_port}",
-        "virtual_accelerator.live_standin=null",
+        "virtual_accelerator.standin=null",
         "config.channel_directory.fleet=null",
         f"config.simulation.default_scenarios=[{STILL}]",
         f"config.approval.enabled={'true' if approval else 'false'}",

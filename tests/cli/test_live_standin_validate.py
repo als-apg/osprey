@@ -1,4 +1,4 @@
-"""Tests for the ``virtual_accelerator.live_standin:`` refusals in ``BuildProfile.validate``.
+"""Tests for the ``virtual_accelerator.standin:`` refusals in ``BuildProfile.validate``.
 
 The stand-in is a SECOND soft-IOC standing up a THIRD control target, so it can
 be wrong in ways the baseline soft-IOC cannot: it can land on a port some other
@@ -31,7 +31,7 @@ def _standin_profile(live_standin: int = 5074, **extra: Any) -> BuildProfile:
     """A minimal profile whose VA block asks for a live stand-in."""
     raw: dict[str, Any] = {
         "name": "standin",
-        "virtual_accelerator": {"port": 5064, "live_standin": live_standin},
+        "virtual_accelerator": {"port": 5064, "standin": live_standin},
         **extra,
     }
     return _parse_profile(raw)
@@ -44,11 +44,11 @@ def _standin_profile(live_standin: int = 5074, **extra: Any) -> BuildProfile:
     ("port", "message"),
     [
         # The stand-in's Channel Access port must be a usable TCP port.
-        (70000, "virtual_accelerator.live_standin must be in 1..65535 (got 70000)"),
+        (70000, "virtual_accelerator.standin must be in 1..65535 (got 70000)"),
         # Sandbox and stand-in are two containers; one port cannot serve both.
         (
             5064,
-            "virtual_accelerator.live_standin must differ from virtual_accelerator.port (both 5064)",
+            "virtual_accelerator.standin must differ from virtual_accelerator.port (both 5064)",
         ),
     ],
     ids=["out-of-range", "baseline-ioc-port"],
@@ -63,7 +63,7 @@ def test_live_standin_validate_rejects_a_port_another_block_claims(tmp_path: Pat
     """A collision names the block key that has to move, not just the number."""
     profile = _standin_profile(5074, bluesky={"port": 5074})
     assert validation_errors(profile, tmp_path) == [
-        "virtual_accelerator.live_standin (5074) collides with bluesky.port (5074)"
+        "virtual_accelerator.standin (5074) collides with bluesky.port (5074)"
     ]
 
 
@@ -73,12 +73,12 @@ def test_live_standin_validate_rejects_a_port_another_block_claims(tmp_path: Pat
         # The ``config:`` block is a port-authoring surface too, and is swept the same.
         (
             {"services.postgresql.port_host": 5074},
-            "virtual_accelerator.live_standin (5074) collides with services.postgresql.port_host (5074)",
+            "virtual_accelerator.standin (5074) collides with services.postgresql.port_host (5074)",
         ),
         # A hand-authored gateway port equal to the stand-in's is one endpoint for two targets.
         (
             {"control_system.connector.virtual_accelerator.gateways.write_access.port": 5074},
-            "virtual_accelerator.live_standin (5074) collides with the profile's `config:` "
+            "virtual_accelerator.standin (5074) collides with the profile's `config:` "
             "control_system.connector.virtual_accelerator.gateways.write_access.port (5074) — "
             "the virtual accelerator and its live stand-in are two endpoints, never one",
         ),
@@ -106,7 +106,7 @@ def test_live_standin_validate_reads_a_nested_gateway_port_the_same(tmp_path: Pa
         },
     )
     assert validation_errors(profile, tmp_path) == [
-        "virtual_accelerator.live_standin (5074) collides with the profile's `config:` "
+        "virtual_accelerator.standin (5074) collides with the profile's `config:` "
         "control_system.connector.virtual_accelerator.gateways.read_only.port (5074) — "
         "the virtual accelerator and its live stand-in are two endpoints, never one"
     ]
@@ -143,10 +143,10 @@ def test_live_standin_validate_refuses_a_standin_baseline_with_no_standin(
         }
     )
     assert validation_errors(profile, tmp_path) == [
-        "control_system.type: live_standin with no virtual_accelerator.live_standin — "
+        "control_system.type: live_standin with no virtual_accelerator.standin — "
         "the baseline names a machine this deployment does not stand up, so every "
         "session would dial a port nothing serves. Set "
-        "`virtual_accelerator.live_standin` to the port the stand-in should serve, or "
+        "`virtual_accelerator.standin` to the port the stand-in should serve, or "
         "set `control_system.type` back to the connector that reaches this machine "
         "(`epics` for a facility's own)."
     ]
@@ -246,10 +246,10 @@ def test_live_standin_validate_reports_every_violation_in_one_error(tmp_path: Pa
     reported = validation_errors(profile, tmp_path)
     assert len(reported) == 2
     assert reported[0] == (
-        "virtual_accelerator.live_standin (5074) collides with services.postgresql.port_host (5074)"
+        "virtual_accelerator.standin (5074) collides with services.postgresql.port_host (5074)"
     )
     assert reported[1].startswith(
-        "virtual_accelerator.live_standin (5074) collides with the profile's `config:` "
+        "virtual_accelerator.standin (5074) collides with the profile's `config:` "
         "control_system.connector.virtual_accelerator.gateways.read_only.port (5074)"
     )
 

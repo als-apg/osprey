@@ -49,7 +49,7 @@ SEEDED = (
     "identity.yaml",
     "limits.yaml",
     "simulation/measurement/StorageRing.yaml",
-    "simulation/seeds.yaml",
+    "simulation/behaviours.yaml",
 )
 
 _LTB_TWISS = {

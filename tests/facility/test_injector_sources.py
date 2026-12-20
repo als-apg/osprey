@@ -1,7 +1,7 @@
 """The example facility's injector records, merged from the element table.
 
 The generator's ``injector`` mode merges the storage ring's injection septa SEK
-and SEN into ``records/`` and ``simulation/seeds.yaml``. On a copy of the committed tree
+and SEN into ``records/`` and ``simulation/behaviours.yaml``. On a copy of the committed tree
 with the septa removed it writes the committed records back, every other record
 byte-equal; run on the committed tree it changes nothing, so a second run changes
 nothing either. It writes no
@@ -59,7 +59,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 GENERATOR = REPO_ROOT / "scripts/facility_demo/generate.py"
 RESEED = REPO_ROOT / "scripts/demo_seeds/reseed.py"
 EXAMPLE = REPO_ROOT / "src/osprey/templates/facilities/example"
-SEEDS = source_tree.path("seeds")
+SEEDS = source_tree.path("behaviours")
 MODELS = source_tree.path("models")
 
 SEK = "SR:MAG:SEPTUM:01"
@@ -274,7 +274,7 @@ def test_the_injector_mode_writes_the_committed_records(merged: Merged) -> None:
 def test_the_injector_mode_writes_the_committed_seed_keys(merged: Merged) -> None:
     written = read_yaml((merged.tree / SEEDS).read_text(encoding="utf-8"))
     for address, seed in _committed(SEEDS).items():
-        owned = {key: seed[key] for key in ("nominal", "pulse", "gate") if key in seed}
+        owned = {key: seed[key] for key in ("start", "pulse", "gate") if key in seed}
         if _is_generated(address) and owned:
             assert written[address] == owned, address
 
@@ -367,10 +367,10 @@ def test_no_model_wires_a_septum() -> None:
 
 def test_every_septum_setpoint_and_on_status_carries_its_nominal() -> None:
     seeds = _committed(SEEDS)
-    assert seeds[f"{SEK}:CURRENT:SP"]["nominal"] == 3000.0
-    assert seeds[f"{SEN}:CURRENT:SP"]["nominal"] == 800.0
-    assert seeds[f"{SEK}:STATUS:ON"]["nominal"] == "TRUE"
-    assert seeds[f"{SEN}:STATUS:ON"]["nominal"] == "TRUE"
+    assert seeds[f"{SEK}:CURRENT:SP"]["start"] == 3000.0
+    assert seeds[f"{SEN}:CURRENT:SP"]["start"] == 800.0
+    assert seeds[f"{SEK}:STATUS:ON"]["start"] == "TRUE"
+    assert seeds[f"{SEN}:STATUS:ON"]["start"] == "TRUE"
 
 
 def test_the_sek_waveform_pulses_from_its_setpoint_and_on_status() -> None:
@@ -592,14 +592,14 @@ def test_every_gtl_and_ln_setpoint_carries_its_nominal() -> None:
     for address, channel in _standin_channels().items():
         if channel.get("role") == "setpoint":
             assert address in nominal, address
-            assert seeds[address]["nominal"] == nominal[address], address
+            assert seeds[address]["start"] == nominal[address], address
 
 
 def test_a_paired_gtl_or_ln_readback_follows_its_setpoint() -> None:
     seeds = _committed(SEEDS)
     for channel in _standin_channels().values():
         if channel.get("role") == "setpoint":
-            assert "nominal" not in seeds.get(channel["pair"], {}), channel["pair"]
+            assert "start" not in seeds.get(channel["pair"], {}), channel["pair"]
 
 
 def test_the_transmitted_charge_stands_in_with_a_nominal() -> None:
@@ -607,7 +607,7 @@ def test_the_transmitted_charge_stands_in_with_a_nominal() -> None:
     charges = [a for a in _standin_channels() if ":ICT:" in a]
     assert {a.split(":")[0] for a in charges} == set(STANDIN_SECTIONS)
     for address in charges:
-        assert seeds[address]["nominal"] > 0, address
+        assert seeds[address]["start"] > 0, address
 
 
 def test_no_model_wires_a_gtl_or_ln_channel() -> None:
@@ -646,8 +646,8 @@ def test_the_injector_mode_writes_the_gtl_and_ln_seed_nominals(merged: Merged) -
     written = read_yaml((merged.tree / SEEDS).read_text(encoding="utf-8"))
     for address in _standin_channels():
         committed = _committed(SEEDS).get(address, {})
-        if "nominal" in committed:
-            assert written[address]["nominal"] == committed["nominal"], address
+        if "start" in committed:
+            assert written[address]["start"] == committed["start"], address
 
 
 def test_the_nominal_scenario_says_the_linac_energy_is_150_mev() -> None:
@@ -771,7 +771,7 @@ def test_bts_corrector_06_follows_its_explicit_table_row() -> None:
     for family in ("HCM", "VCM"):
         for tail in ("SP", "RB"):
             address = f"BTS:MAG:{family}:06:CURRENT:{tail}"
-            assert "nominal" not in seeds.get(address, {}), address
+            assert "start" not in seeds.get(address, {}), address
 
 
 def test_all_paddles_out_is_an_int_with_nominal_zero_in_bts() -> None:
@@ -782,7 +782,7 @@ def test_all_paddles_out_is_an_int_with_nominal_zero_in_bts() -> None:
     assert channel["on"]["device"].startswith("BTS/")
     assert _devices()[channel["on"]["device"]]["place"] == "BTS"
     seed = _committed(SEEDS)[address]
-    assert seed["nominal"] == 0
+    assert seed["start"] == 0
     assert seed["gate"]["gated"] == 1
 
 
@@ -827,10 +827,10 @@ def test_each_new_ltb_and_bts_setpoint_pairs_and_carries_its_nominal_unless_wire
         assert channel["pair"] == f"{address.rsplit(':', 1)[0]}:RB", address
         assert "role" not in channels[channel["pair"]], address
         if address in wired:
-            assert "nominal" not in seeds.get(address, {}), address
+            assert "start" not in seeds.get(address, {}), address
         else:
-            assert seeds[address]["nominal"] == nominal[address], address
-        assert "nominal" not in seeds.get(channel["pair"], {}), channel["pair"]
+            assert seeds[address]["start"] == nominal[address], address
+        assert "start" not in seeds.get(channel["pair"], {}), channel["pair"]
 
 
 def test_no_ltb_or_bts_channel_but_a_corrector_has_a_limits_record() -> None:
@@ -845,7 +845,7 @@ def test_the_wired_frozen_bts_seeds_carry_no_nominal_and_keep_their_motion() -> 
     frozen_wired = sorted(FROZEN_BTS & wired)
     assert len(frozen_wired) == 48
     for address in frozen_wired:
-        assert "nominal" not in seeds.get(address, {}), address
+        assert "start" not in seeds.get(address, {}), address
         if address.endswith(":CURRENT:RB"):
             assert "noise" in seeds[address], address
 
@@ -885,7 +885,7 @@ def test_the_booster_kicker_is_a_kicker_with_its_voltage_pair() -> None:
     assert sp["signal"] == "voltage_setpoint" and sp["unit"] == "kV"
     assert rb["signal"] == "voltage_readback" and "role" not in rb
     assert on["signal"] == "power_on_status" and on["value_type"] == "bool"
-    assert _committed(SEEDS)[f"{BOOSTER_KICKER}:VOLTAGE:SP"]["nominal"] == 25.0
+    assert _committed(SEEDS)[f"{BOOSTER_KICKER}:VOLTAGE:SP"]["start"] == 25.0
 
 
 @pytest.mark.parametrize(
@@ -906,8 +906,8 @@ def test_the_ramp_gain_and_offset_are_writable_stand_ins_in_the_booster(
         assert sp["signal"] == f"{signal}_setpoint"
         assert rb["signal"] == f"{signal}_readback"
         assert sp["on"] == rb["on"] == {"device": f"BR/{family}01"}
-        assert seeds[sp["id"]]["nominal"] == nominal
-        assert "nominal" not in seeds.get(rb["id"], {})
+        assert seeds[sp["id"]]["start"] == nominal
+        assert "start" not in seeds.get(rb["id"], {})
     gain = channels[f"BR:MAG:{family}:01:GAIN:SP"]
     assert "unit" not in gain and "tolerance" not in gain
     assert channels[f"BR:MAG:{family}:01:OFFSET:SP"]["unit"] == "A"
@@ -919,8 +919,8 @@ def test_the_booster_septa_are_sen_and_sek_unwired_and_unpulsed() -> None:
     assert devices["BR/SEPTUM02"]["label"] == "SEK"
     assert {devices[key]["class"] for key in ("BR/SEPTUM01", "BR/SEPTUM02")} == {"Septum"}
     seeds = _committed(SEEDS)
-    assert seeds["BR:MAG:SEPTUM:01:CURRENT:SP"]["nominal"] == 800.0
-    assert seeds["BR:MAG:SEPTUM:02:CURRENT:SP"]["nominal"] == 3000.0
+    assert seeds["BR:MAG:SEPTUM:01:CURRENT:SP"]["start"] == 800.0
+    assert seeds["BR:MAG:SEPTUM:02:CURRENT:SP"]["start"] == 3000.0
     septum = [address for address in _booster_channels() if address.startswith("BR:MAG:SEPTUM:")]
     assert len(septum) == 6
     for address in septum:

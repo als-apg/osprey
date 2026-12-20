@@ -171,7 +171,7 @@ def _profile_edits() -> dict[str, Any]:
                 "channel_directory.fleet": None,
             },
             "va_archiver": None,
-            "virtual_accelerator": {"live_standin": None},
+            "virtual_accelerator": {"standin": None},
             "bluesky": None,
             "bluesky_web": None,
             "dispatch": None,

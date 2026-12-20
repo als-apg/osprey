@@ -1070,11 +1070,9 @@ def _nominal_band(run: _Run) -> None:
         held = topoff.held_value(own, seed)
         if held is not None:
             return held, stating_files(channel, "simulation", _MODELS_FILE)
-        if "nominal" in own:
+        if "start" in own:
             value_type = channel.get("value_type")
-            coerced = coerce(
-                own["nominal"], value_type, channel.get("options"), channel.get("shape")
-            )
+            coerced = coerce(own["start"], value_type, channel.get("options"), channel.get("shape"))
             return coerced, stating_files(channel, "simulation", _MODELS_FILE)
         setpoint = setpoint_of.get(address)
         if setpoint is not None:
@@ -1084,7 +1082,7 @@ def _nominal_band(run: _Run) -> None:
 
     for readback, setpoint in sorted(setpoint_of.items()):
         own = seed(readback)
-        if readback in defaults or setpoint not in defaults or "nominal" not in own:
+        if readback in defaults or setpoint not in defaults or "start" not in own:
             continue
         mine, _stating = nominal(readback)
         theirs = defaults[setpoint][0]
@@ -1092,7 +1090,7 @@ def _nominal_band(run: _Run) -> None:
             run.errors.append(
                 paired_nominal_error(
                     readback,
-                    own["nominal"],
+                    own["start"],
                     setpoint,
                     theirs,
                     stating_files(channels[readback], "simulation", _MODELS_FILE),
@@ -1110,7 +1108,7 @@ def _nominal_band(run: _Run) -> None:
             channels[address].get("role") == "setpoint"
             and not low <= 0 <= high
             and address not in defaults
-            and "nominal" not in seed(address)
+            and "start" not in seed(address)
             and derived(address) is None
         ):
             run.stop(
@@ -1119,7 +1117,7 @@ def _nominal_band(run: _Run) -> None:
                 address,
                 sorted({*files, _LIMITS_FILE}),
                 f"limits band [{low:g}, {high:g}] excludes 0 and the channel has no seed",
-                f"add a nominal for it in {source_tree.display_path(source_tree.path('seeds'))}",
+                f"add a `start` for it in {source_tree.display_path(source_tree.path('behaviours'))}",
             )
             continue
         if value < low:

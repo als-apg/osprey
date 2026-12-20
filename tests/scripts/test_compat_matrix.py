@@ -531,6 +531,12 @@ def test_a_malformed_retired_contract_test_is_refused(entries: Any) -> None:
         compat.retired_contract_tests(compat.CONNECTORS, table)
 
 
+def test_a_retired_contract_module_is_named_by_its_path_with_its_reason() -> None:
+    entries = {_CONTRACT.partition("::")[0]: "imports a retired name"}
+    table = _table(CONNECTORS, [], **{"retired-contract-tests": entries})
+    assert compat.retired_contract_tests(compat.CONNECTORS, table) == entries
+
+
 def test_a_retired_contract_test_names_one_parameter_with_its_reason() -> None:
     entries = {f"{_CONTRACT}[virtual_accelerator]": "pins a retired spelling"}
     table = _table(CONNECTORS, [], **{"retired-contract-tests": entries})
@@ -560,6 +566,7 @@ def test_a_retired_contract_test_the_tag_does_not_define_is_a_problem() -> None:
         f"{_CONTRACT_FILE}::test_write_channel_confirms_the_value_the_ioc_now_holds[x]": "kept",
         f"{_CONTRACT_FILE}::test_no_such_test[virtual_accelerator]": "misspelled",
         "tests/osprey_connectors_tests/contract_v1/test_no_such_file.py::test_x": "no file",
+        _CONTRACT_FILE: "a whole module the tag holds",
     }
     found = compat.missing_contract_tests(listed, root=REPO_ROOT)
     assert len(found) == 2, found

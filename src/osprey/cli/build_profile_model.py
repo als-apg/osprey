@@ -174,7 +174,7 @@ predicate that decides whether the band is published at all, and
 ``dispatch_bus`` is claimed from the same block, under that predicate and the
 bus transport. ``va_standin`` is
 the very port the ledger's consumer is testing — seeding it would make
-``live_standin: true``, which resolves to exactly that slot, collide with
+``standin: true``, which resolves to exactly that slot, collide with
 itself. ``bluesky_second_lane`` is opt-in and derived, and is claimed from the
 lane it is derived from. ``facility`` is the band a deployment spends on its
 own services, so the framework publishes nothing there to claim.
@@ -2508,10 +2508,10 @@ class BuildProfile:
             # profile already spends and with the simulation's own gateways.
             # Its rules live beside the block (see build_profile_va_faults) and
             # are reported from here, the way the archiver's are.
-            if va.live_standin is not None:
+            if va.standin is not None:
                 errors.extend(
                     live_standin_errors(
-                        va.live_standin,
+                        va.standin,
                         va.port,
                         claimed,
                         self.config,

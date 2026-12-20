@@ -230,14 +230,14 @@ def _view(
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {
-            "seeds": {
-                "T:SP": {"nominal": 5.0},
-                "T:NOISY": {"nominal": 10.0, "noise": {"absolute": 0.5}},
+        "behaviours.json": {
+            "behaviours": {
+                "T:SP": {"start": 5.0},
+                "T:NOISY": {"start": 10.0, "noise": {"absolute": 0.5}},
                 "M:RB": {"noise": {"absolute": 0.1}},
                 "M:BPM:X": {"drift": {"amplitude": 0.01, "period_s": 600}},
                 "M:BPM:Y": {"drift": {"amplitude": 0.01, "period_s": 600}},
-                "T:STEP:SP": {"nominal": 3.0},
+                "T:STEP:SP": {"start": 3.0},
             }
         },
         "scenarios.json": {"scenarios": [{"name": "nominal"}, *(scenarios or [])]},
@@ -850,7 +850,7 @@ def test_a_stilled_physics_readback_serves_truth_through_readout_and_clamp(
     ]
     clock = [T0]
     view = _view(tmp_path, scenarios=scenarios)
-    _patch(view, "seeds.json", lambda doc: doc["seeds"]["M:RB"].update(clamp=[None, 3.5]))
+    _patch(view, "behaviours.json", lambda doc: doc["behaviours"]["M:RB"].update(clamp=[None, 3.5]))
     composite = Composite(view, state_dir=tmp_path / "state", clock=lambda: clock[0])
 
     activate(tmp_path / "state", "quiet")

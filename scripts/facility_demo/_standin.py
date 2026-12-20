@@ -339,5 +339,5 @@ def seeds() -> dict[str, dict[str, Any]]:
     for row in rows():
         value = row.nominal_value()
         if value is not None and row.demo_name not in paired:
-            out[row.demo_name] = {"nominal": value}
+            out[row.demo_name] = {"start": value}
     return out

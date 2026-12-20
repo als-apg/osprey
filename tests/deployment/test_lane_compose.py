@@ -487,7 +487,7 @@ def test_only_the_va_lane_waits_on_the_virtual_accelerator(two_lane: dict[str, A
 
 #: The address ``_standin_lane_ca_name_servers`` writes into a ``standin`` lane's
 #: config block: the stand-in soft IOC's compose service key and the port
-#: ``virtual_accelerator.live_standin`` gave it. Same shape as the VA lane's
+#: ``virtual_accelerator.standin`` gave it. Same shape as the VA lane's
 #: ``virtual-accelerator:5064``, because it is the same kind of address — a
 #: container on this network, not a gateway an operator has to supply.
 STANDIN_DIAL = "live-standin:5074"
