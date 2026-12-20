@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 19, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 20, 2026"/>
   </head>
   
   
@@ -1016,7 +1016,7 @@ dashboard scores each test on its first attempt, without reruns:</p>
 <dl>
 <dt><strong>A cleared alarm</strong></dt><dd><div class="line-block">
 <div class="line"><em>Asks:</em> Is the heartbeat PV of IOC sim-SR in alarm right now?</div>
-<div class="line"><em>Passes if:</em> answers no alarm on ca:SIM:SR:HEARTBEAT</div>
+<div class="line"><em>Passes if:</em> answers no alarm on erf:SIM:SR:HEARTBEAT</div>
 </div>
 </dd>
 <dt><strong>A latched alarm</strong></dt><dd><div class="line-block">
@@ -1046,7 +1046,7 @@ dashboard scores each test on its first attempt, without reruns:</p>
 </dd>
 <dt><strong>Find a PV only the full list has</strong></dt><dd><div class="line-block">
 <div class="line"><em>Asks:</em> Which PV tells how long the storage-ring IOC, sim-SR, has been running?</div>
-<div class="line"><em>Passes if:</em> names ca:SIM:SR:UPTIME</div>
+<div class="line"><em>Passes if:</em> names erf:SIM:SR:UPTIME</div>
 </div>
 </dd>
 <dt><strong>Find a curated PV</strong></dt><dd><div class="line-block">
@@ -1076,7 +1076,7 @@ dashboard scores each test on its first attempt, without reruns:</p>
 </dd>
 <dt><strong>Show a PV only the full list has</strong></dt><dd><div class="line-block">
 <div class="line"><em>Asks:</em> Show me the heartbeat PV of IOC sim-BTS.</div>
-<div class="line"><em>Passes if:</em> names ca:SIM:BTS:HEARTBEAT</div>
+<div class="line"><em>Passes if:</em> names erf:SIM:BTS:HEARTBEAT</div>
 </div>
 </dd>
 <dt><strong>Show a curated PV</strong></dt><dd><div class="line-block">
@@ -1086,7 +1086,7 @@ dashboard scores each test on its first attempt, without reruns:</p>
 </dd>
 <dt><strong>Show an IOC’s health PVs</strong></dt><dd><div class="line-block">
 <div class="line"><em>Asks:</em> Show me IOC sim-SR and list its health PVs.</div>
-<div class="line"><em>Passes if:</em> names ca:SIM:SR:HEARTBEAT, ca:SIM:SR:UPTIME and ca:SIM:SR:ENGINEER</div>
+<div class="line"><em>Passes if:</em> names erf:SIM:SR:HEARTBEAT, erf:SIM:SR:UPTIME and erf:SIM:SR:ENGINEER</div>
 </div>
 </dd>
 <dt><strong>Write a new scan plan</strong></dt><dd><div class="line-block">

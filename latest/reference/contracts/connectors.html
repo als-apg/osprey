@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 19, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 20, 2026"/>
   </head>
   
   
@@ -565,7 +565,10 @@ nothing is restarted. The controls tools report it as error type
 <code class="docutils literal notranslate"><span class="pre">channel_unreachable</span></code>, naming the channel under <code class="docutils literal notranslate"><span class="pre">details.channel</span></code>. The
 error also states whether the active target’s gateway answered when the
 channel failed, under <code class="docutils literal notranslate"><span class="pre">details.target_reachability</span></code>: <code class="docutils literal notranslate"><span class="pre">state</span></code> is
-<code class="docutils literal notranslate"><span class="pre">reached</span></code>, <code class="docutils literal notranslate"><span class="pre">down</span></code>, or <code class="docutils literal notranslate"><span class="pre">unmeasured</span></code> when no gateway could be probed.</p></li>
+<code class="docutils literal notranslate"><span class="pre">reached</span></code>, <code class="docutils literal notranslate"><span class="pre">down</span></code>, or <code class="docutils literal notranslate"><span class="pre">unmeasured</span></code> when no gateway could be probed.
+When the active target has a channel directory and it does not list the
+name, the error says so and offers up to five listed names that end with
+the name, under <code class="docutils literal notranslate"><span class="pre">details.channel_directory</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">ConnectorUnavailableError</span></code> – the connector’s own transport is gone: its
 context, its service or its connector-host child. It is a
 <code class="docutils literal notranslate"><span class="pre">ConnectionError</span></code>. Its supervisor replaces the connector once per
