@@ -76,7 +76,10 @@ states carried verbatim, but that a key of ``overrides``, ``couple``, ``noise``,
 names a served model's wiring record under ``also`` is written as the record's ``address``;
 ``channel_faults`` is ``{<address>: <word>}``, the addresses and selections the
 scenario file lists under each word resolved
-(:func:`osprey_facility.scenario_channels.channel_faults`);
+(:func:`osprey_facility.scenario_channels.channel_faults`) to the channels the
+render serves; a fault on a channel of a model the render does not serve is
+listed apart, under ``inactive_channel_faults`` as ``{<address>: {fault,
+inactive: model not simulated}}``, and has no effect;
 ``errors`` maps each model a scenario's errors resolve to
 (:func:`osprey_facility.scenario_errors.scenario_errors`) to ``{targets, stated}``,
 each target a record address, an element name or ``lattice``, plus
@@ -138,6 +141,7 @@ from osprey_facility.records import FacilityRecords
 from osprey_facility.scenario_channels import channel_faults
 from osprey_facility.scenario_errors import scenario_errors
 from osprey_facility.scenarios import scenario_logbook
+from osprey_facility.served import served_scope
 from osprey_facility.simulated import resolved_still, server_health_addresses, status_address
 from osprey_facility.validate import (
     limit_records,
@@ -633,6 +637,7 @@ def _by_record_address(block: Any, record_of: Mapping[str, str]) -> Any:
 
 def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
     record_of = _record_addresses(inputs.records, inputs.served)
+    in_scope: set[str] | None = None
     scenarios: list[dict[str, Any]] = []
     for scenario in sorted(
         inputs.records.document.get("scenarios", []), key=lambda s: str(s["name"])
@@ -646,9 +651,20 @@ def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
             else:
                 entry[block] = copy.deepcopy(scenario[block])
         if scenario.get("channel_faults") is not None:
+            if in_scope is None:
+                in_scope = {str(c["id"]) for c in served_scope(inputs.records, inputs.served)}
+            resolved = channel_faults(inputs.records, scenario)
             entry["channel_faults"] = _by_record_address(
-                channel_faults(inputs.records, scenario), record_of
+                {address: word for address, word in resolved.items() if address in in_scope},
+                record_of,
             )
+            inactive = {
+                address: {"fault": word, "inactive": INACTIVE_NOT_SIMULATED}
+                for address, word in resolved.items()
+                if address not in in_scope
+            }
+            if inactive:
+                entry["inactive_channel_faults"] = inactive
         if scenario.get("still") is not None:
             still = resolved_still(inputs.records, scenario)
             entry["still"] = sorted({record_of.get(address, address) for address in still})

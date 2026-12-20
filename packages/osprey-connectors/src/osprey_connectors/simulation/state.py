@@ -244,8 +244,9 @@ def scenario_targets(scenario: ScenarioRecord) -> set[str]:
 
     Returns:
         The keys of its ``overrides``, every error target of its ``errors``
-        each bound to its model, the keys of its
-        ``channel_faults``, and the keys of ``couple`` and ``noise``; a block
+        each bound to its model, the keys of its ``channel_faults`` and
+        ``inactive_channel_faults`` (an inactive fault still meets another
+        scenario's target), and the keys of ``couple`` and ``noise``; a block
         the scenario does not state contributes nothing.
         ``archiver`` entries are not targets: the archive merges the events
         of every active scenario on a channel in set order.
@@ -257,6 +258,7 @@ def scenario_targets(scenario: ScenarioRecord) -> set[str]:
     for model, errors in (scenario.get("errors") or {}).items():
         targets.update(_error_target(str(model), str(t)) for t in errors.get("targets") or {})
     targets.update(str(address) for address in scenario.get("channel_faults") or {})
+    targets.update(str(address) for address in scenario.get("inactive_channel_faults") or {})
     moved = {str(address) for address in scenario.get("couple") or {}}
     moved.update(str(address) for address in scenario.get("noise") or {})
     targets.update(moved)

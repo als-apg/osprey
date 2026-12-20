@@ -115,6 +115,18 @@ def test_a_channel_fault_and_an_override_on_one_address_overlap() -> None:
     assert validate_composition(view, ["frozen", "quiet"]) == []
 
 
+def test_a_channel_fault_without_effect_still_overlaps() -> None:
+    inactive = {"fault": "unreachable", "inactive": "model not simulated"}
+    view = _targets(
+        gone={"channel_faults": {}, "inactive_channel_faults": {"BTS:Q1:SP": inactive}},
+        pinned={"overrides": {"BTS:Q1:SP": 1.0}},
+    )
+
+    assert validate_composition(view, ["gone", "pinned"]) == [
+        Overlap(target="BTS:Q1:SP", first="gone", second="pinned")
+    ]
+
+
 # -- error targets belong to their model -----------------------------------------------
 
 

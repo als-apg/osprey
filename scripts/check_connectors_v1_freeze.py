@@ -160,6 +160,9 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.ScenarioRecord.errors",
         # Whether a channel fault still answers: `unreachable` gives no answer.
         "osprey_connectors.simulation.channel_faults.ChannelFault.answers",
+        # A scenario's channel faults on channels the deployment does not
+        # simulate, listed apart with why they have no effect.
+        "osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults",
     }
 )
 

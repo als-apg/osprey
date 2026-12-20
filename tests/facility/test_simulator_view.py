@@ -1560,6 +1560,29 @@ def test_a_channel_fault_selection_is_written_resolved_by_address(
     assert entry == {"name": "bts-gone", "channel_faults": dict.fromkeys(setpoints, "unreachable")}
 
 
+def test_a_channel_fault_on_a_model_the_render_does_not_serve_is_listed_without_effect(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    """One physics model served, the selection reaching another: marked, never applied."""
+    setpoints = _bts_setpoints(built_demo)
+    config = {"simulation": {"models": ["SR"]}}
+
+    (entry,) = [
+        e
+        for e in _rendered_scenarios(tmp_path, built_demo, [BTS_GONE], config)
+        if e["name"] == "bts-gone"
+    ]
+    assert len(setpoints) > 1
+    assert entry == {
+        "name": "bts-gone",
+        "channel_faults": {},
+        "inactive_channel_faults": {
+            address: {"fault": "unreachable", "inactive": "model not simulated"}
+            for address in setpoints
+        },
+    }
+
+
 @pytest.mark.parametrize("clock", ["wall", "passes"])
 def test_a_scenarios_clock_is_carried_verbatim(
     tmp_path: Path, built_demo: BuiltProject, clock: str

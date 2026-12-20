@@ -279,9 +279,14 @@ answering: a scenario can silence a line's magnet currents, not its statuses.
 
 A channel fault works on any simulated channel, wired to a model or not, and
 holds in both venues of the simulator (:ref:`va-two-venues`). The build stops,
-naming the fix, on an empty list, a selection that matches no channel, a
-channel of a role its word does not fault, a channel two words reach, the form
-``{<address>: <word>}`` and ``stopped_servers``.
+naming the fix, on an empty list, a word that holds no list, a selection that
+matches no channel, a channel of a role its word does not fault, a channel two
+words reach (through its own address or another address of its wiring record),
+the form ``{<address>: <word>}`` and ``stopped_servers``.
+
+A fault on a channel of a model the deployment does not simulate is accepted
+and has no effect. ``osprey sim apply`` names how many of a scenario's faults
+have no effect, and why.
 
 On an injection chain (:ref:`va-injection-chain`) a ``stuck`` or
 ``disconnected`` request starts no shot, and a ``frozen`` reading raises no
