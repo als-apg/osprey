@@ -1778,9 +1778,16 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
             f"written, so every `config:` key the preset has and it lacks was filled in, "
             f"this once."
         )
-    if result.retired_keys:
+    if result.providers_kept:
+        output.note(f"Kept your own provider entries: {', '.join(result.providers_kept)}")
+    if result.saved_copy:
+        output.note(
+            "Recorded what the presets produce today in .osprey/preset-base/; commit it "
+            "with the rest. A change you drop from the diff is not offered again."
+        )
+    if result.retired_keys or result.retired_policies:
         output.report("Deleted retired keys:")
-        for line in result.retired_keys:
+        for line in [*result.retired_policies, *result.retired_keys]:
             output.note(line)
     if result.applied:
         output.report(f"Applied {len(result.applied)} change(s) the presets made:")
@@ -1792,13 +1799,6 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
         output.report("Preset changes left for you (not applied; not shown again):")
         for line in result.left_for_you:
             output.note(line)
-    if result.providers_kept:
-        output.note(f"Kept your own provider entries: {', '.join(result.providers_kept)}")
-    if result.saved_copy:
-        output.note(
-            "Recorded what the presets produce today in .osprey/preset-base/; commit it "
-            "with the rest. A change you drop from the diff is not offered again."
-        )
     if result.manual_steps:
         output.report("Left for you to do by hand:")
         for step in result.manual_steps:
