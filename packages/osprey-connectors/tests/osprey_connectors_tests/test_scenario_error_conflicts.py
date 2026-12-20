@@ -59,7 +59,7 @@ def test_an_override_and_a_supply_error_on_one_setpoint_combine(order: tuple[str
 def test_an_override_and_a_readout_error_on_one_reading_combine(order: tuple[str, str]) -> None:
     view = _view(
         start={"overrides": {"BPM1:X": 1e-3}},
-        readout=_errors("SR", {"BPM1:X": {"gain": 0.02}}),
+        readout=_errors("SR", {"BPM1:X": {"gain": 1.02}}),
     )
 
     assert validate_composition(view, list(order)) == []
@@ -75,8 +75,8 @@ def test_two_overrides_on_one_address_conflict() -> None:
     ("first", "second"),
     [
         ({"offset": 1e-4}, {"polarity": -1}),
-        ({"gain": 0.02}, {"polarity": -1}),
-        ({"offset": 1e-4, "gain": 0.02}, {"polarity": -1}),
+        ({"gain": 1.02}, {"polarity": -1}),
+        ({"offset": 1e-4, "gain": 1.02}, {"polarity": -1}),
     ],
 )
 def test_two_fields_on_one_reading_combine(
@@ -99,7 +99,7 @@ def test_two_fields_on_one_setpoint_combine() -> None:
 
 def test_one_field_on_one_target_conflicts_and_the_overlap_names_the_field() -> None:
     view = _view(
-        one=_errors("SR", {"BPM1:X": {"offset": 1e-4, "gain": 0.02}}),
+        one=_errors("SR", {"BPM1:X": {"offset": 1e-4, "gain": 1.02}}),
         two=_errors("SR", {"BPM1:X": {"offset": 2e-4, "polarity": -1}}),
     )
 
@@ -149,13 +149,28 @@ def test_a_channel_fault_meets_a_readout_error_on_its_reading(order: tuple[str, 
         {"couple": {"BPM1:X": [{"driver": "hall", "gain": 1.0}]}},
     ],
 )
+@pytest.mark.parametrize("fields", [{"gain": 1.02}, {"noise": 1e-6}, {"offset": 1e-4}])
 @pytest.mark.parametrize("order", [("moved", "readout"), ("readout", "moved")])
-def test_a_noise_or_a_couple_meets_a_readout_error_on_its_reading(
-    motion: dict[str, Any], order: tuple[str, str]
+def test_a_noise_or_a_couple_and_a_readout_error_on_one_reading_combine(
+    motion: dict[str, Any], fields: dict[str, float], order: tuple[str, str]
 ) -> None:
-    view = _view(moved=motion, readout=_errors("SR", {"BPM1:X": {"offset": 1e-4}}))
+    view = _view(moved=motion, readout=_errors("SR", {"BPM1:X": fields}))
 
-    assert [o.target for o in validate_composition(view, list(order))] == ["BPM1:X"]
+    assert validate_composition(view, list(order)) == []
+
+
+def test_a_noise_or_a_couple_still_meets_an_override_or_a_channel_fault_on_its_address() -> None:
+    view = _view(
+        loud={"noise": {"BPM1:X": {"absolute": 1e-6}}},
+        coupled={"couple": {"BPM1:X": [{"driver": "hall", "gain": 1.0}]}},
+        start={"overrides": {"BPM1:X": 1e-3}},
+        frozen={"channel_faults": {"BPM1:X": "frozen"}},
+    )
+
+    for motion in ("loud", "coupled"):
+        for other in ("start", "frozen"):
+            assert [o.target for o in validate_composition(view, [motion, other])] == ["BPM1:X"]
+    assert [o.target for o in validate_composition(view, ["loud", "coupled"])] == ["BPM1:X"]
 
 
 def test_a_channel_fault_and_an_override_on_one_address_conflict_once() -> None:

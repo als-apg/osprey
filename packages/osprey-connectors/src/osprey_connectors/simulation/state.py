@@ -13,8 +13,10 @@ polarity and an offset on one reading compose, and the engine applies both. The
 engine applies an error to its model alone, so two models that each hold an
 element of one name are written apart and never overlap on it. An override
 writes the value of an address and an error what the supply or the readout
-does with it, so the two compose on one channel. A channel fault, a ``noise``
-and a ``couple`` hold their channel whole, and meet every error on it. A scenario's ``still`` meets only the
+does with it, so the two compose on one channel. A ``noise`` or a ``couple``
+sets the motion of a reading, which the readout error then acts on, so these
+compose with an error on it too. A channel fault holds its channel whole, and
+meets every error on it. A scenario's ``still`` meets only the
 motion other scenarios set: it overlaps the ``noise`` or ``couple`` of the
 readings it stills, never another target and never another ``still``. An
 ``archiver`` entry writes no target: events several scenarios script on one
@@ -84,9 +86,8 @@ _STILLS = _MOTION_MARK + "stills:"
 #: holds the character.
 _MODEL_MARK = "\x01"
 
-#: Marks an address a scenario holds whole (a channel fault, a ``noise``, a
-#: ``couple``): every error on a channel of that name meets it. No address
-#: holds the character.
+#: Marks an address a scenario holds whole (a channel fault): every error on a
+#: channel of that name meets it. No address holds the character.
 _WHOLE_MARK = "\x02"
 
 #: Joins an error's target and its field in the name an :class:`Overlap` gives.
@@ -265,9 +266,9 @@ def scenario_targets(scenario: ScenarioRecord) -> set[str]:
     Returns:
         The keys of its ``overrides``, every field of every error target of
         its ``errors`` each bound to its model, the keys of its
-        ``channel_faults``, and the keys of ``couple`` and ``noise``, each of
-        these three also as an address held whole; a block the scenario does
-        not state contributes nothing.
+        ``channel_faults``, each also as an address held whole, and the keys
+        of ``couple`` and ``noise``; a block the scenario does not state
+        contributes nothing.
         ``archiver`` entries are not targets: the archive merges the events
         of every active scenario on a channel in set order.
         The ``couple`` and ``noise`` keys and the ``still`` readings are also
@@ -280,9 +281,9 @@ def scenario_targets(scenario: ScenarioRecord) -> set[str]:
             targets.update(_error_target(str(model), str(target), str(f)) for f in fields or {})
     moved = {str(address) for address in scenario.get("couple") or {}}
     moved.update(str(address) for address in scenario.get("noise") or {})
-    whole = moved | {str(address) for address in scenario.get("channel_faults") or {}}
-    targets.update(whole)
-    targets.update(_WHOLE_MARK + address for address in whole)
+    held = {str(address) for address in scenario.get("channel_faults") or {}}
+    targets.update(moved | held)
+    targets.update(_WHOLE_MARK + address for address in held)
     targets.update(_SETS_MOTION + address for address in moved)
     targets.update(_STILLS + str(address) for address in scenario.get("still") or ())
     return targets
@@ -306,8 +307,10 @@ def validate_composition(
     the same address: an override, a channel fault, a ``noise`` or a
     ``couple`` on it. An override and an error on one channel compose, since
     the override writes the value and the error what the supply or the readout
-    does with it. A channel fault, a ``noise`` and a ``couple`` hold their
-    channel whole, so each meets every error on a channel of that name.
+    does with it. A ``noise`` or a ``couple`` and an error on one reading
+    compose as well: the motion is added to the reading, and the readout error
+    acts on the moved reading. A channel fault holds its channel whole, so it
+    meets every error on a channel of that name.
 
     Returns:
         One :class:`Overlap` per target a later scenario writes again, sorted

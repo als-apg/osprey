@@ -1175,6 +1175,40 @@ def test_an_override_and_a_supply_error_of_two_scenarios_both_act_on_the_demo_co
     assert abs(both.get(x) - start_alone.get(x)) > 1e-7
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize("order", [("wandering", "scaled"), ("scaled", "wandering")])
+def test_a_couple_and_a_gain_of_two_scenarios_both_act_on_the_demo_monitor(
+    demo_view: Path, tmp_path: Path, order: tuple[str, str]
+) -> None:
+    x = "SR:DIAG:BPM:17:POSITION:X"
+    gain = 1.25
+    _add_scenarios(
+        demo_view,
+        {
+            "name": "wandering",
+            "drivers": {"d": {"kind": "wander", "amplitude": 1.0, "period_s": 300}},
+            "couple": {x: [{"driver": "d", "gain": 1.0e-4}]},
+        },
+        _channel_error("scaled", x, gain=gain),
+    )
+
+    def served(*names: str) -> Composite:
+        state = tmp_path / "-".join(names or ("none",))
+        activate(state, *names)
+        return Composite(demo_view, state_dir=state, clock=lambda: T0)
+
+    plain, moved, scaled = served().get(x), served("wandering").get(x), served("scaled").get(x)
+    both = served(*order)
+
+    assert both.active == ["nominal", *order]
+    assert both.status("SR") == "ok"
+    # The driver moves the reading, and the readout scales the moved reading.
+    assert abs(moved - plain) > 1e-7
+    assert both.get(x) == pytest.approx(moved * gain, abs=1e-12)
+    assert abs(both.get(x) - scaled) > 1e-7
+    assert abs(both.get(x) - moved) > 1e-7
+
+
 @pytest.mark.parametrize("name", ["pyat", "injection", "ladder"])
 def test_the_composite_finds_each_bundled_engine_under_the_engine_group(name: str) -> None:
     """R7: the installed bundled engines resolve through the composite's own lookup."""

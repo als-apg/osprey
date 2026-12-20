@@ -167,8 +167,11 @@ on one setpoint. A monitor's readout error and its roll do not conflict.
 
 An override and an error on the same channel compose too: the override sets
 the value, and the error acts on what the supply or the readout does with it.
-A channel fault, a ``noise`` or a ``couple`` holds its channel whole, so a set
-with one of them and an error on that channel is refused.
+A ``noise`` or a ``couple`` on a reading composes with a readout error on it
+as well: the motion is added to the reading, and the readout error acts on the
+moved reading. The ``noise`` block and the error field ``noise`` are two
+quantities. A channel fault holds its channel whole, so a set with a channel
+fault and an error on that channel is refused.
 
 Select readings to still
 ========================
