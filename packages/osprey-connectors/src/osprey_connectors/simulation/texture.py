@@ -96,7 +96,7 @@ from typing_extensions import override
 from osprey_connectors.simulation import _frame as frame
 from osprey_connectors.simulation import _typed_arrays, pulse, series, topoff, values
 from osprey_connectors.simulation.envelope import declares_motion
-from osprey_connectors.simulation.view import SETPOINT
+from osprey_connectors.simulation.view import SETPOINT, retired_behaviours_spelling
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
@@ -310,7 +310,9 @@ class TextureModel(LUMEModel):
             read from; ``None`` for a view whose seeds name no array.
 
     Raises:
-        ValueError: A seed's ``start_array`` is not its channel's array: it
+        ValueError: ``seeds`` states a key under a retired name (``seeds``
+            for ``behaviours``, a record's ``nominal`` for ``start``); or a
+            seed's ``start_array`` is not its channel's array: it
             is no NumPy array file, or of another shape or element type; or a
             seed names one and ``view_dir`` is ``None``.
     """
@@ -323,6 +325,9 @@ class TextureModel(LUMEModel):
         clock: Callable[[], float] = time.time,
         view_dir: Path | None = None,
     ) -> None:
+        retired = retired_behaviours_spelling(seeds)
+        if retired is not None:
+            raise ValueError(f"behaviours.json: {retired}")
         self._clock = clock
         self._view_dir = view_dir
         self._motion_clock = clock

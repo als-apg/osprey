@@ -60,6 +60,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.SeedRecord.start",
         "osprey_connectors.simulation.records.SeedRecord.start_array",
         "osprey_connectors.simulation.records.SeedsDocument.behaviours",
+        # What a behaviours document still states under a retired name.
+        "osprey_connectors.simulation.view.retired_behaviours_spelling",
         # The instant the stored archive's generated history ends (was seeded_at).
         "osprey_connectors.simulation.archive.FingerprintComparison.generated_until",
         # The target a deployment starts on is its default target (was baseline_target).
@@ -328,6 +330,19 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
 #: changed inside a ``Literal`` annotation. Recorded here, path -> the change, so
 #: the departure is stated even though no check reads it.
 ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
+    "osprey_connectors.simulation.view.SimulatorView.document": (
+        "the overload typing the behaviours document takes Literal['behaviours.json'] "
+        "where the tag has Literal['seeds.json'], the file's new name"
+    ),
+    "osprey_connectors.simulation.texture.TextureModel": (
+        "refuses a behaviours document that states `seeds`, or a record that states "
+        "`nominal` or `nominal_array`, where the tag read the first as no behaviours "
+        "and ignored the others"
+    ),
+    "osprey_connectors.simulation.view.SimulatorView": (
+        "refuses a behaviours.json that states `seeds`, or a record that states `nominal` "
+        "or `nominal_array`, naming the new key, where the tag read them as absent"
+    ),
     "osprey_connectors.types.machine_kind": (
         "answers 'virtual' where the tag answers 'simulator' (the kinds are real, "
         "rehearsal and virtual)"

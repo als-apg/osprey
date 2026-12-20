@@ -112,6 +112,7 @@ __all__ = [
     "NoSimulatorView",
     "SimulatorView",
     "ViewSchemaError",
+    "retired_behaviours_spelling",
 ]
 
 #: The view's directory under a render.
@@ -220,6 +221,39 @@ class NoSimulatorView(LookupError):
 
 class ViewSchemaError(ValueError):
     """A view file's ``schema`` is not the one this OSPREY reads, or its shape breaks that schema."""
+
+
+#: The keys of a ``behaviours.json`` document and of its records under their
+#: retired names, each with the name that replaced it.
+_RETIRED_BEHAVIOURS_KEY = ("seeds", "behaviours")
+_RETIRED_BEHAVIOUR_KEYS: Mapping[str, str] = MappingProxyType(
+    {"nominal": "start", "nominal_array": "start_array"}
+)
+
+
+def retired_behaviours_spelling(document: Mapping[str, object]) -> str | None:
+    """What a ``behaviours.json`` document still states under a retired name, or ``None``.
+
+    Args:
+        document: The document, as read.
+
+    Returns:
+        A clause naming the retired key and its successor, such as
+        ``the behaviour of 'X' states `nominal`, which is now `start```.
+    """
+    old, new = _RETIRED_BEHAVIOURS_KEY
+    if old in document:
+        return f"the document states `{old}`, which is now `{new}`"
+    behaviours = document.get(new)
+    if not isinstance(behaviours, Mapping):
+        return None
+    for address, record in behaviours.items():
+        if not isinstance(record, Mapping):
+            continue
+        for key, successor in _RETIRED_BEHAVIOUR_KEYS.items():
+            if key in record:
+                return f"the behaviour of {address!r} states `{key}`, which is now `{successor}`"
+    return None
 
 
 @overload
@@ -598,6 +632,11 @@ class SimulatorView:
                     if name == VARIABLES_FILE:
                         self._check_started_by()
                     elif name == BEHAVIOURS_FILE:
+                        retired = retired_behaviours_spelling(document)
+                        if retired is not None:
+                            raise ViewSchemaError(
+                                f"{self.path / BEHAVIOURS_FILE}: {retired}: rebuild with osprey build"
+                            )
                         self._check_responds(document)
                         self._check_momentary(document)
                         self._check_start_array(document)
