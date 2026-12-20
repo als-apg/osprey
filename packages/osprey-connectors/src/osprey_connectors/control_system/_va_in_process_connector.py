@@ -833,7 +833,8 @@ class VAInProcessConnector(ControlSystemConnector):
 
         Raises:
             ChannelNotFoundError: The address is not a channel of the facility.
-            ChannelUnreachableError: A scenario stops the channel's simulated server.
+            ChannelUnreachableError: An active scenario makes the channel
+                ``unreachable``.
         """
         await asyncio.sleep(self._response_delay)
         self._sync()

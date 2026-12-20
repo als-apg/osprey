@@ -83,7 +83,7 @@ ends they are served again with their current value, posted on both
 transports by the pass that notices. The change is noticed by the next
 publishing pass, a tick at the latest. Channel Access records are dropped
 and rebuilt on the server's own thread, between two of its processing
-calls; the pass waits for that swap and takes the new stopped set only once
+calls; the pass waits for that swap and takes the new unreachable set only once
 it is done, so a swap that fails or does not run in time fails the pass and
 the next pass makes the whole change again. A put whose pass completes after
 its record was dropped is not completed: the record, and with it the
@@ -212,7 +212,7 @@ _STOP_POLL_S = 0.5
 #: waits to be acknowledged.
 _CA_PROCESS_S = 0.01
 
-#: How long a pass waits for the CA server's thread to swap a stopped IOC's records.
+#: How long a pass waits for the CA server's thread to swap unreachable channels' records.
 _CA_JOB_TIMEOUT_S = 5.0
 
 
@@ -262,7 +262,7 @@ class ModelRunner(Runner):
     #: Whether a sliced post is under way, so a timed pass run between its
     #: slices posts whole.
     _slicing: bool = False
-    #: The addresses withheld because their simulated IOC is stopped.
+    #: The addresses withheld because an active scenario makes them unreachable.
     _stopped: frozenset[str] = frozenset()
     #: The waveforms the view's seeds post at a rate.
     _streams: frozenset[str] = frozenset()
@@ -275,7 +275,7 @@ class ModelRunner(Runner):
     if getattr(Runner, "CaDriver", None) is not None:
 
         class CaDriver(Runner.CaDriver):
-            """The stock driver, quiet for a name whose record a stopped IOC dropped.
+            """The stock driver, quiet for a name whose record was dropped as unreachable.
 
             A put whose pass completes after its record was dropped would post to
             and complete a record that is gone; its client's channel went with
@@ -721,9 +721,8 @@ class ModelRunner(Runner):
     def _post_slice(self, values: dict[str, Any], ts: float, forced: frozenset[str]) -> None:
         """Post ``values`` through the base class, forcing ``forced``; record them as served.
 
-        A stopped IOC's addresses are left out; those whose IOC is no longer
-        stopped are served again first and posted, forced, with their current
-        value.
+        Unreachable addresses are left out; those that are reachable again are
+        served again first and posted, forced, with their current value.
         """
         restarted = self._follow_stopped()
         if restarted:
@@ -794,7 +793,7 @@ class ModelRunner(Runner):
         return posted
 
     def _read_stopped(self) -> frozenset[str]:
-        """The served addresses whose simulated IOC an active scenario stops; none for a model without."""
+        """The served addresses an active scenario makes ``unreachable``; none for a model without."""
         stopped = getattr(self.model, "stopped", None)
         if not callable(stopped):
             return frozenset()
@@ -802,9 +801,9 @@ class ModelRunner(Runner):
         return names.intersection(self.model.supported_variables)
 
     def _follow_stopped(self) -> frozenset[str]:
-        """Withhold the newly stopped addresses, serve the restarted ones again; the restarted.
+        """Withhold the newly unreachable addresses, serve the reachable ones again; the latter.
 
-        The Channel Access swap runs first, and the stopped set is taken only
+        The Channel Access swap runs first, and the unreachable set is taken only
         once it has: a swap that raises leaves the runner on the old set, so
         the next pass makes the whole change again.
 
@@ -831,7 +830,9 @@ class ModelRunner(Runner):
         self._served = {
             name: value for name, value in self._served.items() if name not in restarted
         }
-        LOG.info("Stopped IOC addresses withheld: %d (%d restarted)", len(stopped), len(restarted))
+        LOG.info(
+            "Unreachable addresses withheld: %d (%d served again)", len(stopped), len(restarted)
+        )
         return restarted
 
     def _swap_ca_records(
