@@ -1925,14 +1925,14 @@ _SEED_SAFETY = frozenset(
 )
 
 #: The seeded rules only the main session reads always; every other rule is
-#: everyone's.
+#: everyone's. ``rules/control-system-safety`` is everyone's: a helper can hold
+#: the code executor, which reaches the control system as the main session does.
 _SEED_MAIN = frozenset(
     {
         "rules/control-assistant",
         "rules/logbook-assistant",
         "rules/knowledge-assistant",
         "rules/channel-finder-assistant",
-        "rules/control-system-safety",
         "rules/target-roster",
         "rules/error-diagnosis",
         "rules/artifacts",
