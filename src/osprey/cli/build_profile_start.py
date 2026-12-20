@@ -17,12 +17,36 @@ from pathlib import Path
 from typing import Any
 
 from osprey_connectors.errors import BuildProfileError
-from osprey_connectors.types import CONTROL_TARGETS, configured_targets
+from osprey_connectors.types import (
+    CONTROL_TARGETS,
+    TARGET_LIVE,
+    TARGET_STANDIN,
+    TARGET_VA,
+    configured_targets,
+)
 
 from .build_sources import config_leaves, profile_lines
 
 #: The three words a start may be, as a refusal lists them.
 _WORDS = ", ".join(f"`{target}`" for target in CONTROL_TARGETS)
+
+#: The deployment's own start, which a login file may not set.
+TYPE_KEY = "control_system.type"
+
+#: The connector types a login file's ``control_system.type`` moves from, and
+#: the start each names. A type outside this table names no single target.
+TYPE_TO_START: dict[str, str] = {
+    "epics": TARGET_LIVE,
+    "virtual_accelerator": TARGET_VA,
+    "live_standin": TARGET_STANDIN,
+}
+
+#: What a login file that sets the type is told to do instead.
+TYPE_TO_START_HINT = (
+    "To start these logins on another machine, set "
+    "control_system.target_switch.start to `live`, `va` or `standin`; "
+    "`osprey init --revalidate` makes that move."
+)
 
 
 def _start_key() -> str:

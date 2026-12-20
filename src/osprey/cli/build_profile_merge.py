@@ -38,7 +38,12 @@ from .build_profile_presets import (
     resolve_service_template,
     resolve_triggers_path,
 )
-from .build_profile_start import refuse_login_start_value, refuse_root_login_start
+from .build_profile_start import (
+    TYPE_KEY,
+    TYPE_TO_START_HINT,
+    refuse_login_start_value,
+    refuse_root_login_start,
+)
 from .build_sources import ConfigProvenance, ProfileLayer, config_leaves
 from .derived_keys import derived_key_errors
 from .profile_root import ProfileKind, resolve_profile_root, symlink_escapes
@@ -1583,10 +1588,13 @@ def _refuse_login_deployment_keys(
                 pass
             else:
                 where = f"{layer_rel}:{profile_lines(text).line_of(dotted)}"
-        raise BuildProfileError(
+        message = (
             f"{where} sets {dotted}, which the deployment decides for every login: "
             f"set it in {PROFILE_FILENAME} and remove it from {layer_rel}."
         )
+        if dotted == TYPE_KEY:
+            message += f" {TYPE_TO_START_HINT}"
+        raise BuildProfileError(message)
 
 
 def _config_path(key: Any) -> tuple[str, ...]:

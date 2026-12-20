@@ -303,7 +303,11 @@ real machine. Its login file names that target:
 ``va``, ``live`` or ``standin``, spelled exactly, and one this deployment
 configures. ``osprey build`` refuses anything else, naming the line. The key
 belongs in a login file only: in ``profile.yml`` it is refused, because
-``control_system.type`` already is the deployment's start.
+``control_system.type`` already is the deployment's start. A login file that
+sets ``control_system.type`` is refused too. ``osprey init --revalidate``
+rewrites a tier's ``control_system.type`` of ``epics``,
+``virtual_accelerator`` or ``live_standin`` as the start ``live``, ``va`` or
+``standin``.
 
 The start is a switch, not a second default. When the login's record opens
 and nobody has switched it yet, the process that opens it (the Web Terminal,

@@ -460,7 +460,10 @@ PARITY_ROWS = [
         _tier_edit("  control_system.type: mock\n"),
         PERSON,
         "tiers/readonly.yml:3 sets control_system.type, which the deployment decides "
-        "for every login: set it in profile.yml and remove it from tiers/readonly.yml.",
+        "for every login: set it in profile.yml and remove it from tiers/readonly.yml. "
+        "To start these logins on another machine, set "
+        "control_system.target_switch.start to `live`, `va` or `standin`; "
+        "`osprey init --revalidate` makes that move.",
         id="tier-control-type",
     ),
 ]
