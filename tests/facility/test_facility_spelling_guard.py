@@ -46,7 +46,7 @@ GUARDED = (
     "policy.yaml",
     "fixes.yaml",
     "models.yaml",
-    "seeds.yaml",
+    "behaviours.yaml",
     "scenarios/",
     "measurement/",
     "decks/",

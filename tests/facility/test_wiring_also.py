@@ -289,7 +289,7 @@ def test_a_unit_on_a_further_address_stops_the_build(tmp_path: Path, unit: str) 
 
 def test_a_seed_on_a_further_address_stops_the_build(tmp_path: Path) -> None:
     tree = _tree()
-    tree["simulation/seeds.yaml"] = {READING_ALSO: {"noise": {"absolute": 0.1}}}
+    tree["simulation/behaviours.yaml"] = {READING_ALSO: {"noise": {"absolute": 0.1}}}
 
     assert _stop(tmp_path, tree) == (
         "facility: seed-invalid: channel RACK3:UNIT1:X — `simulation` on RACK3:UNIT1:X, which "
@@ -346,7 +346,7 @@ _STATED: dict[str, Any] = {
     "tolerance": {"absolute": 0.5},
     "tags": ["rack"],
     "attributes": {"slot": 2},
-    "simulation": {"nominal": 1.0},
+    "simulation": {"start": 1.0},
     "timeout_s": 2.0,
     "start_window_s": 1.0,
     "idle": 0,

@@ -145,8 +145,8 @@ class Served:
             ]
         }
         self.seeds: dict[str, dict[str, Any]] = json.loads(
-            (view / "seeds.json").read_text(encoding="utf-8")
-        )["seeds"]
+            (view / "behaviours.json").read_text(encoding="utf-8")
+        )["behaviours"]
         self.held: dict[str, Any] = self.composite.held(sorted(self.channels))
 
     def value_type(self, address: str) -> str:

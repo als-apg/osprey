@@ -1275,9 +1275,10 @@ entry is at its current one:
      -
    * - ``classes.yaml``, ``signals.yaml``
      - the same name under ``vocabulary/``
-   * - ``models.yaml``, ``seeds.yaml``, ``scenarios/``, ``measurement/``,
-       ``decks/``
+   * - ``models.yaml``, ``scenarios/``, ``measurement/``, ``decks/``
      - the same name under ``simulation/``
+   * - ``seeds.yaml``, ``simulation/seeds.yaml``
+     - ``simulation/behaviours.yaml``
    * - ``fixes.yaml``, ``documents.yaml``, ``policy.yaml``
      - the same name under ``provenance/``
    * - ``benchmarks/cross_paradigm/queries/``

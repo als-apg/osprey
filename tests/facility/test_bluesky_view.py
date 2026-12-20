@@ -170,7 +170,7 @@ def test_a_seeded_readback_writes_its_motion_band_for_its_settable() -> None:
                     _channel("A:SP", "setpoint", "A:RB"),
                     readback,
                     _channel("B:SP", "setpoint", "B:RB"),
-                    {**_channel("B:RB", "readback"), "simulation": {"nominal": 1.0}},
+                    {**_channel("B:RB", "readback"), "simulation": {"start": 1.0}},
                 ]
             }
         )
@@ -388,7 +388,7 @@ def _toleranced(scenarios: list[dict[str, Any]] | None = None) -> dict[str, Any]
             {
                 **_channel("A:RB", "readback"),
                 "unit": "A",
-                "simulation": {"nominal": 1.0, "noise": {"absolute": 0.001}},
+                "simulation": {"start": 1.0, "noise": {"absolute": 0.001}},
             },
             _channel("B:SP", "setpoint", "B:RB"),
             _channel("B:RB", "readback"),

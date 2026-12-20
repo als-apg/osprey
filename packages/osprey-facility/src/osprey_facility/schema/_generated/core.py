@@ -1901,8 +1901,10 @@ class Seed(ConfiguredBaseModel):
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
-    nominal: Optional[Any] = Field(default=None, description="""The value at start, of the channel's value_type.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
-    nominal_file: Optional[str] = Field(default=None, description="""On a waveform channel, in place of `nominal`: a text file of the value at start, relative to the facility tree. Its numbers are separated by commas or white space, in the order of an inline list.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    start: Optional[Any] = Field(default=None, description="""The value at start, of the channel's value_type.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed', 'Scenario']} })
+    start_file: Optional[str] = Field(default=None, description="""On a waveform channel, in place of `start`: a text file of the value at start, relative to the facility tree. Its numbers are separated by commas or white space, in the order of an inline list.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    nominal: Optional[Any] = Field(default=None, description="""Retired: the build refuses it and names `start`, which replaced it. Kept in the schema so a reader of version 4 keeps its key set.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    nominal_file: Optional[str] = Field(default=None, description="""Retired: the build refuses it and names `start_file`, which replaced it. Kept in the schema so a reader of version 4 keeps its key set.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     noise: Optional[Noise] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Seed', 'Frame', 'Scenario']} })
     drift: Optional[Drift] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     clamp: Optional[list[Any]] = Field(default=None, description="""[low, high]; either side may be null.""", min_length=2, max_length=2, json_schema_extra = { "linkml_meta": {'domain_of': ['Seed'], 'list_elements_ordered': True} })
@@ -1910,14 +1912,14 @@ class Seed(ConfiguredBaseModel):
     linear: Optional[dict[str, Union[float, LinearTerm]]] = Field(default=None, description="""The value as a weighted sum of other channels, `{<address>: <coefficient>}`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed', 'Curve'], 'list_elements_ordered': True} })
     pulse: Optional[Pulse] = Field(default=None, description="""The trace of a waveform channel, shaped in code and scaled by a driving channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     stream: Optional[Stream] = Field(default=None, description="""On a waveform channel: the simulated channel is posted again at `rate_hz` at an unchanged value, as a detector posts each frame it acquires.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
-    counts: Optional[str] = Field(default=None, description="""On an int channel: the address of the waveform channel whose `stream` posts this channel counts. It starts at 0, so it carries no `nominal`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
-    frame: Optional[Frame] = Field(default=None, description="""On a waveform channel of two dimensions and an integer `element_type` that states `stream`: each post is a frame computed at the post, a background plus a spot plus noise, in place of a held value. The channel carries no `nominal` and no `nominal_file`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
-    gate: Optional[Gate] = Field(default=None, description="""What the channel does while any of `inputs` reads its blocking label, beside `nominal`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
-    topoff: Optional[Topoff] = Field(default=None, description="""A stored current refilled every `period_s` and decaying between refills with lifetime `lifetime_h`; it holds the level the decay averages to, so it carries no `nominal`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    counts: Optional[str] = Field(default=None, description="""On an int channel: the address of the waveform channel whose `stream` posts this channel counts. It starts at 0, so it carries no `start`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    frame: Optional[Frame] = Field(default=None, description="""On a waveform channel of two dimensions and an integer `element_type` that states `stream`: each post is a frame computed at the post, a background plus a spot plus noise, in place of a held value. The channel carries no `start` and no `start_file`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    gate: Optional[Gate] = Field(default=None, description="""What the channel does while any of `inputs` reads its blocking label, beside `start`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    topoff: Optional[Topoff] = Field(default=None, description="""A stored current refilled every `period_s` and decaying between refills with lifetime `lifetime_h`; it holds the level the decay averages to, so it carries no `start`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     topoff_lifetime: Optional[TopoffLifetime] = Field(default=None, description="""The lifetime of a `topoff` channel, read as a constant.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     follows: Optional[str] = Field(default=None, description="""On a readback a setpoint names as its `pair`: the setpoint the simulation copies a write from into this readback, or `none` for no setpoint. Without it the simulation follows the readback when exactly one setpoint names it and the two hold values of one type.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     responds: Optional[Responds] = Field(default=None, description="""On a status: after each write to the command `to` the simulated channel reads `value` for `for_s` seconds, then its `idle`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
-    momentary: Optional[Momentary] = Field(default=None, description="""On a command: after each write the simulated channel reads the written value for `for_s` seconds, then its `nominal`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    momentary: Optional[Momentary] = Field(default=None, description="""On a command: after each write the simulated channel reads the written value for `for_s` seconds, then its `start`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
 
 
 class AlarmLimits(ConfiguredBaseModel):
@@ -2091,7 +2093,7 @@ class Responds(ConfiguredBaseModel):
 
 class Momentary(ConfiguredBaseModel):
     """
-    A command that does not hold what is written to it: the written value for `for_s` seconds, then the command's `nominal`.
+    A command that does not hold what is written to it: the written value for `for_s` seconds, then the command's `start`.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
@@ -2425,7 +2427,7 @@ class Scenario(ConfiguredBaseModel):
     drivers: Optional[Any] = Field(default=None, description="""`{<driver>: {kind, amplitude, period_s}}`, slow signals shared by the channels `couple` names, so those channels move together.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
     couple: Optional[Any] = Field(default=None, description="""`{<address>: [{driver, gain, gain_wander?}]}`: the channel adds `gain` times each named driver to its value; `gain_wander` `{amplitude, period_s}` lets that gain wax and wane.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
     noise: Optional[Any] = Field(default=None, description="""`{<address>: {absolute: <sigma>} | {relative: <fraction>}}`, the channel's noise while the scenario is active, in place of its seed's.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed', 'Frame', 'Scenario']} })
-    start: Optional[bool] = Field(default=None, description="""True puts the scenario in the start set of every simulator instance the deployment runs, the scenarios an instance activates when it first comes up; absent means false.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
+    start: Optional[bool] = Field(default=None, description="""True puts the scenario in the start set of every simulator instance the deployment runs, the scenarios an instance activates when it first comes up; absent means false.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed', 'Scenario']} })
     start_on: Optional[list[str]] = Field(default=None, description="""The simulator targets (`va`, `standin`) whose instances start in the scenario, for a scenario that starts on some instances and not on others; stated in place of `start: true`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario'], 'list_elements_ordered': True} })
     still: Optional[Any] = Field(default=None, description="""`all`, or a list of addresses and selections: while the scenario is active, those readings serve without drift, couplings or noise. A selection is `{model|place, group, signal, engine_role, plane}` and names a model or a place.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
     clock: Optional[ScenarioClockEnum] = Field(default=None, description="""The clock a simulator instance reads its motion and stamps its posts at while the scenario is active; absent means `wall`. A set holding one scenario that states `passes` serves the counted ticks, and every change of the active set counts from zero again.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })

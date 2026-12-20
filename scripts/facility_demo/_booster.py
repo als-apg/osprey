@@ -433,7 +433,7 @@ def groups(deck_document: dict[str, Any]) -> list[dict[str, Any]]:
 def seeds(deck_document: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """The seed nominals of the channels no model drives: every status, true."""
     return {
-        record["id"]: {"nominal": "TRUE"}
+        record["id"]: {"start": "TRUE"}
         for record in channels(deck_document)
         if record.get("value_type") == "bool"
     }
@@ -656,7 +656,7 @@ def write_sources(tree: Path) -> None:
         raise ValueError(f"{places_path}: no place {NAME}")
     _tree.merge(places_path, spanned, "id", ordered=False)
     _write_limits(tree / "limits.yaml", deck_document)
-    _write_seeds(tree / source_tree.path("seeds"), deck_document)
+    _write_seeds(tree / source_tree.path("behaviours"), deck_document)
 
 
 if __name__ == "__main__":

@@ -91,9 +91,9 @@ SPIKE_REACH_S = 4 * SPIKE_WIDTH_S
 
 #: The simulator view's channels, held still so only an event moves them.
 CHANNELS = {
-    PRESSURE: {"nominal": 1e-9},
-    TEMPERATURE: {"nominal": 25.0},
-    FAULT: {"value_type": "bool", "nominal": "FALSE"},
+    PRESSURE: {"start": 1e-9},
+    TEMPERATURE: {"start": 25.0},
+    FAULT: {"value_type": "bool", "start": "FALSE"},
 }
 
 
@@ -271,7 +271,7 @@ def project(tmp_path, mongo_store):
 
 #: A channel whose address carries a field name, and a scenario moving it.
 DOTTED = "SR:VAC:IP07.RBV"
-DOTTED_CHANNELS = {**CHANNELS, DOTTED: {"nominal": 1e-9}}
+DOTTED_CHANNELS = {**CHANNELS, DOTTED: {"start": 1e-9}}
 
 
 def _dotted_machine() -> dict:

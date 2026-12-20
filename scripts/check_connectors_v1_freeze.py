@@ -54,6 +54,12 @@ RULE = 'the contribute skill, "osprey-connectors V1 is frozen"'
 #: Public names accepted into V1 after the tag: the stated exceptions to the freeze.
 ACCEPTED_NAMES: frozenset[str] = frozenset(
     {
+        # The view's behaviours file and its start value (were seeds.json and nominal).
+        "osprey_connectors.simulation.view.BEHAVIOURS_FILE",
+        "osprey_connectors.simulation.view.BEHAVIOURS_SCHEMA",
+        "osprey_connectors.simulation.records.SeedRecord.start",
+        "osprey_connectors.simulation.records.SeedRecord.start_array",
+        "osprey_connectors.simulation.records.SeedsDocument.behaviours",
         # The instant the stored archive's generated history ends (was seeded_at).
         "osprey_connectors.simulation.archive.FingerprintComparison.generated_until",
         # The target a deployment starts on is its default target (was baseline_target).
@@ -87,10 +93,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         # The element type of a waveform channel, as the view states it.
         "osprey_connectors.simulation.records.ChannelRecord.element_type",
         "osprey_connectors.simulation.view.Channel.element_type",
-        # A seed's start value held as an array file in the view.
-        "osprey_connectors.simulation.records.SeedRecord.nominal_array",
+        # The view directory holding the array files behaviours name.
         "osprey_connectors.simulation.view.ARRAYS_DIR",
-        "osprey_connectors.simulation.view.SEEDS_ARRAYS_SCHEMA",
         "osprey_connectors.simulation.view.SimulatorView.seed_array",
         # The archive's size rule for waveforms: the two knobs, what the rule
         # answers for a channel, and how a reduced trace states its reduction.
@@ -167,6 +171,11 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
 #: ACCEPTED_NAMES, and the old spelling is refused rather than kept as an alias.
 ACCEPTED_REMOVALS: frozenset[str] = frozenset(
     {
+        # Renamed BEHAVIOURS_FILE, BEHAVIOURS_SCHEMA, start and behaviours.
+        "osprey_connectors.simulation.view.SEEDS_FILE",
+        "osprey_connectors.simulation.view.SEEDS_SCHEMA",
+        "osprey_connectors.simulation.records.SeedRecord.nominal",
+        "osprey_connectors.simulation.records.SeedsDocument.seeds",
         # Renamed generated_until.
         "osprey_connectors.simulation.archive.FingerprintComparison.seeded_at",
         # Renamed default_target.
@@ -181,6 +190,15 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
 #: Changes to what the tag has, accepted into V1 after it: path -> the changes, as
 #: the guard words them.
 ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
+    # The view's schemas name the behaviours file (was seeds.json).
+    "osprey_connectors.simulation.view.SCHEMAS": (
+        "Attribute value was changed: MappingProxyType({SERVED_MODELS_FILE: "
+        "SERVED_MODELS_SCHEMA, ADDRESSES_FILE: ADDRESSES_SCHEMA, VARIABLES_FILE: "
+        "VARIABLES_SCHEMA, SEEDS_FILE: SEEDS_SCHEMA, SCENARIOS_FILE: SCENARIOS_SCHEMA}) -> "
+        "MappingProxyType({SERVED_MODELS_FILE: SERVED_MODELS_SCHEMA, ADDRESSES_FILE: "
+        "ADDRESSES_SCHEMA, VARIABLES_FILE: VARIABLES_SCHEMA, BEHAVIOURS_FILE: "
+        "BEHAVIOURS_SCHEMA, SCENARIOS_FILE: SCENARIOS_SCHEMA})",
+    ),
     # The comparison's instant is generated_until (was seeded_at).
     "osprey_connectors.simulation.archive.FingerprintComparison.__init__": (
         "Parameter was removed: [positional or keyword] seeded_at: datetime | None = None -> None",

@@ -35,7 +35,7 @@ PROJECT = "demo"
 STATE_ZONE = "var"
 
 #: The file and the directory moved back to where the retired layout kept them.
-RETIRED_FILE = "seeds"
+RETIRED_FILE = "models"
 RETIRED_DIR = "scenarios"
 
 

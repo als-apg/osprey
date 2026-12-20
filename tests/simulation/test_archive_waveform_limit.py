@@ -35,7 +35,7 @@ from osprey_connectors.simulation.archive import (
     waveform_collection,
     waveform_document,
 )
-from osprey_connectors.simulation.view import SEEDS_FILE, VARIABLES_FILE
+from osprey_connectors.simulation.view import BEHAVIOURS_FILE, VARIABLES_FILE
 from tests._simulator_view import write_texture_view
 from tests.simulation.conftest import StubCollection
 
@@ -348,11 +348,11 @@ def test_a_document_of_the_wrong_length_names_its_channel():
 
 def _view(render, waveforms: dict[str, tuple[list[int], str, Any]]):
     """A texture view of one scalar and ``waveforms``: address -> shape, element type, seed."""
-    channels: dict[str, dict[str, Any]] = {"T:RB": {"nominal": 5.0}}
+    channels: dict[str, dict[str, Any]] = {"T:RB": {"start": 5.0}}
     channels.update({address: {"value_type": "waveform"} for address in waveforms})
     view = write_texture_view(render, channels)
     variables = json.loads((view / VARIABLES_FILE).read_text())
-    seeds = json.loads((view / SEEDS_FILE).read_text())
+    seeds = json.loads((view / BEHAVIOURS_FILE).read_text())
     for record in variables["channels"]:
         if record["address"] in waveforms:
             shape, element_type, seed = waveforms[record["address"]]
@@ -363,12 +363,11 @@ def _view(render, waveforms: dict[str, tuple[list[int], str, Any]]):
                 (view / "arrays").mkdir(exist_ok=True)
                 named = f"arrays/{len(list((view / 'arrays').iterdir())):016x}.npy"
                 np.save(view / named, seed)
-                seeds["seeds"][record["address"]] = {"nominal_array": named}
-                seeds["schema"] = "osprey.facility.seeds/3"
+                seeds["behaviours"][record["address"]] = {"start_array": named}
             else:
-                seeds["seeds"][record["address"]] = {"nominal": seed}
+                seeds["behaviours"][record["address"]] = {"start": seed}
     (view / VARIABLES_FILE).write_text(json.dumps(variables))
-    (view / SEEDS_FILE).write_text(json.dumps(seeds))
+    (view / BEHAVIOURS_FILE).write_text(json.dumps(seeds))
     return view
 
 

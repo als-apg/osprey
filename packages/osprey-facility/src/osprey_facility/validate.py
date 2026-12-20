@@ -78,7 +78,7 @@ from osprey_facility.scenario_errors import BLOCKS as ERROR_BLOCKS
 from osprey_facility.seed_files import (
     ELEMENT_BYTES,
     ELEMENT_TYPE,
-    NOMINAL_FILE,
+    START_FILE,
     ArrayHeader,
     array_header,
     element_problem,
@@ -178,7 +178,7 @@ _ROW: dict[str, int] = {kind: row for row, kinds in enumerate(_TABLE_ROWS) for k
 _OWN_VALUE_KEYS = ("topoff", "topoff_lifetime", "linear", "pulse", "counts", "frame")
 #: The seed keys a ``frame`` stands in place of: each states the array a ``frame``
 #: computes. A ``pulse`` is not among them: it is refused on an integer waveform.
-_FRAME_REPLACES = ("nominal", NOMINAL_FILE)
+_FRAME_REPLACES = ("start", START_FILE)
 #: The slots of a ``frame``'s spot that each name the channel of one number.
 _FRAME_SPOT_CHANNELS = ("centre.x", "centre.y", "size.x", "size.y", "intensity")
 #: The value types of a channel that reads a number.
@@ -220,7 +220,7 @@ _MOTION = ("noise", "drift")
 _NOISE_TERMS = ("absolute", "relative")
 _RELATIVE = "relative"
 _RELATIVE_NOMINAL = (
-    "a relative `noise` is taken of the seed's `nominal`, which this seed does not state"
+    "a relative `noise` is taken of the seed's `start`, which this seed does not state"
 )
 
 
@@ -802,7 +802,7 @@ def _path_files(document: Mapping[str, Any], sources: Sources, loc: tuple[Any, .
         and rest[:1] == ("simulation",)
         and str(record.get("id")) in (sources.seeds)
     ):
-        return [source_tree.path("seeds")]
+        return [source_tree.path("behaviours")]
     return stating_files(record, str(rest[0]) if rest else None)
 
 
@@ -942,7 +942,7 @@ def check_references(sources: Sources, combined: CombineResult) -> list[Facility
     """Check that every id a record names exists (stage S4).
 
     Every referencing slot of the file is checked, plus the entries the combine
-    attaches by address or model name without checking them (``seeds.yaml``,
+    attaches by address or model name without checking them (``behaviours.yaml``,
     measurement files). Each id a relation claim's ends state resolves to its
     kind; when ``documents.yaml`` declares documents, each claim's
     ``source.document`` and each device and place citation and scheme-name
@@ -1152,7 +1152,7 @@ class _References:
 
     def _seed_files(self, channel: Mapping[str, Any]) -> list[str]:
         if str(channel.get("id")) in self.sources.seeds:
-            return [source_tree.path("seeds")]
+            return [source_tree.path("behaviours")]
         return stating_files(channel, "simulation")
 
     def _groups(self) -> Iterator[FacilityBuildError]:
@@ -1197,7 +1197,7 @@ class _References:
     def _seeds(self) -> Iterator[FacilityBuildError]:
         for address in sorted(self.sources.seeds):
             yield from self._missing(
-                "seed", address, [source_tree.path("seeds")], "address", "channel", address
+                "seed", address, [source_tree.path("behaviours")], "address", "channel", address
             )
 
     def _limits(self) -> Iterator[FacilityBuildError]:
@@ -1379,16 +1379,16 @@ def check_records(
     fact (:data:`osprey_facility.RECORD_FACTS`): the record's holds under each
     of its addresses, and stating one stops with the code that list names.
 
-    A waveform's ``nominal_file`` names a file inside the facility tree that
+    A waveform's ``start_file`` names a file inside the facility tree that
     holds as many finite numbers as the channel's ``shape`` takes; it sits on
-    a waveform channel only and never beside ``nominal``. These stop with
+    a waveform channel only and never beside ``start``. These stop with
     ``seed-invalid`` for the path or what the slot sits beside and
     ``value-invalid`` for the type or the file's contents.
 
     A waveform's ``element_type`` is one of the eight element types and sits on
     a waveform channel only. A start value, inline or in a text file, holds
     numbers of that type: whole numbers inside the range of an integer type. A
-    ``nominal_file`` whose name ends in ``.npy`` is a NumPy array file in C
+    ``start_file`` whose name ends in ``.npy`` is a NumPy array file in C
     order and the machine's byte order, of the channel's shape, or as many
     elements in one dimension, and of its element type. These stop with
     ``value-invalid``; a ``pulse`` on a waveform of an integer type stops with
@@ -1396,7 +1396,7 @@ def check_records(
 
     Args:
         document: The document S3 validated.
-        facility_dir: The facility tree a ``nominal_file`` is read from;
+        facility_dir: The facility tree a ``start_file`` is read from;
             ``None`` reads no file.
 
     Returns:
@@ -1431,7 +1431,7 @@ def check_commands(document: Mapping[str, Any]) -> list[FacilityBuildError]:
 
     A channel whose seed states ``momentary`` is an unwired bool, enum, int or
     float command whose seed states no ``responds`` and no value of its own
-    beside ``nominal``; ``for_s`` is a finite number > 0. These stop with
+    beside ``start``; ``for_s`` is a finite number > 0. These stop with
     ``seed-invalid`` for what the seed sits on or beside and ``value-invalid``
     for a type or a number.
 
@@ -2039,7 +2039,7 @@ class _Records:
 
         wired = self.index.wired.get(address)
         value_type = self._type(address)
-        beside = [key for key in ("nominal", *_OWN_VALUE_KEYS) if key in seed]
+        beside = [key for key in ("start", *_OWN_VALUE_KEYS) if key in seed]
         for_s = responds.get("for_s")
         to = str(responds.get("to"))
         if wired:
@@ -2144,7 +2144,7 @@ class _Records:
             yield stop(
                 "seed-invalid",
                 f"`momentary` beside {quoted_slots(beside)}",
-                f"remove {quoted_slots(beside)}; a momentary command reads its `nominal` once "
+                f"remove {quoted_slots(beside)}; a momentary command reads its `start` once "
                 "its time has run out",
             )
         elif not (_finite(for_s) and for_s > 0):
@@ -2420,9 +2420,9 @@ class _Records:
                     f"a setpoint carries {quoted_slots(motion)}",
                     f"remove {quoted_slots(motion)}; a setpoint holds the value written to it",
                 )
-        if "nominal" in seed and "linear" not in seed:
-            yield from self._nominal(address, seed["nominal"], files)
-        if NOMINAL_FILE in seed:
+        if "start" in seed and "linear" not in seed:
+            yield from self._nominal(address, seed["start"], files)
+        if START_FILE in seed:
             yield from self._nominal_file(address, channel, seed, files)
         if isinstance(seed.get("pulse"), dict):
             yield from self._pulse(address, seed["pulse"], files)
@@ -2442,7 +2442,7 @@ class _Records:
     def _noise_record(
         self, address: str, seed: Mapping[str, Any], files: list[str]
     ) -> Iterator[FacilityBuildError]:
-        """A seed's ``noise`` states one term; a relative one needs the seed's ``nominal``."""
+        """A seed's ``noise`` states one term; a relative one needs the seed's ``start``."""
         stated = [term for term in _NOISE_TERMS if term in seed["noise"]]
         if len(stated) != 1:
             yield self._error(
@@ -2454,14 +2454,14 @@ class _Records:
                 "write `noise: {absolute: <sigma>}` or `noise: {relative: <fraction>}`",
             )
             return
-        if stated == [_RELATIVE] and not _numeric(seed.get("nominal")):
+        if stated == [_RELATIVE] and not _numeric(seed.get("start")):
             yield self._error(
                 "seed-invalid",
                 "channel",
                 address,
                 files,
                 _RELATIVE_NOMINAL,
-                "state `absolute`, or give the seed a `nominal`",
+                "state `absolute`, or give the seed a `start`",
             )
 
     def _nominal(
@@ -2474,46 +2474,46 @@ class _Records:
                 "channel",
                 address,
                 files,
-                f"a `nominal` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `nominal`; the operating point comes from the deck",
+                f"a `start` on a channel model {', '.join(sorted(wired))} wires",
+                "remove `start`; the operating point comes from the deck",
             )
             return
-        yield from self._value("channel", address, files, "nominal", address, nominal)
+        yield from self._value("channel", address, files, "start", address, nominal)
 
     def _nominal_file(
         self, address: str, channel: Mapping[str, Any], seed: Mapping[str, Any], files: list[str]
     ) -> Iterator[FacilityBuildError]:
-        """A waveform's ``nominal_file`` names a file of the tree that holds the channel's array.
+        """A waveform's ``start_file`` names a file of the tree that holds the channel's array.
 
         The first rule that fails ends the checks: what the slot sits beside,
         the channel's type, what serves the channel, the path, then the file.
         """
-        relative = seed[NOMINAL_FILE]
+        relative = seed[START_FILE]
         value_type = self._type(address)
 
         def stop(code: str, detail: str, remedy: str) -> FacilityBuildError:
             return self._error(code, "channel", address, files, detail, remedy)
 
         wired = self.index.wired.get(address)
-        if "nominal" in seed:
+        if "start" in seed:
             yield stop(
                 "seed-invalid",
-                "`nominal_file` beside `nominal`",
+                "`start_file` beside `start`",
                 "state the start value once, inline or in the file",
             )
             return
         if not is_waveform(value_type):
             yield stop(
                 "value-invalid",
-                f"a {value_type} channel carries `nominal_file`",
-                "state `nominal_file` on a waveform channel, and `nominal` on any other",
+                f"a {value_type} channel carries `start_file`",
+                "state `start_file` on a waveform channel, and `start` on any other",
             )
             return
         if wired:
             yield stop(
                 "seed-invalid",
-                f"a `nominal_file` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `nominal_file`; the operating point comes from the deck",
+                f"a `start_file` on a channel model {', '.join(sorted(wired))} wires",
+                "remove `start_file`; the operating point comes from the deck",
             )
             return
         if self.facility_dir is None or address in self.broken:
@@ -2522,15 +2522,15 @@ class _Records:
         if path is None:
             yield stop(
                 "seed-invalid",
-                f"`nominal_file` names {relative}, which is not a path inside the facility tree",
+                f"`start_file` names {relative}, which is not a path inside the facility tree",
                 "name a file by its path relative to the facility tree",
             )
             return
         if not path.is_file():
             yield stop(
                 "seed-invalid",
-                f"`nominal_file` names {relative}, which is no file of the facility tree",
-                f"add {relative} or correct `nominal_file`",
+                f"`start_file` names {relative}, which is no file of the facility tree",
+                f"add {relative} or correct `start_file`",
             )
             return
         shape = [int(size) for size in channel.get("shape") or ()]
@@ -2550,7 +2550,7 @@ class _Records:
         except ValueError as refusal:
             problem = str(refusal)
         if problem is not None:
-            yield stop("value-invalid", f"`nominal_file` {relative}: {problem}", remedy)
+            yield stop("value-invalid", f"`start_file` {relative}: {problem}", remedy)
 
     def _value(
         self,
@@ -2604,8 +2604,8 @@ class _Records:
         self, address: str, seed: Mapping[str, Any], files: list[str]
     ) -> Iterator[FacilityBuildError]:
         problems = []
-        if "nominal" in seed:
-            problems.append("carries `nominal` beside `linear`")
+        if "start" in seed:
+            problems.append("carries `start` beside `linear`")
         for source in sorted(seed["linear"], key=str):
             source = str(source)
             if source in self.index.wired:
@@ -2619,7 +2619,7 @@ class _Records:
                 address,
                 files,
                 "; ".join(problems),
-                "take `linear` inputs from unwired float channels and drop `nominal`",
+                "take `linear` inputs from unwired float channels and drop `start`",
             )
 
     def _linear_cycles(self) -> Iterator[FacilityBuildError]:
@@ -2793,11 +2793,11 @@ class _Records:
                 "remove `counts`; a setpoint holds the value written to it",
             )
             return
-        if "nominal" in seed:
+        if "start" in seed:
             yield stop(
                 "seed-invalid",
-                "`counts` beside `nominal`",
-                "remove `nominal`; a count starts at 0",
+                "`counts` beside `start`",
+                "remove `start`; a count starts at 0",
             )
             return
         counted = self.index.channels.get(source)
@@ -3035,14 +3035,14 @@ class _Records:
                 "remove `topoff`, or make the channel a float",
             )
             return
-        if "nominal" in seed:
+        if "start" in seed:
             yield self._error(
                 "seed-invalid",
                 "channel",
                 address,
                 files,
-                "carries `nominal` beside `topoff`",
-                "remove `nominal`; a `topoff` channel holds the level its decay averages to",
+                "carries `start` beside `topoff`",
+                "remove `start`; a `topoff` channel holds the level its decay averages to",
             )
         topoff = seed["topoff"]
         problems = [
@@ -3351,18 +3351,18 @@ class _Records:
     def _paired_seed(self, setpoint: str, readback: str) -> Iterator[FacilityBuildError]:
         """At start a paired readback holds its setpoint's value."""
         seed = self.index.channels[readback].get("simulation")
-        if not isinstance(seed, dict) or "nominal" not in seed:
+        if not isinstance(seed, dict) or "start" not in seed:
             return
         if setpoint in self.index.wired or readback in self.index.wired:
             return
         if setpoint in self.broken or readback in self.broken:
             return
-        mine, refused = self._coerce(readback, seed["nominal"])
+        mine, refused = self._coerce(readback, seed["start"])
         if refused is not None:
             return
         setpoint_seed = self.index.channels[setpoint].get("simulation")
-        if isinstance(setpoint_seed, dict) and "nominal" in setpoint_seed:
-            theirs, refused = self._coerce(setpoint, setpoint_seed["nominal"])
+        if isinstance(setpoint_seed, dict) and "start" in setpoint_seed:
+            theirs, refused = self._coerce(setpoint, setpoint_seed["start"])
             if refused is not None:
                 return
         else:
@@ -3373,7 +3373,7 @@ class _Records:
         if mine != theirs:
             yield paired_nominal_error(
                 readback,
-                seed["nominal"],
+                seed["start"],
                 setpoint,
                 theirs,
                 self._seed_files(self.index.channels[readback]),
@@ -3383,8 +3383,8 @@ class _Records:
     def _start_value(self, address: str) -> tuple[Any, bool]:
         """A channel's start value from its seed, else its type's zero; and whether it was read."""
         seed = self.index.channels[address].get("simulation")
-        if isinstance(seed, dict) and "nominal" in seed:
-            value, refused = self._coerce(address, seed["nominal"])
+        if isinstance(seed, dict) and "start" in seed:
+            value, refused = self._coerce(address, seed["start"])
             return value, refused is None
         from osprey_connectors.simulation.values import zero
 
@@ -3416,11 +3416,11 @@ class _Records:
             )
             return
         seed = self.index.channels[readback].get("simulation")
-        if not isinstance(seed, dict) or "nominal" not in seed:
+        if not isinstance(seed, dict) or "start" not in seed:
             return
-        own, refused = self._coerce(readback, seed["nominal"])
+        own, refused = self._coerce(readback, seed["start"])
         if refused is None and own != labels[index]:
-            yield paired_nominal_error(readback, seed["nominal"], setpoint, labels[index], files)
+            yield paired_nominal_error(readback, seed["start"], setpoint, labels[index], files)
 
     # --- tolerance -----------------------------------------------------------------
 
@@ -3454,16 +3454,16 @@ class _Records:
             yield self._error("value-invalid", "channel", address, files, problem, remedy)
             return
         seed = channel.get("simulation")
-        nominal = seed.get("nominal") if isinstance(seed, dict) else None
+        nominal = seed.get("start") if isinstance(seed, dict) else None
         if stated == [_RELATIVE] and not _numeric(nominal):
             yield self._error(
                 "value-invalid",
                 "channel",
                 address,
                 files,
-                "a relative `tolerance` is taken of the setpoint's seed `nominal`, which it does "
+                "a relative `tolerance` is taken of the setpoint's seed `start`, which it does "
                 "not state",
-                "state `absolute`, or give the setpoint a seed `nominal`",
+                "state `absolute`, or give the setpoint a seed `start`",
             )
             return
         yield from self._seed_inside_tolerance(address, pair, str(unit), files)
@@ -3977,7 +3977,7 @@ class _Records:
             )
             return
         seed = self.index.channels[address].get("simulation")
-        nominal = seed.get("nominal") if isinstance(seed, dict) else None
+        nominal = seed.get("start") if isinstance(seed, dict) else None
         if stated == [_RELATIVE] and not _numeric(nominal):
             yield self._error(
                 "seed-invalid",
@@ -3985,7 +3985,7 @@ class _Records:
                 name,
                 files,
                 f"`{slot}`: {_RELATIVE_NOMINAL}",
-                "state `absolute`, or give the seed a `nominal`",
+                "state `absolute`, or give the seed a `start`",
             )
 
     def _override(
@@ -4488,11 +4488,11 @@ def paired_nominal_error(
     *,
     derived: bool = False,
 ) -> FacilityBuildError:
-    """The stop for a paired readback whose ``nominal`` is not its setpoint's value.
+    """The stop for a paired readback whose ``start`` is not its setpoint's value.
 
     Args:
         readback: The readback's address.
-        nominal: The readback's stated ``nominal``.
+        nominal: The readback's stated ``start``.
         setpoint: The address of the setpoint it pairs with.
         theirs: The setpoint's start value.
         files: The files that state the readback's seed.
@@ -4502,7 +4502,7 @@ def paired_nominal_error(
     Returns:
         A ``seed-invalid`` line naming the readback.
     """
-    remedy = f"remove `nominal` from {readback}; a paired readback starts at its setpoint's value"
+    remedy = f"remove `start` from {readback}; a paired readback starts at its setpoint's value"
     if derived:
         remedy += _UNPAIR.format(address=setpoint)
     return FacilityBuildError(
@@ -4511,7 +4511,7 @@ def paired_nominal_error(
         files,
         remedy,
         record_kind="channel",
-        detail=f"`nominal` {nominal} differs from its setpoint {setpoint}'s {theirs}",
+        detail=f"`start` {nominal} differs from its setpoint {setpoint}'s {theirs}",
     )
 
 
@@ -4804,13 +4804,13 @@ def tolerance_bound(channel: Mapping[str, Any]) -> float | None:
     Returns:
         ``absolute``, or ``relative`` times ``|nominal|`` of the setpoint's
         seed; None when the channel states no tolerance or a relative one
-        without a numeric ``nominal``.
+        without a numeric ``start``.
     """
     record = channel.get("tolerance")
     if not isinstance(record, Mapping):
         return None
     seed = channel.get("simulation")
-    nominal = seed.get("nominal") if isinstance(seed, Mapping) else None
+    nominal = seed.get("start") if isinstance(seed, Mapping) else None
     if not _numeric(nominal):
         nominal = None
     if nominal is None:

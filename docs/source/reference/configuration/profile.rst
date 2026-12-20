@@ -1984,7 +1984,7 @@ build** and prints the valid set:
        in the facility file applies on every lane whenever it is wider. A
        setpoint without one settles, on a lane that serves the simulator,
        within its readback's motion band, ``|drift.amplitude|`` + 6 × the
-       noise sigma (a ``relative`` sigma taken at the seed's ``nominal``), and
+       noise sigma (a ``relative`` sigma taken at the behaviour's ``start``), and
        on a live or stand-in lane within this floor; the build warns once per
        such lane with the count. The default is a float-noise bound, right for
        a readback that a controller echoes back exactly.

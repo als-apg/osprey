@@ -313,7 +313,7 @@ def _one_setpoint_view(root: Path) -> Path:
                 }
             ],
         },
-        "seeds.json": {"seeds": {SETPOINT: {"nominal": NOMINAL}}},
+        "behaviours.json": {"behaviours": {SETPOINT: {"start": NOMINAL}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = root / "data" / "simulator"

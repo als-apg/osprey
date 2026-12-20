@@ -200,7 +200,7 @@ def test_engine_record_stop_names_the_wiring_record(tmp_path: Path) -> None:
 
 def test_topoff_seed_on_a_wired_channel_stops(tmp_path: Path) -> None:
     tree = _tree()
-    tree["simulation/seeds.yaml"] = {"STORED:RD": copy.deepcopy(TOPOFF)}
+    tree["simulation/behaviours.yaml"] = {"STORED:RD": copy.deepcopy(TOPOFF)}
     assert _lines(_run(tmp_path, tree, later=())) == [
         f"facility: seed-invalid: channel STORED:RD — a `topoff` on a channel model {MODEL} "
         "wires; fix: remove `topoff`; the model computes the channel's value"
@@ -210,16 +210,16 @@ def test_topoff_seed_on_a_wired_channel_stops(tmp_path: Path) -> None:
 def test_topoff_seed_on_an_unwired_channel_still_builds(tmp_path: Path) -> None:
     tree = _tree()
     tree["records/channels.yaml"].append({"id": "DCCT", "unit": "mA"})
-    tree["simulation/seeds.yaml"] = {"DCCT": copy.deepcopy(TOPOFF)}
+    tree["simulation/behaviours.yaml"] = {"DCCT": copy.deepcopy(TOPOFF)}
     assert _lines(_run(tmp_path, tree)) == []
 
 
 def test_nominal_on_a_wired_channel_keeps_its_stop(tmp_path: Path) -> None:
     tree = _tree()
-    tree["simulation/seeds.yaml"] = {"SRC": {"nominal": 1.0}}
+    tree["simulation/behaviours.yaml"] = {"SRC": {"start": 1.0}}
     assert _lines(_run(tmp_path, tree, later=())) == [
-        f"facility: seed-invalid: channel SRC — a `nominal` on a channel model {MODEL} wires; "
-        "fix: remove `nominal`; the operating point comes from the deck"
+        f"facility: seed-invalid: channel SRC — a `start` on a channel model {MODEL} wires; "
+        "fix: remove `start`; the operating point comes from the deck"
     ]
 
 

@@ -160,7 +160,7 @@ def _view(path: Path, models: Mapping[str, Sequence[tuple[str, Mapping[str, Any]
             "models": sorted(entries, key=lambda entry: entry["name"]),
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {"T:SP": {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {"T:SP": {"start": 5.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = path / "simulator"

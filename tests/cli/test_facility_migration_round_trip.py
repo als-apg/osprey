@@ -62,7 +62,7 @@ R1 = (
     ("policy.yaml", "provenance/policy.yaml"),
     ("fixes.yaml", "provenance/fixes.yaml"),
     ("models.yaml", "simulation/models.yaml"),
-    ("seeds.yaml", "simulation/seeds.yaml"),
+    ("seeds.yaml", "simulation/behaviours.yaml"),
     ("decks", "simulation/decks"),
     ("measurement", "simulation/measurement"),
     ("scenarios", "simulation/scenarios"),

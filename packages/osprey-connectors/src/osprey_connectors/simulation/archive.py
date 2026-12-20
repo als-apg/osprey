@@ -83,7 +83,7 @@ from osprey_connectors.simulation.state import (
     ACTIVE_SCENARIOS_FILENAME,
     resolve_active_scenarios,
 )
-from osprey_connectors.simulation.view import SEEDS_FILE, VARIABLES_FILE, SimulatorView
+from osprey_connectors.simulation.view import BEHAVIOURS_FILE, VARIABLES_FILE, SimulatorView
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from zoneinfo import ZoneInfo
@@ -1133,7 +1133,7 @@ def _archived_addresses(view: SimulatorView) -> list[str]:
     Returns:
         The addresses; every channel of a view with no such seed.
     """
-    seeds = view.document(SEEDS_FILE)["seeds"]
+    seeds = view.document(BEHAVIOURS_FILE)["behaviours"]
     return sorted(
         address for address in view.channels() if "counts" not in (seeds.get(address) or {})
     )
@@ -1182,7 +1182,7 @@ def build(
     records: dict[str, ChannelRecord] = {
         str(channel["address"]): channel for channel in view.document(VARIABLES_FILE)["channels"]
     }
-    seeds = view.document(SEEDS_FILE)["seeds"]
+    seeds = view.document(BEHAVIOURS_FILE)["behaviours"]
     archived = _archived_addresses(view)
     names = resolve_active_scenarios([name for name in active_set if name in scenarios])
 

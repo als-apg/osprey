@@ -1,4 +1,4 @@
-A streamed waveform seed in `simulation/seeds.yaml` may state `frame`, and the
+A streamed waveform's behaviour in `simulation/behaviours.yaml` may state `frame`, and the
 simulator then computes the picture of each post: a background array file,
 with alternatives used while a bool or enum channel reads a label, plus a
 Gaussian spot whose centre, size and intensity other channels state, plus

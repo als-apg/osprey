@@ -19,7 +19,7 @@ import pytest
 from osprey_connectors.simulation import _frame as frames
 from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.texture import TextureModel
-from osprey_connectors.simulation.view import SCHEMAS, SEEDS_ARRAYS_SCHEMA
+from osprey_connectors.simulation.view import SCHEMAS
 
 IMAGE = "CAM:image"
 COUNTER = "CAM:counter"
@@ -80,10 +80,10 @@ def _view(
     ]
     nominal = {ACQUIRE: "Acquire", SCREEN: "In", LAMP: "Off", X: 0.0, Y: 0.0, SX: 1.0, SY: 0.5}
     nominal.update({CHARGE: 2.0, **(start or {})})
-    seeds: dict[str, Any] = {address: {"nominal": value} for address, value in nominal.items()}
+    seeds: dict[str, Any] = {address: {"start": value} for address, value in nominal.items()}
     seeds[IMAGE] = {"stream": {"rate_hz": 1.0, "enable": ACQUIRE}}
     if frame is None:
-        seeds[IMAGE]["nominal_array"] = DARK
+        seeds[IMAGE]["start_array"] = DARK
     else:
         seeds[IMAGE]["frame"] = frame
     seeds[COUNTER] = {"counts": IMAGE}
@@ -91,7 +91,7 @@ def _view(
         "served_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": [c["address"] for c in channels], "status": []},
         "variables.json": {"code": "T", "models": [], "channels": channels},
-        "seeds.json": {"seeds": seeds},
+        "behaviours.json": {"behaviours": seeds},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = tmp_path / "simulator"
@@ -99,8 +99,9 @@ def _view(
     np.save(view / DARK, np.full((ROWS, COLUMNS), 100, dtype=element_type))
     np.save(view / LIT, np.full((ROWS, COLUMNS), 900, dtype=element_type))
     for name, document in documents.items():
-        schema = SEEDS_ARRAYS_SCHEMA if name == "seeds.json" else SCHEMAS[name]
-        (view / name).write_text(json.dumps({"schema": schema, **document}), encoding="utf-8")
+        (view / name).write_text(
+            json.dumps({"schema": SCHEMAS[name], **document}), encoding="utf-8"
+        )
     return view
 
 
@@ -450,7 +451,7 @@ def test_a_view_without_a_frame_posts_the_held_array(tmp_path: Path) -> None:
 def _texture(tmp_path: Path, frame: dict[str, Any]) -> TextureModel:
     view = _view(tmp_path, frame)
     variables = json.loads((view / "variables.json").read_text(encoding="utf-8"))
-    seeds = json.loads((view / "seeds.json").read_text(encoding="utf-8"))
+    seeds = json.loads((view / "behaviours.json").read_text(encoding="utf-8"))
     for channel in variables["channels"]:
         if channel["address"] in (CHARGE, SCREEN):
             channel["owner"] = "CHAIN"

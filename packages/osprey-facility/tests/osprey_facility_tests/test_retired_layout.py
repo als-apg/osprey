@@ -60,7 +60,7 @@ def test_a_missing_tree_holds_nothing_retired(tmp_path: Path) -> None:
         ("documents.yaml", "provenance/documents.yaml"),
         ("policy.yaml", "provenance/policy.yaml"),
         ("fixes.yaml", "provenance/fixes.yaml"),
-        ("seeds.yaml", "simulation/seeds.yaml"),
+        ("seeds.yaml", "simulation/behaviours.yaml"),
     ],
     ids=lambda value: value,
 )

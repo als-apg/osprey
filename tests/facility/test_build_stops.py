@@ -197,7 +197,7 @@ def limits(*records: dict[str, Any]) -> Edit:
 
 
 def seeds(**by_address: dict[str, Any]) -> Edit:
-    return put("simulation/seeds.yaml", by_address)
+    return put("simulation/behaviours.yaml", by_address)
 
 
 def scenario(name: str, body: dict[str, Any]) -> Edit:
@@ -399,7 +399,7 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     ("reference_missing__device_place", "reference-missing", "device place"),
     ("reference_missing__device_model", "reference-missing", "device model"),
     ("reference_missing__place_parent", "reference-missing", "place parent path"),
-    ("reference_missing__seed_address", "reference-missing", "seeds.yaml address"),
+    ("reference_missing__seed_address", "reference-missing", "behaviours.yaml address"),
     ("reference_missing__limit_address", "reference-missing", "limits.yaml record address"),
     ("reference_missing__override", "reference-missing", "scenario `overrides` address"),
     ("reference_missing__archiver", "reference-missing", "scenario `archiver` channel"),
@@ -642,7 +642,7 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     (
         "value_invalid__tolerance_relative_without_nominal",
         "value-invalid",
-        "a relative `tolerance` on a setpoint without a seed `nominal`",
+        "a relative `tolerance` on a setpoint without a seed `start`",
     ),
     (
         "value_invalid__tolerance_on_further_address",
@@ -652,7 +652,7 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     ("value_invalid__enum_bounds", "value-invalid", "enum bounds"),
     ("value_invalid__linear_wired", "value-invalid", "`linear` inputs wired"),
     ("value_invalid__linear_cyclic", "value-invalid", "`linear` inputs cyclic"),
-    ("value_invalid__linear_nominal", "value-invalid", "`linear` with `nominal`"),
+    ("value_invalid__linear_nominal", "value-invalid", "`linear` with `start`"),
     ("value_invalid__linear_non_float", "value-invalid", "`linear` on a non-float"),
     ("value_invalid__drift_period", "value-invalid", "`drift.period_s` <= 0"),
     (
@@ -691,7 +691,7 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     (
         "seed_invalid__relative_noise_without_nominal",
         "seed-invalid",
-        "a relative `noise` on a seed without a `nominal`",
+        "a relative `noise` on a seed without a `start`",
     ),
     (
         "seed_invalid__seed_beyond_tolerance",
@@ -718,7 +718,7 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     (
         "seed_invalid__responds_beside_own_value",
         "seed-invalid",
-        "`responds` beside `nominal` or a value of the seed's own",
+        "`responds` beside `start` or a value of the seed's own",
     ),
     (
         "seed_invalid__responds_to_further_address",
@@ -1112,15 +1112,15 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "source_invalid__bare_noise": (
         _plain(seeds(**{"BPM1:X": {"noise": 0.1}})),
         (
-            "facility: source-invalid: path channels.0.simulation.noise — simulation/seeds.yaml: input "
-            "should be a valid dictionary or instance of Noise; fix: correct `noise` in simulation/seeds.yaml"
+            "facility: source-invalid: path channels.0.simulation.noise — simulation/behaviours.yaml: input "
+            "should be a valid dictionary or instance of Noise; fix: correct `noise` in simulation/behaviours.yaml"
         ),
     ),
     "source_invalid__seed_noise_abs": (
         _plain(seeds(**{"BPM1:X": {"noise": {"noise_abs": 0.1}}})),
         (
-            "facility: source-invalid: path channels.0.simulation.noise.noise_abs — simulation/seeds.yaml: "
-            "extra inputs are not permitted; fix: remove `noise_abs` from simulation/seeds.yaml"
+            "facility: source-invalid: path channels.0.simulation.noise.noise_abs — simulation/behaviours.yaml: "
+            "extra inputs are not permitted; fix: remove `noise_abs` from simulation/behaviours.yaml"
         ),
     ),
     "layer_conflict__map_slot": (
@@ -1314,7 +1314,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "reference_missing__linear_input": (
         _plain(seeds(**{"BPM1:X": {"linear": {"Q9:SP": 1.0}}})),
         (
-            "facility: reference-missing: channel BPM1:X — simulation/seeds.yaml `simulation.linear` names "
+            "facility: reference-missing: channel BPM1:X — simulation/behaviours.yaml `simulation.linear` names "
             "channel Q9:SP, which does not exist; fix: add channel Q9:SP or correct "
             "`simulation.linear`"
         ),
@@ -1402,9 +1402,9 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "reference_missing__seed_address": (
-        _plain(seeds(**{"Q9:RB": {"nominal": 1.0}})),
+        _plain(seeds(**{"Q9:RB": {"start": 1.0}})),
         (
-            "facility: reference-missing: seed Q9:RB — simulation/seeds.yaml `address` names channel Q9:RB, "
+            "facility: reference-missing: seed Q9:RB — simulation/behaviours.yaml `address` names channel Q9:RB, "
             "which does not exist; fix: add channel Q9:RB or correct `address`"
         ),
     ),
@@ -1949,11 +1949,11 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "value_invalid__nominal_float": (
-        _plain(seeds(**{"BPM1:X": {"nominal": "high"}})),
+        _plain(seeds(**{"BPM1:X": {"start": "high"}})),
         (
-            "facility: value-invalid: channel BPM1:X — `nominal` of channel BPM1:X: value 'high' "
+            "facility: value-invalid: channel BPM1:X — `start` of channel BPM1:X: value 'high' "
             "is not a valid float: expected a finite int or float; fix: write a float value for "
-            "`nominal`"
+            "`start`"
         ),
     ),
     "value_invalid__nominal_bool": (
@@ -1961,11 +1961,11 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             append(
                 "records/channels.yaml", {"id": "T", "value_type": "bool", "options": ["OFF", "ON"]}
             ),
-            seeds(T={"nominal": "MAYBE"}),
+            seeds(T={"start": "MAYBE"}),
         ),
         (
-            "facility: value-invalid: channel T — `nominal` of channel T: value 'MAYBE' is not a "
-            "valid bool: label not in ['OFF', 'ON']; fix: write a bool value for `nominal`"
+            "facility: value-invalid: channel T — `start` of channel T: value 'MAYBE' is not a "
+            "valid bool: label not in ['OFF', 'ON']; fix: write a bool value for `start`"
         ),
     ),
     "value_invalid__nominal_enum": (
@@ -1974,32 +1974,32 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
                 "records/channels.yaml",
                 {"id": "T", "value_type": "enum", "options": ["A", "B", "C"]},
             ),
-            seeds(T={"nominal": 5}),
+            seeds(T={"start": 5}),
         ),
         (
-            "facility: value-invalid: channel T — `nominal` of channel T: value 5 is not a valid "
-            "enum: index outside 0..2; fix: write a enum value for `nominal`"
+            "facility: value-invalid: channel T — `start` of channel T: value 5 is not a valid "
+            "enum: index outside 0..2; fix: write a enum value for `start`"
         ),
     ),
     "value_invalid__nominal_string": (
         _plain(
             append("records/channels.yaml", {"id": "T", "value_type": "string"}),
-            seeds(T={"nominal": 3}),
+            seeds(T={"start": 3}),
         ),
         (
-            "facility: value-invalid: channel T — `nominal` of channel T: value 3 is not a valid "
-            "string: expected a str; fix: write a string value for `nominal`"
+            "facility: value-invalid: channel T — `start` of channel T: value 3 is not a valid "
+            "string: expected a str; fix: write a string value for `start`"
         ),
     ),
     "value_invalid__nominal_waveform": (
         _plain(
             append("records/channels.yaml", {"id": "T", "value_type": "waveform", "shape": [3]}),
-            seeds(T={"nominal": [1.0, 2.0]}),
+            seeds(T={"start": [1.0, 2.0]}),
         ),
         (
-            "facility: value-invalid: channel T — `nominal` of channel T: value [1.0, 2.0] is not "
+            "facility: value-invalid: channel T — `start` of channel T: value [1.0, 2.0] is not "
             "a valid waveform: expected 3 values for shape [3]; fix: write a waveform value for "
-            "`nominal`"
+            "`start`"
         ),
     ),
     "value_invalid__override": (
@@ -2183,7 +2183,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "value_invalid__noise_both_terms": (
-        _plain(seeds(**{"BPM1:X": {"nominal": 1.0, "noise": {"absolute": 0.1, "relative": 0.01}}})),
+        _plain(seeds(**{"BPM1:X": {"start": 1.0, "noise": {"absolute": 0.1, "relative": 0.01}}})),
         (
             "facility: value-invalid: channel BPM1:X — `noise` states both `absolute` and "
             "`relative`; fix: write `noise: {absolute: <sigma>}` or `noise: {relative: "
@@ -2300,8 +2300,8 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: value-invalid: channel Q1:SP — a relative `tolerance` is taken of the "
-            "setpoint's seed `nominal`, which it does not state; fix: state `absolute`, or give "
-            "the setpoint a seed `nominal`"
+            "setpoint's seed `start`, which it does not state; fix: state `absolute`, or give "
+            "the setpoint a seed `start`"
         ),
     ),
     "value_invalid__tolerance_on_further_address": (
@@ -2339,7 +2339,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: value-invalid: channel BPM1:X — `linear` input Q1:SP is wired; fix: take "
-            "`linear` inputs from unwired float channels and drop `nominal`"
+            "`linear` inputs from unwired float channels and drop `start`"
         ),
     ),
     "value_invalid__linear_cyclic": (
@@ -2353,10 +2353,10 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "value_invalid__linear_nominal": (
-        _plain(seeds(**{"BPM1:X": {"nominal": 1.0, "linear": {"Q1:RB": 1.0}}})),
+        _plain(seeds(**{"BPM1:X": {"start": 1.0, "linear": {"Q1:RB": 1.0}}})),
         (
-            "facility: value-invalid: channel BPM1:X — carries `nominal` beside `linear`; fix: "
-            "take `linear` inputs from unwired float channels and drop `nominal`"
+            "facility: value-invalid: channel BPM1:X — carries `start` beside `linear`; fix: "
+            "take `linear` inputs from unwired float channels and drop `start`"
         ),
     ),
     "value_invalid__linear_non_float": (
@@ -2495,7 +2495,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "seed_invalid__nominal_out_of_band": (
         _plain(
             append("records/channels.yaml", EXTRA_SP),
-            seeds(**{"Q2:SP": {"nominal": 5.0}}),
+            seeds(**{"Q2:SP": {"start": 5.0}}),
             limits({"address": "Q2:SP", "min_value": 0.0, "max_value": 1.0}),
         ),
         (
@@ -2504,10 +2504,10 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "seed_invalid__nominal_wired": (
-        _plain(put("simulation/models.yaml", [NO_DECK]), seeds(**{"Q1:SP": {"nominal": 1.0}})),
+        _plain(put("simulation/models.yaml", [NO_DECK]), seeds(**{"Q1:SP": {"start": 1.0}})),
         (
-            "facility: seed-invalid: channel Q1:SP — a `nominal` on a channel model optics wires; "
-            "fix: remove `nominal`; the operating point comes from the deck"
+            "facility: seed-invalid: channel Q1:SP — a `start` on a channel model optics wires; "
+            "fix: remove `start`; the operating point comes from the deck"
         ),
     ),
     "seed_invalid__motion_on_setpoint": (
@@ -2521,8 +2521,8 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         _plain(seeds(**{"BPM1:X": {"noise": {"relative": 0.01}}})),
         (
             "facility: seed-invalid: channel BPM1:X — a relative `noise` is taken of the seed's "
-            "`nominal`, which this seed does not state; fix: state `absolute`, or give the seed a "
-            "`nominal`"
+            "`start`, which this seed does not state; fix: state `absolute`, or give the seed a "
+            "`start`"
         ),
     ),
     "seed_invalid__seed_beyond_tolerance": (
@@ -2538,21 +2538,21 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "seed_invalid__paired_seed": (
-        _plain(seeds(**{"Q1:SP": {"nominal": 1.0}, "Q1:RB": {"nominal": 2.0}})),
+        _plain(seeds(**{"Q1:SP": {"start": 1.0}, "Q1:RB": {"start": 2.0}})),
         (
-            "facility: seed-invalid: channel Q1:RB — `nominal` 2.0 differs from its setpoint "
-            "Q1:SP's 1.0; fix: remove `nominal` from Q1:RB; a paired readback starts at its "
+            "facility: seed-invalid: channel Q1:RB — `start` 2.0 differs from its setpoint "
+            "Q1:SP's 1.0; fix: remove `start` from Q1:RB; a paired readback starts at its "
             "setpoint's value"
         ),
     ),
     "seed_invalid__int_nominal": (
         _plain(
             append("records/channels.yaml", {"id": "T", "value_type": "int"}),
-            seeds(T={"nominal": 1.5}),
+            seeds(T={"start": 1.5}),
         ),
         (
-            "facility: seed-invalid: channel T — `nominal` of int channel T is 1.5, not integral; "
-            "fix: write an integral `nominal`"
+            "facility: seed-invalid: channel T — `start` of int channel T is 1.5, not integral; "
+            "fix: write an integral `start`"
         ),
     ),
     "seed_invalid__int_override": (
@@ -2627,12 +2627,12 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "seed_invalid__responds_beside_own_value": (
         _plain(
             commanded(
-                state={"simulation": {**responding()["simulation"], "nominal": "OFF"}},
+                state={"simulation": {**responding()["simulation"], "start": "OFF"}},
             )
         ),
         (
-            "facility: seed-invalid: channel Q1:STATE — `responds` beside `nominal`; fix: remove "
-            "`nominal`; a responding status reads its `idle` when no act runs"
+            "facility: seed-invalid: channel Q1:STATE — `responds` beside `start`; fix: remove "
+            "`start`; a responding status reads its `idle` when no act runs"
         ),
     ),
     "seed_invalid__responds_to_further_address": (
@@ -2726,7 +2726,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: seed-invalid: channel Q1:ON — `momentary` beside `linear`; fix: remove "
-            "`linear`; a momentary command reads its `nominal` once its time has run out"
+            "`linear`; a momentary command reads its `start` once its time has run out"
         ),
     ),
     "value_invalid__momentary_type": (
@@ -2755,7 +2755,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: seed-missing: channel Q2:SP — limits band [1, 2] excludes 0 and the "
-            "channel has no seed; fix: add a nominal for it in facility/simulation/seeds.yaml"
+            "channel has no seed; fix: add a `start` for it in facility/simulation/behaviours.yaml"
         ),
     ),
     "limit_invalid__writable": (
@@ -3977,7 +3977,7 @@ def test_no_literal_remedy_names_a_records_file() -> None:
     """A literal remedy names only files authored in every tree.
 
     A literal cannot know which layer a record lives in, so it names
-    ``seeds.yaml``, ``limits.yaml``, ``fixes.yaml``, ``classes.yaml``,
+    ``behaviours.yaml``, ``limits.yaml``, ``fixes.yaml``, ``classes.yaml``,
     ``mapping.yaml`` or the profile. A remedy that must name the record's own
     file interpolates it.
     """
@@ -4013,7 +4013,7 @@ def test_a_seeded_setpoint_whose_band_excludes_zero_validates(
     _clear_facility_records(repo / "facility")
     make, _line = CASES["seed_missing__band_excludes_zero"]
     tree = make()
-    tree["simulation/seeds.yaml"] = {"Q2:SP": {"nominal": 1.5}}
+    tree["simulation/behaviours.yaml"] = {"Q2:SP": {"start": 1.5}}
     write_tree(repo / "facility", tree)
 
     # Validate runs the build's facility stages and renders every view in memory.

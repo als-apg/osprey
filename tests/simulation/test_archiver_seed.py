@@ -55,7 +55,7 @@ from osprey_connectors.simulation.archive import (
     waveform_document,
 )
 from osprey_connectors.simulation.series import epoch_seconds_array
-from osprey_connectors.simulation.view import SEEDS_FILE, VARIABLES_FILE
+from osprey_connectors.simulation.view import BEHAVIOURS_FILE, VARIABLES_FILE
 from tests._simulator_view import write_texture_view
 from tests.simulation.conftest import StubCollection
 
@@ -82,10 +82,10 @@ VALID = "SR:STATUS:VALID"
 
 #: The simulator view's channels: three moving floats and a flag.
 CHANNELS = {
-    PRESSURE: {"nominal": 1e-9, "noise": {"absolute": 1e-11}},
-    "SR:RF:CAV01:TEMP:BODY": {"nominal": 25.0, "noise": {"absolute": 0.05}},
-    "SR:DIAG:BPM:12:POSITION:X": {"nominal": 0.0, "noise": {"absolute": 0.002}},
-    VALID: {"value_type": "bool", "nominal": "TRUE"},
+    PRESSURE: {"start": 1e-9, "noise": {"absolute": 1e-11}},
+    "SR:RF:CAV01:TEMP:BODY": {"start": 25.0, "noise": {"absolute": 0.05}},
+    "SR:DIAG:BPM:12:POSITION:X": {"start": 0.0, "noise": {"absolute": 0.002}},
+    VALID: {"value_type": "bool", "start": "TRUE"},
 }
 ADDRESSES = sorted(CHANNELS)
 
@@ -132,10 +132,10 @@ def write_pulse_view(render, *, pulse_seed=True, scenarios=None, driver=DRIVER):
     view = write_texture_view(
         render,
         {
-            PRESSURE: {"nominal": 1e-9, "noise": {"absolute": 1e-11}},
+            PRESSURE: {"start": 1e-9, "noise": {"absolute": 1e-11}},
             WAVE: {"value_type": "waveform"},
-            DRIVER: {"role": "setpoint", "nominal": HELD_DRIVE},
-            ENABLE: {"value_type": "bool", "nominal": "TRUE"},
+            DRIVER: {"role": "setpoint", "start": HELD_DRIVE},
+            ENABLE: {"value_type": "bool", "start": "TRUE"},
         },
         scenarios,
     )
@@ -145,9 +145,9 @@ def write_pulse_view(render, *, pulse_seed=True, scenarios=None, driver=DRIVER):
             record["shape"] = [TRACE_POINTS]
     (view / VARIABLES_FILE).write_text(json.dumps(variables))
     if pulse_seed:
-        seeds = json.loads((view / SEEDS_FILE).read_text())
-        seeds["seeds"][WAVE] = {"pulse": {"driver": driver, "enable": ENABLE}}
-        (view / SEEDS_FILE).write_text(json.dumps(seeds))
+        seeds = json.loads((view / BEHAVIOURS_FILE).read_text())
+        seeds["behaviours"][WAVE] = {"pulse": {"driver": driver, "enable": ENABLE}}
+        (view / BEHAVIOURS_FILE).write_text(json.dumps(seeds))
     return view
 
 
@@ -438,7 +438,7 @@ class TestSynthesizeDocuments:
         """A field-name address is stored under ``field_name``; every other
         address is its own field name."""
         dotted = "SR:MOT:REC.RBV"
-        view = write_texture_view(tmp_path, {**CHANNELS, dotted: {"nominal": 3.0}})
+        view = write_texture_view(tmp_path, {**CHANNELS, dotted: {"start": 3.0}})
         times, _ = _seed_grid(SMALL, T0)
 
         documents = _synthesize_documents(build(view, [], anchor_s=T0.timestamp()), times[:4])
@@ -453,7 +453,7 @@ class TestSynthesizeDocuments:
         document's own instant, never over it."""
         view = write_texture_view(
             tmp_path,
-            {**CHANNELS, "date": {"nominal": 3.0}, "expireAt": {"nominal": 4.0}},
+            {**CHANNELS, "date": {"start": 3.0}, "expireAt": {"start": 4.0}},
         )
         times, _ = _seed_grid(SMALL, T0)
 

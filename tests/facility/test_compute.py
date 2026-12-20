@@ -717,7 +717,7 @@ class TestNominalBand:
 
     def test_an_unwired_nominal_outside_its_band_stops(self, tmp_path):
         files = _tree()
-        files["records/channels.yaml"].append({"id": "T:X", "simulation": {"nominal": 7.0}})
+        files["records/channels.yaml"].append({"id": "T:X", "simulation": {"start": 7.0}})
         files["limits.yaml"] = {"records": [{"address": "T:X", "min_value": 0, "max_value": 5}]}
         result = _run(tmp_path, files)
         assert [(e.kind, e.record_id) for e in result.errors] == [("seed-invalid", "T:X")]
@@ -731,9 +731,7 @@ class TestNominalBand:
 
     def test_a_nominal_off_its_band_prints_every_digit_it_carries(self, tmp_path):
         files = _tree()
-        files["records/channels.yaml"].append(
-            {"id": "T:X", "simulation": {"nominal": -52.57394123}}
-        )
+        files["records/channels.yaml"].append({"id": "T:X", "simulation": {"start": -52.57394123}})
         files["limits.yaml"] = {
             "records": [{"address": "T:X", "min_value": -52.5739, "max_value": 0}]
         }
@@ -743,9 +741,7 @@ class TestNominalBand:
 
     def test_widening_the_edge_to_the_stated_nominal_builds(self, tmp_path):
         files = _tree()
-        files["records/channels.yaml"].append(
-            {"id": "T:X", "simulation": {"nominal": -52.57394123}}
-        )
+        files["records/channels.yaml"].append({"id": "T:X", "simulation": {"start": -52.57394123}})
         record = {"address": "T:X", "min_value": -52.5739, "max_value": 0}
         files["limits.yaml"] = {"records": [record]}
         (error,) = _run(tmp_path / "stopped", files).errors
@@ -810,7 +806,7 @@ def _ab_tree(root: Path, **extra: Any) -> Path:
 def _with_readback_nominal(root: Path, nominal: float) -> Path:
     tree = _ab_tree(root)
     channels = yaml.safe_load((tree / "records/channels.yaml").read_text())
-    channels[1]["simulation"] = {"nominal": nominal}
+    channels[1]["simulation"] = {"start": nominal}
     (tree / "records/channels.yaml").write_text(yaml.safe_dump(channels), encoding="utf-8")
     return tree
 
@@ -842,8 +838,8 @@ class TestBuildFacility:
             root, project_name="p", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS
         )
         assert _lines(report) == [
-            f"facility: seed-invalid: channel Q1:RB — `nominal` 0.5 differs from its setpoint "
-            f"Q1:SP's {INVERTED}; fix: remove `nominal` from Q1:RB; a paired readback starts "
+            f"facility: seed-invalid: channel Q1:RB — `start` 0.5 differs from its setpoint "
+            f"Q1:SP's {INVERTED}; fix: remove `start` from Q1:RB; a paired readback starts "
             "at its setpoint's value"
         ]
 

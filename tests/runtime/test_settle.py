@@ -29,7 +29,7 @@ LIVE = {"type": "epics", "connector": {"epics": {}}}
 SIMULATOR = {"type": "virtual_accelerator", "connector": {"virtual_accelerator": {}}}
 
 #: A readback seed whose motion band is ``_MOTION_SIGMAS x 0.001``.
-MOVING = {"nominal": 2.0, "noise": {"absolute": 0.001}}
+MOVING = {"start": 2.0, "noise": {"absolute": 0.001}}
 
 
 def _render(root: Path, control_system: dict[str, Any]) -> None:

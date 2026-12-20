@@ -115,7 +115,7 @@ def _write(root: Path, files: dict[str, str]) -> None:
 
 def _retire(facility: Path) -> None:
     """Put the bundled hello-world facility tree back into the retired layout."""
-    (facility / "simulation" / "seeds.yaml").rename(facility / "seeds.yaml")
+    (facility / "simulation" / "behaviours.yaml").rename(facility / "seeds.yaml")
     (facility / "simulation").rmdir()
 
 
@@ -159,7 +159,7 @@ def test_tracked_moves_keep_their_history(tmp_path: Path) -> None:
     staged = _git(root, "diff", "--cached", "--name-status", "-M")
     for old, new in (
         ("classes.yaml", "vocabulary/classes.yaml"),
-        ("seeds.yaml", "simulation/seeds.yaml"),
+        ("seeds.yaml", "simulation/behaviours.yaml"),
         ("decks/sr.json", "simulation/decks/sr.json"),
         ("benchmarks/cross_paradigm/queries/tree.json", "benchmarks/channel_finder/tree.json"),
     ):
