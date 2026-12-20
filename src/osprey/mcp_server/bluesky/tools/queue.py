@@ -692,7 +692,7 @@ class _RenderedLane:
         return core_schema.no_info_after_validator_function(_rendered_lane_key, handler(source))
 
     def __get_pydantic_json_schema__(self, schema: Any, handler: Any) -> dict[str, Any]:
-        json_schema = handler(schema)
+        json_schema: dict[str, Any] = handler(schema)
         json_schema["enum"] = list(resolve_lane_situation().lane_keys)
         return json_schema
 
