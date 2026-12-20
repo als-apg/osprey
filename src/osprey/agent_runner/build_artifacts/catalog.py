@@ -258,7 +258,7 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             template_path="claude/rules/control-system-safety.md",
             output_path=".claude/rules/control-system-safety.md",
             description="Control system safety core: only osprey.runtime reaches hardware, no raw clients, the write switch",
-            requires=("skills/test-ioc-safety",),
+            requires=("skills/control-system-connections", "skills/test-ioc-safety"),
         ),
         BuildArtifact(
             canonical_name="rules/target-roster",
