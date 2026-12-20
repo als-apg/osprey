@@ -539,8 +539,24 @@ class _Reading:
         )
         return tuple(sorted(skills, key=lambda skill: skill.name))
 
+    def _own_text(self) -> str | None:
+        """The signed-in login's own text, from its file; the record holds none of it."""
+        from osprey.cli.templates.claude_code import _FRONTMATTER
+        from osprey.cli.templates.person_text import person_text_file
+
+        if not self.login:
+            return None
+        path = person_text_file(self.render_dir, self.login)
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            self.missing(str(path.relative_to(self.render_dir)))
+            return None
+        return _FRONTMATTER.sub("", text, count=1)
+
     def instructions(self) -> tuple[InstructionFact, ...]:
         from osprey.cli.build_persistence import PIECES_RECORD_FILENAME, read_pieces_record
+        from osprey.cli.profile_conventions import _first_line
         from osprey.cli.templates.person_text import shown_to
 
         record = read_pieces_record(self.render_dir)
@@ -556,9 +572,14 @@ class _Reading:
             name, described, body = row.get("name"), row.get("description"), row.get("body")
             if not isinstance(name, str) or not isinstance(body, str):
                 continue
-            if not shown_to(_text(row.get("owner")), self.login):
+            owner = _text(row.get("owner"))
+            if not shown_to(owner, self.login):
                 continue
             source, based_on = row.get("source"), row.get("based_on")
+            if owner.startswith("person:"):
+                source = self._own_text()
+                body = source if source is not None and row.get("present") is True else ""
+                described = _first_line(source or "")
             condition = row.get("condition")
             found.append(
                 InstructionFact(

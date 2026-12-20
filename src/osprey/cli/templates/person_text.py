@@ -75,6 +75,16 @@ def person_texts(pieces: Any) -> dict[str, str]:
     return dict(sorted(found.items()))
 
 
+def person_text_file(render_dir: Path, login: str) -> Path:
+    """The file in the render holding *login*'s own text.
+
+    The render's pieces record names the piece but not its text: every login
+    of the render reads the record, so the text is read from here, for its
+    own login only.
+    """
+    return render_dir / PERSON_TEXTS_DIR / f"{login}.md"
+
+
 def claude_md_import(texts: Mapping[str, str]) -> str:
     """The line ``CLAUDE.md`` ends with when the render holds a person's text; else empty."""
     return f"\n{PERSON_TEXT_IMPORT}\n" if texts else ""

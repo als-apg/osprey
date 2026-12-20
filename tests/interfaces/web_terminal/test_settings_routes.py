@@ -213,11 +213,17 @@ def bare_project(tmp_path) -> Path:
     return project
 
 
-def _person_text_row(login: str) -> dict:
+def _person_text_row(project: Path, login: str) -> dict:
+    """A person's row as the build records it, metadata only; the text in its own file."""
+    from osprey.cli.templates.person_text import PERSON_TEXTS_DIR
+
+    (project / PERSON_TEXTS_DIR).mkdir(parents=True, exist_ok=True)
+    (project / PERSON_TEXTS_DIR / f"{login}.md").write_text(f"{login}'s own words.\n")
     return {
         "name": f"person-{login}",
-        "description": f"{login}'s own words.",
-        "body": f"{login}'s own words.\n",
+        "description": "",
+        "body": "",
+        "source": None,
         "readers": [{"reader": "main", "home": "claude-md", "position": 0, "read": "always"}],
         "kind": "authored",
         "owner": f"person:{login}",
@@ -232,7 +238,7 @@ def test_the_assistant_detail_shows_only_the_signed_in_logins_own_text(bare_proj
     """Two people of one access level share a render; each page lists its own text."""
     from osprey.cli.build_persistence import PIECES_RECORD_SCHEMA, write_pieces_record
 
-    rows = [_person_text_row("alice"), _person_text_row("bob")]
+    rows = [_person_text_row(bare_project, "alice"), _person_text_row(bare_project, "bob")]
     write_pieces_record(bare_project, {"schema": PIECES_RECORD_SCHEMA, "pieces": rows})
 
     text = _client(bare_project, login=login).get("/api/settings/assistant").text

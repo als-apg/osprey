@@ -159,6 +159,14 @@ def test_the_pieces_record_names_the_people_and_the_texts_sources(built: Path) -
     assert "person-alice" not in {row["name"] for row in level["pieces"]}
 
 
+def test_no_pieces_record_holds_a_persons_text(built: Path) -> None:
+    """Every login of a render reads its record; the texts live only in their own files."""
+    for name in ("alice", "readonly"):
+        record = (_render(built, name) / PIECES_RECORD_FILENAME).read_text(encoding="utf-8")
+        assert ALICE not in record, name
+        assert BOB not in record, name
+
+
 def test_a_regen_outside_the_build_loads_the_same_pieces(built: Path) -> None:
     pieces = standing_deployment_pieces(_render(built, "readonly"), built)
 

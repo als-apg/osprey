@@ -22,6 +22,8 @@ from osprey.cli.build_persistence import (
     write_pieces_record,
 )
 from osprey.cli.build_sources import ConfigProvenance, ProfileLayer
+from osprey.cli.templates.claude_code import base_fact
+from osprey.cli.templates.person_text import PERSON_TEXTS_DIR
 from osprey.interfaces.web_terminal.settings_page.render_reader import (
     HOOK_CONFIG_FILE,
     SETTINGS_FILE,
@@ -472,12 +474,28 @@ def test_a_record_row_reads_into_every_field(tmp_path: Path) -> None:
 
 
 def _people_record(render: Path) -> None:
-    """An access level's record: a shared piece and two people's own texts."""
-    rows = [
-        _row("identity", _reader("claude-md")),
-        _row("person-alice", _reader("claude-md", 1, "main"), owner="person:alice"),
-        _row("person-bob", _reader("claude-md", 2, "main"), owner="person:bob"),
-    ]
+    """An access level's render: a shared piece and two people's own texts.
+
+    As the build writes it: a person's row holds metadata only, the text sits
+    in the person's own file.
+    """
+
+    def person(login: str, position: int) -> dict:
+        text = f"{login}'s own words.\n"
+        (render / PERSON_TEXTS_DIR).mkdir(parents=True, exist_ok=True)
+        (render / PERSON_TEXTS_DIR / f"{login}.md").write_text(text, encoding="utf-8")
+        return _row(
+            f"person-{login}",
+            _reader("claude-md", position, "main"),
+            owner=f"person:{login}",
+            description="",
+            body="",
+            source=None,
+            source_hash=base_fact(text),
+            shown="text",
+        )
+
+    rows = [_row("identity", _reader("claude-md")), person("alice", 1), person("bob", 2)]
     write_pieces_record(render, {"schema": PIECES_RECORD_SCHEMA, "pieces": rows})
 
 
@@ -499,6 +517,18 @@ def test_the_page_lists_only_the_signed_in_logins_own_text(
     facts = read_render(tmp_path, login=login)
 
     assert [piece.name for piece in facts.instructions] == shown
+
+
+@pytest.mark.parametrize("login", ["alice", "bob"])
+def test_the_signed_in_logins_own_text_is_read_from_its_file(tmp_path: Path, login: str) -> None:
+    _people_record(tmp_path)
+
+    pieces = {p.name: p for p in read_render(tmp_path, login=login).instructions}
+    own = pieces[f"person-{login}"]
+
+    assert (own.body, own.source) == (f"{login}'s own words.\n",) * 2
+    assert own.description == f"{login}'s own words."
+    assert own.changed is False
 
 
 def test_a_copy_matching_the_text_it_was_taken_from_is_not_changed(tmp_path: Path) -> None:
