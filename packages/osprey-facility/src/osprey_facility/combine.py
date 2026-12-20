@@ -764,10 +764,6 @@ class _Combiner:
                     isinstance(s, dict) and s.get("model") == rid for s in place.current("span")
                 ):
                     yield f"place {place.id} (span)"
-            for scenario in self.sources.scenarios:
-                faults = scenario.get("faults")
-                if isinstance(faults, dict) and rid in faults:
-                    yield f"{source_tree.keyed_file('scenarios', scenario['name'])} (faults)"
             if rid in self.sources.measurement:
                 yield source_tree.keyed_file("measurement", rid)
         elif kind == "group":

@@ -37,10 +37,11 @@ What :func:`seed_once` writes, relative to ``facility/``:
   A value at its identity (gain 1, offset 0, roll 0, crunch 0, polarity 1) is
   not written. An offset the family's ``monitor_inverse`` is seen to hold is
   served through the wiring's calibration and not written; any other offset,
-  and a gain other than 1, is not carried. Every other value is written as
-  ``faults.<model>.<readback address>.<field>`` where the model's engine
-  declares that fault for its wiring. What is not carried is named in one
-  line per family,
+  and a gain other than 1, is not carried. Every other value is written
+  where it sits, where the model's engine declares that error for its wiring:
+  a polarity on its reading as ``errors.channels.<readback address>.polarity``,
+  a roll on the monitor as ``errors.devices.<device>.roll``. What is not
+  carried is named in one line per family,
   ``import mml: readout not carried: <model>: family <family> (<fields>)``.
 
 When ``limits.yaml`` exists, each record whose band differs from the export's
@@ -253,11 +254,16 @@ def seed_once(
 
     readout = facility_dir / READOUT_FILE
     if not readout.exists():
-        faults, carried_not = _readout(exports, mapping, models, views)
-        if faults:
+        devices = {
+            str(channel["id"]): str(channel["on"]["device"])
+            for channel in _load(facility_dir / source_tree.layer_entry("mml", "channels")) or []
+            if isinstance(channel.get("on"), dict) and channel["on"].get("device")
+        }
+        errors, carried_not = _readout(exports, mapping, models, views, devices)
+        if errors:
             document = {
                 "description": "The monitor readout the MML export states.",
-                "faults": faults,
+                "errors": errors,
             }
             seeded.written.append(_write(readout, document))
         seeded.lines.extend(carried_not)
@@ -636,10 +642,11 @@ def _measurement(
 
 
 def _roster(entry: dict[str, Any]) -> set[tuple[str, str]]:
-    """The ``(address, field)`` faults a model's engine declares for its raw wiring.
+    """The ``(address, field)`` errors a model's engine declares for its raw wiring.
 
-    The plug-in's ``fault_variables`` is called on the wiring and settings as
-    written; what it raises propagates. A plug-in without it declares none.
+    The plug-in's ``error_variables`` is called on the wiring and settings as
+    written; what it raises propagates. A plug-in without it declares none. A
+    monitor's roll is keyed by its element, so it reads ``(<element>, roll)``.
 
     Raises:
         ImportStop: ``reference-missing`` when no plug-in is registered under
@@ -658,11 +665,15 @@ def _roster(entry: dict[str, Any]) -> set[tuple[str, str]]:
                 f"{ENGINE_GROUP} entry-point group; imported models run on pyat"
             ],
         )
-    declare = getattr(plugin, "fault_variables", None)
+    declare = getattr(plugin, "error_variables", None)
     if declare is None:
         return set()
     slots = declare(entry.get("wiring") or [], entry.get("settings"))
     return {(slot.address, slot.field) for slot in slots.values()}
+
+
+#: Where a readout value is stated: on the reading, or on the monitor device.
+_ON_DEVICE = frozenset({"roll"})
 
 
 def _readout(
@@ -670,8 +681,9 @@ def _readout(
     mapping: Mapping,
     models: list[dict[str, Any]],
     views: Sequence[FamilyView],
+    devices: dict[str, str],
 ) -> tuple[dict[str, dict[str, dict[str, float]]], list[str]]:
-    """The export's readout values as scenario faults, and a line per family it cannot carry.
+    """The export's readout values as scenario errors, and a line per family it cannot carry.
 
     The Middle Layer corrects a reading as Gain x (Raw - Offset), the offset
     in the reading's hardware units. A served reading is the model's position
@@ -681,22 +693,42 @@ def _readout(
     other than 1, is not carried, since the export gives nothing to check the
     inverse's gain against.
 
-    Every other value is carried on the readback address of its device's
-    ``Monitor`` field where the model's engine declares that field as a fault
-    of that address (its plug-in's ``fault_variables``, resolved through
-    :func:`~osprey_connectors.simulation.engine_runtime.lookup_engine`): a monitor reading takes
-    its polarity, and its element's roll sits on the x-axis reading only.
+    Every other value is carried where the model's engine declares it (its
+    plug-in's ``error_variables``, resolved through
+    :func:`~osprey_connectors.simulation.engine_runtime.lookup_engine`): a
+    polarity on the readback address of its device's ``Monitor`` field, under
+    ``channels``; a roll on that device, under ``devices``, when the engine
+    declares a roll for the reading's monitor element. A monitor element
+    takes one roll, from the first device that states one for it, even at
+    identity: a roll for it from a second device, or a second value from the
+    same one, is not carried.
+
+    Args:
+        exports: What the import read.
+        mapping: The layer's mapping.
+        models: The layer's models as written.
+        views: The judged families, in import order.
+        devices: The device each of the layer's channels is on, by address.
 
     Returns:
-        ``{model: {address: {field: value}}}``, every level sorted, and the
-        lines, in import order.
+        ``{"channels": {address: {field: value}}, "devices": {device: {field:
+        value}}}``, each block present only when it holds a value and every
+        level sorted, and the lines, in import order.
 
     Raises:
         ImportStop: ``reference-missing`` when a model's engine has no
             registered plug-in.
     """
     rosters = {str(entry.get("name")): _roster(entry) for entry in models}
-    faults: dict[str, dict[str, dict[str, float]]] = {}
+    element_of = {
+        str(record["address"]): str(record["element"])
+        for entry in models
+        for record in entry.get("wiring") or ()
+        if isinstance(record, dict) and record.get("element") is not None
+    }
+    found: dict[str, dict[str, dict[str, float]]] = {"channels": {}, "devices": {}}
+    # The device each monitor element's roll is stated on, once one is.
+    rolled: dict[str, str] = {}
     lines: list[str] = []
     for view in views:
         model = mapping.models.get(view.system)
@@ -718,30 +750,62 @@ def _readout(
                 continue
             for device in range(view.n_devices):
                 value = _per_device(row, device, view.n_devices)
-                if value is None or value == identity:
+                if value is None:
+                    continue
+                address = _device_address(monitor, device)
+                where = _readout_target(address, name, roster, element_of, devices)
+                # The first device to state a roll for an element claims it, at
+                # identity too, so another device's roll there is not carried.
+                if where is not None and where[0] == "devices":
+                    element = element_of[str(address)]
+                    if rolled.setdefault(element, where[1]) != where[1]:
+                        if value != identity:
+                            dropped.add(name)
+                        continue
+                if value == identity:
                     continue
                 if name == _OFFSET:
                     if not converted:
                         dropped.add(name)
                     continue
-                if name == _GAIN:
+                if name == _GAIN or where is None:
                     dropped.add(name)
                     continue
-                address = _device_address(monitor, device)
-                if address is None or (address, name) not in roster:
+                held = found[where[0]].setdefault(where[1], {})
+                if held.get(name, value) != value:
                     dropped.add(name)
                     continue
-                faults.setdefault(model.name, {}).setdefault(address, {})[name] = value
+                held[name] = value
         if dropped:
             lines.append(
                 f"import mml: readout not carried: {model.name}: family {view.raw_name} "
                 f"({', '.join(sorted(dropped))})"
             )
     ordered = {
-        name: {address: dict(sorted(by[address].items())) for address in sorted(by)}
-        for name, by in sorted(faults.items())
+        block: {target: dict(sorted(by[target].items())) for target in sorted(by)}
+        for block, by in found.items()
+        if by
     }
     return ordered, lines
+
+
+def _readout_target(
+    address: str | None,
+    name: str,
+    roster: set[tuple[str, str]],
+    element_of: dict[str, str],
+    devices: dict[str, str],
+) -> tuple[str, str] | None:
+    """The ``(block, target)`` one readout value is stated under, or ``None``."""
+    if address is None:
+        return None
+    if name not in _ON_DEVICE:
+        return ("channels", address) if (address, name) in roster else None
+    element = element_of.get(address)
+    device = devices.get(address)
+    if element is None or device is None or (element, name) not in roster:
+        return None
+    return ("devices", device)
 
 
 def _in_conversion(stated: dict[str, Any], values: dict[str, Any], devices: int) -> bool:

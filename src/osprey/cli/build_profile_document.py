@@ -1396,7 +1396,7 @@ def _read_profile_document(path: Path, source: str | None = None) -> Any:
     )
 
 
-def _parse_profile_document(text: str, source: str) -> Any:
+def _parse_profile_document(text: str, source: str, *, record: bool = False) -> Any:
     """Parse one raw profile-YAML document.
 
     The only YAML parse of a profile document in the pipeline (pinned
@@ -1409,6 +1409,9 @@ def _parse_profile_document(text: str, source: str) -> Any:
     Args:
         text: The document.
         source: How to name it in error messages.
+        record: The document is OSPREY's own record of what a preset once
+            produced, not a file anyone configures. A spelling retired since
+            is what the preset said then, so it is read, not refused.
 
     Returns:
         The parsed document — normalized in place when it is a mapping.
@@ -1422,7 +1425,8 @@ def _parse_profile_document(text: str, source: str) -> Any:
         raise BuildProfileError(f"Invalid YAML in {source}: {e}") from e
     if isinstance(raw, dict):
         _normalize_empty_collections(raw)
-        refuse_retired_spellings(raw, source)
+        if not record:
+            refuse_retired_spellings(raw, source)
         normalize_retired_web_keys(raw, source)
         normalize_retired_example_artifact(raw, source)
         normalize_retired_panel(raw, source)

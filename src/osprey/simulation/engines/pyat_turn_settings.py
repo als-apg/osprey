@@ -973,7 +973,7 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
     if field(record, "calibration") is not None:
         hint = (
             f"; a monitor's own sum scale is its `sum` under {BLOCK_KEY}.{LEVELS_KEY} "
-            "in the model's settings, and its error the fault `gain`"
+            "in the model's settings, and its error `gain` under the scenario's `errors`"
             if signal == "turn_sum"
             else ""
         )

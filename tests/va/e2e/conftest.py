@@ -280,8 +280,8 @@ def stage_demo_data_dir(root: Path) -> Path:
                     "description": "e2e-only synthetic scenario: one monitor's readout offset "
                     "and gain, so a container booted with it reads that monitor differently "
                     "from one booted without it.",
-                    "faults": {
-                        LANE_MODEL: {
+                    "errors": {
+                        "channels": {
                             SEEDED_READOUT_BPM: {
                                 "offset": SEEDED_READOUT_OFFSET,
                                 "gain": SEEDED_READOUT_GAIN,

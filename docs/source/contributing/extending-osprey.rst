@@ -361,7 +361,7 @@ What a plug-in is given and asked for:
     returns the path the view serves the file under, relative to its copy
     of the deck, and the function returns the settings naming those copies.
     A plug-in without it gets its settings as authored and the deck alone.
-  - ``active`` holds the active scenarios' setpoint values and fault seeds.
+  - ``active`` holds the active scenarios' setpoint values and error seeds.
 
 - **Set and get.** The composite reaches the model only through its ``set()``
   and ``get()``. Each variable is named for the channel address its wiring
@@ -384,7 +384,7 @@ What a plug-in is given and asked for:
   them. ``osprey_connectors.simulation.engines.OPTIONAL_NAMES`` lists every
   optional name, and the protocol's docstring says what each gives and what a
   model whose engine lacks it gets.
-  ``fault_variables`` is called as ``fault_variables(wiring, settings)``,
+  ``error_variables`` is called as ``error_variables(wiring, settings)``,
   with the model's ``settings`` second.
 - **The time contract.** A model that changes between solves, as an
   injection chain does during a shot, is *time-driven*: its engine states the

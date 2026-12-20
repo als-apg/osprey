@@ -1551,7 +1551,8 @@ def _check_app_lines(
     tiers = sorted(
         _known_logins(web_terminals, rendered_project=False, profile_root=profile_root) or ()
     )
-    people = [c for c in cards if not is_app_entry(c) and c.get("tier") in tiers]
+    # Shared cards too, as the build counts them: a line may name one.
+    people = [c for c in cards if c.get("tier") in tiers]
     lists_shows = {tier: _tier_lists_shows(profile_root, tier) for tier in tiers}
     findings: list[Finding] = []
 

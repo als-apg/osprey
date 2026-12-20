@@ -1,4 +1,4 @@
-"""Element displacement faults: what the engine declares and what a seed does to the ring.
+"""Element displacement errors: what the engine declares and what a seed does to the ring.
 
 The declaration and every refusal happen before anything is solved and need no
 library. Tests that solve take the ``dt4acc_lib`` fixture and skip where the
@@ -109,11 +109,11 @@ def assert_same_orbit(served: np.ndarray, plain: np.ndarray) -> None:
     np.testing.assert_allclose(served, plain, rtol=1e-9, atol=1e-15)
 
 
-# -- fault_variables ---------------------------------------------------------------------
+# -- error_variables ---------------------------------------------------------------------
 
 
-def test_fault_variables_declares_dx_and_dy_only_for_a_main_strength_setpoint() -> None:
-    slots = engine.fault_variables(wiring(), None)
+def test_error_variables_declares_dx_and_dy_only_for_a_main_strength_setpoint() -> None:
+    slots = engine.error_variables(wiring(), None)
 
     assert list(slots) == ["QF_01/dx", "QF_01/dy"]
     for name, slot in slots.items():
@@ -125,40 +125,40 @@ def test_fault_variables_declares_dx_and_dy_only_for_a_main_strength_setpoint() 
         assert slot.value_range == (-faults.MAX_OFFSET_M, faults.MAX_OFFSET_M)
 
 
-def test_fault_variables_returns_frozen_records() -> None:
-    slot = engine.fault_variables(wiring(), None)["QF_01/dx"]
+def test_error_variables_returns_frozen_records() -> None:
+    slot = engine.error_variables(wiring(), None)["QF_01/dx"]
 
     assert dataclasses.is_dataclass(slot)
     with pytest.raises(dataclasses.FrozenInstanceError):
         slot.field = "roll"  # type: ignore[misc]
 
 
-def test_fault_variables_declares_nothing_for_correctors_monitors_or_readbacks() -> None:
+def test_error_variables_declares_nothing_for_correctors_monitors_or_readbacks() -> None:
     no_setpoint = [entry for entry in wiring() if entry["address"] != QF]
 
-    assert engine.fault_variables(no_setpoint, None) == {}
+    assert engine.error_variables(no_setpoint, None) == {}
 
 
-def test_fault_variables_declares_an_element_once_whatever_its_records() -> None:
+def test_error_variables_declares_an_element_once_whatever_its_records() -> None:
     again = record("SR:QF01:SP2", {"property": "main_strength"}, element="QF_01", write=True)
     qd = record("SR:QD01:SP", {"property": "main_strength"}, element="QD_01", write=True)
 
-    slots = engine.fault_variables([*wiring(), again, qd], None)
+    slots = engine.error_variables([*wiring(), again, qd], None)
 
     assert list(slots) == ["QD_01/dx", "QD_01/dy", "QF_01/dx", "QF_01/dy"]
 
 
-def test_fault_variables_leaves_a_record_the_vocabulary_refuses_to_describe() -> None:
+def test_error_variables_leaves_a_record_the_vocabulary_refuses_to_describe() -> None:
     refused = record("SR:QF02:SP", {"property": "roll"}, element="QF_02", write=True)
 
-    assert list(engine.fault_variables([*wiring(), refused], None)) == ["QF_01/dx", "QF_01/dy"]
+    assert list(engine.error_variables([*wiring(), refused], None)) == ["QF_01/dx", "QF_01/dy"]
 
 
-def test_the_engine_exports_the_package_s_fault_variables() -> None:
-    assert engine.fault_variables is faults.fault_variables
-    assert "fault_variables" in engine.__all__
-    assert engine.FaultSlot is faults.FaultSlot
-    assert "FaultSlot" in engine.__all__
+def test_the_engine_exports_the_package_s_error_variables() -> None:
+    assert engine.error_variables is faults.error_variables
+    assert "error_variables" in engine.__all__
+    assert engine.ErrorSlot is faults.ErrorSlot
+    assert "ErrorSlot" in engine.__all__
 
 
 # -- build: refusals before anything is solved --------------------------------------------
@@ -256,12 +256,12 @@ def test_setpoints_and_seeds_start_together(deck: Path) -> None:
 @needs_lib
 def test_reset_keeps_the_seeded_displacement(deck: Path) -> None:
     model = engine.build(MODEL, wiring(), deck, None, active={"QF_01/dx": SHIFT})
-    faulted = served_orbit(model)
+    shifted = served_orbit(model)
     model.set({HCM: 2e-5})
 
     model.reset()
 
-    assert_same_orbit(served_orbit(model), faulted)
+    assert_same_orbit(served_orbit(model), shifted)
 
 
 @needs_lib

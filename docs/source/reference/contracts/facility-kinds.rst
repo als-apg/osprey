@@ -241,9 +241,9 @@ the build. A channel is a command (``command: true``) when it is a setpoint
 whose signal is a command word, or a channel some model's engine marks
 ``command``.
 
-**Scenario stops.** An engine's optional ``scenario_stops(wiring, faults)``
-refuses a scenario fault it cannot honour, as ``(fault, detail, remedy)``;
-``fixture_ring`` refuses a fault on a record it fires, since a scenario holds
+**Scenario stops.** An engine's optional ``scenario_stops(wiring, errors)``
+refuses a scenario error it cannot honour, as ``(target, detail, remedy)``;
+``fixture_ring`` refuses an error on a record it fires, since a scenario holds
 no command. The engine contract is in :doc:`/contributing/extending-osprey`.
 
 Stability

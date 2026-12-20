@@ -40,14 +40,14 @@ control_system:
       serving: in_process
 """
 
-#: The error text ``SR`` fails with while a scenario seeds its ``poison`` fault.
+#: The error text ``SR`` fails with while a scenario seeds its ``poison`` error.
 SR_ERROR = "closed orbit is not finite at 3 monitors"
 
 #: A scenario that fails ``SR``.
 SR_BROKEN = {
     "name": "sr-broken",
     "description": "SR cannot find a closed orbit.",
-    "faults": {"SR": {"writes": {"poison": 1.0}}},
+    "errors": {"SR": {"targets": {"poison": {"dose": 1.0}}, "stated": ["places.SR"]}},
 }
 
 #: The scenario every view lists.
@@ -83,7 +83,7 @@ def _build(model: str, wiring: Any, deck: Any, settings: Any, active: Any = None
     del model, wiring, settings
     if deck is not None:
         Path(deck).read_bytes()
-    if (active or {}).get("poison"):
+    if (active or {}).get("poison/dose"):
         raise RuntimeError(SR_ERROR)
     return _StubModel()
 

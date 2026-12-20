@@ -250,7 +250,7 @@ DEMO_PULLABLE = [
     "facility/simulation/scenarios/demo-history.yaml",
     "facility/simulation/scenarios/nominal.yaml",
     "facility/simulation/scenarios/nominal/plots/orbit_rms.json",
-    "facility/simulation/scenarios/orm-dual-fault.yaml",
+    "facility/simulation/scenarios/orm-dual-error.yaml",
     "facility/simulation/scenarios/rf-thermal-live.yaml",
     "facility/simulation/scenarios/rf-thermal.yaml",
     "facility/simulation/scenarios/rf-thermal/plots/cavity_temperatures.json",

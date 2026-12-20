@@ -263,6 +263,14 @@ def test_lint_reports_an_unshown_key(tmp_path: Path) -> None:
     assert "'bob'" in findings[0].message
 
 
+def test_a_key_naming_a_shared_card_the_line_shows_is_accepted(tmp_path: Path) -> None:
+    apps = {"knob": {"shown": ["roster", "logbook"], "panel_hidden": {"logbook": True}}}
+
+    findings = _app(_lint_lines(tmp_path, apps, shared=["logbook"]))
+
+    assert _codes(findings, "error") == []
+
+
 def test_an_unshown_key_beside_an_absent_line_is_judged_by_lists(tmp_path: Path) -> None:
     findings = _app(_lint_lines(tmp_path, {"knob": {"panel_hidden": {"roster": True}}}))
 

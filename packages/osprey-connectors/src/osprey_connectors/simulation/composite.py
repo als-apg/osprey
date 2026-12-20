@@ -12,7 +12,7 @@
 
 ``supported_variables`` is the channel addresses of ``addresses.json`` and its
 status addresses, ``<code>:SIM:<model>:STATUS``, one per physics child. Each
-child's own variables that no channel names (faults, optics) are reached as
+child's own variables that no channel names (errors, optics) are reached as
 ``<model>/<name>`` through :meth:`Composite.model_get` and
 :meth:`Composite.model_set` only.
 
@@ -93,7 +93,7 @@ the condition and the status stays the child's own.
 
 **Scenarios.** The active set is the ``active_scenarios`` file of the state
 directory, re-read when its modification time changes. A change rebuilds every
-physics child with the active scenarios' writes and fault seeds as its start
+physics child with the active scenarios' writes and error seeds as its start
 state, and hands the texture the active writes it owns and the active drivers,
 couplings and noise replacements; session writes are dropped. The readings
 any active scenario's ``still`` list names, ``nominal`` included, are stilled.
@@ -227,7 +227,7 @@ _UDF = "udf"
 _DEMO_ENGINEER = "demo engineer"
 
 _ELLIPSIS = "…"
-_FAULT_SEPARATOR = "/"
+_ERROR_SEPARATOR = "/"
 _MODEL_SEPARATOR = "/"
 _LOG_MODE = 0o664
 _MS_PER_S = 1000.0
@@ -409,7 +409,7 @@ class _Child:
     inputs: dict[str, values.StoredValue] = field(default_factory=dict)
     last_good: dict[str, object] = field(default_factory=dict)
     starts: dict[str, object] = field(default_factory=dict)
-    #: The active scenarios that fault this child or override one of its
+    #: The active scenarios that state errors on this child or override one of its
     #: setpoints, in activation order.
     scenarios: tuple[str, ...] = ()
     #: The model inputs: each declared ``{address, engine}`` record with the
@@ -672,7 +672,7 @@ class Composite(LUMEModel):
     def _fail(self, child: _Child, exc: BaseException) -> None:
         """Mark a child failed with the text its engine gives for ``exc``.
 
-        A child some active scenario faults or overrides names those
+        A child some active scenario states errors on or overrides names those
         scenarios first, so a seed with no solve says which scenario seeded it.
         """
         error_text = getattr(child.engine, "error_text", None)
@@ -939,7 +939,7 @@ class Composite(LUMEModel):
         self._active = list(active)
 
         overrides: dict[str, object] = {}
-        faults: dict[str, dict[str, object]] = {}
+        errors: dict[str, dict[str, Mapping[str, float]]] = {}
         drivers: dict[str, DriveRecord] = {}
         couple: dict[str, list[CouplingTerm]] = {}
         noise: dict[str, NoiseRecord] = {}
@@ -955,9 +955,9 @@ class Composite(LUMEModel):
                 continue
             overrides.update(scenario.get("overrides") or {})
             overridden_by[str(name)] = {str(a) for a in scenario.get("overrides") or {}}
-            for model, fault in (scenario.get("faults") or {}).items():
-                if not fault.get("inactive"):
-                    faults.setdefault(str(model), {}).update(fault.get("writes") or {})
+            for model, error in (scenario.get("errors") or {}).items():
+                if not error.get("inactive"):
+                    errors.setdefault(str(model), {}).update(error.get("targets") or {})
                     faulted_by.setdefault(str(model), set()).add(str(name))
             drivers.update(scenario.get("drivers") or {})
             for address, terms in (scenario.get("couple") or {}).items():
@@ -993,7 +993,7 @@ class Composite(LUMEModel):
         )
 
         for child in self._children.values():
-            child.active = self._child_active(child, overrides, faults)
+            child.active = self._child_active(child, overrides, errors)
             child.scenarios = tuple(
                 str(name)
                 for name in active
@@ -1023,18 +1023,15 @@ class Composite(LUMEModel):
         self,
         child: _Child,
         overrides: Mapping[str, object],
-        faults: Mapping[str, Mapping[str, object]],
+        errors: Mapping[str, Mapping[str, Mapping[str, float]]],
     ) -> dict[str, object]:
-        """A child's active writes and fault seeds."""
-        active = {
+        """A child's active writes and error seeds, each error ``<target>/<field>``."""
+        active: dict[str, object] = {
             address: value for address, value in overrides.items() if address in child.setpoints
         }
-        for key, value in (faults.get(child.name) or {}).items():
-            if isinstance(value, Mapping):
-                for name, seed in value.items():
-                    active[f"{key}{_FAULT_SEPARATOR}{name}"] = seed
-            else:
-                active[str(key)] = value
+        for target, fields in (errors.get(child.name) or {}).items():
+            for name, seed in fields.items():
+                active[f"{target}{_ERROR_SEPARATOR}{name}"] = seed
         return dict(sorted(active.items()))
 
     def _apply_channel_faults(self, channel_faults: Mapping[str, str]) -> None:

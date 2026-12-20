@@ -485,6 +485,20 @@ def test_build_and_validate_refuse_with_the_same_sentence(
         assert _validate_refusals(result.output) == [_flat(message)]
 
 
+# --- the machine an access level starts on --------------------------------------
+
+
+def test_an_access_level_starts_on_another_machine_than_the_deployment(tmp_path: Path) -> None:
+    repo = _deployment(tmp_path)
+    _write_tier(repo, LEVEL, "config:\n  control_system.type: mock\n")
+    _built(repo)
+
+    assert _dig(_render_config(repo, f"{PROJECT}-{LEVEL}"), "control_system.type") == "mock"
+    root = yaml.safe_load((_build_dir(repo) / "config.yml").read_text(encoding="utf-8"))
+    assert _dig(root, "control_system.type") == "virtual_accelerator"
+    assert _validate(repo).exit_code == 0
+
+
 # --- moving the person to another access level ---------------------------------
 
 
