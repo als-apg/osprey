@@ -2020,6 +2020,27 @@ Whether a deployment can execute plans at all is not set here: it follows from
 the control system the deployment runs. See :doc:`/how-to/bluesky/queue` for
 what the stack looks like when it is up.
 
+**The machine a plan lane runs on.** The build writes it as
+``services.bluesky.target`` from the lane's wiring: ``va`` beside a deployed
+virtual accelerator, ``standin`` on a stand-in deployment, the deployment's
+own target when its connector is not Channel Access. Two shapes are wired
+outside the build, and there you declare it under ``config:``, as ``live``,
+``va`` or ``standin``:
+
+.. code-block:: yaml
+
+   config:
+     services.bluesky.target: live
+
+- a lane whose Channel Access address comes from the host
+  (``services.bluesky.env`` lists ``EPICS_CA_NAME_SERVERS`` or
+  ``EPICS_CA_ADDR_LIST``);
+- a lane fronting ``bluesky.external``.
+
+The build refuses either shape without the key, a declaration that
+contradicts a wiring it knows, a Channel Access lane with no address at all,
+and a host address passed through to a lane the build already addresses.
+
 .. _profile-optimizer:
 
 optimizer

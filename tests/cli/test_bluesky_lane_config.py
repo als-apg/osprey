@@ -53,6 +53,7 @@ from osprey.cli.build_profile import _parse_profile
 from osprey.cli.build_profile_schema import (
     SECOND_LANE_PORT_STRIDE,
     BlueskyConfig,
+    BlueskyExternalConfig,
     VAConfig,
 )
 from osprey.port_layout import DEFAULT_PORT_BASE, default_port
@@ -129,6 +130,20 @@ def _declare_lane_target(project_path: Path, lane_key: str, target: str) -> None
     (project_path / "config.yml").write_text(pyyaml.safe_dump(config), encoding="utf-8")
 
 
+def _pass_through(project_path: Path, *names: str, lane_key: str = "bluesky") -> None:
+    """List host variables on a lane's ``env:`` passthrough axis."""
+    config = _read_config(project_path)
+    block = config["services"].get(lane_key) or {}
+    config["services"][lane_key] = {**block, "env": list(names)}
+    (project_path / "config.yml").write_text(pyyaml.safe_dump(config), encoding="utf-8")
+
+
+#: A facility-run RE Manager, the shape ``bluesky.external`` takes.
+EXTERNAL = BlueskyExternalConfig(
+    zmq_control_addr="tcp://qserver-host:60615", insecure_plaintext=True
+)
+
+
 def _line_no(text: str, needle: str) -> int:
     for i, line in enumerate(text.splitlines()):
         if needle in line:
@@ -146,31 +161,6 @@ def test_schema_default_is_single_lane() -> None:
     assert BlueskyConfig().second_lane is False
 
 
-@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", IN_PROCESS])
-def test_single_lane_block_is_unchanged(tmp_path: Path, cs_type: str) -> None:
-    """Default config renders exactly today's block, on any baseline.
-
-    The regression pin for every project built before the lane axis existed:
-    the keys, their values, and the absence of every lane key. An in-process
-    baseline is included because a single-lane deploy needs no switchable
-    target at all — only the second lane does.
-    """
-    project = tmp_path / "project"
-    _write_config(project, cs_type=cs_type)
-
-    _inject_bluesky(BlueskyConfig(), project)
-
-    config = _read_config(project)
-    assert config["services"]["bluesky"] == {
-        "path": "./services/bluesky",
-        "port": LANE_ONE_PORT,
-        "tiled_enabled": False,
-        "tiled_port": TILED_PORT,
-    }
-    assert config["deployed_services"] == ["postgresql", "bluesky"]
-    assert [key for key in config["services"] if key.startswith("bluesky_")] == []
-
-
 def test_single_lane_render_is_byte_identical_to_pre_lane_shape(tmp_path: Path) -> None:
     """Two injections that differ only in an untouched knob render the same text.
 
@@ -184,12 +174,271 @@ def test_single_lane_render_is_byte_identical_to_pre_lane_shape(tmp_path: Path) 
     _write_config(first)
     _write_config(second)
 
-    _inject_bluesky(BlueskyConfig(plan_dir="/facility/plans"), first)
-    _inject_bluesky(BlueskyConfig(plan_dir="/facility/plans", second_lane=False), second)
+    _inject_bluesky(BlueskyConfig(plan_dir="/facility/plans"), first, VAConfig())
+    _inject_bluesky(
+        BlueskyConfig(plan_dir="/facility/plans", second_lane=False), second, VAConfig()
+    )
 
     assert (first / "config.yml").read_text(encoding="utf-8") == (second / "config.yml").read_text(
         encoding="utf-8"
     )
+
+
+def test_a_single_lane_beside_a_co_deployed_simulator_declares_the_simulator(
+    tmp_path: Path,
+) -> None:
+    """An ``epics`` deployment that also deploys the virtual accelerator.
+
+    The compose template addresses an undeclared single lane at the
+    co-deployed ``virtual-accelerator`` container, so the lane runs plans on the
+    simulator whatever ``control_system.type`` says. Its ``target`` is that
+    machine, ``va``, so the session's plan gate compares against where plans
+    actually run.
+    """
+    project = tmp_path / "project"
+    _write_config(project, cs_type="epics")
+
+    _inject_bluesky(BlueskyConfig(), project, VAConfig())
+
+    lane = _read_config(project)["services"]["bluesky"]
+    assert lane["target"] == "va"
+    assert "ca_name_servers" not in lane
+
+
+def test_an_in_process_single_lane_declares_the_simulator(tmp_path: Path) -> None:
+    """A lane whose worker builds the in-process simulator serves ``va``."""
+    project = tmp_path / "project"
+    _write_config(project, cs_type=IN_PROCESS)
+
+    _inject_bluesky(BlueskyConfig(), project)
+
+    assert _read_config(project)["services"]["bluesky"]["target"] == "va"
+
+
+# ---------------------------------------------------------------------------
+# A declared lane target: checked where the build knows the wiring, required
+# where it cannot
+# ---------------------------------------------------------------------------
+
+
+def _refusal(project: Path, bluesky: BlueskyConfig, va: VAConfig | None = None) -> str:
+    with pytest.raises(BuildProfileError) as excinfo:
+        _inject_bluesky(bluesky, project, va)
+    return str(excinfo.value)
+
+
+def _names_key_and_targets(message: str) -> None:
+    assert "services.bluesky.target" in message
+    for target in CONTROL_TARGETS:
+        assert repr(target) in message
+
+
+@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator"])
+def test_a_channel_access_lane_with_no_address_is_refused(tmp_path: Path, cs_type: str) -> None:
+    """With no simulator, no stand-in and no host address, the lane reaches nothing.
+
+    The compose template gives such a lane no Channel Access address, so no
+    declaration could make it true. The build says how to give it one.
+    """
+    project = tmp_path / "project"
+    _write_config(project, cs_type=cs_type)
+
+    message = _refusal(project, BlueskyConfig())
+
+    assert "Channel Access address" in message
+    assert "EPICS_CA_NAME_SERVERS" in message
+    assert "services.bluesky.env" in message
+    _names_key_and_targets(message)
+
+
+@pytest.mark.parametrize("name", ["EPICS_CA_NAME_SERVERS", "EPICS_CA_ADDR_LIST"])
+def test_a_lane_addressed_by_the_host_without_a_declared_target_is_refused(
+    tmp_path: Path, name: str
+) -> None:
+    """The host's own value reaches the worker, and the build cannot read it."""
+    project = tmp_path / "project"
+    _write_config(project, cs_type="epics")
+    _pass_through(project, "HTTPS_PROXY", name)
+
+    message = _refusal(project, BlueskyConfig())
+
+    assert name in message
+    _names_key_and_targets(message)
+
+
+@pytest.mark.parametrize("target", ["live", "va", "standin"])
+def test_a_lane_addressed_by_the_host_serves_the_target_it_declares(
+    tmp_path: Path, target: str
+) -> None:
+    project = tmp_path / "project"
+    _write_config(project, cs_type="epics")
+    _pass_through(project, "EPICS_CA_NAME_SERVERS")
+    _declare_lane_target(project, "bluesky", target)
+
+    _inject_bluesky(BlueskyConfig(), project)
+
+    lane = _read_config(project)["services"]["bluesky"]
+    assert lane["target"] == target
+    assert lane["env"] == ["EPICS_CA_NAME_SERVERS"]
+    assert "ca_name_servers" not in lane
+
+
+@pytest.mark.parametrize("va", [None, VAConfig()], ids=["no-simulator", "simulator"])
+def test_an_external_worker_without_a_declared_target_is_refused(
+    tmp_path: Path, va: VAConfig | None
+) -> None:
+    """A facility-run RE Manager's worker lives outside compose.
+
+    The compose file's Channel Access address reaches only the bridge
+    container, so it says nothing about the machine the worker runs plans on,
+    and a deployed simulator beside it changes nothing.
+    """
+    project = tmp_path / "project"
+    _write_config(project, cs_type="epics")
+
+    message = _refusal(project, BlueskyConfig(external=EXTERNAL), va)
+
+    assert "bluesky.external" in message
+    _names_key_and_targets(message)
+
+
+@pytest.mark.parametrize("va", [None, VAConfig()], ids=["no-simulator", "simulator"])
+def test_an_external_worker_serves_the_target_it_declares(
+    tmp_path: Path, va: VAConfig | None
+) -> None:
+    """Declared ``live`` beside a deployed simulator stays ``live``: the
+    compose wiring is not where the external worker's machine is decided."""
+    project = tmp_path / "project"
+    _write_config(project, cs_type="epics")
+    _declare_lane_target(project, "bluesky", "live")
+
+    _inject_bluesky(BlueskyConfig(external=EXTERNAL), project, va)
+
+    assert _read_config(project)["services"]["bluesky"]["target"] == "live"
+
+
+@pytest.mark.parametrize(
+    ("cs_type", "va", "wired", "declared"),
+    [
+        pytest.param("epics", VAConfig(), "va", "live", id="simulator"),
+        pytest.param(
+            "live_standin",
+            VAConfig(standin=default_port("va_standin")),
+            "standin",
+            "va",
+            id="stand-in",
+        ),
+        pytest.param(IN_PROCESS, None, "va", "live", id="in-process"),
+    ],
+)
+def test_a_declared_target_that_contradicts_the_wiring_is_refused(
+    tmp_path: Path, cs_type: str, va: VAConfig | None, wired: str, declared: str
+) -> None:
+    """Where the build knows the machine, a different declaration is a mistake,
+    and the refusal names both."""
+    project = tmp_path / "project"
+    _write_config(project, cs_type=cs_type)
+    _declare_lane_target(project, "bluesky", declared)
+
+    message = _refusal(project, BlueskyConfig(), va)
+
+    assert "services.bluesky.target" in message
+    assert repr(declared) in message
+    assert repr(wired) in message
+
+
+@pytest.mark.parametrize("name", ["EPICS_CA_NAME_SERVERS", "EPICS_CA_ADDR_LIST"])
+@pytest.mark.parametrize(
+    ("cs_type", "bluesky", "va", "lane_key", "address"),
+    [
+        pytest.param(
+            "epics",
+            BlueskyConfig(),
+            VAConfig(port=5064),
+            "bluesky",
+            "virtual-accelerator:5064",
+            id="simulator",
+        ),
+        pytest.param(
+            "epics",
+            BlueskyConfig(external=EXTERNAL),
+            VAConfig(port=5064),
+            "bluesky",
+            "virtual-accelerator:5064",
+            id="external-beside-a-simulator",
+        ),
+        pytest.param(
+            "live_standin",
+            BlueskyConfig(),
+            VAConfig(standin=default_port("va_standin")),
+            "bluesky",
+            f"live-standin:{default_port('va_standin')}",
+            id="stand-in",
+        ),
+        pytest.param(
+            "epics",
+            BlueskyConfig(second_lane=True),
+            VAConfig(),
+            "bluesky",
+            "EPICS_CA_NAME_SERVERS",
+            id="pair-live-lane",
+        ),
+        pytest.param(
+            "epics",
+            BlueskyConfig(second_lane=True),
+            VAConfig(),
+            "bluesky_va",
+            "virtual-accelerator",
+            id="pair-va-lane",
+        ),
+    ],
+)
+def test_a_host_address_on_a_lane_the_build_addresses_is_refused(
+    tmp_path: Path,
+    cs_type: str,
+    bluesky: BlueskyConfig,
+    va: VAConfig,
+    lane_key: str,
+    address: str,
+    name: str,
+) -> None:
+    """Two sources for one lane's Channel Access address leave its machine to
+    whichever the container happens to read, so the build names both."""
+    project = tmp_path / "project"
+    _write_config(project, cs_type=cs_type)
+    _pass_through(project, name, lane_key=lane_key)
+    if bluesky.external is not None:
+        _declare_lane_target(project, "bluesky", "live")
+
+    message = _refusal(project, bluesky, va)
+
+    assert f"services.{lane_key}.env" in message
+    assert name in message
+    assert address in message
+
+
+def test_a_declared_target_that_matches_the_wiring_is_accepted(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    _write_config(project, cs_type="epics")
+    _declare_lane_target(project, "bluesky", "va")
+
+    _inject_bluesky(BlueskyConfig(), project, VAConfig())
+
+    assert _read_config(project)["services"]["bluesky"]["target"] == "va"
+
+
+def test_a_declared_target_that_contradicts_a_two_lane_render_is_refused(
+    tmp_path: Path,
+) -> None:
+    """Both lanes of a pair are wired by the build, so the same check holds."""
+    project = tmp_path / "project"
+    _write_config(project, cs_type="epics")
+    _declare_lane_target(project, "bluesky", "va")
+
+    message = _refusal(project, BlueskyConfig(second_lane=True), VAConfig())
+
+    assert "'va'" in message
+    assert "'live'" in message
 
 
 # ---------------------------------------------------------------------------
@@ -326,19 +575,22 @@ def test_second_lane_rerun_is_idempotent(tmp_path: Path) -> None:
 def test_turning_the_second_lane_off_again_leaves_no_lane_keys(tmp_path: Path) -> None:
     """Lane 1 is regenerated whole, so its lane keys go when the axis does.
 
-    The stale-key case: a deploy that tried two lanes and went back to one must
-    not keep a ``target``/``ca_name_servers`` pair that no longer describes it.
-    (The lane-2 BLOCK is a separate service key and is left where it is — the
+    A build renders ``config.yml`` anew before the injectors run, so a deploy
+    that tried two lanes and went back to one starts from a block with no
+    ``target``/``ca_name_servers`` pair, and the single lane keeps only what
+    its own wiring writes. (The lane-2 BLOCK is a separate service key; the
     author drops it from ``deployed_services``, as with any other service.)
     """
     project = tmp_path / "project"
     _write_config(project, cs_type="epics")
-
     _inject_bluesky(BlueskyConfig(second_lane=True), project, VAConfig())
-    _inject_bluesky(BlueskyConfig(second_lane=False), project)
+    assert _read_config(project)["services"]["bluesky"]["target"] == "live"
+
+    _write_config(project, cs_type="epics")
+    _inject_bluesky(BlueskyConfig(second_lane=False), project, VAConfig())
 
     lane1 = _read_config(project)["services"]["bluesky"]
-    assert "target" not in lane1
+    assert lane1["target"] == "va"
     assert "ca_name_servers" not in lane1
 
 
@@ -682,7 +934,7 @@ def test_a_single_lane_deploy_beside_a_stand_in_carries_no_gateway_key(tmp_path:
 
     services = _read_config(project)["services"]
     assert "ca_name_servers" not in services["bluesky"]
-    assert "target" not in services["bluesky"]
+    assert services["bluesky"]["target"] == "va"
 
 
 def test_a_single_lane_deploy_on_the_stand_in_dials_the_stand_in(tmp_path: Path) -> None:
@@ -770,20 +1022,6 @@ def test_a_lane_target_that_names_no_control_target_is_refused(
     assert "'prod'" in message
     for target in CONTROL_TARGETS:
         assert repr(target) in message
-
-
-@pytest.mark.parametrize("target", ["live", "va", "standin"])
-def test_a_lane_target_the_build_derives_is_accepted(tmp_path: Path, target: str) -> None:
-    """Every spelling is a target, so none is the typo the refusal is for."""
-    project = tmp_path / "project"
-    _write_config(project, cs_type="epics")
-    _declare_lane_target(project, "bluesky", target)
-
-    _inject_bluesky(BlueskyConfig(), project, VAConfig())
-
-    # Derived, not carried: the injector owns this key on the lanes it renders,
-    # and a single-lane block has never had one.
-    assert "target" not in _read_config(project)["services"]["bluesky"]
 
 
 def test_a_lane_whose_target_resolves_to_nothing_is_named_at_build_time(
