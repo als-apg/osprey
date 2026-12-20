@@ -84,7 +84,7 @@ retired = []
 # The framework at HEAD imports what no facility release carries yet, so it
 # cannot run on its floor; the two ship together in the next release, which
 # raises the floor and ends this (R4 in scripts/ci/compat_matrix.py).
-floor-pending = "the scenario errors: the framework imports osprey_facility.scenario_errors"
+floor-pending = "the scenario errors and channel faults: the framework imports osprey_facility.scenario_errors and osprey_facility.scenario_channels, and these read the `unreachable` channel fault, which no osprey-connectors release up to the floor 2026.12.4 carries"
 # Framework tests that read the facility source tree as text rather than drive
 # the package, deselected where the installed package is not HEAD's (as the
 # connectors list is). Node ids at HEAD; none yet.
