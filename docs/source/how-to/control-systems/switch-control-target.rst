@@ -237,9 +237,9 @@ it, you say *"the gateways in this config really are my facility's machine"*.
 Nothing infers that. The shipped example value looks like a real hostname, so
 no check could tell an operator's answer from a placeholder. This gate is the
 live machine's alone. For the stand-in, the line in the build profile that
-stood the stand-in up said the same thing. It is set once, in ``profile.yml``, for every login:
-it vouches for the gateway table, which is the deployment's. A login file that
-sets it is refused, as are the switch's timing keys.
+stood the stand-in up said the same thing. The acknowledgment vouches for the
+gateway table, which every login shares, so it is set in ``profile.yml`` and
+``osprey build`` refuses it in a login file.
 
 The archive is not a gate. The deployment's own store is the virtual
 accelerator's: the recorder samples the simulator and nothing else. The live
@@ -290,39 +290,35 @@ still on the real machine today, so read the chip before you start work.
 A login's own start
 -------------------
 
-Some logins should not start on the deployment's default. An operator login
-on a deployment that defaults to the simulator may be meant to start on the
-real machine. Its login file names that target:
+Some logins should not start on the deployment's default target. On a
+deployment that defaults to the simulator, the write-capable login may be
+meant to start on the real machine. Its login file names that target:
 
 .. code-block:: yaml
 
-   # tiers/operator.yml
+   # tiers/readwrite.yml
    config:
      control_system.target_switch.start: live
 
-``va``, ``live`` or ``standin``, spelled exactly, and one this deployment
-configures. ``osprey build`` refuses anything else, naming the line. The key
-belongs in a login file only: in ``profile.yml`` it is refused, because
-``control_system.type`` already is the deployment's start. A login file that
-sets ``control_system.type`` is refused too. ``osprey init --revalidate``
-rewrites a tier's ``control_system.type`` of ``epics``,
-``virtual_accelerator`` or ``live_standin`` as the start ``live``, ``va`` or
-``standin``.
+The value is ``va``, ``live`` or ``standin``, and a target this deployment
+configures; ``osprey build`` refuses anything else, naming the line. It also
+refuses the key in ``profile.yml``, where ``control_system.type`` is the
+start, and ``control_system.type`` in a login file. ``osprey init
+--revalidate`` moves a login file's ``control_system.type`` of ``epics``,
+``virtual_accelerator`` or ``live_standin`` to the matching start.
 
-The start is a switch, not a second default. When the login's record opens
-and nobody has switched it yet, the process that opens it (the Web Terminal,
-or the controls server without one) asks for the start once, and the same gate
-answers as for any switch. So:
+The start is a switch, not a second default. When the login opens and nobody
+has switched it yet, the start is asked for once, and the same gates answer
+as for any switch:
 
-- A login that has been switched before keeps where it is. The start only
-  applies to a login nobody has switched.
+- Once a login has been switched, it stays where the switch left it.
 - A refused start leaves the login on the default target. The chip shows the
-  refusal, and the agent's control-context block carries one line,
+  refusal, and the agent's control-context block carries the line
   ``start: live  refused:<reason>``. The start is asked again the next time
-  the login's record is opened, not on a timer.
-- A read-only run is refused the start, as it is refused any switch.
-- Home stays the default target. Health, Phoebus and Bluesky plans follow
-  ``control_system.type``, never the start.
+  the login opens, not on a timer.
+- A read-only run is refused the start, like any switch.
+- Home is still the default target, and ``osprey health``, Phoebus and the
+  first plan lane stay pinned to it.
 
 From the Web Terminal
 ---------------------

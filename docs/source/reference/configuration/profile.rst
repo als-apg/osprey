@@ -439,14 +439,13 @@ Every config key has a **scope**, the narrowest file allowed to set it:
 
 A key nested under another takes the scope of the nearest key that has one.
 
-The target switch's block is split by meaning. Its ``start``, the target one
-login starts on, is ``tier`` scope and is set only in a login file: in
-``profile.yml`` it is refused, because ``control_system.type`` is the
-deployment's own start (:ref:`switch-login-start`). Its other keys,
-``live_gateway_acknowledged``, ``drain_timeout_s``, ``probe_timeout_s`` and
-``probe_interval_s``, are ``deployment`` scope: the acknowledgment vouches for
-the gateway table, and the timings describe how this deployment's machines
-answer a switch, which is the same for every login.
+The ``control_system.target_switch`` block is the exception. Its ``start``,
+the target a tier's logins start on, is ``tier`` scope and refused in
+``profile.yml``, where ``control_system.type`` is the start
+(:ref:`switch-login-start`). Its other keys, ``live_gateway_acknowledged``,
+``drain_timeout_s``, ``probe_timeout_s`` and ``probe_interval_s``, are
+``deployment`` scope: the gateway table and the machines' timing are the
+same for every login.
 
 **A tier file** carries the top-level keys :doc:`/how-to/build-profiles` lists
 for a login, and under ``config:`` any key of scope ``tier`` or ``login``.
