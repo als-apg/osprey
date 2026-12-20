@@ -113,63 +113,6 @@ class StreamRecord(TypedDict):
     enable: NotRequired[str]
 
 
-class FrameAlternative(TypedDict):
-    """A background of a ``frame`` seed used while a channel reads a label."""
-
-    array: str
-    used_while: Mapping[str, object]
-
-
-class FrameBackground(TypedDict):
-    """The background of a ``frame`` seed: an array file under the view, and its alternatives."""
-
-    array: str
-    alternatives: NotRequired[Sequence[FrameAlternative]]
-
-
-class FrameChannels(TypedDict):
-    """Two channels of a ``frame`` seed's spot, one along x and one along y."""
-
-    x: str
-    y: str
-
-
-class FrameNumbers(TypedDict):
-    """Two numbers of a ``frame`` seed's spot, one along x and one along y."""
-
-    x: float
-    y: float
-
-
-class FrameFlip(TypedDict, total=False):
-    """Whether x runs against the columns and y against the rows of a ``frame``."""
-
-    x: bool
-    y: bool
-
-
-class FrameSpot(TypedDict):
-    """The spot of a ``frame`` seed: the channels it reads and how lengths lie on the pixels."""
-
-    shown_while: NotRequired[Mapping[str, object]]
-    centre: FrameChannels
-    size: FrameChannels
-    intensity: str
-    counts_per_unit: float
-    length_per_pixel: FrameNumbers
-    centre_pixel: NotRequired[FrameNumbers]
-    flip: NotRequired[FrameFlip]
-
-
-class FrameRecord(TypedDict, total=False):
-    """A ``frame`` seed: what the array of each post of a waveform is computed from."""
-
-    background: FrameBackground
-    spot: FrameSpot
-    noise: float
-    ceiling: int
-
-
 class LinearTerm(TypedDict):
     """One input of a ``linear`` seed stated as a record."""
 
@@ -210,8 +153,7 @@ class SeedRecord(TypedDict, total=False):
     A waveform's start value is ``nominal``, a list, or ``nominal_array``, the
     path under the view of a NumPy array file; a seed states at most one.
     ``stream`` is on a waveform that is posted at a rate, and ``counts`` on the
-    int channel that counts the posts of the waveform it names. ``frame`` is on
-    a streamed waveform whose array is computed at each post.
+    int channel that counts the posts of the waveform it names.
     """
 
     nominal: object
@@ -224,7 +166,6 @@ class SeedRecord(TypedDict, total=False):
     gate: GateRecord
     pulse: PulseRecord
     stream: StreamRecord
-    frame: FrameRecord
     counts: str
     topoff: TopoffRecord
     topoff_lifetime: _LifetimeRecord

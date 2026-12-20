@@ -5,6 +5,9 @@ each post: the background, plus a spot whose centre, size and intensity other
 channels state, plus noise drawn per pixel, cut to the range from 0 to the
 ceiling and cast to the channel's element type.
 
+The module is private: the package's public names are those of its first
+contract release, and a ``frame`` is read from a seed by its key.
+
 The picture has ``shape[0]`` rows and ``shape[1]`` columns. A length along x
 runs along a row, from column to column, and a length along y from row to
 row; ``flip`` turns the direction of either. A pixel is counted from 0 and
@@ -24,20 +27,79 @@ so the same post computed again is the same picture.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import NotRequired, TypedDict
 
 import numpy as np
 import numpy.typing as npt
 
 from osprey_connectors.simulation import _typed_arrays, series
 
-__all__ = ["Spot", "compose", "spot_window"]
+__all__ = ["FrameRecord", "FrameSpot", "Spot", "compose", "spot_window"]
 
 #: How many sizes to either side of its centre a spot is computed over.
 WINDOW_SIGMAS = 5.0
 
 _NOISE_SUBKEY = b":frame:"
 _MS_PER_S = 1000.0
+
+
+class FrameAlternative(TypedDict):
+    """A background of a ``frame`` seed used while a channel reads a label."""
+
+    array: str
+    used_while: Mapping[str, object]
+
+
+class FrameBackground(TypedDict):
+    """The background of a ``frame`` seed: an array file under the view, and its alternatives."""
+
+    array: str
+    alternatives: NotRequired[Sequence[FrameAlternative]]
+
+
+class FrameChannels(TypedDict):
+    """Two channels of a ``frame`` seed's spot, one along x and one along y."""
+
+    x: str
+    y: str
+
+
+class FrameNumbers(TypedDict):
+    """Two numbers of a ``frame`` seed's spot, one along x and one along y."""
+
+    x: float
+    y: float
+
+
+class FrameFlip(TypedDict, total=False):
+    """Whether x runs against the columns and y against the rows of a ``frame``."""
+
+    x: bool
+    y: bool
+
+
+class FrameSpot(TypedDict):
+    """The spot of a ``frame`` seed: the channels it reads and how lengths lie on the pixels."""
+
+    shown_while: NotRequired[Mapping[str, object]]
+    centre: FrameChannels
+    size: FrameChannels
+    intensity: str
+    counts_per_unit: float
+    length_per_pixel: FrameNumbers
+    centre_pixel: NotRequired[FrameNumbers]
+    flip: NotRequired[FrameFlip]
+
+
+class FrameRecord(TypedDict, total=False):
+    """A ``frame`` seed: what the array of each post of a waveform is computed from."""
+
+    background: FrameBackground
+    spot: FrameSpot
+    noise: float
+    ceiling: int
 
 
 @dataclass(frozen=True)

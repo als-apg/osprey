@@ -78,7 +78,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -93,7 +93,8 @@ from lume.variables import (
 )
 from typing_extensions import override
 
-from osprey_connectors.simulation import _typed_arrays, frame, pulse, series, topoff, values
+from osprey_connectors.simulation import _frame as frame
+from osprey_connectors.simulation import _typed_arrays, pulse, series, topoff, values
 from osprey_connectors.simulation.envelope import declares_motion
 from osprey_connectors.simulation.view import SETPOINT
 
@@ -101,8 +102,6 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
         AlarmLimitsRecord,
         ChannelRecord,
-        FrameRecord,
-        FrameSpot,
         GateRecord,
         LinearTerm,
         ModelEntry,
@@ -406,14 +405,15 @@ class TextureModel(LUMEModel):
         self._seed_arrays: dict[str, _typed_arrays.StoredArray] = {}
         #: Each stream whose array is computed at each post, with its backgrounds:
         #: every alternative with its condition, then the default with ``None``.
-        self._frames: dict[str, FrameRecord] = {}
+        self._frames: dict[str, frame.FrameRecord] = {}
         self._backgrounds: dict[
             str, list[tuple[tuple[str, object] | None, _typed_arrays.StoredArray]]
         ] = {}
         for address in self._streams:
-            seed = self._seeds.get(address) or {}
-            if "frame" in seed and self._is_picture(address):
-                self._frames[address] = seed["frame"] or {}
+            # ``frame`` is no key of the seed record's type, whose keys are fixed.
+            stated = cast("Mapping[str, frame.FrameRecord | None]", self._seeds.get(address) or {})
+            if "frame" in stated and self._is_picture(address):
+                self._frames[address] = stated["frame"] or {}
                 self._backgrounds[address] = self._frame_backgrounds(address)
         #: Each such stream's last posted grid point and the picture it shows, and
         #: what reads a channel this model does not hold.
@@ -1036,7 +1036,7 @@ class TextureModel(LUMEModel):
             return math.nan
         return float(value)
 
-    def _frame_spot(self, stated: FrameSpot | None) -> frame.Spot | None:
+    def _frame_spot(self, stated: frame.FrameSpot | None) -> frame.Spot | None:
         """The spot of a ``frame`` as its channels state it now, ``None`` when none is drawn."""
         if not stated:
             return None

@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from osprey_connectors.simulation import frame as frames
+from osprey_connectors.simulation import _frame as frames
 from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.texture import TextureModel
 from osprey_connectors.simulation.view import SCHEMAS, SEEDS_ARRAYS_SCHEMA
