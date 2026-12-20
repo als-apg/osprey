@@ -20,6 +20,7 @@ from osprey_facility.sources import group_families
 __all__ = [
     "GROUP_ROLES",
     "ROLE_PLANES",
+    "device_order",
     "measurement_groups",
     "tune_references",
     "wiring",
@@ -37,7 +38,7 @@ ROLE_PLANES: dict[str, str] = {"hcor": "x", "vcor": "y"}
 _UNPLACED = math.inf
 
 
-def _device_order(records: FacilityRecords, members: Iterable[str]) -> list[str]:
+def device_order(records: FacilityRecords, members: Iterable[str]) -> list[str]:
     """``members`` in ``(s, id)`` order; a device with no ``s`` after every placed one.
 
     Args:
@@ -121,7 +122,7 @@ def measurement_groups(
             for member in (records.record("group", group_id) or {}).get("members") or []
         ]
         addresses: dict[str, None] = {}
-        for device in _device_order(records, members):
+        for device in device_order(records, members):
             for address in sorted({str(c["id"]) for c in records.channels_on(device)}):
                 entry = wired.get(address)
                 if entry is None or entry.get("engine_role") != wanted:

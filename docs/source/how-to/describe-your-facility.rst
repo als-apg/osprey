@@ -1209,7 +1209,9 @@ takes its own settings under ``kind_blocks.<kind>``.
 A model solved in a single pass allows only the kinds that run single pass;
 of the shipped ones, ``orm`` alone. A group plays one role;
 only ``hcor`` and ``vcor`` may name the same group. A role naming several
-groups is one pyAML array named after the role. The tools
+groups is one pyAML array named after the role. A magnet a role names is a
+pyAML element named after its device, so it sits on a device of a magnet
+class. The tools
 that run these measurements are in :doc:`pyaml/index`.
 
 Scenarios

@@ -219,6 +219,63 @@ def test_the_mappable_ring_round_trips_through_the_view(tmp_path: Path) -> None:
     assert tools >= {d["name"] for d in ring()["devices"] if "tuning_tools" in d["type"]}
 
 
+def _whole_facility_ring() -> dict[str, Any]:
+    """The ring with what no group role names: an octupole, an array of its own, a shared supply."""
+    configuration = _with_array("Spare", ["QF1", "OC1", "SD2", "BPM2B"])
+    configuration["arrays"][-1]["type"] = "pyaml.arrays.element"
+    configuration["devices"].insert(
+        0,
+        {
+            "type": "pyaml.magnet.octupole",
+            "name": "OC1",
+            "lattice_names": "OC1",
+            "model": {
+                "type": "pyaml.magnet.linear_model",
+                "unit": "1/m3",
+                "hardware_unit": "A",
+                "powerconverter": "PS:OC1:SP[A]",
+                "calibration_factor": 0.4,
+            },
+        },
+    )
+    for name, factor in (("QD2", -0.012), ("QD3", -0.018)):
+        model = device(configuration, name)["model"]
+        model["powerconverter"] = "PS:QD1:SP[A]"
+        model["calibration_factor"] = factor
+    return configuration
+
+
+def test_what_no_group_role_names_round_trips_through_the_view(tmp_path: Path) -> None:
+    source = write_configuration(tmp_path / "source", _whole_facility_ring())
+    plan, _ = _plan(source)
+    assert plan.report.unexpressed == []
+
+    view = _view(_import(source, tmp_path))
+
+    devices = _whole_facility_ring()["devices"]
+    names = {d["name"] for d in devices if not d["type"].startswith("pyaml.tuning_tools")}
+    assert_round_trip(source, view, names)
+    assert_arrays(source, view, {name: name for name in names})
+    shown = {a["name"]: a for a in _document(view)["arrays"]}
+    assert shown["Spare"]["elements"] == ["QF1", "OC1", "SD2", "BPM2B"]
+
+
+def test_a_shared_setpoint_is_one_wiring_record_over_its_magnets(tmp_path: Path) -> None:
+    from osprey_connectors import yaml_loader
+
+    source = write_configuration(tmp_path / "source", _whole_facility_ring())
+    facility = _import(source, tmp_path)
+
+    (models,) = facility.rglob("models.yaml")
+    (model,) = yaml_loader.safe_load(models.read_text())
+    (record,) = [w for w in model["wiring"] if w["address"] == "PS:QD1:SP"]
+    assert record["slices"] == [
+        {"element": "QD1", "device": "QD1"},
+        {"element": "QD2", "device": "QD2"},
+        {"element": "QD3", "device": "QD3", "factor": pytest.approx(1.5)},
+    ]
+
+
 def test_the_report_names_what_was_mapped_and_left_empty(tmp_path: Path) -> None:
     plan, _ = _plan(write_configuration(tmp_path, ring()))
 
@@ -327,7 +384,11 @@ GAP_FIXTURES: list[tuple[str, Any, str]] = [
     ),
     (mapping.CROSSTALK, lambda: _with_change("QD1", **{"model.crosstalk": 0.99}), "QD1"),
     (mapping.VIEW_NAME, lambda: _with_change("BETATRON_TUNE", name="TUNE"), "TUNE"),
-    (mapping.VIEW_SCOPE, lambda: _without_member("SForChroma", "SD1"), "SD1"),
+    (
+        mapping.VIEW_SCOPE,
+        lambda: _with_members("QForTune", ["QF1", "SF1", "QD1", "BPM1A"]),
+        "QForTune",
+    ),
     (
         mapping.VIEW_ORDER,
         lambda: _with_members("QForTune", ["QD4", "QF4", "QD3", "QF3", "QF1", "QD1", "QF2", "QD2"]),
@@ -340,13 +401,13 @@ GAP_FIXTURES: list[tuple[str, Any, str]] = [
     ),
     (
         mapping.MAGNET_ROLE,
-        lambda: _with_device(type="pyaml.magnet.octupole", name="OC1", lattice_names="D1A"),
-        "OC1",
+        lambda: _with_device(type="pyaml.magnet.skewquad", name="SQ1", lattice_names="D1A"),
+        "SQ1",
     ),
     (
         mapping.SHARED_SETPOINT,
-        lambda: _with_change("QD2", **{"model.powerconverter": "QD1[A]"}),
-        "QD2",
+        lambda: _with_change("SD2", **{"model.powerconverter": "PS:QD1:SP[A]"}),
+        "SD2",
     ),
     (
         mapping.MEASUREMENT_TOOL,
@@ -382,12 +443,6 @@ def test_the_report_names_each_gap(tmp_path: Path, gap: str, build: Any, element
 ARRAY_FIXTURES: list[tuple[str, Any, str, str]] = [
     (
         mapping.VIEW_SCOPE,
-        lambda: _with_array("Spare", ["QF1", "SD2"]),
-        "Spare",
-        "no group role names it; the view writes no array for it",
-    ),
-    (
-        mapping.VIEW_SCOPE,
         lambda: _with_members("QForTune", ["QF1", "SF1", "QD1", "BPM1A"]),
         "QForTune",
         "the quad role's array leaves out SF1, BPM1A",
@@ -410,7 +465,7 @@ ARRAY_FIXTURES: list[tuple[str, Any, str, str]] = [
 @pytest.mark.parametrize(
     ("gap", "build", "array", "reason"),
     ARRAY_FIXTURES,
-    ids=["no-role", "other-role-member", "both-planes", "order"],
+    ids=["other-role-member", "both-planes", "order"],
 )
 def test_the_report_names_each_array_the_view_does_not_keep(
     tmp_path: Path, gap: str, build: Any, array: str, reason: str
@@ -458,9 +513,7 @@ PUBLIC: dict[str, set[str]] = {
     "bessy2/bessy2.yaml": {
         mapping.WAVEFORM_INDEX,
         mapping.VIEW_NAME,
-        mapping.VIEW_SCOPE,
         mapping.VIEW_ORDER,
-        mapping.SHARED_SETPOINT,
         mapping.MEASUREMENT_TOOL,
         mapping.UNSUPPORTED,
     },
@@ -478,7 +531,6 @@ PUBLIC: dict[str, set[str]] = {
         mapping.COMBINED_FUNCTION,
         mapping.RF_TRANSMITTER,
         mapping.VIEW_NAME,
-        mapping.VIEW_SCOPE,
         mapping.MEASUREMENT_TOOL,
         mapping.UNSUPPORTED,
     },
@@ -527,25 +579,12 @@ def test_what_a_public_configuration_maps_round_trips(tmp_path: Path, relative: 
     plan, _ = _plan(source)
     view = _view(_import(source, tmp_path, allow_partial=True))
 
-    by_setpoint = {}
-    for section in _document(view)["devices"]:
-        reference = parse_reference((section.get("model") or {}).get("powerconverter"))
-        if reference is not None:
-            by_setpoint[reference.address] = section["name"]
-    setpoints = {
-        str(channel["on"]["device"]): address
-        for address, channel in plan.channels.items()
-        if channel.get("role") == "setpoint"
+    renamed = {item.element for item in plan.report.unexpressed if item.gap == mapping.VIEW_NAME}
+    kept = {
+        name
+        for name, record in plan.devices.items()
+        if name not in renamed and record["class"] not in ("Instrumentation", "RadioFrequency")
     }
-    left_out = {item.element for item in plan.report.unexpressed if item.gap == mapping.VIEW_SCOPE}
-    paired = {}
-    for name, record in plan.devices.items():
-        if name in left_out or record["class"] in ("Instrumentation", "RadioFrequency"):
-            continue
-        paired[name] = by_setpoint[setpoints[name]] if name in setpoints else name
-    assert paired
-    assert_round_trip(source, view, paired)
-    bpms = {
-        name for name, record in plan.devices.items() if record["class"] == "BeamPositionMonitor"
-    }
-    assert_arrays(source, view, {**paired, **{name: name for name in bpms - left_out}})
+    assert kept
+    assert_round_trip(source, view, kept)
+    assert_arrays(source, view, {name: name for name in kept})

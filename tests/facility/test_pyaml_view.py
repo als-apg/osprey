@@ -90,7 +90,7 @@ def test_pyaml_loads_the_periodic_model_with_a_design_holder_and_the_line_withou
     line = Accelerator.load(str(directory / "LINE" / CONFIGURATION_FILE))
     assert sr.design is not None
     # The split quadrupole's integrated strength: K = 1.0 on two slices of 0.25 m.
-    assert sr.design.magnet.get("QF:SP").strength.get() == pytest.approx(0.5)
+    assert sr.design.magnet.get("SR_QF").strength.get() == pytest.approx(0.5)
     assert line.design is None
     assert line.live is not None
 
@@ -132,6 +132,7 @@ def test_every_name_in_the_configuration_resolves_back_through_the_mapping(
             names.array_name(role): tuple(group_families(value))
             for role, value in groups_named.items()
         }
+        named |= {array: (group,) for group, array in names.group_arrays.items()}
         assert {array["name"]: names.array_groups(array["name"]) for array in arrays} == named
         for device in configuration["devices"]:
             name = device["name"]

@@ -1,0 +1,1 @@
+`osprey facility import pyaml` now imports octupoles, magnets that share a setpoint, and magnets and arrays no measurement names, and no longer reports a magnet whose name differs from its setpoint address.

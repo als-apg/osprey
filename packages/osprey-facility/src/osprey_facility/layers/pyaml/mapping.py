@@ -6,11 +6,15 @@ nor pyAT.
 
 What maps, by pyAML type:
 
-* ``hcorrector``, ``vcorrector``, ``quadrupole``, ``sextupole``: a device of
+* ``hcorrector``, ``vcorrector``, ``quadrupole``, ``sextupole``,
+  ``octupole``: a device of
   the matching shared class, id the element's name; its setpoint (and its
   readback, where the reference names one) a channel on it; both wired to
-  the element's lattice elements on the engine block of the role
-  (``KickAngle`` 0 or 1, ``PolynomB`` 1 or 2). A ``linear_model`` becomes a
+  the element's lattice elements on the engine block of the magnet
+  (``KickAngle`` 0 or 1, ``PolynomB`` 1, 2 or 3). A magnet on a setpoint an
+  earlier magnet of its kind is on shares that wiring record, each slice
+  naming its device and carrying the ratio of the two calibrations as its
+  factor. A ``linear_model`` becomes a
   linear curve, ``gain = calibration_factor / (scale * brho)`` and
   ``offset = -calibration_offset * gain``; its ``curve`` (CSV or inline, read
   by pyAML) a table of the same points over ``scale * brho``, with the table
@@ -28,9 +32,9 @@ What maps, by pyAML type:
 * ``tune_monitor``: an ``Instrumentation`` device, ``tune_h`` and ``tune_v``
   readbacks wired to the model's tune.
 * each array: a group of the same name holding the devices written. The
-  view writes an array for a group a tool names as a group role, holding the
-  role's members along the lattice; an array it would leave out, cut, rename
-  or reorder is reported.
+  view writes an array for every group, its members along the lattice; the
+  array of a group a tool names as a group role holds the role's members
+  alone. An array the view would cut, rename or reorder is reported.
 * the orbit response, dispersion, tune response, chromaticity response and
   chromaticity monitor tools: the measurement kind of each, the arrays they
   name as its group roles and the step keys they state.
@@ -97,16 +101,16 @@ RF_TRANSMITTER = "rf-transmitter"
 CROSSTALK = "crosstalk"
 #: A name the generated pyAML view does not keep.
 VIEW_NAME = "view-name"
-#: An element or array the generated pyAML view leaves out: in no group a
-#: role names, or a group no role names.
+#: A member the generated pyAML view leaves out of a group role's array.
 VIEW_SCOPE = "view-scope"
 #: An array whose members the generated pyAML view lists in another order.
 VIEW_ORDER = "view-order"
 #: A magnet model other than linear (with or without a curve) or identity.
 CURVE_MODEL = "curve-model"
-#: A magnet type with no group role: octupole and the skew magnets.
+#: A magnet type with no device class: the skew magnets.
 MAGNET_ROLE = "magnet-role"
-#: Two magnets driven from one setpoint, which the view makes one magnet.
+#: Two magnets on one setpoint that one wiring record cannot hold: of two
+#: kinds, or calibrated by curves that are not multiples of each other.
 SHARED_SETPOINT = "shared-setpoint"
 #: A tool no measurement kind runs, or one whose stated matrix is not carried.
 MEASUREMENT_TOOL = "measurement-tool"
@@ -133,20 +137,26 @@ GAPS: tuple[str, ...] = (
 
 # -- what each pyAML type becomes --------------------------------------------
 
-#: Each single-function magnet type and its group role.
+#: Each single-function magnet type and its group role; an octupole, which
+#: no group role names, goes by :data:`OCTUPOLE`.
 MAGNET_ROLES: dict[str, str] = {
     "pyaml.magnet.hcorrector": "hcor",
     "pyaml.magnet.vcorrector": "vcor",
     "pyaml.magnet.quadrupole": "quad",
     "pyaml.magnet.sextupole": "sext",
+    "pyaml.magnet.octupole": "octupole",
 }
 
-#: Each group role and the shared class its devices take.
+#: The key an octupole goes by where the other magnets go by their group role.
+OCTUPOLE = "octupole"
+
+#: Each of those keys and the shared class its devices take.
 ROLE_CLASSES: dict[str, str] = {
     "hcor": "HCorrector",
     "vcor": "VCorrector",
     "quad": "Quadrupole",
     "sext": "Sextupole",
+    OCTUPOLE: "Octupole",
 }
 
 #: Each group role and the engine block its setpoint drives.
@@ -155,12 +165,12 @@ ENGINE_BLOCKS: dict[str, tuple[str, int]] = {
     "vcor": ("KickAngle", 1),
     "quad": ("PolynomB", 1),
     "sext": ("PolynomB", 2),
+    OCTUPOLE: ("PolynomB", 3),
 }
 
-#: Magnet types the facility file has no group role for.
-ROLELESS_MAGNETS = frozenset(
+#: Magnet types the facility file has no device class for.
+CLASSLESS_MAGNETS = frozenset(
     {
-        "pyaml.magnet.octupole",
         "pyaml.magnet.skewquad",
         "pyaml.magnet.skewsext",
         "pyaml.magnet.skewoctu",
@@ -427,7 +437,8 @@ class _Mapper:
         self.brho = read.energy / _SPEED_OF_LIGHT
         self.reported: set[str] = set()
         self.roles: dict[str, str] = {}  # setpoint address -> group role
-        self.setpoint_of: dict[str, str] = {}  # setpoint address -> device id
+        self.setpoint_of: dict[str, str] = {}  # setpoint address -> its first device's id
+        self.supplied: dict[str, list[str]] = {}  # setpoint address -> every device on it
         self.tools: list[tuple[dict[str, Any], str]] = []
         self.rf: dict[str, Any] | None = None
         self.tune: dict[str, Any] | None = None
@@ -474,8 +485,8 @@ class _Mapper:
         name = str(section.get("name") or kind or "device")
         if kind in MAGNET_ROLES:
             self.magnet(name, section, MAGNET_ROLES[kind])
-        elif kind in ROLELESS_MAGNETS:
-            self.miss(name, MAGNET_ROLE, f"{kind} has no group role in the facility file")
+        elif kind in CLASSLESS_MAGNETS:
+            self.miss(name, MAGNET_ROLE, f"{kind} has no device class in the facility file")
         elif kind == CFM_TYPE:
             self.miss(name, COMBINED_FUNCTION, "one device driving several multipoles")
             # each multipole pyAML names after it stands for this device in an array
@@ -590,18 +601,14 @@ class _Mapper:
             return
         address, readback, unit, entry = self.resolve(reference)
         if address in self.setpoint_of:
-            self.miss(
-                name,
-                SHARED_SETPOINT,
-                f"shares setpoint {address} with {self.setpoint_of[address]}; "
-                "the view makes them one magnet",
-            )
+            self.shared_magnet(name, section, role, address, readback, calibration, positions)
             return
-        if _view_name(address) != name:
-            self.miss(name, VIEW_NAME, f"the view names it after its setpoint {address}")
+        if _view_name(name) != name:
+            self.miss(name, VIEW_NAME, f"the view names it {_view_name(name)}")
         hardware_unit = unit or (model.get("hardware_unit") if model_type == LINEAR_MODEL else None)
         hardware_unit = hardware_unit or model.get("unit")
         self.setpoint_of[address] = name
+        self.supplied[address] = [name]
         self.roles[address] = role
         self.plan.devices[name] = _device(name, ROLE_CLASSES[role], section)
         self.channel(address, name, hardware_unit, setpoint=True)
@@ -623,6 +630,62 @@ class _Mapper:
             )
         if entry is not None and (entry.low is not None or entry.high is not None):
             self.plan.bands[address] = (entry.low, entry.high)
+        self.count(f"{role} magnets")
+
+    def shared_magnet(
+        self,
+        name: str,
+        section: Mapping[str, Any],
+        role: str,
+        address: str,
+        readback: str | None,
+        calibration: Mapping[str, Any],
+        positions: Iterable[int],
+    ) -> None:
+        """Put a magnet on the wiring record of the setpoint an earlier magnet is on.
+
+        Each slice of the record names its device; this magnet's carry the
+        ratio of its calibration to the record's as their factor. A magnet of
+        another kind, on another readback, on a lattice element the record
+        already drives, or calibrated by a curve that is no multiple of the
+        record's is reported.
+        """
+        positions = list(positions)
+        first = self.setpoint_of[address]
+        records = [w for w in self.plan.wiring if w["address"] == address]
+        paired = self.plan.channels[address].get("pair")
+        ratio = _curve_ratio(calibration["curve"], records[0]["calibration"]["curve"])
+        driven = {s["element"] for s in records[0].get("slices", ())}
+        driven |= {records[0]["element"]} if "element" in records[0] else set()
+        reason = None
+        if self.roles[address] != role:
+            reason = "as another kind of magnet"
+        elif any(self.plan.deck_names.get(position) in driven for position in positions):
+            reason = "on a lattice element that one drives"
+        elif readback is not None and readback != address and readback != paired:
+            reason = "with another readback"
+        elif ratio is None:
+            reason = "under a calibration that is no multiple of its"
+        if reason is not None:
+            self.miss(name, SHARED_SETPOINT, f"shares setpoint {address} with {first} {reason}")
+            return
+        if _view_name(name) != name:
+            self.miss(name, VIEW_NAME, f"the view names it {_view_name(name)}")
+        self.plan.devices[name] = _device(name, ROLE_CLASSES[role], section)
+        self.supplied[address].append(name)
+        added = [
+            {"element": element, "device": name} | ({} if ratio == 1.0 else {"factor": ratio})
+            for element in self.claim(positions, name)
+        ]
+        records += [w for w in self.plan.wiring if paired is not None and w["address"] == paired]
+        for record in records:
+            if "element" in record:
+                rest = {key: record.pop(key) for key in ("element", "engine", "calibration")}
+                record["slices"] = [{"element": rest.pop("element")}]
+                record |= rest
+            for piece in record["slices"]:
+                piece.setdefault("device", first)
+            record["slices"] += [dict(piece) for piece in added]
         self.count(f"{role} magnets")
 
     def calibration(
@@ -860,41 +923,29 @@ class _Mapper:
             self.count("measurement tools")
 
     def scope(self) -> None:
-        """Report each magnet and BPM the view leaves out: in no group a role names."""
-        in_roles: dict[str, set[str]] = {}
-        for role, group in self.plan.roles.items():
-            in_roles[role] = set(self.plan.groups[group]["members"])
-        for address, role in self.roles.items():
-            device = self.setpoint_of[address]
-            if device not in in_roles.get(role, set()):
-                self.miss(device, VIEW_SCOPE, f"in no group the {role} role names")
-        bpms = [d for d, record in self.plan.devices.items() if record["class"] == BPM_CLASS]
-        for device in bpms:
-            if device not in in_roles.get("bpm", set()):
-                self.miss(device, VIEW_SCOPE, "in no group the bpm role names")
-        self.array_scope(bpms)
-
-    def array_scope(self, bpms: Iterable[str]) -> None:
         """Report each array the view does not keep as stated.
 
-        The view writes one array per group role, named after the role's group
-        and holding the role's members of it in ``(s, id)`` order. So a group
-        no role names has no array, a member of another role is left out of
-        its array, one group named as both corrector roles is two arrays, and
-        members stated in another order are reordered.
+        The view writes one array per group, named after it and holding its
+        members in ``(s, id)`` order; the array of a group a role names holds
+        the role's members alone. So a member of another role is left out of
+        a role's array, one group named as both corrector roles is two arrays
+        beside its own, and members stated in another order are reordered.
         """
+        bpms = [d for d, record in self.plan.devices.items() if record["class"] == BPM_CLASS]
         roles_of: dict[str, list[str]] = {}
         for role, group in self.plan.roles.items():
             roles_of.setdefault(group, []).append(role)
         played: dict[str, set[str]] = {device: {"bpm"} for device in bpms}
         for address, role in self.roles.items():
-            played.setdefault(self.setpoint_of[address], set()).add(role)
+            for device in self.supplied[address]:
+                played.setdefault(device, set()).add(role)
         for array, record in self.plan.groups.items():
+            if _view_name(array) != array:
+                self.miss(array, VIEW_NAME, f"the view names the array {_view_name(array)}")
             roles = roles_of.get(array)
             if roles is None:
-                self.miss(
-                    array, VIEW_SCOPE, "no group role names it; the view writes no array for it"
-                )
+                stated = list(dict.fromkeys(record["members"]))
+                self.order(array, stated)
                 continue
             if len(roles) > 1:
                 named = f"named as {roles[0]} and {roles[1]}"
@@ -912,17 +963,20 @@ class _Mapper:
                     f"the {' and '.join(roles)} role's array leaves out {_shown(left_out)}",
                 )
             for role in roles:
-                stated = [m for m in members if role in played.get(m, set())]
-                along = sorted(stated, key=lambda m: (self.entrance(m), m))
-                moved = next(((a, s) for a, s in zip(along, stated, strict=True) if a != s), None)
-                if moved is not None:
-                    self.miss(
-                        array,
-                        VIEW_ORDER,
-                        "the view lists its members along the lattice: "
-                        f"{moved[0]} before {moved[1]}",
-                    )
+                if self.order(array, [m for m in members if role in played.get(m, set())]):
                     break
+
+    def order(self, array: str, stated: list[str]) -> bool:
+        """Report an array whose members are not stated along the lattice; whether it was."""
+        along = sorted(stated, key=lambda m: (self.entrance(m), m))
+        moved = next(((a, s) for a, s in zip(along, stated, strict=True) if a != s), None)
+        if moved is not None:
+            self.miss(
+                array,
+                VIEW_ORDER,
+                f"the view lists its members along the lattice: {moved[0]} before {moved[1]}",
+            )
+        return moved is not None
 
     def entrance(self, device: str) -> float:
         """Where a located device starts along the deck, in metres."""
@@ -990,6 +1044,37 @@ def _device(name: str, klass: str, section: Mapping[str, Any]) -> dict[str, Any]
     if isinstance(section.get("description"), str):
         record["description"] = section["description"]
     return record
+
+
+def _curve_ratio(curve: Mapping[str, Any], reference: Mapping[str, Any]) -> float | None:
+    """What ``curve`` is as a multiple of ``reference``, or ``None`` when it is none.
+
+    Two linear curves are multiples when they are zero at the same hardware
+    value, two tables when they share their grid and every value is the same
+    multiple.
+    """
+    if "linear" in curve and "linear" in reference:
+        ours, theirs = curve["linear"], reference["linear"]
+        ratio = float(ours["gain"]) / float(theirs["gain"])
+        if not math.isclose(
+            float(ours["offset"]), ratio * float(theirs["offset"]), rel_tol=1e-9, abs_tol=1e-15
+        ):
+            return None
+        return 1.0 if math.isclose(ratio, 1.0, rel_tol=1e-12) else ratio
+    if "table" in curve and "table" in reference:
+        ours, theirs = curve["table"], reference["table"]
+        if list(ours["grid"]) != list(theirs["grid"]):
+            return None
+        pairs = [(a, b) for a, b in zip(ours["values"], theirs["values"], strict=True) if b]
+        if not pairs or any(
+            not b and a for a, b in zip(ours["values"], theirs["values"], strict=True)
+        ):
+            return None
+        ratio = pairs[0][0] / pairs[0][1]
+        if not all(math.isclose(a, ratio * b, rel_tol=1e-9) for a, b in pairs):
+            return None
+        return 1.0 if math.isclose(ratio, 1.0, rel_tol=1e-12) else ratio
+    return None
 
 
 def _shown(names: list[str]) -> str:

@@ -1,0 +1,1 @@
+The pyAML view names each magnet after its device id (`SR/QF1` is `SR_QF1`, a two-plane corrector `<id>_h` and `<id>_v`) instead of its setpoint address, and holds every wired magnet and BPM, octupoles included, with one array per group; scripts that look a magnet up by its old pyAML name need the new one.
