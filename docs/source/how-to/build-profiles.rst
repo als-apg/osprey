@@ -405,12 +405,16 @@ Three layers stack, in this order:
   template's text where it ships its own, otherwise the framework's — so the
   baseline is in your repository from the first minute, where you can read and
   edit it.
-- **each operator's ``extra.md``.** ``agent/context/<user>/extra.md`` is
-  built into that person's own login, after the shared text; it needs a person
-  file for that user. Every session in that terminal reads it; a plain CLI
-  session does not. Edit ``base.md`` or ``extra.md`` to change what a terminal
-  is told. Who the user is needs no ``extra.md``: the roster tells the session
-  (:ref:`multi-user-person-file`).
+- **each person's ``extra.md``.** ``agent/context/<user>/extra.md`` is what
+  one person on the roster wants the assistant to know for them, such as the
+  units they read or how they like results laid out. It needs no person file.
+  Every session in that person's terminal reads it after the shared text;
+  other people's sessions and a plain CLI session do not. Who the user is
+  needs no ``extra.md``: the roster tells the session
+  (:ref:`multi-user-person-file`). The text is not private: the texts of one
+  access level are built into that level's one image, and every terminal image
+  carries the deployment's repository, so other sessions can open the file.
+  Edit ``base.md`` or ``extra.md`` to change what a terminal is told.
 
 Unlike the per-operator directories, the baseline is **not** roster-derived. It
 is copied on every build, including a login render that has no roster at all,

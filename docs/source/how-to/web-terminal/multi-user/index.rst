@@ -257,11 +257,11 @@ The config block
          entry under ``config:`` in ``profile.yml`` — and rebuild. A roster change
          made directly in the built ``build/config.yml`` deploys, but the next
          build overwrites it. An operator's own text goes in
-         ``agent/context/<user>/extra.md``. It is built into that person's own
-         login and needs a :ref:`person file <multi-user-person-file>` for
-         them, ``users/<user>.yml``, which may be empty; a shared login cannot
-         have one, and the build says to put that text in the shared baseline
-         instead. A change to it takes effect at the next rebuild.
+         ``agent/context/<user>/extra.md``. Only that person's sessions read
+         it, and it needs no :ref:`person file <multi-user-person-file>`; a
+         shared login cannot have one, and the build says to put that text in
+         the shared baseline instead. A change to it takes effect at the next
+         rebuild.
 
          Beside those directories sits ``agent/context/base.md`` — the shared
          baseline every terminal's text starts from. ``osprey init``

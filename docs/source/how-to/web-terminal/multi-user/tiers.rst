@@ -336,14 +336,13 @@ person with a file runs in a render and an image of their own,
   does not turn one off; that is done for the whole tier, in its file under
   ``tiers/``.
 
-A person file is also what lets a person have a text of their own for the
-assistant, ``agent/context/<name>/extra.md`` (:ref:`profile-context-baseline`):
-without the file, the build refuses that text and says to add one.
-Who is signed in does not need one: each session in a person's terminal is
+A person's own text for the assistant, ``agent/context/<name>/extra.md``
+(:ref:`profile-context-baseline`), needs no person file: only that person's
+sessions read it. It holds nothing private, since other sessions can open the
+file. Who is signed in needs neither: each session in a person's terminal is
 told its user from the roster at start, as ``User: <display_name> (<name>).``
 (only the name when there is no ``display_name``), and a session in a shared
-card is told of no user. A person file is for text that is really that
-person's own.
+card is told of no user.
 
 A person keeps their tier's write ceiling (``control_system.writes``) and
 deployment-editing doors: neither is a setting a person file can reach.
