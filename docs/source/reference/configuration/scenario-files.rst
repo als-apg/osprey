@@ -30,13 +30,9 @@ Every key is optional.
        ``channels``, ``devices``, ``elements`` and ``places``. `Errors`_ says
        what each block takes.
    * - ``channel_faults``
-     - ``{<address>: stuck | frozen | disconnected}``, faults of the channel
-       itself. They work on any simulated channel, wired to a model or not.
-       `Channel faults`_ says what each does.
-   * - ``stopped_servers``
-     - ``[sim-<model>, ...]``, the simulated servers stopped while the
-       scenario is active. ``sim-texture`` serves every channel no served
-       model wires. No channel of a stopped server answers a read or a write.
+     - Faults of the channel itself, keyed by the fault word (``stuck``,
+       ``frozen``, ``disconnected``, ``unreachable``), each listing addresses
+       and selections. `Channel faults`_ says what each does.
    * - ``archiver``
      - ``[{channel, events}]``, the history each channel's archive shows.
        `Archive events`_ describes the events.
@@ -160,22 +156,23 @@ on one of the device's elements stop the build. Two scenarios that reach the
 same one conflict, and so do an override and a supply error on one setpoint.
 A monitor's readout error and its roll do not conflict.
 
+.. _scenario-selections:
+
 Select readings to still
 ========================
 
-Any scenario can still a family of readings by selecting it from the facility
-file's own records. Each selection names a model or a place, and the build
-resolves it to plain addresses:
+``still`` and ``channel_faults`` name channels by address or by selection. A
+selection picks a family of channels from the facility file's own records, by
+where they sit, so a scenario need not know which model simulates them. The
+build resolves it to plain addresses:
 
 .. code-block:: yaml
 
    still:
-     - {model: <model>, engine_role: monitor}
-     - {place: <place>, signal: <signal>}
+     - {place: <place>, engine_role: monitor}
+     - {group: <group>, signal: <signal>}
      - <address>
 
-- ``model``: channels a wiring record of that model names, or on a device of
-  that model.
 - ``place``: channels on that place or on a place under it.
 - ``group``: channels on a device of that group.
 - ``signal``: channels stating that ``signal``.
@@ -184,9 +181,10 @@ resolves it to plain addresses:
 - ``plane``: channels whose wiring record has that plane.
 
 A channel must match every key of a selection. The build stops on a
-selection that names neither a model nor a place. It also stops on a
-selection that matches no float channel. A matched channel that is not a
-float is left out.
+selection that names neither a place nor a group, and on one that names a
+model; write the place or group that holds the channels instead. Under
+``still`` it also stops on a selection that matches no float channel, and a
+matched channel that is not a float is left out.
 
 Archive events
 ==============
@@ -228,6 +226,26 @@ does not end.
 Channel faults
 ==============
 
+A channel fault breaks the channel, not the machine behind it. Each fault word
+lists the channels it breaks, as addresses and selections
+(`Select readings to still`_):
+
+.. code-block:: yaml
+
+   channel_faults:
+     unreachable:
+       - {place: BTS, signal: current_setpoint}
+     stuck:
+       - SR:MAG:HCM:01:CURRENT:SP
+
+The build stops on a word whose list is empty, a selection that matches no
+channel, a channel of a role its word does not fault (narrow the selection
+with ``signal`` or ``engine_role``), and a channel two words reach. It also
+stops on the old form ``{<address>: <word>}`` and on ``stopped_servers``, and
+names the spelling above. A channel fault works on any simulated channel,
+wired to a model or not; one on a channel the deployment does not simulate has
+no effect.
+
 .. list-table::
    :header-rows: 1
    :widths: 14 14 18 18 22 14
@@ -258,13 +276,24 @@ Channel faults
      - float: not-a-number; any other type: the value served when the fault
        became active
      - ``udf`` on the disconnected reading
+   * - ``unreachable``
+     - any channel
+     - no answer
+     - no answer
+     - no answer
+     - n/a
 
 A disconnected setpoint's readback is the disconnected reading. A setpoint
 that is its own readback reads its demand and reports ``udf`` itself.
 
+An unreachable channel behaves like one whose server is down: it does not
+connect, a read or a write gets no answer, and a monitor waits. Every other
+channel keeps answering, so a scenario can
+take away the magnet currents of a line and leave its statuses up. Once the
+fault is cleared the channel answers with its current value.
+
 A channel fault holds in both venues of the simulator
-(:ref:`va-two-venues`). ``offline``, a read that never answers, is not one of
-these faults.
+(:ref:`va-two-venues`).
 
 On an injection chain (:ref:`va-injection-chain`) a ``stuck`` or
 ``disconnected`` request starts no shot, and a ``frozen`` reading raises no
@@ -302,8 +331,8 @@ current ones.
        field error, a wrong polarity.
      - ``errors``, error target, error seed, engine variable
    * - channel fault
-     - A channel that is stuck, frozen or disconnected. The only meaning of
-       "fault".
+     - A channel that is stuck, frozen, disconnected or unreachable. The only
+       meaning of "fault".
      - ``channel_faults``
    * - active set
      - The scenarios switched on in one simulator.

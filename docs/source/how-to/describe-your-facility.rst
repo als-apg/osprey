@@ -1246,7 +1246,7 @@ to ``address``, it reads back the ``pair`` of ``address`` and settles within
 its ``tolerance``, and on a command it has the time bound and the status of
 ``address``; a limit is still stated per address, and the build stops when a
 setpoint's ``pair`` names an address under ``also``. An error target is named by ``address``
-only; a scenario block keyed by channel address (``overrides``, ``noise``,
+only; a scenario block that names channels by address (``overrides``, ``noise``,
 ``couple``, ``channel_faults``, ``still``, ``errors.channels``) may name
 either. An address belongs to one wiring record: the build stops when two
 records name it, and when two records read the same axis of one monitor.
