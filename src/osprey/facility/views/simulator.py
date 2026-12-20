@@ -55,6 +55,8 @@ that names a NumPy array file carries ``nominal_array``, the path under
 its SHA-256>.npy``; files of the same bytes share one copy. A ``seeds.json``
 with such a seed states schema ``osprey.facility.seeds/3``, which a reader
 from before array seeds refuses; without one it is written as before. A
+seed's ``frame`` carries each background ``file`` the same way, as ``array``
+in place of ``file``. A
 waveform channel's ``element_type`` is in ``variables.json`` unless it is
 ``float64``. A seed stating ``responds`` carries
 the status's ``idle`` as its ``nominal`` and ``responds`` as ``{to, for_s,
@@ -544,6 +546,16 @@ def _seeds_document(
                 kept["nominal"] = read_numbers(source)
         if "responds" in kept:
             kept.update(_responding(channel, kept["responds"]))
+        background = (kept.get("frame") or {}).get("background")
+        if background:
+            if ARRAYS_DIR is None:
+                raise _unread_seed(channel, "upgrade osprey-connectors", "this simulator", "frame")
+            for stated in (background, *(background.get("alternatives") or ())):
+                source = facility_dir / str(stated.pop("file"))
+                if source not in carried:
+                    checksum = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
+                    carried[source] = f"{ARRAYS_DIR}/{checksum}.npy"
+                stated["array"] = carried[source]
         if kept:
             seeds[str(channel["id"])] = kept
     if arrays is not None:
@@ -556,17 +568,19 @@ def _never_an_array_file(_relative: str) -> bool:
     return False
 
 
-def _unread_seed(channel: Mapping[str, Any], remedy: str, reader: str) -> Exception:
-    """The stop for a seed whose ``nominal_file`` an installed package cannot read."""
+def _unread_seed(
+    channel: Mapping[str, Any], remedy: str, reader: str, slot: str = "nominal_file"
+) -> Exception:
+    """The stop for a seed whose ``slot`` an installed package cannot read."""
     from osprey_facility.errors import FacilityBuildError
 
     return FacilityBuildError(
         "value-invalid",
         str(channel["id"]),
         [],
-        f"{remedy} to a release that reads nominal_file",
+        f"{remedy} to a release that reads {slot}",
         record_kind="channel",
-        detail=f"its seed states nominal_file, which {reader} cannot read",
+        detail=f"its seed states {slot}, which {reader} cannot read",
     )
 
 

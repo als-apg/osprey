@@ -229,6 +229,8 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
     "# the same channel, seeded from an array file": (source_path("seeds"), _update),
     "- id: ES1:DET:MCA:01:FRAMES:RB": ("records/channels.yaml", _by("id")),
     "ES1:DET:MCA:01:FRAMES:RB:": (source_path("seeds"), _update),
+    "- id: ES1:DET:CAM:01:IMAGE:RB": ("records/channels.yaml", _by("id")),
+    "ES1:DET:CAM:01:IMAGE:RB:": (source_path("seeds"), _update),
     "- id: SR:MAG:QF:01:VOLTAGE:RB": ("records/channels.yaml", _by("id")),
     "- address: SR:MAG:QF:01:VOLTAGE:RB": (source_path("models"), _wired_in("SR")),
     "- address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP": (
@@ -251,6 +253,8 @@ def _array_file(array: np.ndarray) -> bytes:
 TREE_FILES: dict[str, str | bytes] = {
     "simulation/values/mca_spectrum.csv": "0.0\n" * 1024,
     "simulation/values/mca_spectrum.npy": _array_file(np.zeros(1024, dtype=np.uint32)),
+    "simulation/values/cam_dark.npy": _array_file(np.zeros((480, 640), dtype=np.uint16)),
+    "simulation/values/cam_screen.npy": _array_file(np.zeros((480, 640), dtype=np.uint16)),
 }
 
 #: Blocks that show part of a preset record, by first line: the preset file.
