@@ -124,41 +124,40 @@ error and stops on one it cannot place, naming the fix.
      channels:                      # an error of one channel's readout or supply
        SR:DIAG:BPM:17:POSITION:X: {polarity: -1}
        SR:MAG:HCM:01:CURRENT:SP: {cal_factor: 0.5}
-     devices:                       # an error of a device's lattice element
-       SR/QF: {dx: 5.0e-5}
+     devices:                       # every lattice element of the device
+       BR/QD01: {dx: 5.0e-5}
        SR/BPM17: {roll: 0.002}
      elements:                      # one element, by name, under a place
-       SR: {QD3: {dy: 3.0e-5}}
+       BR: {QD3: {dy: 3.0e-5}}
      places:                        # an error of the whole lattice at a place
        SR: {circumference_error: 1.0e-4}
 
 Every error is a map of fields to values. A bare value is refused: a start
 value is an override, so state it under ``overrides``.
 
-- ``channels``: a readout error on a reading (``polarity``, a turn-by-turn sum
-  ``gain``) or a supply error on a setpoint (``cal_factor``, ``cal_offset``,
+- ``channels``: a readout error on a reading (``offset``, ``gain``, ``noise``,
+  ``polarity``) or a supply error on a setpoint (``cal_factor``, ``cal_offset``,
   ``polarity``). A setpoint's supply error and its element's misalignment are
   different errors and can both be stated.
 - ``devices``: a misalignment (``dx``, ``dy``, ``roll``) or a field error
   (``dB<n>``, ``dA<n>``) of the device's element, or of each of its elements.
-  A monitor's ``roll`` goes here; a monitor takes no ``dx`` or ``dy``, since its
-  offset is a readout error. A monitor read only turn by turn takes none.
-- ``elements``: the same errors on one lattice element, for an element no
-  single device names. The place says which lattice the name is in.
+  A monitor takes ``roll`` alone, since its offset is a readout error; one
+  read only turn by turn takes no roll either.
+- ``elements``: the same errors on one lattice element, such as one of a
+  device's several elements. The place says which lattice the name is in.
 - ``places``: an error of a whole lattice, such as ``circumference_error``,
   under the place that holds that lattice.
 
 The fields a model takes are its engine's. The build stops on a field the
 element or channel does not take, and lists the ones it does.
 
-An error on a model the deployment does not simulate is accepted and has
-no effect there. An error that names nothing on the facility stops the
-build.
+An error on a model the deployment does not simulate is accepted and has no
+effect; one that names nothing on the facility stops the build.
 
-Two errors conflict when they reach the same channel or element: a device
-error and an element error on one of its elements, or two scenarios that both
-state an error there. An override on a setpoint conflicts with a supply
-error on it. A monitor's readout error and its roll do not conflict.
+A scenario reaches each channel or element once: a device error and an error
+on one of the device's elements stop the build. Two scenarios that reach the
+same one conflict, and so do an override and a supply error on one setpoint.
+A monitor's readout error and its roll do not conflict.
 
 Select readings to still
 ========================

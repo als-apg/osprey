@@ -389,7 +389,7 @@ Scenarios
 =========
 
 A scenario is one way the simulated machine departs from its baseline. It can
-set values in the machine's models, state errors in its physics, shape
+set values in the machine's models, state its errors, shape
 the history the archive shows, and add logbook entries that narrate it.
 
 Scenarios give tests, demos and rehearsals a known machine state: an error for

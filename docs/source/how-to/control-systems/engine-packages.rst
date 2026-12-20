@@ -241,21 +241,22 @@ calibration; a record's calibration maps them to hardware units.
 ``energy_scaling: brho`` is accepted and scales by 1: the model stays at the
 deck's energy.
 
-Faults
+Errors
 ------
 
-Each element wired with a ``main_strength`` setpoint carries two faults: its
+Each element wired with a ``main_strength`` setpoint carries two errors: its
 horizontal displacement ``dx`` and its vertical displacement ``dy``, in
-metres, up to 10 mm either way. A scenario names them by element id:
+metres, up to 10 mm either way. A scenario names the element by id:
 
 .. code-block:: yaml
 
-   faults:
-     RING:
-       QF_01/dx: 1.0e-4
+   errors:
+     elements:
+       RING:
+         QF_01: {dx: 1.0e-4}
 
-No other element carries a fault. Scenarios are described in
-:ref:`how-to-run-scenarios`.
+No other element carries an error. The ``errors`` block is described in
+:ref:`scenario-errors`.
 
 When a write leaves no closed orbit
 -----------------------------------
