@@ -135,6 +135,13 @@ def test_an_unknown_word_is_refused_with_the_words(tmp_path: Path) -> None:
     assert stop.remedy == "use one of `stuck`, `frozen`, `disconnected`, `unreachable`"
 
 
+def test_a_word_holding_one_address_is_refused_as_not_a_list(tmp_path: Path) -> None:
+    stop = _stop(tmp_path, {"channel_faults": {"stuck": "Q1:SP"}}, "records")
+
+    assert stop.detail == "`channel_faults.stuck` is 'Q1:SP', not a list"
+    assert stop.remedy == "write `stuck: [Q1:SP]`, listing addresses and selections"
+
+
 def test_a_word_that_lists_no_channel_is_refused(tmp_path: Path) -> None:
     stop = _stop(tmp_path, {"channel_faults": {"frozen": []}}, "records")
 

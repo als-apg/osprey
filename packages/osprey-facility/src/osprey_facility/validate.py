@@ -748,11 +748,18 @@ def _address_keyed_faults(value: Any) -> list[tuple[str, str]]:
     """The ``<address>: <word>`` pairs of a ``channel_faults`` block in the retired form.
 
     A block keyed by the fault word holds lists; one entry holding a word in
-    place of a list is the form keyed by address.
+    place of a list is the form keyed by address. A key that is a fault word is
+    never an address: a word holding a string is a word whose list is missing.
     """
+    from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS
+
     if not isinstance(value, dict):
         return []
-    return [(str(key), held) for key, held in value.items() if isinstance(held, str)]
+    return [
+        (str(key), held)
+        for key, held in value.items()
+        if isinstance(held, str) and str(key) not in CHANNEL_FAULTS
+    ]
 
 
 def _errors_shape(value: Any) -> bool:
@@ -3915,19 +3922,39 @@ class _Records:
         if block is None:
             return
         words = ", ".join(f"`{known}`" for known in CHANNEL_FAULTS)
-        if not isinstance(block, dict) or not all(
-            isinstance(entries, list) for entries in block.values()
+        if not isinstance(block, dict) or any(
+            str(word) not in CHANNEL_FAULTS and not isinstance(entries, list)
+            for word, entries in block.items()
         ):
-            if not _address_keyed_faults(block):
-                yield self._error(
-                    "value-invalid",
-                    "scenario",
-                    name,
-                    files,
-                    f"`channel_faults` is {block!r}, not a mapping of fault word to a list",
-                    f"write `channel_faults` keyed by {words}, each listing addresses and "
-                    "selections",
-                )
+            if _address_keyed_faults(block):
+                return
+            yield self._error(
+                "value-invalid",
+                "scenario",
+                name,
+                files,
+                f"`channel_faults` is {block!r}, not a mapping of fault word to a list",
+                f"write `channel_faults` keyed by {words}, each listing addresses and selections",
+            )
+            return
+        if _address_keyed_faults(block):
+            return
+        unlisted = [
+            (str(word), entries)
+            for word, entries in block.items()
+            if str(word) in CHANNEL_FAULTS and not isinstance(entries, list)
+        ]
+        for word, entries in sorted(unlisted, key=lambda pair: pair[0]):
+            listed = entries if isinstance(entries, str) else "<address>"
+            yield self._error(
+                "value-invalid",
+                "scenario",
+                name,
+                files,
+                f"`channel_faults.{word}` is {entries!r}, not a list",
+                f"write `{word}: [{listed}]`, listing addresses and selections",
+            )
+        if unlisted:
             return
         sound = True
         for word, entries in sorted(block.items(), key=lambda kv: str(kv[0])):
