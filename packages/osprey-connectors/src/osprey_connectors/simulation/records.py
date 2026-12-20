@@ -20,7 +20,7 @@ runtime.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Literal, NotRequired, Required, TypedDict
+from typing import Any, Literal, NotRequired, Required, TypedDict
 
 __all__ = [
     "AddressesDocument",
@@ -113,6 +113,49 @@ class StreamRecord(TypedDict):
     enable: NotRequired[str]
 
 
+class FrameAlternative(TypedDict):
+    """A background of a ``frame`` seed used while a channel reads a label."""
+
+    array: str
+    used_while: Mapping[str, object]
+
+
+class FrameBackground(TypedDict):
+    """The background of a ``frame`` seed: an array file under the view, and its alternatives."""
+
+    array: str
+    alternatives: NotRequired[Sequence[FrameAlternative]]
+
+
+class FramePair(TypedDict, total=False):
+    """A pair of a ``frame`` seed's spot, one entry along x and one along y."""
+
+    x: Any
+    y: Any
+
+
+class FrameSpot(TypedDict):
+    """The spot of a ``frame`` seed: the channels it reads and how lengths lie on the pixels."""
+
+    shown_while: NotRequired[Mapping[str, object]]
+    centre: FramePair
+    size: FramePair
+    intensity: str
+    counts_per_unit: float
+    length_per_pixel: FramePair
+    centre_pixel: NotRequired[FramePair]
+    flip: NotRequired[FramePair]
+
+
+class FrameRecord(TypedDict, total=False):
+    """A ``frame`` seed: what the array of each post of a waveform is computed from."""
+
+    background: FrameBackground
+    spot: FrameSpot
+    noise: float
+    ceiling: int
+
+
 class LinearTerm(TypedDict):
     """One input of a ``linear`` seed stated as a record."""
 
@@ -153,7 +196,8 @@ class SeedRecord(TypedDict, total=False):
     A waveform's start value is ``nominal``, a list, or ``nominal_array``, the
     path under the view of a NumPy array file; a seed states at most one.
     ``stream`` is on a waveform that is posted at a rate, and ``counts`` on the
-    int channel that counts the posts of the waveform it names.
+    int channel that counts the posts of the waveform it names. ``frame`` is on
+    a streamed waveform whose array is computed at each post.
     """
 
     nominal: object
@@ -166,6 +210,7 @@ class SeedRecord(TypedDict, total=False):
     gate: GateRecord
     pulse: PulseRecord
     stream: StreamRecord
+    frame: FrameRecord
     counts: str
     topoff: TopoffRecord
     topoff_lifetime: _LifetimeRecord

@@ -509,6 +509,7 @@ class Composite(LUMEModel):
         )
         if read_clock is not None:
             self._texture._read_motion_at(read_clock)
+        self._texture._read_others_with(self._model_value)
         #: Each further address a served record states, mapped to the record's
         #: address, and each such record's further addresses.
         self._record_of: dict[str, str] = {}
@@ -776,6 +777,19 @@ class Composite(LUMEModel):
         if read is None:
             return False, None
         return True, read[address]
+
+    def _model_value(self, address: str) -> object:
+        """What a channel a physics model serves reads now, ``None`` when none serves it.
+
+        The texture reads through this the channels a ``frame`` names that it
+        does not hold. A failed model's float reads NaN.
+        """
+        name = self._record_of.get(address, address)
+        owner = self._owner.get(name)
+        if owner is None or owner == TEXTURE_OWNER:
+            return None
+        t_s = self._read_instant(float(self._clock()))
+        return self._read(self._children[owner], [name], t_s)[name]
 
     def _deliver(self, child: _Child, t_s: float) -> None:
         """Hand a built child its producers' values through ``take_inputs``.
