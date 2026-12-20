@@ -102,7 +102,7 @@ def _injected_services() -> set[str]:
     injector beside lane 1's block, reusing lane 1's service template — so
     neither scan above sees it, and without this it could never be missing.
 
-    The live stand-in (``virtual_accelerator.live_standin``) is the same case:
+    The live stand-in (``virtual_accelerator.standin``) is the same case:
     the VA injector writes a second ``services.live_standin`` block beside
     ``services.virtual_accelerator``, and the second container renders from the
     virtual_accelerator template, so no scan above names it either.

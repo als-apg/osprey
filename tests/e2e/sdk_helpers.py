@@ -411,7 +411,7 @@ def init_project(
     image needs that image built from this checkout, which only a dev render
     can be.
 
-    ``virtual_accelerator.live_standin`` is nulled as the third of those pins,
+    ``virtual_accelerator.standin`` is nulled as the third of those pins,
     for presets that declare a virtual accelerator at all. The demo
     preset ships a live stand-in on, which is a second VA container this
     harness never starts — and, before any read of it times out, the build

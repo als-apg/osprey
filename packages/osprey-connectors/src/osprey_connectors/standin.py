@@ -1,6 +1,6 @@
 """The deployment's stand-in, decided in one place.
 
-``virtual_accelerator.live_standin: <port>`` stands a *second* virtual
+``virtual_accelerator.standin: <port>`` stands a *second* virtual
 accelerator up — its own physics state, its own deterministic readout
 perturbation — and wires it in as the deployment's own ``standin`` control
 target, dialled through its own ``control_system.connector.live_standin``

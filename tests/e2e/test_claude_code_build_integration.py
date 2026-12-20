@@ -99,7 +99,7 @@ def init_project(
     the same means — the preset reads a MongoDB store this harness never
     deploys — and the override file, rather than ``--set``, is what the
     preset's dotted ``archiver.type`` spelling requires. The same file nulls
-    ``virtual_accelerator.live_standin`` for the third time the same reason
+    ``virtual_accelerator.standin`` for the third time the same reason
     holds: the preset ships a live stand-in on, and the build points the
     ``epics`` gateways at that never-started container and turns limits
     checking strict to meet it. The channel finder is pinned to the

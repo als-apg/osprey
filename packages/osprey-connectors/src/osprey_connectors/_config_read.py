@@ -37,7 +37,7 @@ def is_loopback(host: object) -> bool:
 def coerce_port(value: object) -> int | None:
     """*value* as a port number, or ``None`` when it does not name one.
 
-    ``bool`` is rejected ahead of ``int`` on purpose: ``live_standin: true``
+    ``bool`` is rejected ahead of ``int`` on purpose: ``standin: true``
     says a stand-in is wanted without saying where it is, and Python would
     otherwise read it as port 1.
     """

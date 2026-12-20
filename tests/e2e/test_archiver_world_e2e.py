@@ -248,7 +248,7 @@ def _profile_edits() -> dict[str, Any]:
     The preset's server fleet goes as well, ``channel_directory.fleet`` nulled:
     its injector would add the ``server_fleet`` service, and nothing here reads it.
 
-    ``virtual_accelerator.live_standin: null`` switches the preset's live
+    ``virtual_accelerator.standin: null`` switches the preset's live
     stand-in off — the delete-the-line escape the profile documents, spelled as
     a null because an edit states a value rather than removing a key. The
     preset ships a second

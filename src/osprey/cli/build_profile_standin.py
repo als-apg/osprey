@@ -1,4 +1,4 @@
-"""What ``virtual_accelerator.live_standin:`` makes the rendered config say.
+"""What ``virtual_accelerator.standin:`` makes the rendered config say.
 
 A stand-in is a *second* virtual accelerator, stood up beside the sandbox one
 and dressed as the facility's machine, so an operator can rehearse the warnings,
@@ -119,9 +119,9 @@ def live_standin_config_overrides(
         ``control_system.connector.live_standin``: the facility's own ``epics``
         block is never among them.
     """
-    if virtual_accelerator is None or virtual_accelerator.live_standin is None:
+    if virtual_accelerator is None or virtual_accelerator.standin is None:
         return {}
-    port = virtual_accelerator.live_standin
+    port = virtual_accelerator.standin
     overrides: dict[str, Any] = {}
     for lane in ("read_only", "write_access"):
         overrides[f"{_STANDIN_PREFIX}.gateways.{lane}.address"] = LOOPBACK_HOSTNAME
@@ -138,7 +138,7 @@ def live_standin_duplicate_key_errors(
 ) -> list[str]:
     """Refuse a profile that states the stand-in's address in both homes.
 
-    The build derives these keys from ``live_standin``, so a ``config:`` entry
+    The build derives these keys from ``virtual_accelerator.standin``, so a ``config:`` entry
     saying the same thing is not an override — it is a second home for one
     fact, free to disagree with the first, and the derived value is the one that
     wins. Disagreement is the dangerous shape here: an address left in
@@ -164,13 +164,13 @@ def live_standin_duplicate_key_errors(
         One error per derived key the profile also reaches, in the order the
         keys are derived; empty when there is no stand-in or no overlap.
     """
-    if virtual_accelerator is None or virtual_accelerator.live_standin is None:
+    if virtual_accelerator is None or virtual_accelerator.standin is None:
         return []
     addressed = _expand_dotted(config)
-    port = virtual_accelerator.live_standin
+    port = virtual_accelerator.standin
     return [
         f"the profile's `config:` block reaches `{key}` while "
-        f"`virtual_accelerator.live_standin: {port}` is set — one fact, two "
+        f"`virtual_accelerator.standin: {port}` is set — one fact, two "
         f"homes, free to disagree. The stand-in owns that key: the build points "
         f"`{_STANDIN_PREFIX}` at the second virtual accelerator on "
         f"{LOOPBACK_HOSTNAME}:{port}, so the derived value wins and yours would "
