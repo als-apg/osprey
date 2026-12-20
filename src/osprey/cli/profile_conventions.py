@@ -2567,6 +2567,20 @@ def shadowed_library_entries(field_name: str, names: Iterable[Any]) -> dict[str,
     return found
 
 
+def _rule_requiring(entry: str) -> str | None:
+    """The always-read rule that requires the library skill path *entry* replaces.
+
+    A rule's text sends the agent to the skills its catalog row requires; a
+    deployment skill of the same name would answer in their place.
+    """
+    from osprey.agent_runner.build_artifacts import BuildArtifactCatalog
+
+    for row in BuildArtifactCatalog.default().all_artifacts():
+        if row.canonical_name.startswith("rules/") and entry in row.requires:
+            return row.canonical_name
+    return None
+
+
 def convention_selection_errors(profile_dir: Path, lists: Mapping[str, Iterable[Any]]) -> list[str]:
     """Refuse a path entry that names nothing, or that a bare entry duplicates.
 
@@ -2578,8 +2592,10 @@ def convention_selection_errors(profile_dir: Path, lists: Mapping[str, Iterable[
         One message per path entry that names no artifact, names one of another
         directory (``agents/orbit`` under ``skills:``), renders the same file
         as a bare entry in the same list (``facility`` beside
-        ``rules/facility``), or is a hook that replaces no OSPREY hook — a
-        facility hook is wired, and so copied, by its declaration alone.
+        ``rules/facility``), replaces a library skill an always-read rule
+        requires (the rule would send the agent to the deployment's text), or
+        is a hook that replaces no OSPREY hook — a facility hook is wired, and
+        so copied, by its declaration alone.
     """
     field_for = {key: field for field, key in SELECTED_CONVENTION_SOURCES.items()}
     errors: list[str] = []
@@ -2609,6 +2625,14 @@ def convention_selection_errors(profile_dir: Path, lists: Mapping[str, Iterable[
                 shown += "/" if shape is EntryShape.DIRECTORY else ""
                 errors.append(f"{field_name}: {entry!r} — there is no {shown} beside the profile.")
                 continue
+            if field_name == "skills" and (rule := _rule_requiring(entry)) is not None:
+                name = PurePosixPath(tail).name
+                errors.append(
+                    f"{field_name}: {entry!r} (agent/skills/{tail}/) replaces OSPREY's "
+                    f"{name!r} skill, which {rule} sends the agent to. Rename the directory "
+                    f"and its entry, e.g. agent/skills/<facility>-{name}/ listed as "
+                    f"'skills/<facility>-{name}'."
+                )
             if field_name == "hooks" and not replaces_library_artifact(entry):
                 errors.append(
                     f"{field_name}: {entry} replaces no OSPREY hook; wire it with a "
