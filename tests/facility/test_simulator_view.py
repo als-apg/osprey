@@ -1071,7 +1071,7 @@ def test_an_authored_all_renders_every_float_channel(
     assert _still_of(scenarios, "hush") == _float_channels(tmp_path / "render")
 
 
-def test_a_still_selection_renders_the_float_addresses_of_its_model_and_engine_role(
+def test_a_still_selection_renders_the_float_addresses_of_its_place_and_engine_role(
     tmp_path: Path, built_demo: BuiltProject
 ) -> None:
     model, monitors = next(iter(_physics_monitors(built_demo.build_dir).items()))
@@ -1079,7 +1079,7 @@ def test_a_still_selection_renders_the_float_addresses_of_its_model_and_engine_r
     scenarios = _rendered_scenarios(
         tmp_path,
         built_demo,
-        [{"name": "quiet", "still": [{"model": model, "engine_role": "monitor"}]}],
+        [{"name": "quiet", "still": [{"place": model, "engine_role": "monitor"}]}],
     )
 
     assert _still_of(scenarios, "quiet") == monitors
@@ -1118,7 +1118,7 @@ def test_a_still_selection_of_a_place_takes_the_places_below_it(
     assert _still_of(scenarios, "quiet") == expected
 
 
-def test_a_still_selection_scoped_to_an_unserved_model_still_resolves(
+def test_a_still_selection_of_an_unserved_models_place_still_resolves(
     tmp_path: Path, built_demo: BuiltProject
 ) -> None:
     monitors = _physics_monitors(built_demo.build_dir)
@@ -1128,7 +1128,7 @@ def test_a_still_selection_scoped_to_an_unserved_model_still_resolves(
     scenarios = _rendered_scenarios(
         tmp_path,
         built_demo,
-        [{"name": "quiet", "still": [{"model": unserved, "engine_role": "monitor"}]}],
+        [{"name": "quiet", "still": [{"place": unserved, "engine_role": "monitor"}]}],
         {"simulation": {"models": [served]}},
     )
 
@@ -1146,7 +1146,7 @@ def test_a_still_mixes_addresses_and_selections_sorted_without_repeats(
     scenarios = _rendered_scenarios(
         tmp_path,
         built_demo,
-        [{"name": "quiet", "still": [monitors[-1], {"model": model, "engine_role": "monitor"}]}],
+        [{"name": "quiet", "still": [monitors[-1], {"place": model, "engine_role": "monitor"}]}],
     )
 
     assert _still_of(scenarios, "quiet") == monitors
@@ -1156,7 +1156,7 @@ def test_a_still_selection_matching_no_float_channel_stops_the_build(
     tmp_path: Path, built_demo: BuiltProject
 ) -> None:
     model = next(iter(_physics_monitors(built_demo.build_dir)))
-    selection = {"model": model, "signal": "no signal states this"}
+    selection = {"place": model, "signal": "no signal states this"}
 
     with pytest.raises(FacilityBuildError) as caught:
         _rendered_scenarios(tmp_path, built_demo, [{"name": "quiet", "still": [selection]}])
@@ -1178,7 +1178,7 @@ def test_a_still_selection_meeting_the_scenarios_own_motion_stops_the_build(
     model, monitors = next(iter(_physics_monitors(built_demo.build_dir).items()))
     scenario = {
         "name": "quiet",
-        "still": [{"model": model, "engine_role": "monitor"}],
+        "still": [{"place": model, "engine_role": "monitor"}],
         slot: {monitors[0]: block},
     }
 
