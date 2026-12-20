@@ -2404,6 +2404,21 @@ keys:
     default: derived
     default_note: >-
       absent or empty means unacknowledged; presence alone is the acknowledgement, never a value comparison
+  control_system.target_switch.start:
+    type: enum
+    values: [live, va, standin]
+    label: Starts on
+    rendered: false
+    evidence: 'START_KEY = "control_system\.target_switch\.start"'
+    note: >-
+      A login file's own start: the target its sessions are switched to when
+      the login's record opens and nobody has switched it yet. Reached by one
+      ordinary switch request, so the switch's gates apply; a refused start
+      leaves the login on the default target. Refused in profile.yml, where
+      control_system.type is the deployment's start.
+    default: derived
+    default_note: >-
+      unset means the login starts on the deployment default, control_system.type
 
   # ── Archiver ────────────────────────────────────────────────────────
   archiver: {evidence: 'get_config_value\("archiver", \{\}\)', default: {}}
