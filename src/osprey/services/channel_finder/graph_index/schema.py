@@ -33,9 +33,9 @@ The mapping onto the tables:
 * ``bindings`` — one row per ``(device, binding)`` pair, denormalised with the
   device's columns, the URIs and names of the signals the binding reaches, and
   the URIs of every class the device rolls up to under ``SUBCLASSOF``. The
-  device's place path, s position in metres and ordinal within its place are
-  NULL where the corpus states none, so a place binding a channel itself
-  carries a path and no position.
+  device's place path, s position in metres and ordinal among its class in its
+  place are NULL where the corpus states none, so a place binding a channel
+  itself carries a path and no position.
   ``haystack`` is the lowercase text the token filter matches, so a search
   never joins.
 * ``classes`` — one row per class of the pruned device taxonomy, with the

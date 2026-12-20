@@ -101,7 +101,7 @@ Operators use domain language. Map their terms to a graph query:
 | "in sector 3" / "in the booster" | `d.sectionCode` for the location, `d.system` for the accelerator system — place-scoped device lookups stay on these literals (`placePath`, `sectionCode`, `system`), the denormalized copy of the `LOCATEDIN` edge |
 | a device, place or channel by its name | The record-name rule above: whole entry of `altLabel`, case-insensitive |
 | "what sits inside this area" | Walk the place tree: `(d)-[:LOCATEDIN]->(:Resource)-[:PARTOF*0..]->(area)` |
-| "in beamline order" | Order by `d.sPositionM`, then `d.ordinalInPlace` |
+| "in beamline order" | Order by `d.sPositionM`, then `d.deviceId`. `d.ordinalInPlace` numbers a device among its own class in its place, so it orders one class, not the line |
 | "what is this channel" | Reverse lookup: `MATCH (d:Resource)-[:HASBINDING]->(b:ChannelBinding {fullPv: $pv})` |
 
 ### Graph Conventions

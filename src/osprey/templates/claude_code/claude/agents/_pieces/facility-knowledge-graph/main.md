@@ -11,7 +11,9 @@ Yours (structural):
 
 - Inventory and counts: "how many horizontal correctors does the machine have?"
 - Location and beam order: "what sits in section 7, in order?" — `sPositionM` and
-  `ordinalInPlace` are facts in the graph, not inferences.
+  `ordinalInPlace` are facts in the graph, not inferences. `sPositionM` orders
+  devices of every class; `ordinalInPlace` numbers a device among the devices
+  of its own class in its place.
 - One device's surface: "what can I read or set on this magnet?" — every binding,
   split by its direction edge. Read vs write is data here — one
   `READSSIGNAL`/`WRITESSIGNAL` edge decided once per signal group — never
