@@ -691,6 +691,11 @@ With two lanes, the switch stops being a refusal and becomes an address:
 - ``queue_start`` must name that lane. So a plan composed for the simulator
   cannot be started on the machine because the deployment moved in between.
 
+On either deployment, the ``lane`` argument of ``queue_add``, ``queue_start``
+and ``queue_remove`` takes only the lane ids the deployment renders, and each
+tool lists them. A control target name such as ``va`` is not a lane id and is
+refused with ``unknown_bluesky_lane``.
+
 Switching moves which lane is addressed. It does not restart any lane's
 containers. See :doc:`../bluesky/index` for the plan stack itself.
 

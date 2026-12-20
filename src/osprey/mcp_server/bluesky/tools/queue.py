@@ -145,10 +145,11 @@ import json
 import logging
 import re
 import time
-from typing import NoReturn
+from typing import Annotated, Any, NoReturn
 
 import anyio
 from fastmcp.exceptions import ToolError
+from pydantic_core import core_schema
 
 from osprey.audit.posture import posture_session
 from osprey.bluesky_bridge_connection import unwrap_bridge_conflict_detail
@@ -651,12 +652,53 @@ def _refuse_unknown_lane(requested: str, situation: LaneSituation) -> NoReturn:
         REASON_UNKNOWN_LANE,
         message,
         [
+            "A lane id is not a control target name: pass the lane get_draft, set_draft "
+            "or queue_add reported in its own lane field.",
             "Call queue_status for the lanes this deployment has and which one is active.",
             "Adding a lane is a deployment change (bluesky.second_lane in the build "
             "profile, then rebuild and redeploy), not something to retry.",
         ],
         details=_lane_details(REASON_UNKNOWN_LANE, message, situation),
     )
+
+
+def _rendered_lane_key(value: str) -> str:
+    """*value* if this deployment renders a lane of that key, else the refusal."""
+    situation = resolve_lane_situation()
+    if situation.lane(value) is None:
+        _refuse_unknown_lane(value, situation)
+    return value
+
+
+class _RenderedLane:
+    """What makes a tool's ``lane`` argument one of the lanes this deployment renders.
+
+    Two halves of one fact, both read from :func:`resolve_lane_situation`:
+
+    * the input schema lists the rendered lane keys as the argument's only
+      values, so whoever reads the tool sees which lanes there are. It is built
+      when the tool is registered, which ``create_server`` does after the
+      config is loaded; the lane set is a render-time fact, so it cannot move
+      under a running server;
+    * a call naming anything else is refused while its arguments are
+      validated, before the tool body runs, with the ``unknown_bluesky_lane``
+      envelope that names the rendered lanes (:func:`_refuse_unknown_lane`).
+
+    The same on both deployment shapes: a single-lane deployment lists its one
+    lane, which is the value every result reports in its ``lane`` field.
+    """
+
+    def __get_pydantic_core_schema__(self, source: Any, handler: Any) -> core_schema.CoreSchema:
+        return core_schema.no_info_after_validator_function(_rendered_lane_key, handler(source))
+
+    def __get_pydantic_json_schema__(self, schema: Any, handler: Any) -> dict[str, Any]:
+        json_schema: dict[str, Any] = handler(schema)
+        json_schema["enum"] = list(resolve_lane_situation().lane_keys)
+        return json_schema
+
+
+#: A plan lane's service key, as a tool argument. See :class:`_RenderedLane`.
+LaneKey = Annotated[str, _RenderedLane()]
 
 
 def _refuse_lane_required(action: str, situation: LaneSituation) -> NoReturn:
@@ -1162,7 +1204,7 @@ async def queue_list() -> str:
 # Tool 3: enqueue the pinned draft
 # ---------------------------------------------------------------------------
 @mcp.tool()
-async def queue_add(draft_revision: int, lane: str | None = None) -> str:
+async def queue_add(draft_revision: int, lane: LaneKey | None = None) -> str:
     """Add the shared plan draft, at a pinned revision, to the queue. Starts NOTHING.
 
     Step one of two. This queues exactly the draft the human can see in their
@@ -1198,11 +1240,11 @@ async def queue_add(draft_revision: int, lane: str | None = None) -> str:
             or set_draft. The bridge queues the draft snapshot pinned at this
             exact revision.
         lane: The lane the revision was read from, as ``get_draft``/
-            ``set_draft`` report in their own ``lane`` field. A revision number
-            alone does NOT identify a draft on a deployment with two lanes:
-            each lane's bridge holds its own draft and counts its own
-            revisions, so revision 4 exists on both and means two different
-            plans. The pin is therefore ``(lane, revision)`` — pass the lane
+            ``set_draft`` report in their own ``lane`` field: a lane id, never
+            a control target name. A revision number alone does NOT identify a
+            draft on a deployment with two lanes: each lane's bridge holds its
+            own draft and counts its own revisions, so revision 4 exists on
+            both and means two different plans. The pin is therefore ``(lane, revision)`` — pass the lane
             you read the revision from and a switch in between is refused
             (``lane_mismatch``) instead of silently queueing the other
             machine's draft. Omitted, the add goes to whichever lane the
@@ -1284,6 +1326,8 @@ async def queue_add(draft_revision: int, lane: str | None = None) -> str:
           lists what this deployment renders. Switch back with
           control_target_set, or do the work with the control-system tools,
           which follow the deployment's target.
+        - unknown_bluesky_lane: the named lane is not one this deployment
+          renders. ``details.lanes`` lists the ones it does.
 
     Outcome unknown (the item MAY be queued, and the pinned revision is used up):
         - enqueue_outcome_unknown: the manager did not answer the add, and the
@@ -1498,7 +1542,7 @@ def _approved_queue_uid(lane: str) -> str | None:
 # Tool 4: start draining the queue (the arming action)
 # ---------------------------------------------------------------------------
 @mcp.tool()
-async def queue_start(lane: str | None = None) -> str:
+async def queue_start(lane: LaneKey | None = None) -> str:
     """Start draining the queue. THE arming action — real motion follows.
 
     Needed only while the queue is STOPPED (queue_status says so): a deployment
@@ -1530,11 +1574,11 @@ async def queue_start(lane: str | None = None) -> str:
 
     Args:
         lane: Which plan lane to start, as returned by ``queue_add`` in its
-            ``lane`` field. REQUIRED on a deployment that renders two lanes,
-            where it pins the start to the lane the item was queued on: if the
-            session switched targets between the add and the start, the
-            mismatch is refused rather than starting a queue composed for one
-            machine against the other. On a single-lane deployment there is
+            ``lane`` field: a lane id, never a control target name. REQUIRED
+            on a deployment that renders two lanes, where it pins the start to
+            the lane the item was queued on: if the session switched targets
+            between the add and the start, the mismatch is refused rather than
+            starting a queue composed for one machine against the other. On a single-lane deployment there is
             nothing to choose, so it may be omitted (naming that one lane is
             accepted too).
 
@@ -1612,7 +1656,8 @@ async def queue_start(lane: str | None = None) -> str:
           active; switch back with control_target_set, or start the active
           lane's own queue if that is what should run.
         - unknown_bluesky_lane: the named lane is not one this deployment
-          renders at all. Never answered from another lane's bridge.
+          renders at all. Refused before anything else is read, and never
+          answered from another lane's bridge.
     """
     # The queue drains against a LANE's target, not the deployment's. On a
     # single-lane deployment a start issued while the two differ is refused
@@ -1789,7 +1834,7 @@ async def queue_stop(cancel: bool = False) -> str:
 
 
 @mcp.tool()
-async def queue_remove(uid: str, lane: str | None = None) -> str:
+async def queue_remove(uid: str, lane: LaneKey | None = None) -> str:
     """Remove ONE pending item from the queue. Never touches the running plan.
 
     Removing queued work arms nothing — the item is discarded before it could
@@ -1814,10 +1859,10 @@ async def queue_remove(uid: str, lane: str | None = None) -> str:
             as ``queue_add`` returned it (``item.item_uid``). This is the
             queue handle, not the OSPREY run id.
         lane: The plan lane holding the item, as ``queue_list``/``queue_add``
-            report in their own ``lane`` field. Omitted, the removal goes to
-            the lane the deployment is on now — each lane's manager holds its own
-            queue, so on a two-lane deployment pass the lane the uid came
-            from.
+            report in their own ``lane`` field: a lane id, never a control
+            target name. Omitted, the removal goes to the lane the deployment
+            is on now — each lane's manager holds its own queue, so on a
+            two-lane deployment pass the lane the uid came from.
 
     Returns:
         JSON ``{"removed": true, "item"}`` — ``item`` is the removed item as
@@ -1832,6 +1877,8 @@ async def queue_remove(uid: str, lane: str | None = None) -> str:
           to the operator; never retry.
         - manager_unreachable: the queue could not be reached at all. Retry
           only if the refusal says ``retryable``.
+        - unknown_bluesky_lane: the named lane is not one this deployment
+          renders. ``details.lanes`` lists the ones it does.
     """
     from urllib.parse import quote
 

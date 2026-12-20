@@ -368,16 +368,32 @@ async def test_a_call_no_approval_prompt_stamped_is_refused_before_anything_runs
     assert gm.ca_read(deployment.port, [address]) == home
 
 
+def _magnet_on(view: Path, address: str) -> str:
+    """The view's name of the magnet ``address`` drives: pyAML names it after its device."""
+    import yaml
+
+    from pyaml_cs_osprey.catalog import parse_reference
+
+    (name,) = [
+        str(device["name"])
+        for device in yaml.safe_load(view.read_text(encoding="utf-8"))["devices"]
+        if "powerconverter" in (device.get("model") or {})
+        and parse_reference(device["model"]["powerconverter"]).address == address
+    ]
+    return name
+
+
 async def test_a_pyaml_write_from_execute_is_refused_with_no_put(
     deployment: gm.Deployment, session: Path
 ) -> None:
     del session
     address = _stepped(deployment, "orm")[0]
     home = gm.ca_read(deployment.port, [address])
+    name = _magnet_on(deployment.pyaml_view(MODEL), address)
     code = (
         "from pyaml.accelerator import Accelerator\n"
         f"sr = Accelerator.load({str(deployment.pyaml_view(MODEL))!r})\n"
-        f"magnet = sr.live.magnet.get(name={address!r})\n"
+        f"magnet = sr.live.magnet.get(name={name!r})\n"
         "magnet.strength.set(magnet.strength.get() + 1.0e-5)\n"
     )
     asked = gm.ask(

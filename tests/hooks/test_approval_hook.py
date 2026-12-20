@@ -1466,6 +1466,33 @@ def test_queue_start_follows_the_switch_of_the_target_its_lane_serves(
     assert decision_seen == decision
 
 
+@pytest.mark.parametrize("lane", ["va", "bluesky_ghost"])
+def test_queue_add_naming_a_lane_the_render_does_not_carry_is_put_to_a_person(
+    tmp_path, hook_runner, lane
+):
+    """A lane nobody can place is neither run on the switch nor deferred.
+
+    The tool lists the lanes it accepts and refuses any other, but this hook
+    runs before the tool sees the call, so a client that names a control
+    target as the lane still arrives here. The machine the one rendered lane
+    serves has its switch on; the add keeps its prompt, and the prompt renders
+    with no bridge to preview from.
+    """
+    config = _posture_config(tmp_path, TWO_TARGETS, services=ONE_LANE_SERVICES)
+    _write_session_state(tmp_path, target="live", on=("live",))
+
+    decision_seen = _run(
+        "osprey_approval.py",
+        tmp_path,
+        hook_runner,
+        config,
+        "mcp__bluesky__queue_add",
+        {"draft_revision": 1, "lane": lane},
+    )
+
+    assert decision_seen == "ask"
+
+
 # ============================================================================
 # The composed invariant: a defer must never be the last word
 # ============================================================================

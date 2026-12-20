@@ -36,7 +36,10 @@ When the tools are there
 The build writes ``data/pyaml/<model>/configuration.yaml`` for each served
 model that names a deck and has a measurement file under
 ``facility/simulation/measurement/`` (see :doc:`/how-to/describe-your-facility`). This file
-is the model's *pyAML view*.
+is the model's *pyAML view*. The tools take and return channel addresses; a
+pyAML script of your own finds each magnet and BPM the view holds under its
+device's name (``SR/QF1`` is ``SR_QF1``; a corrector steering both planes is
+``<id>_h`` and ``<id>_v``), and one array per group.
 
 A render with at least one such view registers three things: the tools, the
 ``pyaml-tools`` skill, and the prompt section that teaches them. A render with

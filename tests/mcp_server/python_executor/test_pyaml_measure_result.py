@@ -41,10 +41,10 @@ def _orm(**changes: Any) -> dict[str, Any]:
         "model": "SR",
         "sha256": SHA,
         "completed": True,
-        "deltas": {"SCOR:H:SP": 1e-5, "SCOR:V:SP": 1e-5},
+        "deltas": {"SR_COR1_h": 1e-5, "SR_COR1_v": 1e-5},
         "shape": [2, 2],
         "observables": [["SR_BPM1", "x"], ["SR_BPM1", "y"]],
-        "variables": ["SCOR:H:SP", "SCOR:V:SP"],
+        "variables": ["SR_COR1_h", "SR_COR1_v"],
         "data_file": "/exec/pyaml_measure_orm.json",
         "moved": [["SCOR:H:SP", 0.25]],
         "missing": {},
@@ -136,7 +136,7 @@ def test_a_completed_scalar_kind_reads_the_field_its_plan_names():
 
 
 def _stopped_orm() -> dict[str, Any]:
-    stopped = _orm(completed=False, missing={"SCOR:V:SP": None})
+    stopped = _orm(completed=False, missing={"SR_COR1_v": None})
     for key in ("shape", "observables", "variables", "data_file"):
         del stopped[key]
     return stopped
@@ -149,7 +149,7 @@ def test_every_result_carries_what_it_moved():
     assert completed["moved"] == [["SCOR:H:SP", 0.25]]
     assert completed["missing"] == {}
     assert stopped["moved"] == [["SCOR:H:SP", 0.25]]
-    assert stopped["missing"] == {"SCOR:V:SP": None}
+    assert stopped["missing"] == {"SR_COR1_v": None}
 
 
 @pytest.mark.parametrize("completed", [True, False], ids=["completed", "stopped"])
@@ -177,16 +177,16 @@ def test_a_moved_that_is_not_address_value_pairs_is_an_error(moved: Any):
 
 
 def test_a_stopped_line_names_what_stopped_it_in_missing():
-    line = _stopped_orm() | {"missing": {"SCOR:V:SP": "KeyboardInterrupt"}}
+    line = _stopped_orm() | {"missing": {"SR_COR1_v": "KeyboardInterrupt"}}
 
     result = parse_measure_result(_line(**line), "orm", matrix=True)
 
-    assert result["missing"] == {"SCOR:V:SP": "KeyboardInterrupt"}
+    assert result["missing"] == {"SR_COR1_v": "KeyboardInterrupt"}
     assert "error" not in result
 
 
 @pytest.mark.parametrize(
-    "missing", [["SCOR:V:SP"], "orm", {"SCOR:V:SP": 3}, {}], ids=["list", "name", "number", "empty"]
+    "missing", [["SR_COR1_v"], "orm", {"SR_COR1_v": 3}, {}], ids=["list", "name", "number", "empty"]
 )
 def test_a_stopped_line_whose_missing_is_not_a_text_map_is_an_error(missing: Any):
     line = _stopped_orm() | {"missing": missing}
@@ -196,7 +196,7 @@ def test_a_stopped_line_whose_missing_is_not_a_text_map_is_an_error(missing: Any
 
 
 def test_a_completed_line_that_names_something_missing_is_an_error():
-    line = _orm(missing={"SCOR:V:SP": None})
+    line = _orm(missing={"SR_COR1_v": None})
 
     with pytest.raises(MeasureResultError, match="'missing'"):
         parse_measure_result(_line(**line), "orm", matrix=True)
@@ -248,7 +248,7 @@ def test_the_last_result_line_wins():
         (_line(**_orm(kind="trm")), "is for kind 'trm'"),
         (_line(**_orm(shape=[3, 2])), "does not match"),
         (_line(**_orm(observables=[["SR_BPM1", "s"]], shape=[1, 2])), "observables"),
-        (_line(**_orm(deltas={"SCOR:H:SP": float("nan")})), "not a finite number"),
+        (_line(**_orm(deltas={"SR_COR1_h": float("nan")})), "not a finite number"),
         (_line(**_orm(completed="yes")), "'completed' is not a boolean"),
     ],
 )
@@ -326,8 +326,8 @@ def test_orm_rows_and_columns_are_labelled_by_address_and_device(render: Path):
         {"name": "SR_BPM1", "plane": "y", "address": "BPM1:Y", "device": "SR/BPM1"},
     ]
     assert labelled["columns"] == [
-        {"name": "SCOR:H:SP", "address": "SCOR:H:SP", "device": "SR/COR1"},
-        {"name": "SCOR:V:SP", "address": "SCOR:V:SP", "device": "SR/COR1"},
+        {"name": "SR_COR1_h", "address": "SCOR:H:SP", "device": "SR/COR1"},
+        {"name": "SR_COR1_v", "address": "SCOR:V:SP", "device": "SR/COR1"},
     ]
     assert labelled["deltas"] == {"SCOR:H:SP": 1e-5, "SCOR:V:SP": 1e-5}
     assert "observables" not in labelled and "variables" not in labelled
@@ -372,15 +372,15 @@ def test_a_tune_response_by_magnet_names_each_quadrupole_setpoint(render: Path):
     result = _orm(
         kind="trm",
         observables=[["BETATRON_TUNE", "x"], ["BETATRON_TUNE", "y"]],
-        variables=["QD:SP", "QF:SP"],
-        deltas={"QD:SP": 1e-3, "QF:SP": 1e-3},
+        variables=["SR_QD", "SR_QF"],
+        deltas={"SR_QD": 1e-3, "SR_QF": 1e-3},
     )
 
     labelled = label_result(result, _labels(render))
 
     assert labelled["columns"] == [
-        {"name": "QD:SP", "address": "QD:SP", "device": "SR/QD"},
-        {"name": "QF:SP", "address": "QF:SP", "device": "SR/QF"},
+        {"name": "SR_QD", "address": "QD:SP", "device": "SR/QD"},
+        {"name": "SR_QF", "address": "QF:SP", "device": "SR/QF"},
     ]
 
 
