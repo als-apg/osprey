@@ -1,7 +1,8 @@
 """A channel's behaviour lives in ``simulation/behaviours.yaml`` and starts at ``start``.
 
 The file was ``seeds.yaml`` and the start value ``nominal`` (``nominal_file`` for a
-waveform's file). Each old spelling is refused, and the refusal names the new one.
+waveform's file). Each old spelling is refused, and the refusal names the new one:
+the build stops with the command that renames the key in place.
 """
 
 from __future__ import annotations
@@ -62,10 +63,14 @@ def test_a_behaviour_stating_the_old_key_is_refused_naming_the_new_one(
 ) -> None:
     _write(tmp_path, {"simulation/behaviours.yaml": {"SR:X": {old: 1.5}}})
 
-    (message,) = _messages(tmp_path)
+    with pytest.raises(RetiredLayoutRefused) as refused:
+        load_sources(tmp_path)
 
-    assert f"`{old}` is now `{new}`" in message
-    assert f"rename `{old}` to `{new}`" in message
+    message = str(refused.value)
+    assert "still states behaviour keys under retired names" in message
+    (rename,) = [line for line in message.splitlines() if line.startswith("perl ")]
+    assert f"{old}(\\s*):#${{1}}{new}${{2}}:#" in rename
+    assert rename.endswith("simulation/behaviours.yaml")
 
 
 def test_a_channel_records_behaviour_stating_nominal_is_refused_naming_start(
@@ -73,6 +78,9 @@ def test_a_channel_records_behaviour_stating_nominal_is_refused_naming_start(
 ) -> None:
     _write(tmp_path, {"records/channels.yaml": [{"id": "SR:X", "simulation": {"nominal": 1.5}}]})
 
-    (message,) = _messages(tmp_path)
+    with pytest.raises(RetiredLayoutRefused) as refused:
+        load_sources(tmp_path)
 
-    assert "`nominal` is now `start`" in message
+    (rename,) = [line for line in str(refused.value).splitlines() if line.startswith("perl ")]
+    assert "nominal(\\s*):#${1}start${2}:#" in rename
+    assert rename.endswith("records/channels.yaml")

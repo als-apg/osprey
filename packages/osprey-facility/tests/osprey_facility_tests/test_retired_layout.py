@@ -7,16 +7,19 @@ naming a retired path fails these tests rather than silently shrinking them.
 from __future__ import annotations
 
 import dataclasses
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from osprey_facility.retired import (
     Clash,
+    KeyRename,
     LineEdit,
     Move,
     RetiredLayout,
     find_retired,
+    move_script,
     place_moves,
 )
 from osprey_facility_tests._harness import REPO_ROOT
@@ -506,3 +509,54 @@ def test_a_nested_move_with_nothing_brought_beside_it_moves_whole(tmp_path: Path
         ("data/.runtime", "var/runtime", False),
         ("data/curve", "var/runtime/curve", False),
     ]
+
+
+def test_retired_behaviour_keys_are_renamed_once_per_file_and_key(tmp_path: Path) -> None:
+    """A behaviour's ``nominal`` and ``nominal_file`` are now ``start`` and ``start_file``,
+    in the behaviours file (still at its retired path here) and in a channel record's
+    ``simulation`` mapping; an address that holds the word is left alone."""
+    behaviours = _write(
+        tmp_path,
+        "seeds.yaml",
+        "SR:X:\n  nominal: 1.0\nSR:Y: {nominal: 2.0, noise: {absolute: 0.1}}\n"
+        "SR:nominal:Z:\n  nominal_file: z.npy\nSR:W:\n  start: 3.0\n",
+    )
+    records = _write(
+        tmp_path,
+        "records/channels.yaml",
+        "- id: SR:V\n  simulation:\n    nominal: 4.0\n- id: SR:U\n",
+    )
+
+    found = find_retired(tmp_path)
+
+    new_file = tmp_path / "simulation/behaviours.yaml"
+    assert found.key_edits == (
+        KeyRename(file=records, old="nominal", new="start"),
+        KeyRename(file=new_file, old="nominal", new="start"),
+        KeyRename(file=new_file, old="nominal_file", new="start_file"),
+    )
+    renamed = behaviours.read_text(encoding="utf-8")
+    for rename in found.key_edits[1:]:
+        renamed = rename.apply(renamed)
+    assert renamed == (
+        "SR:X:\n  start: 1.0\nSR:Y: {start: 2.0, noise: {absolute: 0.1}}\n"
+        "SR:nominal:Z:\n  start_file: z.npy\nSR:W:\n  start: 3.0\n"
+    )
+
+
+def test_the_move_script_renames_the_keys_after_the_move(tmp_path: Path) -> None:
+    """The pasted commands move the file, then rename each key in one pass over the file."""
+    _write(tmp_path, "seeds.yaml", "SR:X:\n  nominal: 1.0\nSR:Y: {nominal: 2.0}\n")
+
+    script = move_script(find_retired(tmp_path))
+    for line in script:
+        if line.startswith("cd "):
+            continue
+        subprocess.run(line, shell=True, cwd=tmp_path, check=True)
+
+    assert not (tmp_path / "seeds.yaml").exists()
+    assert (tmp_path / "simulation/behaviours.yaml").read_text(encoding="utf-8") == (
+        "SR:X:\n  start: 1.0\nSR:Y: {start: 2.0}\n"
+    )
+    assert sum(line.startswith("perl ") for line in script) == 1, script
+    assert find_retired(tmp_path).empty

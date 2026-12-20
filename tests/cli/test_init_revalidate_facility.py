@@ -114,8 +114,15 @@ def _write(root: Path, files: dict[str, str]) -> None:
 
 
 def _retire(facility: Path) -> None:
-    """Put the bundled hello-world facility tree back into the retired layout."""
-    (facility / "simulation" / "behaviours.yaml").rename(facility / "seeds.yaml")
+    """Put the bundled hello-world facility tree back into the retired layout.
+
+    The behaviours file goes back to ``seeds.yaml`` with its retired ``nominal`` key.
+    """
+    behaviours = facility / "simulation" / "behaviours.yaml"
+    text = behaviours.read_text(encoding="utf-8")
+    assert "  start: " in text, text
+    (facility / "seeds.yaml").write_text(text.replace("  start: ", "  nominal: "), encoding="utf-8")
+    behaviours.unlink()
     (facility / "simulation").rmdir()
 
 
@@ -234,6 +241,21 @@ def test_deck_values_are_spliced_on_their_lines(tmp_path: Path) -> None:
 
     text = (root / _FACILITY / "simulation" / "models.yaml").read_text(encoding="utf-8")
     assert text == _NEW_MODELS
+
+
+def test_behaviour_keys_are_renamed_with_the_move(tmp_path: Path) -> None:
+    """The moved behaviours file reads as the bundled one: ``nominal`` became ``start``."""
+    root = _plant(tmp_path, git=True)
+
+    result = _revalidate(root)
+
+    assert result.exit_code == 0, result.output
+    moved = root / _FACILITY / "simulation" / "behaviours.yaml"
+    bundled = init_project(tmp_path / "fresh", "hello-world", "plant") / _FACILITY
+    assert moved.read_text(encoding="utf-8") == (
+        bundled / "simulation" / "behaviours.yaml"
+    ).read_text(encoding="utf-8")
+    assert "-  nominal: " in result.output and "+  start: " in result.output, result.output
 
 
 def test_a_current_tree_has_nothing_to_do(tmp_path: Path) -> None:
