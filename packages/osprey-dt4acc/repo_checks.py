@@ -44,7 +44,7 @@ _ROW = re.compile(r"^\|\s*`(osprey_dt4acc(?:\.\w+)*)`\s*\|\s*(.+?)\s*\|\s*$")
 EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_dt4acc.__version__": "a deployment or tool reads the installed build",
     "osprey_dt4acc.engine.ENGINE": "the name the entry point registers the engine under",
-    "osprey_dt4acc.engine.FaultSlot": "the type fault_variables maps each fault name to",
+    "osprey_dt4acc.engine.ErrorSlot": "the type error_variables maps each error name to",
     "osprey_dt4acc.engine.NoClosedOrbit": "the error SOLVE_ERRORS names",
     "osprey_dt4acc.engine.Prepared": "the type prepare returns",
     "osprey_dt4acc.engine.REFUSAL_ERRORS": "the engine contract reads it by name",
@@ -57,7 +57,7 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_dt4acc.engine.describe": "the engine contract calls it by name",
     "osprey_dt4acc.engine.element_index": "the engine contract calls it by name",
     "osprey_dt4acc.engine.error_text": "the engine contract calls it by name",
-    "osprey_dt4acc.engine.fault_variables": "the engine contract calls it by name",
+    "osprey_dt4acc.engine.error_variables": "the engine contract calls it by name",
     "osprey_dt4acc.engine.locate": "the engine contract calls it by name",
     "osprey_dt4acc.engine.prepare": "the engine contract calls it by name",
     "osprey_dt4acc.engine.response_matrix": "the engine contract calls it by name",

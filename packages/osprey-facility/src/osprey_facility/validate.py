@@ -74,7 +74,7 @@ from osprey_facility.plan_names import is_plan_name
 from osprey_facility.records import ChannelSelection, FacilityRecords
 from osprey_facility.relations import shape_problems
 from osprey_facility.retired import refuse_retired
-from osprey_facility.scenarios import FaultRoster, fault_roster, map_fault_errors
+from osprey_facility.scenario_errors import BLOCKS as ERROR_BLOCKS
 from osprey_facility.seed_files import (
     ELEMENT_BYTES,
     ELEMENT_TYPE,
@@ -542,7 +542,7 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
     """Validate the filled document against the generated model (stage S3).
 
     Each failing path is one ``source-invalid`` line naming the dotted path. The
-    slots typed ``Any`` (scenario ``overrides`` and ``faults``, a measurement
+    slots typed ``Any`` (scenario ``overrides`` and ``errors``, a measurement
     file's ``groups`` and ``instruments``) are checked for their shape here too.
 
     Args:
@@ -560,20 +560,41 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
         if not isinstance(scenario, dict):
             continue
         rel = _scenario_file(scenario)
-        for slot, depth in (("overrides", 1), ("faults", 2)):
-            value = scenario.get(slot)
-            if value is not None and not _mapping_of_depth(value, depth):
-                shape = "a mapping" if depth == 1 else "a mapping of model to a mapping"
-                errors.append(
-                    FacilityBuildError(
-                        "source-invalid",
-                        f"scenarios.{index}.{slot}",
-                        [rel],
-                        f"write `{slot}` in {rel} as {shape}",
-                        record_kind="path",
-                        detail=f"{rel} `{slot}` is not {shape}",
-                    )
+        if scenario.get("overrides") is not None and not isinstance(scenario["overrides"], dict):
+            errors.append(
+                FacilityBuildError(
+                    "source-invalid",
+                    f"scenarios.{index}.overrides",
+                    [rel],
+                    f"write `overrides` in {rel} as a mapping",
+                    record_kind="path",
+                    detail=f"{rel} `overrides` is not a mapping",
                 )
+            )
+        if "faults" in scenario:
+            errors.append(
+                FacilityBuildError(
+                    "source-invalid",
+                    f"scenarios.{index}.faults",
+                    [rel],
+                    f"state the errors in {rel} under `errors`, by where each sits: "
+                    f"{', '.join(ERROR_BLOCKS)}; `errors` names no model",
+                    record_kind="path",
+                    detail=f"{rel} states `faults`, which `errors` replaced",
+                )
+            )
+        if scenario.get("errors") is not None and not _errors_shape(scenario["errors"]):
+            blocks = ", ".join(ERROR_BLOCKS)
+            errors.append(
+                FacilityBuildError(
+                    "source-invalid",
+                    f"scenarios.{index}.errors",
+                    [rel],
+                    f"write `errors` in {rel} as a mapping of {blocks} to the errors stated there",
+                    record_kind="path",
+                    detail=f"{rel} `errors` is not a mapping of {blocks}",
+                )
+            )
     for index, model in enumerate(document.get("models") or []):
         measurement = model.get("measurement") if isinstance(model, dict) else None
         if isinstance(measurement, dict):
@@ -689,10 +710,13 @@ def _measurement_shape(
             )
 
 
-def _mapping_of_depth(value: Any, depth: int) -> bool:
-    if not isinstance(value, dict):
+def _errors_shape(value: Any) -> bool:
+    """Whether a scenario's ``errors`` maps only its blocks, each to a mapping."""
+    if not isinstance(value, dict) or not set(map(str, value)) <= set(ERROR_BLOCKS):
         return False
-    return depth == 1 or all(_mapping_of_depth(v, depth - 1) for v in value.values())
+    if not all(isinstance(block, dict) for block in value.values()):
+        return False
+    return all(isinstance(held, dict) for held in (value.get("elements") or {}).values())
 
 
 #: The tags pydantic appends to a location for each member of a union.
@@ -1214,22 +1238,20 @@ class _References:
                 yield from self._missing(
                     "scenario", name, files, "channel_faults", "channel", address
                 )
-            faults = scenario.get("faults")
-            if not isinstance(faults, dict):
+            stated = scenario.get("errors")
+            if not isinstance(stated, dict):
                 continue
-            for model in sorted(faults, key=str):
-                if not self._exists("model", str(model)):
-                    yield from self._missing("scenario", name, files, "faults", "model", model)
-                    continue
-                engine = "engine" in self.index.models[str(model)]
-                targets = faults[model]
-                for target in sorted(targets if isinstance(targets, dict) else (), key=str):
-                    if engine and not self._known_channel(str(target)):
-                        # A key naming no channel is an engine variable, which
-                        # the engine check of the compute stage resolves.
-                        continue
+            for block, kind in (("channels", "channel"), ("devices", "device")):
+                held = stated.get(block)
+                for target in sorted(held if isinstance(held, dict) else (), key=str):
                     yield from self._missing(
-                        "scenario", name, files, f"faults.{model}", "channel", target
+                        "scenario", name, files, f"errors.{block}", kind, target
+                    )
+            for block in ("elements", "places"):
+                held = stated.get(block)
+                for place in sorted(held if isinstance(held, dict) else (), key=str):
+                    yield from self._missing(
+                        "scenario", name, files, f"errors.{block}", "place", place
                     )
 
     def _measurement(self) -> Iterator[FacilityBuildError]:
@@ -1581,9 +1603,6 @@ class _Records:
         # Channels whose value_type, options or shape is wrong: their values
         # cannot be coerced, so no value rule runs on them.
         self.broken: set[str] = set()
-        self.rosters: dict[str, FaultRoster | None] = {}
-        # Models already stopped as engine-missing by a scenario fault.
-        self.engine_missing: set[str] = set()
 
     def run(self) -> Iterator[FacilityBuildError]:
         from osprey_connectors.simulation.values import coerce
@@ -3533,12 +3552,6 @@ class _Records:
                 yield self._error(
                     "value-invalid", "scenario", name, files, problem, f"write {START_SPELLINGS}"
                 )
-            faults = scenario.get("faults") or {}
-            for model, targets in sorted(faults.items(), key=lambda kv: str(kv[0])):
-                for address, value in sorted(targets.items(), key=lambda kv: str(kv[0])):
-                    if str(address) not in self.index.channels:
-                        continue
-                    yield from self._fault(name, files, str(model), str(address), value, records)
 
     def _archiver_events(
         self, name: str, files: list[str], entries: Any, refused: Mapping[str, str]
@@ -3787,7 +3800,7 @@ class _Records:
                 name,
                 files,
                 f"`{slot}` names an output of model {models}",
-                f"fault model {models} instead",
+                f"state an error on it under `errors.channels`; model {models} simulates it",
             )
             return
         refused = list(self._value("scenario", name, files, slot, address, value))
@@ -3843,49 +3856,6 @@ class _Records:
             f"`{slot}` {exact_number(number)} lies {side} {exact_number(bound)}",
             "write a value inside [min_value, max_value], or widen the limits record",
         )
-
-    def _fault(
-        self,
-        name: str,
-        files: list[str],
-        model: str,
-        address: str,
-        value: Any,
-        records: Mapping[str, Mapping[str, Any]],
-    ) -> Iterator[FacilityBuildError]:
-        from osprey_connectors.simulation.channel_faults import STUCK
-
-        slot = f"faults.{model}.{address}"
-        if value == STUCK:
-            yield self._error(
-                "value-invalid",
-                "scenario",
-                name,
-                files,
-                f"`{slot}` is `{STUCK}`",
-                f"move it to `channel_faults: {{{address}: {STUCK}}}`",
-            )
-            return
-        if isinstance(value, dict):
-            roster = self._roster(model)
-            if roster is not None and roster.refusal is None:
-                yield from map_fault_errors(name, files, model, address, value, roster)
-            elif roster is None and model not in self.engine_missing:
-                missing = engine_missing(self.index.models[model])
-                if missing is not None:
-                    self.engine_missing.add(model)
-                    yield missing
-            return
-        refused = list(self._value("scenario", name, files, slot, address, value))
-        if refused:
-            yield from refused
-            return
-        yield from self._band(name, files, slot, address, value, records.get(address))
-
-    def _roster(self, model: str) -> FaultRoster | None:
-        if model not in self.rosters:
-            self.rosters[model] = fault_roster(self.index.models[model], self.index.channels)
-        return self.rosters[model]
 
 
 def check_measurement(validated: Validated) -> list[FacilityBuildError]:

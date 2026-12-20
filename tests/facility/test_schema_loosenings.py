@@ -186,6 +186,7 @@ def test_scenario_record_shape(core: dict) -> None:
         "name",
         "description",
         "overrides",
+        "errors",
         "faults",
         "channel_faults",
         "stopped_servers",
@@ -202,11 +203,19 @@ def test_scenario_record_shape(core: dict) -> None:
         "clock",
         "writes_per_step",
     ]
+    errors = scenario["errors"]
+    assert errors["range"] == "Any" and not errors.get("multivalued")
+    for part in (
+        "`channels` `{<address>: {<field>: <value>}}`",
+        "`devices` `{<device>: {<field>: <value>}}`",
+        "`elements` `{<place>: {<element>: {<field>: <value>}}}`",
+        "`places` `{<place>: {<field>: <value>}}`",
+    ):
+        assert part in errors["description"]
+    assert "stuck" not in errors["description"]
     faults = scenario["faults"]
     assert faults["range"] == "Any" and not faults.get("multivalued")
-    for part in ("<model>", "<address or engine variable>", "{<fault field>: <value>}"):
-        assert part in faults["description"]
-    assert "stuck" not in faults["description"]
+    assert "Retired" in faults["description"] and "`errors`" in faults["description"]
     channel_faults = scenario["channel_faults"]
     assert channel_faults["range"] == "Any" and not channel_faults.get("multivalued")
     for word in ("stuck", "frozen", "disconnected"):

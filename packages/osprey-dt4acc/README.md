@@ -71,9 +71,9 @@ version (`0.0.postN+g…`, numbered from the checkout it was built in), or
 
 `osprey_dt4acc.engine` is the plug-in. A facility build calls `prepare`,
 `locate`, `element_index`, `deck_length`, `describe`, `start_values` and
-`fault_variables` (each element wired with a `main_strength` setpoint is
-displaceable by `dx` and `dy`, in metres, up to 10 mm; each fault is a
-`FaultSlot`); the virtual accelerator calls
+`error_variables` (each element wired with a `main_strength` setpoint is
+displaceable by `dx` and `dy`, in metres, up to 10 mm; each error is an
+`ErrorSlot`); the virtual accelerator calls
 `build` (a served LUME model), `undefined` (the readings a ring with no
 closed orbit leaves without a value, and why) and `response_matrix` (orbit
 only; returns a `ResponseMatrix`). `error_text` reports a failed build in one

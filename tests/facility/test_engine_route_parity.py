@@ -11,7 +11,7 @@ build and the views use is proven to have crossed to the host. A render on a
 route never reuses a view written off it. The build's stops on an engine's
 word — an element the deck holds twice, from ``locate`` and from
 ``start_values``; an input block ``describe_input`` refuses; a model
-``fault_variables`` refuses — say the same on both sides.
+``error_variables`` refuses — say the same on both sides.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ BUILD_HOOKS = frozenset(
         "start_values",
         "describe",
         "describe_input",
-        "fault_variables",
+        "error_variables",
         "scenario_stops",
         "served_settings",
         "polynomial_kicks",
@@ -166,7 +166,7 @@ def parity_tree() -> dict[str, Any]:
     """The measured tree with SR on the fixture engine, reaching each build-time hook.
 
     SR carries a table beside its deck, takes LINE's x reading as an input,
-    and a scenario names a fault on it; its correctors make the pyAML view
+    and a scenario names an error on it; its correctors make the pyAML view
     ask for polynomial kicks. LINE stays on pyat.
     """
     tree = with_correctors(with_rf(measured_tree()))
@@ -175,7 +175,9 @@ def parity_tree() -> dict[str, Any]:
     sr["settings"] = {ENGINE: {"tables": [TABLE]}}
     sr["inputs"] = [{"address": "LBPM:X", "engine": {"signal": "shot"}}]
     tree[str(Path(sr["deck"]).parent / TABLE)] = "turn gain\n1 1.0\n"
-    tree["simulation/scenarios/drift.yaml"] = {"faults": {"SR": {"BPM1:X/offset": 0.0001}}}
+    tree["simulation/scenarios/drift.yaml"] = {
+        "errors": {"channels": {"BPM1:X": {"offset": 0.0001}}}
+    }
     return tree
 
 
@@ -381,12 +383,12 @@ def test_an_input_block_the_engine_refuses_stops_the_build_on_both_sides(
     assert in_process[0].detail == f"input `LBPM:X`: {text}"
 
 
-def test_a_model_whose_faults_the_engine_refuses_stops_the_build_on_both_sides(
+def test_a_model_whose_errors_the_engine_refuses_stops_the_build_on_both_sides(
     site: Path, inventory: dict[str, Any], tmp_path: Path
 ) -> None:
-    text = "the full_hook engine declares no faults for this model"
+    text = "the full_hook engine declares no errors for this model"
     tree = parity_tree()
-    model(tree, "SR")["settings"][ENGINE]["refuse_faults"] = text
+    model(tree, "SR")["settings"][ENGINE]["refuse_errors"] = text
     in_process, routed = _both(site, inventory, tmp_path, tree)
 
     for stops in (in_process, routed):

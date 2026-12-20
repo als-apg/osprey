@@ -144,6 +144,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_connectors.simulation.archive.StoredWaveform": (
         "the archive's size rule answers how a waveform is stored in this type"
     ),
+    "osprey_connectors.simulation.channel_faults.STUCK": (
+        "the public name of the `stuck` channel fault word, held by the V1 freeze"
+    ),
     "osprey_connectors.simulation.composite.WriteRefusedError": (
         "a caller reads which channel a refused write names"
     ),

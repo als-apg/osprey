@@ -1,4 +1,4 @@
-"""The ring-length error: one fault of the lattice itself.
+"""The ring-length error: one error of the lattice itself.
 
 A ring built a little longer or shorter than its design is out of step with
 its RF: the beam still makes ``h`` RF periods per turn, so it moves to the
@@ -24,11 +24,12 @@ from osprey.simulation.engines.pyat_faults import (
     CIRCUMFERENCE_ERROR,
     LATTICE_SCOPE,
     MAX_CIRCUMFERENCE_ERROR_M,
-    fault_variables,
+    error_variables,
 )
 from osprey_facility.build import build_facility
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
+from osprey_facility.scenario_errors import scenario_errors
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._synthetic_trees import plain_tree, write_tree
 
@@ -44,13 +45,13 @@ WIRING = [
 # -- the roster ---------------------------------------------------------------------
 
 
-def test_the_fault_is_named_for_the_lattice() -> None:
+def test_the_error_is_named_for_the_lattice() -> None:
     assert CIRCUMFERENCE_ERROR == "lattice/circumference_error"
 
 
 @pytest.mark.parametrize("settings", [None, {}, {"pyat": {"solve": "periodic"}}])
 def test_a_periodic_model_declares_it(settings: Any) -> None:
-    slot = fault_variables(WIRING, settings)[CIRCUMFERENCE_ERROR]
+    slot = error_variables(WIRING, settings)[CIRCUMFERENCE_ERROR]
 
     assert (slot.address, slot.field, slot.scope) == (
         "lattice",
@@ -64,43 +65,52 @@ def test_a_periodic_model_declares_it(settings: Any) -> None:
 def test_a_single_pass_model_declares_none() -> None:
     settings = {"pyat": {"solve": "single_pass", "twiss_in": {"beta": [1, 1], "alpha": [0, 0]}}}
 
-    assert CIRCUMFERENCE_ERROR not in fault_variables(WIRING, settings)
+    assert CIRCUMFERENCE_ERROR not in error_variables(WIRING, settings)
 
 
 # -- the scenario check, through the build -----------------------------------------
 
 
-def _tree(faults: dict[str, Any]) -> dict[str, Any]:
+def _tree(errors: dict[str, Any]) -> dict[str, Any]:
+    """Model ``optics`` wiring Q1 and BPM1, both at place SR, one scenario."""
     tree = plain_tree()
+    tree["records/places.yaml"] = [{"id": "SR"}]
+    for device in tree["records/devices.yaml"]:
+        device["place"] = "SR"
     tree["simulation/models.yaml"] = [{"name": "optics", "engine": "pyat", "wiring": WIRING}]
-    tree["simulation/scenarios/seeded.yaml"] = {"faults": {"optics": faults}}
+    tree["simulation/scenarios/seeded.yaml"] = {"errors": errors}
     return tree
 
 
-@pytest.mark.parametrize(
-    "faults",
-    [{"lattice/circumference_error": 2.0e-4}, {"lattice": {"circumference_error": 2.0e-4}}],
-    ids=["engine-name", "map"],
-)
-def test_a_scenario_states_it_in_either_spelling(tmp_path: Path, faults: dict[str, Any]) -> None:
+def test_a_scenario_states_it_on_the_place_holding_the_lattice(tmp_path: Path) -> None:
+    errors = {"places": {"SR": {"circumference_error": 2.0e-4}}}
     document = build_facility(
-        write_tree(tmp_path / "facility", _tree(faults)),
+        write_tree(tmp_path / "facility", _tree(errors)),
         project_name="demo",
         extra_checks=FRAMEWORK_CHECKS,
     )
 
-    assert [s["faults"] for s in document["scenarios"]] == [{"optics": faults}]
+    (scenario,) = document["scenarios"]
+    assert scenario["errors"] == errors
+    assert scenario_errors(document, scenario) == {
+        "optics": {
+            "targets": {"lattice": {"circumference_error": 2.0e-4}},
+            "stated": ["places.SR"],
+        }
+    }
 
 
 def test_a_scenario_value_outside_its_bounds_stops(tmp_path: Path) -> None:
+    errors = {"places": {"SR": {"circumference_error": 1.0}}}
     with pytest.raises(FacilityBuildError) as stopped:
         build_facility(
-            write_tree(tmp_path / "facility", _tree({CIRCUMFERENCE_ERROR: 1.0})),
+            write_tree(tmp_path / "facility", _tree(errors)),
             project_name="demo",
             extra_checks=FRAMEWORK_CHECKS,
         )
 
     assert stopped.value.kind == "seed-invalid"
+    assert "`errors.places.SR.circumference_error` 1 lies above" in str(stopped.value)
 
 
 # -- the build ----------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""The demo's scenarios, and scenario faults through the build."""
+"""The demo's scenarios, and scenario errors through the build."""
 
 from __future__ import annotations
 
@@ -23,9 +23,6 @@ from tests.facility._synthetic_trees import plain_tree, write_tree
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FACILITY = REPO_ROOT / "src/osprey/templates/facilities/example"
 
-#: The demo's physics model.
-MODEL = "SR"
-
 
 def _scenario(name: str) -> dict[str, Any]:
     return yaml.safe_load(
@@ -34,16 +31,16 @@ def _scenario(name: str) -> dict[str, Any]:
 
 
 def test_an_unplaned_monitor_error_lands_on_both_readings() -> None:
-    faults = _scenario("bpm-polarity")["faults"][MODEL]
-    assert faults == {
+    errors = _scenario("bpm-polarity")["errors"]["channels"]
+    assert errors == {
         "SR:DIAG:BPM:17:POSITION:X": {"polarity": -1},
         "SR:DIAG:BPM:17:POSITION:Y": {"polarity": -1},
     }
 
 
 def test_a_corrector_gain_is_its_setpoint_calibration() -> None:
-    faults = _scenario("orm-dual-fault")["faults"][MODEL]
-    assert faults["SR:MAG:HCM:01:CURRENT:SP"] == {"cal_factor": 0.5}
+    errors = _scenario("orm-dual-error")["errors"]["channels"]
+    assert errors["SR:MAG:HCM:01:CURRENT:SP"] == {"cal_factor": 0.5}
 
 
 def test_the_demo_build_carries_every_scenario_verbatim(built_demo: Any) -> None:
@@ -59,7 +56,7 @@ def test_the_demo_build_carries_every_scenario_verbatim(built_demo: Any) -> None
 TANGO = "sr/d-bpm/1/x"
 
 
-def test_a_tango_address_fault_round_trips(tmp_path: Path) -> None:
+def test_a_tango_address_error_round_trips(tmp_path: Path) -> None:
     tree = plain_tree()
     tree["records/channels.yaml"].append({"id": TANGO, "on": {"device": "SR/BPM1"}})
     tree["simulation/models.yaml"] = [
@@ -72,9 +69,12 @@ def test_a_tango_address_fault_round_trips(tmp_path: Path) -> None:
             ],
         }
     ]
-    faults = {"optics": {TANGO: {"offset": 1.0e-4, "roll": 0.01}}}
+    errors = {
+        "channels": {TANGO: {"offset": 1.0e-4}},
+        "devices": {"SR/BPM1": {"roll": 0.01}},
+    }
     tree["simulation/scenarios/tango.yaml"] = {
-        "faults": faults,
+        "errors": errors,
         "channel_faults": {"Q1:SP": "stuck"},
     }
 
@@ -82,7 +82,7 @@ def test_a_tango_address_fault_round_trips(tmp_path: Path) -> None:
         write_tree(tmp_path / "facility", tree), project_name="demo", extra_checks=FRAMEWORK_CHECKS
     )
 
-    assert [s["faults"] for s in document["scenarios"]] == [faults]
+    assert [s["errors"] for s in document["scenarios"]] == [errors]
 
 
 # --- the still sentinel -----------------------------------------------------------
@@ -149,11 +149,11 @@ def test_an_override_off_its_band_prints_every_digit_it_carries(tmp_path: Path) 
     assert "`overrides.Q1:SP` 1.23456789 lies above `max_value` 1.2345678" in str(caught.value)
 
 
-def test_a_fault_value_off_its_range_prints_every_digit_it_carries() -> None:
-    fault = SimpleNamespace(options=None, value_range=(0.0, 0.123456789))
+def test_an_error_value_off_its_range_prints_every_digit_it_carries() -> None:
+    error = SimpleNamespace(options=None, value_range=(0.0, 0.123456789))
 
     errors = list(
-        _value_errors("warm", ["simulation/scenarios/warm.yaml"], "offset", 0.1234567891, fault)
+        _value_errors("warm", ["simulation/scenarios/warm.yaml"], "offset", 0.1234567891, error)
     )
 
     assert [(error.detail, error.remedy) for error in errors] == [

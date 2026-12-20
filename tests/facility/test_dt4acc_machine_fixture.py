@@ -47,6 +47,8 @@ from tests._builds import FRAMEWORK_CHECKS
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "dt4acc_machine"
 ENGINE = "dt4acc"
 MODEL = "RING"
+#: The place every fixture channel sits at, under which a scenario states an element error.
+PLACE = "RING"
 DECK = FIXTURE / "simulation" / "decks" / "ring.json"
 WHEEL = "wheels/osprey_dt4acc-0.0.0-py3-none-any.whl"
 LIBRARY_PIN = "dt4acc-lib==2.0.0a1"
@@ -176,12 +178,14 @@ def test_the_scenario_displaces_a_wired_quadrupole() -> None:
     scenario = yaml.safe_load(
         (FIXTURE / "simulation" / "scenarios" / f"{SCENARIO}.yaml").read_text(encoding="utf-8")
     )
-    faults = scenario["faults"][MODEL]
+    errors = scenario["errors"]["elements"][PLACE]
 
-    declared = plugin.fault_variables(_wiring())
+    declared = plugin.error_variables(_wiring())
 
-    assert set(faults) <= set(declared)
-    assert {declared[name].element for name in faults} == {"QF_03"}
+    assert {f"{element}/{field}" for element, fields in errors.items() for field in fields} <= set(
+        declared
+    )
+    assert set(errors) == {"QF_03"}
 
 
 # -- built and served: dt4acc-lib -----------------------------------------------------
@@ -372,14 +376,16 @@ def test_a_scenario_displacing_a_corrector_or_a_monitor_stops_the_build(
 ) -> None:
     facility_dir = _copy(tmp_path)
     (facility_dir / "simulation" / "scenarios" / "bad-shift.yaml").write_text(
-        yaml.safe_dump({"description": "displaced", "faults": {MODEL: {f"{element}/dx": 1e-4}}}),
+        yaml.safe_dump(
+            {"description": "displaced", "errors": {"elements": {PLACE: {element: {"dx": 1e-4}}}}}
+        ),
         encoding="utf-8",
     )
 
     with pytest.raises(FacilityBuildError) as stopped:
         _build(facility_dir, "dt4acc-bad-shift")
 
-    assert f"{element}/dx" in str(stopped.value)
+    assert f"errors.elements.{PLACE}.{element}.dx" in str(stopped.value)
 
 
 @pytest.mark.usefixtures("dt4acc_lib")

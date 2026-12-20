@@ -1,88 +1,88 @@
 # The ring's corrector kicks, quadrupole strengths and RF cavity frequency and
 # voltage, each setpoint paired with its readback; then the monitors and the tunes.
-- {id: RING:HCM01:KICK:SP, role: setpoint, pair: RING:HCM01:KICK:RB}
-- {id: RING:HCM01:KICK:RB}
-- {id: RING:VCM01:KICK:SP, role: setpoint, pair: RING:VCM01:KICK:RB}
-- {id: RING:VCM01:KICK:RB}
-- {id: RING:HCM02:KICK:SP, role: setpoint, pair: RING:HCM02:KICK:RB}
-- {id: RING:HCM02:KICK:RB}
-- {id: RING:VCM02:KICK:SP, role: setpoint, pair: RING:VCM02:KICK:RB}
-- {id: RING:VCM02:KICK:RB}
-- {id: RING:HCM03:KICK:SP, role: setpoint, pair: RING:HCM03:KICK:RB}
-- {id: RING:HCM03:KICK:RB}
-- {id: RING:VCM03:KICK:SP, role: setpoint, pair: RING:VCM03:KICK:RB}
-- {id: RING:VCM03:KICK:RB}
-- {id: RING:HCM04:KICK:SP, role: setpoint, pair: RING:HCM04:KICK:RB}
-- {id: RING:HCM04:KICK:RB}
-- {id: RING:VCM04:KICK:SP, role: setpoint, pair: RING:VCM04:KICK:RB}
-- {id: RING:VCM04:KICK:RB}
-- {id: RING:HCM05:KICK:SP, role: setpoint, pair: RING:HCM05:KICK:RB}
-- {id: RING:HCM05:KICK:RB}
-- {id: RING:VCM05:KICK:SP, role: setpoint, pair: RING:VCM05:KICK:RB}
-- {id: RING:VCM05:KICK:RB}
-- {id: RING:HCM06:KICK:SP, role: setpoint, pair: RING:HCM06:KICK:RB}
-- {id: RING:HCM06:KICK:RB}
-- {id: RING:VCM06:KICK:SP, role: setpoint, pair: RING:VCM06:KICK:RB}
-- {id: RING:VCM06:KICK:RB}
-- {id: RING:HCM07:KICK:SP, role: setpoint, pair: RING:HCM07:KICK:RB}
-- {id: RING:HCM07:KICK:RB}
-- {id: RING:VCM07:KICK:SP, role: setpoint, pair: RING:VCM07:KICK:RB}
-- {id: RING:VCM07:KICK:RB}
-- {id: RING:HCM08:KICK:SP, role: setpoint, pair: RING:HCM08:KICK:RB}
-- {id: RING:HCM08:KICK:RB}
-- {id: RING:VCM08:KICK:SP, role: setpoint, pair: RING:VCM08:KICK:RB}
-- {id: RING:VCM08:KICK:RB}
-- {id: RING:QF01:K1:SP, role: setpoint, pair: RING:QF01:K1:RB}
-- {id: RING:QF01:K1:RB}
-- {id: RING:QD01:K1:SP, role: setpoint, pair: RING:QD01:K1:RB}
-- {id: RING:QD01:K1:RB}
-- {id: RING:QF02:K1:SP, role: setpoint, pair: RING:QF02:K1:RB}
-- {id: RING:QF02:K1:RB}
-- {id: RING:QD02:K1:SP, role: setpoint, pair: RING:QD02:K1:RB}
-- {id: RING:QD02:K1:RB}
-- {id: RING:QF03:K1:SP, role: setpoint, pair: RING:QF03:K1:RB}
-- {id: RING:QF03:K1:RB}
-- {id: RING:QD03:K1:SP, role: setpoint, pair: RING:QD03:K1:RB}
-- {id: RING:QD03:K1:RB}
-- {id: RING:QF04:K1:SP, role: setpoint, pair: RING:QF04:K1:RB}
-- {id: RING:QF04:K1:RB}
-- {id: RING:QD04:K1:SP, role: setpoint, pair: RING:QD04:K1:RB}
-- {id: RING:QD04:K1:RB}
-- {id: RING:QF05:K1:SP, role: setpoint, pair: RING:QF05:K1:RB}
-- {id: RING:QF05:K1:RB}
-- {id: RING:QD05:K1:SP, role: setpoint, pair: RING:QD05:K1:RB}
-- {id: RING:QD05:K1:RB}
-- {id: RING:QF06:K1:SP, role: setpoint, pair: RING:QF06:K1:RB}
-- {id: RING:QF06:K1:RB}
-- {id: RING:QD06:K1:SP, role: setpoint, pair: RING:QD06:K1:RB}
-- {id: RING:QD06:K1:RB}
-- {id: RING:QF07:K1:SP, role: setpoint, pair: RING:QF07:K1:RB}
-- {id: RING:QF07:K1:RB}
-- {id: RING:QD07:K1:SP, role: setpoint, pair: RING:QD07:K1:RB}
-- {id: RING:QD07:K1:RB}
-- {id: RING:QF08:K1:SP, role: setpoint, pair: RING:QF08:K1:RB}
-- {id: RING:QF08:K1:RB}
-- {id: RING:QD08:K1:SP, role: setpoint, pair: RING:QD08:K1:RB}
-- {id: RING:QD08:K1:RB}
-- {id: RING:RF:FREQUENCY:SP, role: setpoint, pair: RING:RF:FREQUENCY:RB}
-- {id: RING:RF:FREQUENCY:RB}
-- {id: RING:RF:VOLTAGE:SP, role: setpoint, pair: RING:RF:VOLTAGE:RB}
-- {id: RING:RF:VOLTAGE:RB}
-- {id: RING:BPM01:POSITION:X}
-- {id: RING:BPM01:POSITION:Y}
-- {id: RING:BPM02:POSITION:X}
-- {id: RING:BPM02:POSITION:Y}
-- {id: RING:BPM03:POSITION:X}
-- {id: RING:BPM03:POSITION:Y}
-- {id: RING:BPM04:POSITION:X}
-- {id: RING:BPM04:POSITION:Y}
-- {id: RING:BPM05:POSITION:X}
-- {id: RING:BPM05:POSITION:Y}
-- {id: RING:BPM06:POSITION:X}
-- {id: RING:BPM06:POSITION:Y}
-- {id: RING:BPM07:POSITION:X}
-- {id: RING:BPM07:POSITION:Y}
-- {id: RING:BPM08:POSITION:X}
-- {id: RING:BPM08:POSITION:Y}
-- {id: RING:TUNE:X}
-- {id: RING:TUNE:Y}
+- {id: RING:HCM01:KICK:SP, role: setpoint, pair: RING:HCM01:KICK:RB, on: {place: RING}}
+- {id: RING:HCM01:KICK:RB, on: {place: RING}}
+- {id: RING:VCM01:KICK:SP, role: setpoint, pair: RING:VCM01:KICK:RB, on: {place: RING}}
+- {id: RING:VCM01:KICK:RB, on: {place: RING}}
+- {id: RING:HCM02:KICK:SP, role: setpoint, pair: RING:HCM02:KICK:RB, on: {place: RING}}
+- {id: RING:HCM02:KICK:RB, on: {place: RING}}
+- {id: RING:VCM02:KICK:SP, role: setpoint, pair: RING:VCM02:KICK:RB, on: {place: RING}}
+- {id: RING:VCM02:KICK:RB, on: {place: RING}}
+- {id: RING:HCM03:KICK:SP, role: setpoint, pair: RING:HCM03:KICK:RB, on: {place: RING}}
+- {id: RING:HCM03:KICK:RB, on: {place: RING}}
+- {id: RING:VCM03:KICK:SP, role: setpoint, pair: RING:VCM03:KICK:RB, on: {place: RING}}
+- {id: RING:VCM03:KICK:RB, on: {place: RING}}
+- {id: RING:HCM04:KICK:SP, role: setpoint, pair: RING:HCM04:KICK:RB, on: {place: RING}}
+- {id: RING:HCM04:KICK:RB, on: {place: RING}}
+- {id: RING:VCM04:KICK:SP, role: setpoint, pair: RING:VCM04:KICK:RB, on: {place: RING}}
+- {id: RING:VCM04:KICK:RB, on: {place: RING}}
+- {id: RING:HCM05:KICK:SP, role: setpoint, pair: RING:HCM05:KICK:RB, on: {place: RING}}
+- {id: RING:HCM05:KICK:RB, on: {place: RING}}
+- {id: RING:VCM05:KICK:SP, role: setpoint, pair: RING:VCM05:KICK:RB, on: {place: RING}}
+- {id: RING:VCM05:KICK:RB, on: {place: RING}}
+- {id: RING:HCM06:KICK:SP, role: setpoint, pair: RING:HCM06:KICK:RB, on: {place: RING}}
+- {id: RING:HCM06:KICK:RB, on: {place: RING}}
+- {id: RING:VCM06:KICK:SP, role: setpoint, pair: RING:VCM06:KICK:RB, on: {place: RING}}
+- {id: RING:VCM06:KICK:RB, on: {place: RING}}
+- {id: RING:HCM07:KICK:SP, role: setpoint, pair: RING:HCM07:KICK:RB, on: {place: RING}}
+- {id: RING:HCM07:KICK:RB, on: {place: RING}}
+- {id: RING:VCM07:KICK:SP, role: setpoint, pair: RING:VCM07:KICK:RB, on: {place: RING}}
+- {id: RING:VCM07:KICK:RB, on: {place: RING}}
+- {id: RING:HCM08:KICK:SP, role: setpoint, pair: RING:HCM08:KICK:RB, on: {place: RING}}
+- {id: RING:HCM08:KICK:RB, on: {place: RING}}
+- {id: RING:VCM08:KICK:SP, role: setpoint, pair: RING:VCM08:KICK:RB, on: {place: RING}}
+- {id: RING:VCM08:KICK:RB, on: {place: RING}}
+- {id: RING:QF01:K1:SP, role: setpoint, pair: RING:QF01:K1:RB, on: {place: RING}}
+- {id: RING:QF01:K1:RB, on: {place: RING}}
+- {id: RING:QD01:K1:SP, role: setpoint, pair: RING:QD01:K1:RB, on: {place: RING}}
+- {id: RING:QD01:K1:RB, on: {place: RING}}
+- {id: RING:QF02:K1:SP, role: setpoint, pair: RING:QF02:K1:RB, on: {place: RING}}
+- {id: RING:QF02:K1:RB, on: {place: RING}}
+- {id: RING:QD02:K1:SP, role: setpoint, pair: RING:QD02:K1:RB, on: {place: RING}}
+- {id: RING:QD02:K1:RB, on: {place: RING}}
+- {id: RING:QF03:K1:SP, role: setpoint, pair: RING:QF03:K1:RB, on: {place: RING}}
+- {id: RING:QF03:K1:RB, on: {place: RING}}
+- {id: RING:QD03:K1:SP, role: setpoint, pair: RING:QD03:K1:RB, on: {place: RING}}
+- {id: RING:QD03:K1:RB, on: {place: RING}}
+- {id: RING:QF04:K1:SP, role: setpoint, pair: RING:QF04:K1:RB, on: {place: RING}}
+- {id: RING:QF04:K1:RB, on: {place: RING}}
+- {id: RING:QD04:K1:SP, role: setpoint, pair: RING:QD04:K1:RB, on: {place: RING}}
+- {id: RING:QD04:K1:RB, on: {place: RING}}
+- {id: RING:QF05:K1:SP, role: setpoint, pair: RING:QF05:K1:RB, on: {place: RING}}
+- {id: RING:QF05:K1:RB, on: {place: RING}}
+- {id: RING:QD05:K1:SP, role: setpoint, pair: RING:QD05:K1:RB, on: {place: RING}}
+- {id: RING:QD05:K1:RB, on: {place: RING}}
+- {id: RING:QF06:K1:SP, role: setpoint, pair: RING:QF06:K1:RB, on: {place: RING}}
+- {id: RING:QF06:K1:RB, on: {place: RING}}
+- {id: RING:QD06:K1:SP, role: setpoint, pair: RING:QD06:K1:RB, on: {place: RING}}
+- {id: RING:QD06:K1:RB, on: {place: RING}}
+- {id: RING:QF07:K1:SP, role: setpoint, pair: RING:QF07:K1:RB, on: {place: RING}}
+- {id: RING:QF07:K1:RB, on: {place: RING}}
+- {id: RING:QD07:K1:SP, role: setpoint, pair: RING:QD07:K1:RB, on: {place: RING}}
+- {id: RING:QD07:K1:RB, on: {place: RING}}
+- {id: RING:QF08:K1:SP, role: setpoint, pair: RING:QF08:K1:RB, on: {place: RING}}
+- {id: RING:QF08:K1:RB, on: {place: RING}}
+- {id: RING:QD08:K1:SP, role: setpoint, pair: RING:QD08:K1:RB, on: {place: RING}}
+- {id: RING:QD08:K1:RB, on: {place: RING}}
+- {id: RING:RF:FREQUENCY:SP, role: setpoint, pair: RING:RF:FREQUENCY:RB, on: {place: RING}}
+- {id: RING:RF:FREQUENCY:RB, on: {place: RING}}
+- {id: RING:RF:VOLTAGE:SP, role: setpoint, pair: RING:RF:VOLTAGE:RB, on: {place: RING}}
+- {id: RING:RF:VOLTAGE:RB, on: {place: RING}}
+- {id: RING:BPM01:POSITION:X, on: {place: RING}}
+- {id: RING:BPM01:POSITION:Y, on: {place: RING}}
+- {id: RING:BPM02:POSITION:X, on: {place: RING}}
+- {id: RING:BPM02:POSITION:Y, on: {place: RING}}
+- {id: RING:BPM03:POSITION:X, on: {place: RING}}
+- {id: RING:BPM03:POSITION:Y, on: {place: RING}}
+- {id: RING:BPM04:POSITION:X, on: {place: RING}}
+- {id: RING:BPM04:POSITION:Y, on: {place: RING}}
+- {id: RING:BPM05:POSITION:X, on: {place: RING}}
+- {id: RING:BPM05:POSITION:Y, on: {place: RING}}
+- {id: RING:BPM06:POSITION:X, on: {place: RING}}
+- {id: RING:BPM06:POSITION:Y, on: {place: RING}}
+- {id: RING:BPM07:POSITION:X, on: {place: RING}}
+- {id: RING:BPM07:POSITION:Y, on: {place: RING}}
+- {id: RING:BPM08:POSITION:X, on: {place: RING}}
+- {id: RING:BPM08:POSITION:Y, on: {place: RING}}
+- {id: RING:TUNE:X, on: {place: RING}}
+- {id: RING:TUNE:Y, on: {place: RING}}

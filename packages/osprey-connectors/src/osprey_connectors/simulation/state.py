@@ -7,9 +7,9 @@ it here too, with :func:`write_active_state`.
 
 Scenarios compose only when they write disjoint targets: two scenarios writing
 one target would apply in an order-dependent way, so such a set is refused as
-an :class:`Overlap` naming the target. A fault write is a target of its model:
-the engine applies it to that model alone, so two models that each hold a
-variable of one name are written apart and never overlap on it. A scenario's ``still`` meets only the
+an :class:`Overlap` naming the target. An error target is a target of its
+model: the engine applies it to that model alone, so two models that each hold
+an element of one name are written apart and never overlap on it. A scenario's ``still`` meets only the
 motion other scenarios set: it overlaps the ``noise`` or ``couple`` of the
 readings it stills, never another target and never another ``still``. An
 ``archiver`` entry writes no target: events several scenarios script on one
@@ -74,13 +74,13 @@ _MOTION_MARK = "\x00"
 _SETS_MOTION = _MOTION_MARK + "sets:"
 _STILLS = _MOTION_MARK + "stills:"
 
-#: Marks a fault write, ``<mark><model><mark><variable>``: the variable of one
-#: model. No address, model name or variable holds the character.
+#: Marks an error target, ``<mark><model><mark><target>``: the target of one
+#: model. No address, model name or target holds the character.
 _MODEL_MARK = "\x01"
 
 
-def _fault_write(model: str, variable: str) -> str:
-    """The target a fault write of ``variable`` in ``model`` is."""
+def _error_target(model: str, variable: str) -> str:
+    """The target an error on ``variable`` in ``model`` is."""
     return f"{_MODEL_MARK}{model}{_MODEL_MARK}{variable}"
 
 
@@ -243,8 +243,8 @@ def scenario_targets(scenario: ScenarioRecord) -> set[str]:
         scenario: One entry of the simulator view's scenario list.
 
     Returns:
-        The keys of its ``overrides``, the keys of every fault's ``writes``
-        each bound to the model the fault is of, the keys of its
+        The keys of its ``overrides``, every error target of its ``errors``
+        each bound to its model, the keys of its
         ``channel_faults``, and the keys of ``couple`` and ``noise``; a block
         the scenario does not state contributes nothing.
         ``archiver`` entries are not targets: the archive merges the events
@@ -254,8 +254,8 @@ def scenario_targets(scenario: ScenarioRecord) -> set[str]:
         reads apart.
     """
     targets: set[str] = set(scenario.get("overrides") or {})
-    for model, fault in (scenario.get("faults") or {}).items():
-        targets.update(_fault_write(str(model), str(v)) for v in fault.get("writes") or {})
+    for model, errors in (scenario.get("errors") or {}).items():
+        targets.update(_error_target(str(model), str(t)) for t in errors.get("targets") or {})
     targets.update(str(address) for address in scenario.get("channel_faults") or {})
     moved = {str(address) for address in scenario.get("couple") or {}}
     moved.update(str(address) for address in scenario.get("noise") or {})
@@ -277,9 +277,10 @@ def validate_composition(
         scenarios_view: Each scenario's name mapped to the targets it writes.
         names: Scenario names to check, in set order.
 
-    A fault write meets the fault writes of its own model, and any address of
-    its variable's name; the same variable name in another model is another
-    target.
+    An error target meets the same target of its own model, whatever the
+    fields, and any address of its name: an override or a channel fault on a
+    setpoint meets a supply error on it. The same element name in another
+    model is another target.
 
     Returns:
         One :class:`Overlap` per target a later scenario writes again, sorted
@@ -294,16 +295,16 @@ def validate_composition(
         raise ValueError(f"Unknown scenarios {unknown!r}. Available: {sorted(scenarios_view)}")
     overlaps: list[Overlap] = []
     # The first scenario to claim each target, and for each variable name the
-    # first to fault-write it in any model: what an address of that name meets.
+    # first to state an error on it in any model: what an address of that name meets.
     owner: dict[str, str] = {}
-    fault_writer: dict[str, str] = {}
+    error_writer: dict[str, str] = {}
     for name in names:
         found: dict[str, Overlap] = {}
         claimed = [t for t in scenarios_view.get(name, ()) if not t.startswith(_MOTION_MARK)]
         for target in sorted(claimed, key=_split_target):
             model, plain = _split_target(target)
             # Its own model first; then the other namespace under the same name.
-            across = owner.get(plain) if model else fault_writer.get(plain)
+            across = owner.get(plain) if model else error_writer.get(plain)
             in_model = owner.get(target)
             if in_model is not None and in_model != name:
                 found.setdefault(plain, Overlap(plain, in_model, name))
@@ -312,7 +313,7 @@ def validate_composition(
             else:
                 owner.setdefault(target, name)
                 if model:
-                    fault_writer.setdefault(plain, name)
+                    error_writer.setdefault(plain, name)
         overlaps.extend(found[plain] for plain in sorted(found))
     return overlaps + _motion_overlaps(scenarios_view, names)
 

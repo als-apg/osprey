@@ -156,6 +156,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.run_lock.target_limits_off",
         # The archiver type of a deployment that keeps no history.
         "osprey_connectors.types.NO_ARCHIVER",
+        # A scenario's errors, resolved by the build to their model and targets.
+        "osprey_connectors.simulation.records.ScenarioRecord.errors",
     }
 )
 
@@ -167,6 +169,8 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.types.baseline_target",
         # The venue value "served" is now CONTAINER, "container".
         "osprey_connectors.types.SERVED",
+        # Renamed errors: a scenario states its errors by where they sit.
+        "osprey_connectors.simulation.records.ScenarioRecord.faults",
     }
 )
 
@@ -274,6 +278,23 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     # framework_prefixes, so a short name handed in can no longer decide it.
     "osprey_connectors.write_target.write_target_for_tool": (
         "Parameter was removed: [keyword-only] short_name: str | None = None -> None",
+    ),
+    # The engine hook that declares a model's errors, renamed with the scenario key.
+    "osprey_connectors.simulation.engines.OPTIONAL_NAMES": (
+        "Attribute value was changed: (*TIME_CONTRACT, 'deck_length', "
+        "'deckless_start_values', 'describe_input', 'element_index', 'error_text', "
+        "'fault_variables', 'polynomial_kicks', 'readout', 'response_matrix', "
+        "'scenario_stops', 'served_settings', 'take_inputs', 'undefined', "
+        "'REFUSAL_ERRORS', 'SOLVE_ERRORS') -> (*TIME_CONTRACT, 'deck_length', "
+        "'deckless_start_values', 'describe_input', 'element_index', 'error_text', "
+        "'error_variables', 'polynomial_kicks', 'readout', 'response_matrix', "
+        "'scenario_stops', 'served_settings', 'take_inputs', 'undefined', "
+        "'REFUSAL_ERRORS', 'SOLVE_ERRORS')",
+    ),
+    # The view's scenarios carry resolved errors in place of faults: a new schema.
+    "osprey_connectors.simulation.view.SCENARIOS_SCHEMA": (
+        "Attribute value was changed: 'osprey.facility.scenarios/3' -> "
+        "'osprey.facility.scenarios/4'",
     ),
 }
 

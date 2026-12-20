@@ -82,7 +82,7 @@ class TestImports:
             "from osprey.simulation.engines import pyat\n"
             "assert callable(pyat.build) and callable(pyat.error_text)\n"
             "assert callable(pyat.readout)\n"
-            "pyat.fault_variables([{'address': 'X', 'element': 'B', 'engine': {'axis': 'x'}}])\n"
+            "pyat.error_variables([{'address': 'X', 'element': 'B', 'engine': {'axis': 'x'}}])\n"
             "loaded = [m for m in sys.modules if m == 'lume' or m.startswith('lume.')]\n"
             "assert not loaded, loaded\n"
         )
@@ -95,20 +95,20 @@ class TestImports:
         assert engine.readout is pyat_faults.readout
 
 
-class TestFaultVariables:
-    def test_the_roster_is_every_fault_the_built_model_declares(self, demo):
+class TestErrorVariables:
+    def test_the_roster_is_every_error_the_built_model_declares(self, demo):
         model = build(demo)
         declared = {
             name: variable
             for name, variable in model.supported_variables.items()
-            if pyat_faults.FAULT_SEPARATOR in name
+            if pyat_faults.ERROR_SEPARATOR in name
         }
 
         # Element errors are seeded once at build, never model variables.
         roster = {
             name: slot
-            for name, slot in engine.fault_variables(demo["wiring"]).items()
-            if slot.scope == pyat_faults.ADDRESS_SCOPE
+            for name, slot in engine.error_variables(demo["wiring"]).items()
+            if slot.scope in (pyat_faults.ADDRESS_SCOPE, pyat_faults.MONITOR_SCOPE)
         }
 
         assert sorted(roster) == sorted(declared)
@@ -119,17 +119,23 @@ class TestFaultVariables:
             opts = getattr(declared[name], "options", None)
             assert slot.options == (None if opts is None else tuple(float(o) for o in opts))
 
-    def test_roll_sits_on_the_x_axis_reading(self, demo):
-        roster = engine.fault_variables(demo["wiring"])
-        assert f"{MONITOR_X}/roll" in roster
+    def test_roll_sits_on_the_monitor_element(self, demo):
+        roster = engine.error_variables(demo["wiring"])
+        slot = roster["BPM01/roll"]
+        assert (slot.address, slot.element, slot.scope) == (
+            "BPM01",
+            "BPM01",
+            pyat_faults.MONITOR_SCOPE,
+        )
+        assert f"{MONITOR_X}/roll" not in roster
         assert "SR:DIAG:BPM:01:POSITION:Y/roll" not in roster
         assert roster[f"{CORRECTOR}/cal_factor"].value_range == (0.0, 5.0)
         assert roster[f"{CORRECTOR}/polarity"].options == (-1.0, 1.0)
 
     def test_each_slot_names_the_element_its_address_is_wired_to(self, demo):
-        roster = engine.fault_variables(demo["wiring"])
-        x_element = roster[f"{MONITOR_X}/roll"].element
-        assert x_element is not None
+        roster = engine.error_variables(demo["wiring"])
+        x_element = roster[f"{MONITOR_X}/offset"].element
+        assert x_element == "BPM01"
         assert roster["SR:DIAG:BPM:01:POSITION:Y/offset"].element == x_element
         assert roster[f"{CORRECTOR}/cal_factor"].element is not None
 
