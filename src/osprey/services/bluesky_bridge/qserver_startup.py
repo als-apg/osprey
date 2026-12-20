@@ -214,8 +214,8 @@ async def create_connector() -> Any:
     when it executed plans in-process.
     """
     from osprey.services.bluesky_bridge.queue_backend import (
+        require_lane_target,
         resolve_lane_connector_type,
-        resolve_lane_identity,
     )
     from osprey_connectors.config import get_config_value
     from osprey_connectors.factory import ConnectorFactory, register_builtin_connectors
@@ -249,7 +249,7 @@ async def create_connector() -> Any:
         # This lane's OWN target, not the deployment baseline: a two-lane
         # deployment is exactly where the two differ, and the machine this
         # worker drives is the one its lane declares.
-        control_target=resolve_lane_identity()[1],
+        control_target=require_lane_target("build the worker's connector"),
         per_type_limits=not lane_degraded,
     )
     await connector.connect(type_config)
@@ -1154,7 +1154,7 @@ def install_run_lock(run_engine: Any) -> str | None:
     """Make every plan ``run_engine`` executes hold this lane's run lock from its first write.
 
     Attaches :func:`~osprey.services.bluesky_bridge.run_lock.attach` for the
-    lane's target (:func:`~osprey.services.bluesky_bridge.queue_backend.resolve_lane_identity`),
+    lane's target (:func:`~osprey.services.bluesky_bridge.queue_backend.require_lane_target`),
     so a plan and a script or pyAML measurement on that target exclude each
     other. A degraded lane gets none: the connector refuses each of its writes.
 
@@ -1163,15 +1163,15 @@ def install_run_lock(run_engine: Any) -> str | None:
     """
     from osprey.services.bluesky_bridge import run_lock
     from osprey.services.bluesky_bridge.queue_backend import (
+        require_lane_target,
         resolve_lane_connector_type,
-        resolve_lane_identity,
     )
 
     degraded = resolve_lane_connector_type()[1]
     if degraded:
         logger.info("qserver_startup: degraded lane, plans take no run lock: %s", degraded)
         return None
-    target = resolve_lane_identity()[1]
+    target = require_lane_target("lock its plans")
     run_lock.attach(run_engine, target)
     logger.info("qserver_startup: plans hold the %s run lock from their first write", target)
     return target

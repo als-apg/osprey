@@ -702,11 +702,21 @@ Bluesky plans while switched
 A Bluesky **plan lane** is a whole plan stack (bridge, queue manager, worker)
 wired at build time to one target. Every deployment renders one.
 
-By default every deployment has a single lane. On a single-lane deployment,
-queueing or starting a plan is **refused** while the deployment is pointed
-somewhere the lane does not serve. The refusal says which target the lane
-serves. It also says that adding a second lane is a deployment change rather
-than something to retry.
+By default every deployment has a single lane. The build writes the lane's
+target from the machine its wiring reaches:
+
+- a ``standin`` default target gets a ``standin`` lane;
+- otherwise, when the deployment runs a virtual accelerator, the lane dials it
+  and serves ``va``, whatever the default target is;
+- a lane whose address comes from the host, or one fronting an external
+  queue server (``bluesky.external``), serves the target you declare as
+  ``services.bluesky.target`` (:ref:`profile-bluesky`).
+
+``queue_status`` reports the lane's target. Queueing or starting a plan is
+**refused** while the deployment is pointed somewhere the lane does not serve.
+The refusal says which
+target the lane serves. Adding a second lane is a deployment change rather than
+something to retry.
 
 Setting ``bluesky.second_lane: true`` in the build profile renders a second
 complete lane. Which machine each lane serves is **derived**, never authored:

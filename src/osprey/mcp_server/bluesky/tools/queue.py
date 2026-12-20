@@ -184,7 +184,6 @@ from osprey.mcp_server.http import notify_agent_activity_async
 from osprey.utils.launch_token import LAUNCH_TOKEN_INVALID, LAUNCH_TOKEN_REQUIRED
 from osprey.utils.session_hold_api import execution_verdict, refusal_detail
 from osprey_connectors import posture_store
-from osprey_connectors.types import default_target
 
 # The capability reason code for "the deployment is on a control target
 # its single plan lane does not serve". Defined as a constant in
@@ -378,12 +377,8 @@ def _lane_verdict(lane_target: str | None) -> posture_store.WriteVerdict:
     (:attr:`~osprey.mcp_server.bluesky.lanes.Lane.target`), so a deployment that
     renders two lanes gets two answers: switching the simulator on does not arm
     the real machine, and a real machine left off does not stop plans running
-    on the simulator.
-
-    ``None`` means NO LANE IS BOUND. It resolves the deployment baseline, the
-    target an unlabelled lane serves by construction (``discover_lanes`` makes
-    the same substitution), so a caller with no lane in hand gets the
-    baseline's verdict rather than a fail-open read of nothing.
+    on the simulator. ``None``, a lane that declares no target, refuses as
+    ``target_unknown``: there is no machine to ask the verdict about.
 
     Asks the ONE verdict every OSPREY write path shares, with the session's hold,
     :func:`osprey_connectors.posture_store.execution_verdict`, over the deployment's
@@ -401,15 +396,19 @@ def _lane_verdict(lane_target: str | None) -> posture_store.WriteVerdict:
     at its next arming call.
 
     Never raises. ``execution_verdict`` never raises by contract; reading the
-    section or naming the baseline can, and a verdict that cannot be reached
+    section can, and a verdict that cannot be reached
     refuses as ``record_unavailable``.
     """
+    if lane_target is None:
+        # A lane with no declared target names no machine to ask about.
+        return posture_store.WriteVerdict(
+            allowed=False, reason="target_unknown", target=None, kind=None
+        )
     try:
         from osprey_connectors.config import get_config_value
 
         section = get_config_value("control_system", {})
-        target = lane_target or default_target(section)
-        return execution_verdict(section, target)
+        return execution_verdict(section, lane_target)
     except Exception:  # unknown posture must not arm hardware
         logger.warning("Write verdict for lane target %r could not be reached", lane_target)
         return posture_store.WriteVerdict(
@@ -430,10 +429,7 @@ def _halt_lane_target(halt_lane: str | None) -> str | None:
     Never raises: a config that cannot be read maps nothing.
     """
     try:
-        from osprey_connectors.config import get_config_value
-
-        section = get_config_value("control_system", {})
-        lanes = discover_lanes(default_target(section))
+        lanes = discover_lanes()
     except Exception:
         logger.debug("Could not map the halt lane %r to a target", halt_lane, exc_info=True)
         return None
@@ -553,7 +549,7 @@ def _refuse_unarmed(tool: str) -> NoReturn:
     )
 
 
-def _check_control_target(action: str, situation: TargetSituation) -> None:
+def _check_control_target(action: str, lanes: LaneSituation) -> None:
     """Refuse *action* unless the deployment is on the target this lane serves.
 
     The SINGLE-LANE branch, and only that one — a deployment with two lanes
@@ -572,25 +568,28 @@ def _check_control_target(action: str, situation: TargetSituation) -> None:
     queue refusal arrives in, so a consumer branching on ``details.code``
     handles this one without a special case.
 
-    Returns normally — permitting the operation — whenever the deployment is on the
-    deployment baseline, INCLUDING every way the deployment's target can fail to be
-    readable (no state file, a corrupt one, one owned by another session).
-    ``target_banner`` collapses all of those to "on the baseline", which is the
-    right direction here: no switch has happened, so the lane's target IS the
-    deployment's target, and refusing on unreadable state would break every
-    deployment that never switches at all — which today is all of them.
+    Returns normally — permitting the operation — only when the lane is active:
+    the machine its wiring reaches, as the build declared it, is the
+    deployment's target. Every way the deployment's target can fail to be
+    readable (no state file, a corrupt one, one owned by another session)
+    reads as the baseline, as ``target_banner`` collapses it. A lane wired to
+    another machine than the baseline, or to none the build could name, is
+    refused even when nothing has switched: a plan would run elsewhere than
+    where the session is.
 
     Args:
         action: What is being refused, as a capitalised noun phrase, e.g.
             ``"Queuing a Bluesky PLAN"``.
-        situation: The session/baseline pair, resolved once by the caller so
-            the refusal and the routing decision read the same facts.
+        lanes: The rendered lane and the session/baseline pair, resolved once
+            by the caller so the refusal and the routing decision read the same
+            facts.
     """
-    refusal = baseline_refusal(_LANE_SUBJECT, action, situation)
+    refusal = _single_lane_refusal(action, lanes)
     if refusal is None:
         return
-
     message, suggestions = refusal
+    situation = lanes.target_situation
+    lane = lanes.lanes[0]
     make_error(
         REASON_CONTROL_TARGET_MISMATCH,
         message,
@@ -611,9 +610,56 @@ def _check_control_target(action: str, situation: TargetSituation) -> None:
                 "reason": REASON_CONTROL_TARGET_MISMATCH,
                 "detail": message,
                 "retryable": False,
+                "lane": lane.key,
+                "lane_target": lane.target,
             },
         },
     )
+
+
+def _single_lane_refusal(action: str, lanes: LaneSituation) -> tuple[str, list[str]] | None:
+    """Message and suggestions refusing *action* on the one lane, or ``None`` when it is active.
+
+    A lane on the baseline, with the session switched away, gets the shared
+    baseline-pinned wording; a lane wired elsewhere gets :func:`_off_wiring_refusal`.
+    """
+    if lanes.active is not None:
+        return None
+    situation = lanes.target_situation
+    lane = lanes.lanes[0]
+    if lane.target == situation.default_target:
+        refusal = baseline_refusal(_LANE_SUBJECT, action, situation)
+        if refusal is not None:
+            return refusal
+    return _off_wiring_refusal(action, lane, situation)
+
+
+def _off_wiring_refusal(
+    action: str, lane: Lane, situation: TargetSituation
+) -> tuple[str, list[str]]:
+    """The refusal for a single lane wired elsewhere than the deployment's baseline.
+
+    Names the machine the lane's wiring reaches, or says the build named none,
+    and the target the session is on.
+    """
+    if lane.target is None:
+        message = (
+            f"{action} is refused: the {lane.key!r} plan lane has no Channel Access "
+            f"address in this deployment, so the machine it would run plans on is not "
+            f"known. This session is on the '{situation.control_target}' target."
+        )
+        return message, [
+            "Hand it to the operator: the lane needs a machine to address, which is a "
+            "deployment change.",
+        ]
+    message = (
+        f"{action} is refused: the {lane.key!r} plan lane runs plans on the "
+        f"'{lane.target}' target, and this session is on the "
+        f"'{situation.control_target}' target."
+    )
+    return message, [
+        f"Switch to the lane's machine first: control_target_set(target='{lane.target}').",
+    ]
 
 
 def _lane_details(code: str, message: str, situation: LaneSituation) -> dict:
@@ -823,7 +869,7 @@ def _bind_lane(action: str, *, requested: str | None = None, require: bool = Fal
     situation = resolve_lane_situation()
 
     if not situation.multi_lane:
-        _check_control_target(action, situation.target_situation)
+        _check_control_target(action, situation)
         only = situation.lanes[0]
         if requested is not None and requested != only.key:
             _refuse_unknown_lane(requested, situation)
@@ -977,6 +1023,30 @@ def _envelope_message(exc: ToolError) -> str:
     return str(exc)
 
 
+def _single_lane_status(body: object, situation: LaneSituation) -> object:
+    """The one lane's ``/health`` answer with the host's facts about the lane put on.
+
+    The lane's machine is the one its wiring reaches, as the build declared it,
+    not the bridge's own reading; and a lane the session is not on cannot
+    execute for it, whatever the bridge can do.
+    """
+    if not isinstance(body, dict):
+        return body
+    lane = situation.lanes[0]
+    capability = dict(body["capability"]) if isinstance(body.get("capability"), dict) else {}
+    capability["lane_target"] = lane.target
+    capability["active"] = situation.active is not None
+    refusal = _single_lane_refusal("Running a Bluesky plan", situation)
+    if refusal is not None:
+        capability.update(
+            can_execute=False,
+            reason=REASON_CONTROL_TARGET_MISMATCH,
+            detail=refusal[0],
+            retryable=False,
+        )
+    return {**body, "capability": capability}
+
+
 async def _lane_status_view(situation: LaneSituation) -> dict:
     """Every lane's capability, with the host's active/inactive view composed on.
 
@@ -1086,6 +1156,11 @@ async def queue_status() -> str:
         hand it to the operator and never retry. ``manager_unreachable`` is
         worth a later re-check only when ``retryable`` is true.
 
+        On a single lane, ``capability`` also carries ``lane_target``, the
+        machine the lane runs plans on (``null`` when the build could name
+        none), and ``active``. A lane the session is not on cannot execute, with
+        reason ``control_target_mismatch``.
+
         On a deployment that renders TWO plan lanes the answer also carries
         ``lanes`` — one entry per lane, each with its ``lane``, ``lane_target``,
         ``status``, its own ``capability``, and ``active``: whether the session
@@ -1122,7 +1197,7 @@ async def queue_status() -> str:
                     "unable to execute until this check succeeds.",
                 ],
             )
-        return json.dumps(body)
+        return json.dumps(_single_lane_status(body, resolve_lane_situation()))
 
     return json.dumps(await _lane_status_view(resolve_lane_situation()))
 
