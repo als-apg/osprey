@@ -1002,7 +1002,7 @@ def test_a_model_whose_engine_has_no_plugin_stops_the_import(
     assert "pyat" in line
 
 
-def test_the_readout_roster_calls_the_plugins_fault_variables_on_the_raw_wiring(
+def test_the_readout_roster_calls_the_plugins_error_variables_on_the_raw_wiring(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[Any, Any]] = []
@@ -1039,7 +1039,7 @@ def test_the_readout_roster_lets_the_plugins_refusal_propagate(
         seed_module._roster({"name": "SR", "engine": "pyat", "wiring": []})
 
 
-def test_a_plugin_without_fault_variables_declares_no_readout_fault(
+def test_a_plugin_without_error_variables_declares_no_readout_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _engines_registered(monkeypatch, {"pyat": types.ModuleType("plugin")})
