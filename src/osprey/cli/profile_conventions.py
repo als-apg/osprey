@@ -1711,9 +1711,9 @@ class DeploymentPieces:
             what the always-on, skill and helper renders place from.
         login: The login the pieces were loaded for; ``None`` for every login.
         people: The people whose own texts the render holds, in name order:
-            the person of a person's render, or every person whose card runs
-            an access level's render without a person file. Empty for a
-            render no person's card runs.
+            the person of a person's render, or each person whose card runs
+            an access level's render without a person file, when that person
+            has a text. Empty for a render that holds no person's text.
         web_terminal_base: The render is a web-terminal login that reads the
             shared base text, :data:`WEB_TERMINAL_BASE_PIECE` (its login file
             leaves ``seed_base`` on).
@@ -1977,6 +1977,9 @@ def _scan_deployment_pieces(
 
     if errors:
         return None, errors
+    # Only the people whose text the render holds: a card without one leaves
+    # the render as it was, whichever render the card runs.
+    people = tuple(p for p in people if f"{RESERVED_PIECE_PREFIX}{p}" in texts)
     if not replaced and not extras:
         return DeploymentPieces(catalog, (), {}, catalog, login, people, web_terminal_base), []
 

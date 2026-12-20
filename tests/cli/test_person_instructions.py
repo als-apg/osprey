@@ -315,6 +315,14 @@ def test_a_person_without_text_adds_no_piece(tmp_path):
     assert _load(tmp_path, people=("alice",)).extra_pieces == ()
 
 
+def test_the_render_names_only_the_people_whose_text_it_holds(tmp_path):
+    """A card without a text leaves no trace: moving it to its own render changes nothing here."""
+    _context(tmp_path, "bob", "extra.md", text="Bob reads the vacuum log first.\n")
+
+    assert _load(tmp_path, people=("alice", "bob")).people == ("bob",)
+    assert _load(tmp_path, people=("alice",)).people == ()
+
+
 @pytest.mark.parametrize(
     ("text", "words"),
     [
