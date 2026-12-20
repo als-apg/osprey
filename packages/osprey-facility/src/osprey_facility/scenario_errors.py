@@ -91,13 +91,27 @@ class _Facility:
         self._rosters: dict[str, ErrorRoster | None] = {}
         # Each wired element: (model, element, device, place).
         self.wired: list[tuple[str, str, str | None, str | None]] = []
+        # The places of every channel a model with a lattice wires: (model, place).
+        self.wired_places: set[tuple[str, str]] = set()
         for name, model in self.models.items():
-            for record in model.get("wiring") or []:
-                if not isinstance(record, dict):
-                    continue
+            records = [r for r in model.get("wiring") or [] if isinstance(r, dict)]
+            for record in records:
                 channel = self.channels.get(str(record.get("address")))
                 for element, device in _wired_elements(record, channel):
                     self.wired.append((name, element, device, self._place(device, channel)))
+            # A model that binds no element (an injection chain) has no lattice to
+            # place, so the channels it wires lead no place to it.
+            if not any("element" in r or r.get("slices") for r in records):
+                continue
+            for record in records:
+                for address in (record.get("address"), *(record.get("also") or [])):
+                    channel = self.channels.get(str(address))
+                    at = self._place(_on(channel, "device"), channel)
+                    if at is not None:
+                        self.wired_places.add((name, at))
+        for name, _, _, at in self.wired:
+            if at is not None:
+                self.wired_places.add((name, at))
         self.device_elements: dict[str, list[tuple[str, str]]] = {}
         for name, element, device, _ in self.wired:
             if device is not None:
@@ -119,14 +133,20 @@ class _Facility:
         return self._rosters[model]
 
     def models_at(self, place: str) -> list[str]:
-        """The models whose wired devices lie at or under ``place``, sorted."""
-        return sorted(
-            {name for name, _, _, at in self.wired if at is not None and _at_or_under(at, place)}
-        )
+        """The models with a lattice whose wired channels lie at or under ``place``, sorted."""
+        return sorted({name for name, at in self.wired_places if _at_or_under(at, place)})
+
+    def places_of(self, model: str) -> list[str]:
+        """The places of the channels ``model`` wires, sorted."""
+        return sorted({at for name, at in self.wired_places if name == model})
 
     def whole_place(self, model: str) -> str | None:
-        """The deepest place every wired device of ``model`` lies at or under."""
-        places = [at for name, _, _, at in self.wired if name == model and at is not None]
+        """The deepest place every wired device of ``model`` lies at or under.
+
+        ``None`` when they share no place, or when the deepest place they share
+        is no place of the facility.
+        """
+        places = self.places_of(model)
         if not places:
             return None
         common = places[0].split("/")
@@ -136,7 +156,8 @@ class _Facility:
             while size < min(len(common), len(parts)) and common[size] == parts[size]:
                 size += 1
             common = common[:size]
-        return "/".join(common) or None
+        whole = "/".join(common)
+        return whole if whole in self.places else None
 
 
 def scenario_errors(
@@ -153,8 +174,15 @@ def scenario_errors(
         models and targets sorted; ``stated`` lists each location the scenario
         stated an error of the model at, ``<block>.<id>`` (``elements.<place>.
         <element>``), sorted. Empty when the scenario states no errors.
+
+    Raises:
+        FacilityBuildError: an error that resolves to no target, or two that
+            reach one target; the build refuses these before any view is written.
     """
     resolved = _resolve(_Facility(document, check=False), scenario)
+    if resolved.stops:
+        # The build refuses these first; a view never carries part of a scenario's errors.
+        raise resolved.stops[0]
     return {
         model: {
             "targets": {key: dict(sorted(fields.items())) for key, fields in sorted(by.items())},
@@ -357,13 +385,24 @@ def _place(facility: _Facility, place: str) -> Iterator[tuple[str, str, str, Any
     if place not in facility.places:
         return
     model = _one_model(facility, f"places.{place}", place)
-    whole = facility.whole_place(model)
-    if whole is not None and not _at_or_under(whole, place):
+    outside = [at for at in facility.places_of(model) if not _at_or_under(at, place)]
+    if outside:
+        whole = facility.whole_place(model)
+        if whole is None:
+            remedy = (
+                f"no place holds the whole lattice of model {model}, whose devices lie at "
+                f"{', '.join(facility.places_of(model))}; state the error per element under "
+                "`errors.elements.<place>`, or add a place that holds them all"
+            )
+        else:
+            remedy = (
+                f"state it under `errors.places.{whole}`, the place that holds the whole lattice"
+            )
         raise _Refused(
             "value-invalid",
             f"`errors.places.{place}` names place {place}, which holds only part of model "
-            f"{model}'s lattice",
-            f"state it under `errors.places.{whole}`, the place that holds the whole lattice",
+            f"{model}'s lattice: its devices also lie at {', '.join(outside)}",
+            remedy,
         )
     yield model, _LATTICE, "place", place
 
@@ -422,6 +461,14 @@ def _judge(
     for name in sorted(fields, key=str):
         name = str(name)
         slot = f"errors.{where}.{name}"
+        if kind == "element" and name == _ROLL and keys[0] in monitors:
+            return _error(
+                "value-invalid",
+                scenario,
+                files,
+                f"`{slot}` states the roll of the monitor {keys[0]} by its element",
+                f"state a monitor's roll on its device: {_monitor_roll_at(facility, model, keys[0])}",
+            )
         if kind == "device" and len(keys) > 1:
             on_monitor = [key for key in keys if key in monitors]
             if name == _ROLL and on_monitor and len(on_monitor) < len(keys):
@@ -432,7 +479,9 @@ def _judge(
                     files,
                     f"`{slot}` reaches the monitor {', '.join(on_monitor)} and the element "
                     f"{', '.join(others)}",
-                    f"state `roll` per element under `errors.elements.{_place_of(facility, reached)}`",
+                    f"state the roll of {', '.join(others)} under "
+                    f"`errors.elements.{_place_of(facility, reached)}`; a monitor takes a roll "
+                    "only on a device that holds no other wired element",
                 )
             lacking = [key for key in keys if name not in roster.fields(key)]
             if lacking:
@@ -469,22 +518,17 @@ def _unknown(
     name: str,
     monitors: set[str],
 ) -> FacilityBuildError:
-    model, _, kind, extra = reached[0]
+    model, _, kind, _ = reached[0]
     fields = roster.fields(key)
     if kind == "channel":
         element = roster.element(key)
         if name == _ROLL and element in monitors:
-            device = _device_of(facility, extra)
-            place = facility.devices.get(device or "", {}).get("place")
-            where = f"`errors.devices.{device}`" if device else ""
-            if place is not None:
-                where += f" or `errors.elements.{place}.{element}`"
             return _error(
                 "value-invalid",
                 scenario,
                 files,
                 f"`{slot}` is not an error field of {key}",
-                f"state `roll` on the monitor: {where.removeprefix(' or ')}",
+                f"state `roll` on the monitor's device: {_monitor_roll_at(facility, model, element)}",
             )
     elif key in monitors and name in _ELEMENT_FIELDS:
         return _error(
@@ -492,8 +536,25 @@ def _unknown(
             scenario,
             files,
             f"`{slot}` is an element error on the monitor {key}",
-            "a monitor takes readout errors: `roll` on its device or element, the others on "
+            "a monitor takes readout errors: `roll` on its device, the others on "
             "its readings under `errors.channels`",
+        )
+    elif key == _LATTICE and not fields:
+        return _error(
+            "value-invalid",
+            scenario,
+            files,
+            f"`{slot}`: model {model} declares no lattice error",
+            f"remove `{slot.rsplit('.', 1)[0]}`; model {model} declares no lattice error",
+        )
+    elif not fields and name in _ELEMENT_FIELDS and (readings := _readings_of(roster, key)):
+        return _error(
+            "value-invalid",
+            scenario,
+            files,
+            f"`{slot}`: the monitor {key} carries errors only on its readings",
+            f"a monitor read only turn by turn carries no `{name}`; state its readout errors "
+            f"under `errors.channels`: {', '.join(readings)}",
         )
     elif not fields:
         names = sorted({s.address for s in roster.slots.values() if _scope(s) == "element"})
@@ -534,10 +595,34 @@ def _wired_elements(
         yield str(piece["element"]), None if device is None else str(device)
 
 
-def _device_of(facility: _Facility, address: str) -> str | None:
-    on = facility.channels.get(address, {}).get("on")
-    device = on.get("device") if isinstance(on, dict) else None
-    return None if device is None else str(device)
+def _on(channel: Mapping[str, Any] | None, key: str) -> str | None:
+    """The ``on.<key>`` of a channel record, as a string."""
+    on = channel.get("on") if channel is not None else None
+    value = on.get(key) if isinstance(on, dict) else None
+    return None if value is None else str(value)
+
+
+def _monitor_roll_at(facility: _Facility, model: str, element: str) -> str:
+    """Where a monitor's roll is stated: its device's entry, or what that needs."""
+    devices = sorted(
+        device
+        for device, held in facility.device_elements.items()
+        if (model, element) in held and len(held) == 1
+    )
+    if devices:
+        return f"`errors.devices.{devices[0]}`"
+    return f"`errors.devices.<device>`, on a device whose one wired element is {element}"
+
+
+def _readings_of(roster: ErrorRoster, element: str) -> list[str]:
+    """The readings that carry an element's errors when the element itself carries none."""
+    return sorted(
+        {
+            str(slot.address)
+            for slot in roster.slots.values()
+            if getattr(slot, "element", None) == element and slot.address != element
+        }
+    )
 
 
 def _place_of(facility: _Facility, reached: list[tuple[str, str, str, Any]]) -> str:

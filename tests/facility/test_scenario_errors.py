@@ -7,16 +7,22 @@ Q1), held to its kind and to the words that tell the author what to write.
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
+from osprey_facility import source_tree
 from osprey_facility.build import build_facility
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.scenario_errors import scenario_errors
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._synthetic_trees import deck_tree, model, sr_deck, write_tree
+from tests.facility._turn_by_turn_fixture import FIXTURE as TURN_FIXTURE
+from tests.facility._turn_by_turn_fixture import RING as TURN_RING
+from tests.facility._turn_by_turn_fixture import TURN_SUM
 
 pytest.importorskip("at")
 
@@ -91,10 +97,25 @@ def test_each_block_resolves_to_its_model_and_targets(tmp_path: Path) -> None:
     }
 
 
-def test_a_monitor_element_takes_its_roll_under_its_place(tmp_path: Path) -> None:
-    document = _build(tmp_path, _tree({"elements": {"SR": {"BPM1": {"roll": 0.001}}}}))
+def test_a_monitor_s_roll_under_its_element_is_refused_naming_its_device(tmp_path: Path) -> None:
+    stop = _stop(tmp_path, _tree({"elements": {"SR": {"BPM1": {"roll": 0.001}}}}))
 
-    assert scenario_errors(document, _warm(document))["SR"]["targets"] == {"BPM1": {"roll": 0.001}}
+    assert stop.kind == "value-invalid"
+    assert "`errors.elements.SR.BPM1.roll`" in stop.detail
+    assert "`errors.devices.SR/BPM1`" in stop.remedy
+
+
+def test_the_view_writer_refuses_an_error_it_cannot_resolve(tmp_path: Path) -> None:
+    document = _build(tmp_path, _tree())
+    conflicting = {
+        "name": "warm",
+        "errors": {"devices": {"SR/QD": {"dx": 1e-5}}, "elements": {"SR": {"QD": {"dy": 1e-5}}}},
+    }
+
+    with pytest.raises(FacilityBuildError) as caught:
+        scenario_errors(document, conflicting)
+
+    assert "devices.SR/QD" in caught.value.detail and "elements.SR.QD" in caught.value.detail
 
 
 def test_a_channel_under_also_is_keyed_by_its_record_address(tmp_path: Path) -> None:
@@ -162,6 +183,7 @@ def test_roll_on_a_reading_points_to_the_monitor(tmp_path: Path) -> None:
     assert stop.kind == "value-invalid"
     assert "`errors.channels.BPM1:X.roll`" in stop.detail
     assert "devices.SR/BPM1" in stop.remedy
+    assert "errors.elements" not in stop.remedy
 
 
 def test_a_field_the_channel_lacks_lists_its_fields(tmp_path: Path) -> None:
@@ -210,6 +232,83 @@ def test_roll_on_a_device_with_a_monitor_and_another_element_is_refused(tmp_path
     assert stop.kind == "value-invalid"
     assert "BPM1" in stop.detail and "QD" in stop.detail
     assert "elements" in stop.remedy
+
+
+def _turn_tree(
+    tmp_path: Path,
+    errors: dict[str, Any],
+    on: dict[str, dict[str, str]],
+    *,
+    unwired: str | None = None,
+    devices: list[dict[str, Any]] | None = None,
+    places: list[dict[str, Any]] | None = None,
+) -> Path:
+    """The turn-by-turn fixture (a chain feeding a ring) with one scenario ``warm``.
+
+    ``on`` maps a channel-id prefix to the ``on`` its channels get; records whose
+    address starts with ``unwired`` leave the ring's wiring.
+    """
+    facility_dir = tmp_path / "facility"
+    shutil.copytree(TURN_FIXTURE, facility_dir)
+    if unwired is not None:
+        models_file = facility_dir / source_tree.path("models")
+        models = yaml.safe_load(models_file.read_text())
+        (ring,) = [m for m in models if m["name"] == TURN_RING]
+        ring["wiring"] = [r for r in ring["wiring"] if not str(r["address"]).startswith(unwired)]
+        models_file.write_text(yaml.safe_dump(models, sort_keys=False))
+    channels_file = facility_dir / source_tree.path("channels")
+    channels = yaml.safe_load(channels_file.read_text())
+    for channel in channels:
+        for prefix, where in on.items():
+            if str(channel["id"]).startswith(prefix):
+                channel["on"] = dict(where)
+    channels_file.write_text(yaml.safe_dump(channels, sort_keys=False))
+    for key, records in (("devices", devices), ("places", places)):
+        if records is not None:
+            (facility_dir / source_tree.path(key)).write_text(yaml.safe_dump(records))
+    scenario_file = facility_dir / source_tree.keyed_file("scenarios", "warm")
+    scenario_file.parent.mkdir(parents=True, exist_ok=True)
+    scenario_file.write_text(yaml.safe_dump({"description": "warm", "errors": errors}))
+    return facility_dir
+
+
+def test_a_place_leads_to_the_lattice_whose_channels_sit_there_and_never_to_a_chain(
+    tmp_path: Path,
+) -> None:
+    """The ring's RF switch names no element; the chain's stored-current setpoint sits there too."""
+    facility_dir = _turn_tree(
+        tmp_path,
+        {"places": {"SR": {"circumference_error": 1e-4}}},
+        {"SR:RF:SWITCH": {"place": "SR"}, "INJ:RING:CURRENT:SP": {"place": "SR"}},
+        places=[{"id": "SR"}],
+    )
+    document = build_facility(facility_dir, project_name=PROJECT, extra_checks=FRAMEWORK_CHECKS)
+
+    assert scenario_errors(document, _warm(document)) == {
+        TURN_RING: {
+            "targets": {"lattice": {"circumference_error": 1e-4}},
+            "stated": ["places.SR"],
+        }
+    }
+
+
+def test_roll_on_a_monitor_read_only_turn_by_turn_is_refused_as_such(tmp_path: Path) -> None:
+    """BPM01 of the turn-by-turn ring, its position readings unwired, on a device of its own."""
+    facility_dir = _turn_tree(
+        tmp_path,
+        {"devices": {"SR/BPM01": {"roll": 1e-3}}},
+        {"SR:DIAG:BPM:01:": {"device": "SR/BPM01"}},
+        unwired="SR:DIAG:BPM:01:POSITION:",
+        devices=[{"id": "SR/BPM01", "class": "BeamPositionMonitor"}],
+    )
+
+    with pytest.raises(FacilityBuildError) as caught:
+        build_facility(facility_dir, project_name=PROJECT, extra_checks=FRAMEWORK_CHECKS)
+
+    stop = caught.value
+    assert "`errors.devices.SR/BPM01.roll`" in stop.detail
+    assert "read only turn by turn" in stop.remedy and "roll" in stop.remedy
+    assert TURN_SUM["BPM01"] in stop.remedy
 
 
 def test_a_device_with_no_wired_element_is_refused(tmp_path: Path) -> None:
@@ -285,11 +384,37 @@ def test_a_place_holding_part_of_a_lattice_is_refused(tmp_path: Path) -> None:
     assert "places.SR" in stop.remedy
 
 
+def test_a_model_spread_over_two_top_level_places_takes_no_lattice_error_at_either(
+    tmp_path: Path,
+) -> None:
+    tree = _tree({"places": {"BTS": {"circumference_error": 1e-4}}})
+    tree["records/places.yaml"].append({"id": "BTS"})
+    tree["records/devices.yaml"][1]["place"] = "BTS"
+    stop = _stop(tmp_path, tree)
+
+    assert stop.kind == "value-invalid"
+    assert "`errors.places.BTS`" in stop.detail and "part" in stop.detail
+    assert "no place holds the whole lattice of model SR" in stop.remedy
+
+
+def test_a_place_no_model_wires_a_device_under_is_refused(tmp_path: Path) -> None:
+    tree = _tree({"elements": {"EMPTY": {"QD": {"dx": 1e-5}}}})
+    tree["records/places.yaml"].append({"id": "EMPTY"})
+    stop = _stop(tmp_path, tree)
+
+    assert stop.kind == "value-invalid"
+    assert stop.detail == (
+        "`errors.elements.EMPTY` names place EMPTY, at or under which no model wires a device"
+    )
+    assert stop.remedy == "name the place of a wired device"
+
+
 def test_a_model_without_a_lattice_error_is_refused(tmp_path: Path) -> None:
     stop = _stop(tmp_path, _tree({"places": {"LINE": {"circumference_error": 1e-4}}}))
 
     assert stop.kind == "value-invalid"
     assert "LINE" in stop.detail
+    assert stop.remedy == "remove `errors.places.LINE`; model LINE declares no lattice error"
 
 
 def test_one_target_reached_twice_is_refused(tmp_path: Path) -> None:

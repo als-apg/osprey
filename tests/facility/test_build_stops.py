@@ -2096,8 +2096,8 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: value-invalid: scenario warm — `errors.elements.SR.BPM1.dx` is an element "
-            "error on the monitor BPM1; fix: a monitor takes readout errors: `roll` on its device "
-            "or element, the others on its readings under `errors.channels`"
+            "error on the monitor BPM1; fix: a monitor takes readout errors: `roll` on its device, "
+            "the others on its readings under `errors.channels`"
         ),
     ),
     "value_invalid__error_target_twice": (
@@ -2152,8 +2152,8 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: value-invalid: scenario warm — `errors.channels.BPM1:Y.roll` is not an "
-            "error field of BPM1:Y; fix: state `roll` on the monitor: `errors.devices.SR/BPM1` or "
-            "`errors.elements.SR.BPM1`"
+            "error field of BPM1:Y; fix: state `roll` on the monitor's device: "
+            "`errors.devices.SR/BPM1`"
         ),
     ),
     "value_invalid__options_presence": (
