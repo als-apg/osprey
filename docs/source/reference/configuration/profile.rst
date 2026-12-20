@@ -1456,7 +1456,8 @@ by ``osprey up`` and served from the lattice the build renders (see
        its own, ``standin``. ``true`` puts it on the port layout's
        ``va_standin`` slot (``10090`` at the default base — see
        :ref:`reference-ports`); a number pins it somewhere else. Absent means
-       one machine. The old name ``live_standin`` is refused.
+       one machine. The old name ``live_standin`` is refused;
+       ``osprey init --revalidate`` renames it.
    * - ``pva_port``
      - ``5075``
      - pvAccess port the simulator publishes its model surface on. Like

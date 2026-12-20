@@ -935,6 +935,32 @@ def refuse_retired_gallery_write_key(raw: dict[str, Any], source: str) -> None:
     )
 
 
+#: The stand-in switch under its retired name, and the name that replaced it.
+RETIRED_STANDIN_KEY = "virtual_accelerator.live_standin"
+STANDIN_KEY = "virtual_accelerator.standin"
+
+
+def refuse_retired_standin_key(raw: dict[str, Any], source: str) -> None:
+    """Refuse ``virtual_accelerator.live_standin``, nested or dotted, naming its successor.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: When the key is spelled, whatever its value.
+    """
+    if not _leaf_spellings(raw, RETIRED_STANDIN_KEY.split(".")):
+        return
+    raise RetiredSpellingError(
+        source,
+        f"`{RETIRED_STANDIN_KEY}` is now `{STANDIN_KEY}`",
+        hand_fix="rename the key",
+        revalidate="rename it",
+        command_line=f"pass `--set {STANDIN_KEY}=<value>` instead",
+    )
+
+
 @dataclass(frozen=True)
 class RetiredAppLine:
     """One retired spelling of an ``apps.<name>`` key, and what replaces it.
@@ -1055,6 +1081,7 @@ def refuse_retired_spellings(raw: dict[str, Any], source: str) -> None:
     refuse_retired_write_tools(raw, source)
     refuse_retired_gallery_write_key(raw, source)
     refuse_retired_app_lines(raw, source)
+    refuse_retired_standin_key(raw, source)
     refuse_config_server_spellings(raw, source)
 
 

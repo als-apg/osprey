@@ -3263,6 +3263,20 @@ class _Layer:
     text: str
 
 
+def _rename_standin_key(document: Any) -> bool:
+    """Respell ``virtual_accelerator.live_standin`` as ``virtual_accelerator.standin``, in place.
+
+    The loader refuses the retired key; its value and comments carry over.
+
+    Returns:
+        Whether a key was renamed.
+    """
+    found = list(_locate(document, ("virtual_accelerator", "live_standin")))
+    for container, key in found:
+        _rename_key(container, key, "standin")
+    return bool(found)
+
+
 def _drop_retired_instruction_keys(document: Any) -> list[str]:
     """Delete the retired instruction-selection keys from one profile document, in place.
 
@@ -3884,10 +3898,12 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     for doc in documents.values():
         _drop_helper_selections(doc)
         _drop_retired_instruction_keys(doc)
+        _rename_standin_key(doc)
     retired_in_parents: set[str] = set()
     for rel, (text, _parent) in parents.items():
         before.setdefault(rel, text)
-        if _drop_retired_instruction_keys(_parent):
+        instructions_dropped = _drop_retired_instruction_keys(_parent)
+        if _rename_standin_key(_parent) or instructions_dropped:
             retired_in_parents.add(rel)
 
     # ── Root entries at retired root paths: planned before every other pass ──
