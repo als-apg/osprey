@@ -85,8 +85,6 @@ Three more terms run through this page:
   ``control_system.type: live_standin`` makes it the default target.
 - **Default target.** The target a deployment starts on before anything has ever
   switched it, and the one it comes home to. ``control_system.type`` sets it.
-  A tier file may name another one, so a read-only diagnostics tier can start on
-  the machine while every other tier starts on the stand-in.
 
 .. note::
 

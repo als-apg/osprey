@@ -332,7 +332,7 @@
   {"key": "simulation.state_dir", "scope": "deployment"},
   {"key": "simulation.default_scenarios", "scope": "deployment"},
   {"key": "control_system", "scope": "deployment"},
-  {"key": "control_system.type", "scope": "tier"},
+  {"key": "control_system.type", "scope": "deployment"},
   {"key": "control_system.writes_enabled", "scope": "deployment"},
   {"key": "control_system.writes", "scope": "tier"},
   {"key": "control_system.login_tiers", "scope": "tier"},
