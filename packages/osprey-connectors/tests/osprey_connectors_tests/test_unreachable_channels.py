@@ -24,9 +24,14 @@ from osprey_connectors.simulation.view import SCHEMAS
 
 SETPOINT = "T:SP"
 READBACK = "T:RB"
+#: A readback that drifts: its served value moves with the clock.
+MOVING = "T:MOVING"
 SP_GONE = "sp-gone"
 RB_GONE = "rb-gone"
 RB_FROZEN = "rb-frozen"
+MOVING_GONE = "moving-gone"
+#: The drift of ``MOVING``: a quarter period moves it by a large part of the amplitude.
+DRIFT = {"amplitude": 1.0, "period_s": 400.0}
 
 
 def _channel(address: str, role: str, pair: str | None) -> dict[str, Any]:
@@ -45,10 +50,14 @@ def _channel(address: str, role: str, pair: str | None) -> dict[str, Any]:
 
 
 def _view(path: Path) -> Path:
-    """A texture setpoint and its readback, with scenarios faulting each."""
+    """A texture setpoint, its readback and a drifting readback, with scenarios faulting each."""
     documents = {
         "served_models.json": {"models": ["texture"]},
-        "addresses.json": {"channels": [READBACK, SETPOINT], "status": [], "server_health": []},
+        "addresses.json": {
+            "channels": [MOVING, READBACK, SETPOINT],
+            "status": [],
+            "server_health": [],
+        },
         "variables.json": {
             "code": "T",
             "models": [
@@ -64,15 +73,23 @@ def _view(path: Path) -> Path:
             "channels": [
                 _channel(SETPOINT, "setpoint", READBACK),
                 _channel(READBACK, "readback", None),
+                _channel(MOVING, "readback", None),
             ],
         },
-        "seeds.json": {"seeds": {SETPOINT: {"nominal": 5.0}, READBACK: {"nominal": 5.0}}},
+        "seeds.json": {
+            "seeds": {
+                SETPOINT: {"nominal": 5.0},
+                READBACK: {"nominal": 5.0},
+                MOVING: {"nominal": 5.0, "drift": DRIFT},
+            }
+        },
         "scenarios.json": {
             "scenarios": [
                 {"name": "nominal"},
                 {"name": SP_GONE, "channel_faults": {SETPOINT: "unreachable"}},
                 {"name": RB_GONE, "channel_faults": {READBACK: "unreachable"}},
                 {"name": RB_FROZEN, "channel_faults": {READBACK: "frozen"}},
+                {"name": MOVING_GONE, "channel_faults": {MOVING: "unreachable"}},
             ]
         },
     }
@@ -211,3 +228,28 @@ async def test_a_write_to_an_unreachable_setpoint_sends_nothing(
     result = await connector.write_channel(SETPOINT, 7.0, confirm=False)
     assert result.outcome is WriteOutcome.UNREQUESTED
     assert (await connector.read_channel(SETPOINT)).value == pytest.approx(7.0)
+
+
+async def test_a_channel_reachable_again_answers_its_current_value_not_one_held_at_the_fault(
+    connected: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connector, state_dir = connected
+    texture = connector._composite._texture
+    now = [1000.0]
+    monkeypatch.setattr(texture, "_motion_clock", lambda: now[0])
+    seen: list[Any] = []
+    await connector.subscribe(MOVING, seen.append)
+    at_fault = (await connector.read_channel(MOVING)).value
+    _activate(state_dir, MOVING_GONE)
+    with pytest.raises(ChannelUnreachableError):
+        await connector.read_channel(MOVING)
+    await connector._notify()
+    now[0] += DRIFT["period_s"] / 4
+    _activate(state_dir)
+    current = 5.0 + texture.motion(MOVING, now[0], base=5.0)
+    assert current != pytest.approx(at_fault, abs=0.05)
+    assert (await connector.read_channel(MOVING)).value == pytest.approx(current)
+    seen.clear()
+    connector._sync()
+    await connector._notify()
+    assert [reading.value for reading in seen] == [pytest.approx(current)]
