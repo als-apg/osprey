@@ -166,10 +166,11 @@ _REQUIREMENT_RE = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)(?P<rest>.*)
 _BARE_FLOOR_RE = re.compile(r"^\s*>=\s*(?P<floor>[^,;\s]+)\s*$")
 _FRAMEWORK_TAG_RE = re.compile(r"^v(?P<version>[0-9].*)$")
 _NODE_ID_RE = re.compile(r"^tests/[\w/.-]+\.py(?:::[A-Za-z_]\w*)?$")
-#: A test of the V1 contract release, one parameter of it at most, as the contract lane collects it.
+#: A test of the V1 contract release, one parameter of it at most, as the contract lane collects it;
+#: or a whole module of it, for a module that no longer imports.
 _CONTRACT_NODE_ID_RE = re.compile(
     r"^tests/osprey_connectors_tests/contract_v1/"
-    r"[\w/.-]+\.py::[A-Za-z_]\w*(?:\[[\w.-]+\])?$"
+    r"[\w/.-]+\.py(?:::[A-Za-z_]\w*(?:\[[\w.-]+\])?)?$"
 )
 
 
@@ -290,6 +291,8 @@ def retired_contract_tests(
 
     Each pins a spelling an accepted change to V1 retired (see
     scripts/check_connectors_v1_freeze.py); the rest of the contract still runs.
+    An entry without ``::`` names a whole module, which the lane does not
+    collect: one that imports a removed name cannot be collected to deselect.
 
     Raises:
         ValueError: An entry is not a contract test node id, or has no reason.
@@ -360,7 +363,7 @@ def missing_contract_tests(
         names = defined[path]
         if names is None:
             found.append(f"retired-contract-tests names {node_id}, but {tag} has no {path}")
-        elif name.partition("[")[0] not in names:
+        elif name and name.partition("[")[0] not in names:
             found.append(
                 f"retired-contract-tests names {node_id}, but {tag} defines no "
                 f"{name.partition('[')[0]} in {path}"

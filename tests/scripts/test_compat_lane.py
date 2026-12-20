@@ -161,6 +161,7 @@ def test_the_probe_names_the_backend_the_framework_depends_on() -> None:
 
 
 def test_the_suites_load_the_guard_and_deselect_the_source_text_tests() -> None:
+    """A whole module is not collected: one that no longer imports cannot be deselected."""
     argv = lane.pytest_command(
         Path("py"), ["tests/a.py::t", "tests/b.py"], ["tests/connectors", "-n", "4"]
     )
@@ -172,8 +173,8 @@ def test_the_suites_load_the_guard_and_deselect_the_source_text_tests() -> None:
         "connectors_compat_guard",
         "--deselect",
         "tests/a.py::t",
-        "--deselect",
-        "tests/b.py",
+        "--ignore-glob",
+        "*/tests/b.py",
         "tests/connectors",
         "-n",
         "4",

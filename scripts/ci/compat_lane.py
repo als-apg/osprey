@@ -388,7 +388,17 @@ def install_contract(lane: Lane, contract_dir: Path, under_test: str) -> None:
 
 
 def pytest_command(python: Path, deselect: Iterable[str], pytest_args: Sequence[str]) -> list[str]:
-    deselected = [arg for node_id in deselect for arg in ("--deselect", node_id)]
+    """The pytest run, each node id deselected and each module id (no ``::``) not collected.
+
+    A module is matched at any depth, as the run's working directory varies by lane.
+    """
+    deselected = [
+        arg
+        for node_id in deselect
+        for arg in (
+            ("--deselect", node_id) if "::" in node_id else ("--ignore-glob", f"*/{node_id}")
+        )
+    ]
     return [str(python), "-m", "pytest", "-p", GUARD_PLUGIN, *deselected, *pytest_args]
 
 
