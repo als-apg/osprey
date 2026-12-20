@@ -816,6 +816,101 @@ two numbers are ``STREAM_LARGE_ELEMENTS`` and ``STREAM_LARGE_MAX_RATE_HZ`` in
 ``counts`` sits beside ``nominal``, on a setpoint, on a channel a model
 wires, or names a channel whose seed states no ``stream``.
 
+``frame`` makes such a stream post a picture that is computed at each post,
+as a camera on a screen shows the beam that hits it. It sits beside ``stream``
+on a waveform channel of two dimensions (``shape: [rows, columns]``) and an
+integer ``element_type``. The picture is a background, plus a spot, plus
+noise, cut to the range from 0 to ``ceiling`` and cast to the element type.
+A camera, the bool channel that says whether its screen is in, and the
+channels that state the beam:
+
+.. code-block:: yaml
+
+   - id: ES1:DET:CAM:01:IMAGE:RB
+     'on': {device: ES1-MCA01}
+     value_type: waveform
+     element_type: uint16
+     shape: [480, 640]
+   - {id: ES1:DET:CAM:01:SCREEN:IN, 'on': {device: ES1-MCA01}, value_type: bool}
+   - {id: ES1:DIAG:BEAM:01:X:RB, 'on': {device: ES1-MCA01}, unit: mm}
+   - {id: ES1:DIAG:BEAM:01:Y:RB, 'on': {device: ES1-MCA01}, unit: mm}
+   - {id: ES1:DIAG:BEAM:01:SIZE:X:RB, 'on': {device: ES1-MCA01}, unit: mm}
+   - {id: ES1:DIAG:BEAM:01:SIZE:Y:RB, 'on': {device: ES1-MCA01}, unit: mm}
+   - {id: ES1:DIAG:BEAM:01:CHARGE:RB, 'on': {device: ES1-MCA01}, unit: nC}
+
+and the camera's seed:
+
+.. code-block:: yaml
+
+   ES1:DET:CAM:01:IMAGE:RB:
+     stream:
+       rate_hz: 2
+     frame:
+       background:
+         file: simulation/values/cam_dark.npy
+         alternatives:
+           - used_while: {ES1:DET:CAM:01:SCREEN:IN: 'TRUE'}
+             file: simulation/values/cam_screen.npy
+       spot:
+         shown_while: {ES1:DET:CAM:01:SCREEN:IN: 'TRUE'}
+         centre: {x: ES1:DIAG:BEAM:01:X:RB, y: ES1:DIAG:BEAM:01:Y:RB}
+         size: {x: ES1:DIAG:BEAM:01:SIZE:X:RB, y: ES1:DIAG:BEAM:01:SIZE:Y:RB}
+         intensity: ES1:DIAG:BEAM:01:CHARGE:RB
+         counts_per_unit: 200000
+         length_per_pixel: {x: 0.02, y: 0.02}
+         centre_pixel: {x: 320, y: 240}
+         flip: {y: true}
+       noise: 4.0
+       ceiling: 4095
+
+Every part is optional:
+
+- ``background`` names the array file under the picture, a ``.npy`` file of
+  the channel's shape and element type, as ``nominal_file`` names one. Each
+  of its ``alternatives`` names another file and, as ``used_while``, the one
+  bool or enum channel and the label it reads while that file is used; the
+  first alternative whose channel reads its label is taken, else ``file``. A
+  frame with no ``background`` starts from zeros.
+- ``spot`` is a Gaussian. ``centre`` and ``size`` each name a float or int
+  channel along ``x`` and along ``y``; the size is the rms. ``intensity``
+  names the channel of any number that scales the spot, such as a charge, and
+  ``counts_per_unit`` is the counts of the whole spot per unit of it, spread
+  over the pixels the spot covers. ``length_per_pixel`` is the length one
+  pixel covers along ``x`` and ``y``, in the unit of the centre and size
+  channels. ``x`` runs along a row, from column to column, and ``y`` from row
+  to row; ``flip`` turns either. ``centre_pixel`` is the column (``x``) and
+  row (``y``), counted from 0, where a beam at 0, 0 sits, the middle of the
+  picture unless stated. ``shown_while`` names the one channel and label the
+  spot is drawn under; without it the spot is always drawn. No spot is drawn
+  while a size or the intensity is not above 0.
+- ``noise`` is the rms, in counts, of the noise added to every pixel.
+- ``ceiling`` is the most a pixel holds, 4095 for a 12-bit camera in a 16-bit
+  word; without it the most the element type holds.
+
+Unlike the channels a ``pulse`` or a ``gate`` reads, the channels a ``frame``
+names may be ones a model wires, so the intensity can be the charge a
+simulated injection chain delivers. The picture is computed once per post and
+shown until the next, so a monitor's post and a later read of it are equal.
+The noise of a pixel is a function of the channel, the instant of the post
+and the pixel alone: the same post in another run is the same picture.
+Without noise, a post whose background and spot are those of the post before
+is the same array again, and the spot is computed on the pixels within five
+sizes of its centre alone. While the stream is switched off the channel shows
+its last picture. In process, where nothing posts the stream, a read shows
+the picture of the grid point before it. The rate limit on a large waveform
+holds for a ``frame`` as for any stream.
+
+The build stops with ``value-invalid`` when ``frame`` sits on a channel that
+is no waveform of two dimensions and an integer type, a background file is
+not the channel's array, a ``used_while`` or ``shown_while`` is not one bool
+or enum channel with one of its labels, a centre, size or intensity channel
+is not float or int, ``counts_per_unit`` or a ``length_per_pixel`` is not
+above 0, ``noise`` is below 0, or ``ceiling`` is not between 1 and the most
+the element type holds. It stops with ``seed-invalid`` when ``frame`` sits on
+a setpoint, on a channel a model wires, beside ``nominal`` or
+``nominal_file``, or on a channel whose seed states no ``stream``, and when a
+background file is no ``.npy`` file of the facility tree.
+
 ``gate`` says what a channel does while an interlock-like input blocks it.
 ``inputs`` maps each input's address to its **blocking label**; while any input
 reads its blocking label the channel takes ``gated``, and otherwise it behaves
@@ -844,8 +939,9 @@ The build checks both keys and stops with ``value-invalid`` when:
   have; or ``gated`` does not fit the channel's type as above;
 - ``gate`` inputs form a cycle (``a`` gated by ``b`` gated by ``a``).
 
-A ``pulse`` or ``gate`` input, a ``stream``'s ``enable`` or a ``counts`` that
-names no channel stops the build with ``reference-missing``.
+A ``pulse`` or ``gate`` input, a ``stream``'s ``enable``, a ``counts`` or a
+channel of a ``frame`` that names no channel stops the build with
+``reference-missing``.
 
 ``topoff`` makes a float channel a stored current under top-off: it starts
 each ``period_s`` at ``ceiling`` and decays with the lifetime ``lifetime_h``

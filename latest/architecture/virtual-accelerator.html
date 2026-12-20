@@ -620,6 +620,16 @@ returns it to zero. An unchanged frame is the one array the model holds, so
 no pass compares its elements to decide whether to post it. Only the
 served virtual accelerator posts streams: the composite takes them as an
 option (<code class="docutils literal notranslate"><span class="pre">streams</span></code>) that the in-process connector does not set.</p></li>
+<li><p><strong>What a frame is.</strong> A stream whose seed states <code class="docutils literal notranslate"><span class="pre">frame</span></code> shows a picture
+computed for a grid point of its rate: the point of its last post, and
+where nothing posts it the point before the read. The texture computes the
+picture at the first read after the post and holds it until the next post,
+so no pass computes a picture nobody reads and every read of one post is
+one array. It reads the channels the seed names as a client would, its own
+directly and another model’s through the composite, and a channel that
+reads nothing draws no spot. The noise is drawn with the keyed draws of the
+float channels, keyed by channel, grid instant and pixel. The posts, their
+grid and their numbering are the stream’s, unchanged.</p></li>
 </ul>
 <p><strong>When a put is acknowledged.</strong> A put with callback completes when the
 write’s own pass has: the model holds the value and the pass has posted. It

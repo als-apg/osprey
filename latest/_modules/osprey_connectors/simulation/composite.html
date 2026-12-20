@@ -955,6 +955,7 @@
         <span class="p">)</span>
         <span class="k">if</span> <span class="n">read_clock</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_texture</span><span class="o">.</span><span class="n">_read_motion_at</span><span class="p">(</span><span class="n">read_clock</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_texture</span><span class="o">.</span><span class="n">_read_others_with</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_model_value</span><span class="p">)</span>
         <span class="c1">#: Each further address a served record states, mapped to the record&#39;s</span>
         <span class="c1">#: address, and each such record&#39;s further addresses.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_record_of</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
@@ -1223,6 +1224,19 @@
         <span class="k">if</span> <span class="n">read</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">False</span><span class="p">,</span> <span class="kc">None</span>
         <span class="k">return</span> <span class="kc">True</span><span class="p">,</span> <span class="n">read</span><span class="p">[</span><span class="n">address</span><span class="p">]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_model_value</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;What a channel a physics model serves reads now, ``None`` when none serves it.</span>
+
+<span class="sd">        The texture reads through this the channels a ``frame`` names that it</span>
+<span class="sd">        does not hold. A failed model&#39;s float reads NaN.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">name</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_record_of</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">address</span><span class="p">)</span>
+        <span class="n">owner</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_owner</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">owner</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">owner</span> <span class="o">==</span> <span class="n">TEXTURE_OWNER</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="n">t_s</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_instant</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_clock</span><span class="p">()))</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="p">[</span><span class="n">owner</span><span class="p">],</span> <span class="p">[</span><span class="n">name</span><span class="p">],</span> <span class="n">t_s</span><span class="p">)[</span><span class="n">name</span><span class="p">]</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_deliver</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">child</span><span class="p">:</span> <span class="n">_Child</span><span class="p">,</span> <span class="n">t_s</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Hand a built child its producers&#39; values through ``take_inputs``.</span>

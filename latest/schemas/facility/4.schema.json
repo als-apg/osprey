@@ -1138,6 +1138,323 @@
       "title": "FixOpEnum",
       "type": "string"
     },
+    "Frame": {
+      "description": "The frame a waveform channel posts, computed at each post: the background, plus the spot, plus noise, limited to 0 and `ceiling` and rounded to the channel's `element_type`. A channel named here is read as it stands at the post, whichever model serves it.",
+      "properties": {
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrameBackground"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The counts without a spot. Absent, zero."
+        },
+        "ceiling": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The most counts a pixel reads, as of a 12-bit camera in a 16-bit word. Absent, the most the `element_type` holds.",
+          "title": "Ceiling"
+        },
+        "noise": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The rms of the noise in counts, drawn anew for each pixel at each post. Absent, none.",
+          "title": "Noise"
+        },
+        "spot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrameSpot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A Gaussian spot whose place, size and brightness channels state."
+        }
+      },
+      "title": "Frame",
+      "type": "object"
+    },
+    "FrameAlternative": {
+      "description": "A background used while a channel reads a label.",
+      "properties": {
+        "file": {
+          "description": "A NumPy array file of the channel's `shape` and `element_type`, relative to the facility tree.",
+          "title": "File",
+          "type": "string"
+        },
+        "used_while": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/FrameCondition"
+              }
+            ]
+          },
+          "description": "`{<address>: <label>}`, one bool or enum channel and one of its labels.",
+          "title": "Used While",
+          "type": "object"
+        }
+      },
+      "required": [
+        "file",
+        "used_while"
+      ],
+      "title": "FrameAlternative",
+      "type": "object"
+    },
+    "FrameBackground": {
+      "description": "The background of a frame: `file`, or the file of the first of `alternatives` whose channel reads its label.",
+      "properties": {
+        "alternatives": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/FrameAlternative"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Backgrounds that stand in for `file`; the first that applies wins.",
+          "title": "Alternatives"
+        },
+        "file": {
+          "description": "A NumPy array file of the channel's `shape` and `element_type`, relative to the facility tree.",
+          "title": "File",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "title": "FrameBackground",
+      "type": "object"
+    },
+    "FrameChannels": {
+      "description": "One float or int channel for each axis of a frame.",
+      "properties": {
+        "x": {
+          "description": "The address of the channel along the columns.",
+          "title": "X",
+          "type": "string"
+        },
+        "y": {
+          "description": "The address of the channel along the rows.",
+          "title": "Y",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "FrameChannels",
+      "type": "object"
+    },
+    "FrameCondition": {
+      "properties": {
+        "address": {
+          "title": "Address",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "label"
+      ],
+      "title": "FrameCondition",
+      "type": "object"
+    },
+    "FrameFlip": {
+      "properties": {
+        "x": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A centre that grows moves the spot to a lower column.",
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A centre that grows moves the spot to a lower row.",
+          "title": "Y"
+        }
+      },
+      "title": "FrameFlip",
+      "type": "object"
+    },
+    "FrameLengths": {
+      "description": "One length for each axis of a frame.",
+      "properties": {
+        "x": {
+          "description": "Along the columns; above 0.",
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "description": "Along the rows; above 0.",
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "FrameLengths",
+      "type": "object"
+    },
+    "FramePixel": {
+      "description": "A place on a frame, in pixels counted from 0; it may lie between two.",
+      "properties": {
+        "x": {
+          "description": "The column.",
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "description": "The row.",
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "FramePixel",
+      "type": "object"
+    },
+    "FrameSpot": {
+      "description": "A Gaussian spot. Its centre and its rms size are read from channels in one unit of length, and `length_per_pixel` places them on the pixels; the counts of the whole spot are the reading of `intensity` times `counts_per_unit`.",
+      "properties": {
+        "centre": {
+          "$ref": "#/$defs/FrameChannels",
+          "description": "The channels that read the spot's centre."
+        },
+        "centre_pixel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FramePixel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The pixel a centre of 0 falls on, counted from 0. Absent, the middle of the frame."
+        },
+        "counts_per_unit": {
+          "description": "The counts of the whole spot per unit of the `intensity` reading; above 0.",
+          "title": "Counts Per Unit",
+          "type": "number"
+        },
+        "flip": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrameFlip"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which axes run against the pixel count. Absent, `x` grows with the column and `y` with the row."
+        },
+        "intensity": {
+          "description": "The address of the float or int channel the spot's counts follow, a charge for one.",
+          "title": "Intensity",
+          "type": "string"
+        },
+        "length_per_pixel": {
+          "$ref": "#/$defs/FrameLengths",
+          "description": "The length one pixel spans, in the unit of the `centre` and `size` channels."
+        },
+        "shown_while": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/$defs/FrameCondition"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`{<address>: <label>}`, one bool or enum channel and one of its labels: the spot is in the frame only while the channel reads the label. Absent, always.",
+          "title": "Shown While"
+        },
+        "size": {
+          "$ref": "#/$defs/FrameChannels",
+          "description": "The channels that read the spot's rms size."
+        }
+      },
+      "required": [
+        "centre",
+        "size",
+        "intensity",
+        "counts_per_unit",
+        "length_per_pixel"
+      ],
+      "title": "FrameSpot",
+      "type": "object"
+    },
     "Gate": {
       "description": "Applies `gated` to a channel while any listed input reads its blocking label; otherwise the channel behaves as its other seed keys say.",
       "properties": {
@@ -2778,6 +3095,18 @@
           "default": null,
           "description": "On a readback a setpoint names as its `pair`: the setpoint the simulation copies a write from into this readback, or `none` for no setpoint. Without it the simulation follows the readback when exactly one setpoint names it and the two hold values of one type.",
           "title": "Follows"
+        },
+        "frame": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Frame"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a waveform channel of two dimensions and an integer `element_type` that states `stream`: each post is a frame computed at the post, a background plus a spot plus noise, in place of a held value. The channel carries no `nominal` and no `nominal_file`."
         },
         "gate": {
           "anyOf": [

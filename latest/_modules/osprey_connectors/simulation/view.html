@@ -470,7 +470,9 @@
 <span class="sd">:data:`SEEDS_ARRAYS_SCHEMA`; one that carries none states :data:`SEEDS_SCHEMA`</span>
 <span class="sd">as before, and this OSPREY reads both. The reader refuses a ``nominal_array``</span>
 <span class="sd">that sits beside a ``nominal`` or names no file of the view&#39;s</span>
-<span class="sd">:data:`ARRAYS_DIR`.</span>
+<span class="sd">:data:`ARRAYS_DIR`. A seed&#39;s ``frame`` names the array of its background, and</span>
+<span class="sd">of each alternative to it, as ``array`` in the same way, and the reader</span>
+<span class="sd">refuses one that names no file of the view&#39;s :data:`ARRAYS_DIR`.</span>
 
 <span class="sd">The module imports only the standard library and ``osprey_connectors``, so a</span>
 <span class="sd">reader that must not load a model can open a view.</span>
@@ -1078,6 +1080,7 @@
                         <span class="bp">self</span><span class="o">.</span><span class="n">_check_responds</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_check_momentary</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_check_nominal_array</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">_check_frame_arrays</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_documents</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">_freeze</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_documents</span><span class="p">[</span><span class="n">name</span><span class="p">]</span></div>
 
@@ -1198,22 +1201,47 @@
             <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">seed</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">&quot;nominal_array&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">seed</span><span class="p">:</span>
                 <span class="k">continue</span>
             <span class="n">named</span> <span class="o">=</span> <span class="n">seed</span><span class="p">[</span><span class="s2">&quot;nominal_array&quot;</span><span class="p">]</span>
-            <span class="n">refusal</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-            <span class="k">if</span> <span class="s2">&quot;nominal&quot;</span> <span class="ow">in</span> <span class="n">seed</span><span class="p">:</span>
-                <span class="n">refusal</span> <span class="o">=</span> <span class="s2">&quot;it states `nominal` too&quot;</span>
-            <span class="k">elif</span> <span class="p">(</span>
-                <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">named</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span>
-                <span class="ow">or</span> <span class="n">PurePosixPath</span><span class="p">(</span><span class="n">named</span><span class="p">)</span><span class="o">.</span><span class="n">parent</span> <span class="o">!=</span> <span class="n">PurePosixPath</span><span class="p">(</span><span class="n">ARRAYS_DIR</span><span class="p">)</span>
-                <span class="ow">or</span> <span class="n">PurePosixPath</span><span class="p">(</span><span class="n">named</span><span class="p">)</span><span class="o">.</span><span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;&quot;</span><span class="p">,</span> <span class="s2">&quot;.&quot;</span><span class="p">,</span> <span class="s2">&quot;..&quot;</span><span class="p">)</span>
-            <span class="p">):</span>
-                <span class="n">refusal</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">named</span><span class="si">!r}</span><span class="s2"> is no file of the view&#39;s </span><span class="si">{</span><span class="n">ARRAYS_DIR</span><span class="si">}</span><span class="s2">/&quot;</span>
-            <span class="k">elif</span> <span class="ow">not</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">named</span><span class="p">)</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
-                <span class="n">refusal</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;the view holds no </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="n">refusal</span> <span class="o">=</span> <span class="s2">&quot;it states `nominal` too&quot;</span> <span class="k">if</span> <span class="s2">&quot;nominal&quot;</span> <span class="ow">in</span> <span class="n">seed</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">_array_refusal</span><span class="p">(</span><span class="n">named</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">refusal</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
                     <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">SEEDS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `nominal_array`, &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;but </span><span class="si">{</span><span class="n">refusal</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
                 <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_array_refusal</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">named</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Why ``named`` is no array file of the view; ``None`` when it is one.&quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">named</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="n">PurePosixPath</span><span class="p">(</span><span class="n">named</span><span class="p">)</span><span class="o">.</span><span class="n">parent</span> <span class="o">!=</span> <span class="n">PurePosixPath</span><span class="p">(</span><span class="n">ARRAYS_DIR</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="n">PurePosixPath</span><span class="p">(</span><span class="n">named</span><span class="p">)</span><span class="o">.</span><span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;&quot;</span><span class="p">,</span> <span class="s2">&quot;.&quot;</span><span class="p">,</span> <span class="s2">&quot;..&quot;</span><span class="p">)</span>
+        <span class="p">):</span>
+            <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">named</span><span class="si">!r}</span><span class="s2"> is no file of the view&#39;s </span><span class="si">{</span><span class="n">ARRAYS_DIR</span><span class="si">}</span><span class="s2">/&quot;</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">named</span><span class="p">)</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
+            <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;the view holds no </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">&quot;</span>
+        <span class="k">return</span> <span class="kc">None</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_check_frame_arrays</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">document</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Refuse a seed whose ``frame`` names a background that is no array of the view.&quot;&quot;&quot;</span>
+        <span class="n">seeds</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;seeds&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">seeds</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
+            <span class="k">return</span>
+        <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">seed</span> <span class="ow">in</span> <span class="n">seeds</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="n">frame</span> <span class="o">=</span> <span class="n">seed</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;frame&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">seed</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+            <span class="n">background</span> <span class="o">=</span> <span class="n">frame</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;background&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">background</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
+                <span class="k">continue</span>
+            <span class="n">alternatives</span> <span class="o">=</span> <span class="n">background</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;alternatives&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">()</span>
+            <span class="k">for</span> <span class="n">stated</span> <span class="ow">in</span> <span class="p">(</span><span class="n">background</span><span class="p">,</span> <span class="o">*</span><span class="n">alternatives</span><span class="p">):</span>
+                <span class="n">refusal</span> <span class="o">=</span> <span class="p">(</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_array_refusal</span><span class="p">(</span><span class="n">stated</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;array&quot;</span><span class="p">))</span>
+                    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">stated</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">)</span>
+                    <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">stated</span><span class="si">!r}</span><span class="s2"> is no background&quot;</span>
+                <span class="p">)</span>
+                <span class="k">if</span> <span class="n">refusal</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">SEEDS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `frame`, &quot;</span>
+                        <span class="sa">f</span><span class="s2">&quot;but </span><span class="si">{</span><span class="n">refusal</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
+                    <span class="p">)</span>
 
 <div class="viewcode-block" id="SimulatorView.seed_array">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.seed_array">[docs]</a>

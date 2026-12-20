@@ -1288,6 +1288,27 @@ in mA as A.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">busy</span></code>: the cycle signal, high for <code class="docutils literal notranslate"><span class="pre">width_s</span></code> every <code class="docutils literal notranslate"><span class="pre">period_s</span></code> whether
 or not a shot runs.</p></li>
 </ul>
+<p><strong>What blocks a stage.</strong> A screen or a stopper driven into the path stops
+the beam there. Each of the model’s <code class="docutils literal notranslate"><span class="pre">inputs</span></code> names a channel the chain does
+not wire (another model’s record, or one no model wires, which a scenario or
+a client sets), the <code class="docutils literal notranslate"><span class="pre">stage</span></code> it blocks by its index in <code class="docutils literal notranslate"><span class="pre">stages</span></code>, and, as
+<code class="docutils literal notranslate"><span class="pre">blocked_while</span></code>, a label or a number:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">INJECTOR</span>
+<span class="w">  </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">injection</span>
+<span class="w">  </span><span class="nt">inputs</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">INJ</span><span class="p p-Indicator">:</span><span class="nv">TL</span><span class="p p-Indicator">:</span><span class="nv">SCREEN</span><span class="p p-Indicator">:</span><span class="nv">POSITION</span><span class="p p-Indicator">,</span><span class="nt"> engine</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">stage</span><span class="p">:</span><span class="w"> </span><span class="nv">1</span><span class="p p-Indicator">,</span><span class="nt"> blocked_while</span><span class="p">:</span><span class="w"> </span><span class="nv">In</span><span class="p p-Indicator">}}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">INJ</span><span class="p p-Indicator">:</span><span class="nv">TL</span><span class="p p-Indicator">:</span><span class="nv">STOPPER</span><span class="p p-Indicator">:</span><span class="nv">OPEN</span><span class="p p-Indicator">,</span><span class="nt"> engine</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">stage</span><span class="p">:</span><span class="w"> </span><span class="nv">1</span><span class="p p-Indicator">,</span><span class="nt"> blocked_while</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">}}</span>
+</pre></div>
+</div>
+<p>A shot that starts while any of a stage’s channels reads that value passes no
+charge through the stage. The stage’s <code class="docutils literal notranslate"><span class="pre">efficiency</span></code> reading and its
+<code class="docutils literal notranslate"><span class="pre">charge</span></code> read 0 for that shot, so does the charge after every later stage,
+and the stored current does not rise; the counters step as on any shot, and
+the stages before it read as usual. The efficiency setpoint keeps its value
+and acts again on the first shot that starts unblocked. Like the parameters,
+a block is latched when the shot starts: a channel that changes during a shot
+shows in the next one. A value the channel never reads blocks nothing, and a
+chain that states no such input runs as before.</p>
 <p>What scenarios and channel faults do to a chain is in
 <a class="reference internal" href="../../reference/configuration/scenario-files.html#scenario-channel-faults"><span class="std std-ref">Channel faults</span></a>.</p>
 <p id="va-in-process-evolve"><strong>Shots in process.</strong> Shots run in the container. The simulator in process
@@ -1324,7 +1345,8 @@ container.</p>
 <p>A waveform whose seed states <code class="docutils literal notranslate"><span class="pre">stream</span></code> is posted at its rate by the container
 alone. In process, with or without <code class="docutils literal notranslate"><span class="pre">evolve</span></code>, it holds its value, a
 subscription to it fires when the value changes, and a channel that <code class="docutils literal notranslate"><span class="pre">counts</span></code>
-it reads 0.</p>
+it reads 0. One whose seed states <code class="docutils literal notranslate"><span class="pre">frame</span></code> reads, in process, the picture of
+the grid point of its rate before the read.</p>
 </section>
 <section id="a-device-state-its-commands-set">
 <span id="va-state-ladder"></span><h3>A device state its commands set<a class="headerlink" href="#a-device-state-its-commands-set" title="Link to this heading">#</a></h3>

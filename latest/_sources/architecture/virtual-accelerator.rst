@@ -115,6 +115,16 @@ start-up, the periodic passes, and the timed passes of a view holding a
   no pass compares its elements to decide whether to post it. Only the
   served virtual accelerator posts streams: the composite takes them as an
   option (``streams``) that the in-process connector does not set.
+- **What a frame is.** A stream whose seed states ``frame`` shows a picture
+  computed for a grid point of its rate: the point of its last post, and
+  where nothing posts it the point before the read. The texture computes the
+  picture at the first read after the post and holds it until the next post,
+  so no pass computes a picture nobody reads and every read of one post is
+  one array. It reads the channels the seed names as a client would, its own
+  directly and another model's through the composite, and a channel that
+  reads nothing draws no spot. The noise is drawn with the keyed draws of the
+  float channels, keyed by channel, grid instant and pixel. The posts, their
+  grid and their numbering are the stream's, unchanged.
 
 **When a put is acknowledged.** A put with callback completes when the
 write's own pass has: the model holds the value and the pass has posted. It
