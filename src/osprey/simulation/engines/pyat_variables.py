@@ -31,16 +31,25 @@ orbit -- lives here, and every bit of it is read from the wiring record (its
 * :class:`TurnStateVariable` and :class:`TurnArrayVariable` -- a turn-by-turn
   ring's model state (``armed`` and the last shot's read-outs; ``turn_x``,
   ``turn_y``, ``turn_sum``), read-only, each reading the turn state its model binds it to.
-* :class:`InputVariable` -- a further input of a sum input (below): written,
-  naming no element, holding what is written.
+* :class:`InputVariable` -- a written channel naming no element, holding
+  what is written: an input of the setpoints that name it.
 
-**A sum input** is a setpoint whose record states ``sum``: its elements take
-its own written value plus each listed address's written value times its
-weight, a number or the address of another written record
-(:func:`sum_terms`). The setpoint carries its terms
-(:attr:`CalibratedSetpoint.sum_terms`) and converts whatever value it is
-handed; the model that owns it adds the terms up on every write that touches
-one of them and serves the setpoint what was written to it.
+**A setpoint's value is the weighted sum of its inputs.** An input is a
+written channel and a weight, a number or the address of another written
+channel (:class:`WeightedInput`). The setpoint carries its inputs
+(:attr:`CalibratedSetpoint.inputs`), holds no value of its own and converts
+whatever value it is handed; the model that owns it adds the inputs up on
+every write that touches one of them. One channel may feed several setpoints,
+which is how the windings of a combined-function magnet share their supplies.
+
+A wiring record names one channel, its ``address``, and that channel is the
+record's first input at weight 1; a record stating ``sum`` adds each listed
+address as a further input (:func:`weighted_inputs`). The setpoint built from
+a record carries the address as its name, so the one variable is both the
+written channel and the setpoint it feeds, and it serves what was written to
+it. A setpoint named for none of its inputs is no channel: it is not written
+by its name, it reads as its sum, and with more than one input nothing maps
+its value back to a channel, so its calibration needs no inverse.
 
 :func:`variable_from_wiring` picks the class from the engine block; the
 engine's build constructs the RF switch itself, from the model's lattice.
@@ -303,34 +312,34 @@ def _element_bindings(record: Any) -> list[ElementBinding]:
 
 
 @dataclass(frozen=True)
-class SumTerm:
-    """One further input of a sum input.
+class WeightedInput:
+    """One input of a setpoint: a written channel and what its value is multiplied by.
 
     Attributes:
-        address: The written record whose value the term adds.
+        address: The written channel whose value the input adds.
         weight: What the value is multiplied by: a number, or the address of
-            a written record whose value is the weight.
+            a written channel whose value is the weight.
     """
 
     address: str
     weight: float | str = 1.0
 
 
-def sum_terms(record: Any) -> tuple[SumTerm, ...]:
-    """The terms a record's ``sum`` states, in order; empty for a record stating none.
+def weighted_inputs(record: Any) -> tuple[WeightedInput, ...]:
+    """The inputs a wiring record states: its own address, then each entry of its ``sum``.
 
     Raises:
         ValueError: ``sum`` is not a list, an entry names no address or the
             record's own, or a weight is neither a finite number nor an
             address.
     """
+    own = str(field(record, "address"))
     stated = field(record, "sum")
     if stated is None:
-        return ()
-    own = str(field(record, "address"))
+        return (WeightedInput(address=own),)
     if not isinstance(stated, (list, tuple)):
         raise ValueError(f"wiring {_record_id(record)}: sum is not a list of inputs")
-    terms: list[SumTerm] = []
+    terms: list[WeightedInput] = [WeightedInput(address=own)]
     for entry in stated:
         address = field(entry, "address")
         if not isinstance(address, str) or not address:
@@ -353,7 +362,7 @@ def sum_terms(record: Any) -> tuple[SumTerm, ...]:
             )
         else:
             weight = float(weight)
-        terms.append(SumTerm(address=address, weight=weight))
+        terms.append(WeightedInput(address=address, weight=weight))
     return tuple(terms)
 
 
@@ -418,9 +427,16 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
         slice_curves: Each binding's own hardware-to-physics conversion, in
             binding order, ``None`` for one converting through
             ``calibration``; empty when every binding does.
-        sum_terms: The further inputs of a sum input; empty for a setpoint
-            whose elements take its own value alone. The variable converts
-            the value it is handed; the owning model hands it the sum.
+        inputs: The written channels the setpoint's value is the weighted
+            sum of, at least one. A setpoint built with none is the channel
+            of its own name at weight 1. The variable converts the value it
+            is handed; the owning model hands it the sum.
+        read_only: ``True`` for a setpoint that is no channel
+            (:attr:`is_channel`), which is how it is built unless stated: a
+            write names its inputs, never the setpoint.
+        default_value: The start value of a setpoint that is a channel. A
+            setpoint that is none states no value: it starts at the sum of
+            its inputs' start values.
     """
 
     # A misspelled field is a mistake, not an extra to ignore: a dropped
@@ -434,13 +450,77 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
     energy_scaling: EnergyScaling = "none"
     deck_energy_gev: float
     slice_curves: tuple[Calibration | None, ...] = ()
-    sum_terms: tuple[SumTerm, ...] = ()
+    inputs: tuple[WeightedInput, ...] = ()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_the_inputs(cls, data: Any) -> Any:
+        """State the inputs of a setpoint built with none, and what follows from them."""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        if not data.get("inputs"):
+            data["inputs"] = (WeightedInput(address=str(data.get("name"))),)
+        addresses = {getattr(entry, "address", None) for entry in data["inputs"]}
+        data.setdefault("read_only", data.get("name") not in addresses)
+        return data
+
+    @model_validator(mode="after")
+    def _check_default_value(self) -> CalibratedSetpoint:
+        """Require a channel's start value, and refuse one on a setpoint that is no channel.
+
+        This takes the place of the check of the same name on the base class,
+        which asks every writable for the value ``reset()`` writes back. A
+        setpoint that is no channel is never written by its name, by
+        ``reset()`` or by anything else.
+        """
+        if self.is_channel:
+            if self.default_value is None:
+                raise ValueError(
+                    f"writable variable {self.name!r} needs a float default_value: "
+                    "it is what reset() writes back to the lattice"
+                )
+            return self
+        if self.default_value is not None:
+            raise ValueError(
+                f"{self.name}: states default_value {self.default_value!r} and is none of its "
+                "inputs; its value is the sum of its inputs, so state none"
+            )
+        if not self.read_only:
+            raise ValueError(
+                f"{self.name}: states read_only False and is none of its inputs; "
+                "a write names its inputs, so leave read_only out"
+            )
+        return self
 
     @model_validator(mode="after")
     def _require_a_way_back(self) -> CalibratedSetpoint:
-        """Refuse a calibration with no way back to hardware units."""
-        check_inverse(self.calibration, self.inverse)
+        """Refuse a calibration with no way back to hardware units, where one is used."""
+        if not self.mixed:
+            check_inverse(self.calibration, self.inverse)
         return self
+
+    @property
+    def is_channel(self) -> bool:
+        """Whether the setpoint is one of its own inputs: the written channel of its name."""
+        return any(entry.address == self.name for entry in self.inputs)
+
+    @property
+    def mixed(self) -> bool:
+        """Whether the value mixes several channels and is none of them.
+
+        Nothing maps a mixed value back to one channel, so its calibration
+        needs no inverse.
+        """
+        return len(self.inputs) > 1 and not self.is_channel
+
+    @property
+    def follows_its_own_channel(self) -> bool:
+        """Whether the one input is the channel of the setpoint's name, at weight 1.
+
+        What is written to the name is then the value, with nothing to add up.
+        """
+        return self.inputs == (WeightedInput(address=self.name),)
 
     @model_validator(mode="after")
     def _read_back_through_the_record(self) -> CalibratedSetpoint:
@@ -492,7 +572,7 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
             energy_scaling=_energy_scaling(record),
             deck_energy_gev=deck_energy_gev,
             slice_curves=_slice_curves(record),
-            sum_terms=sum_terms(record),
+            inputs=weighted_inputs(record),
             **_scalar_fields(record, scalar_fields, writable=True),
         )
 
@@ -1394,11 +1474,12 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
 
 
 class InputVariable(PyATLatticeScalarVariable):
-    """A further input of a sum input: written, naming no element, holding what is written.
+    """A written channel naming no element, holding what is written.
 
     It touches no element and no ring quantity; the model serves it from the
-    value it retains, and adds it into the sums that name it. It starts at its
-    record's ``default``, 0 where the record states none.
+    value it retains, and adds it into every setpoint that names it as an
+    input. It starts at its record's ``default``, 0 where the record states
+    none.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1602,14 +1683,14 @@ __all__ = [
     "RF_SWITCH_SIGNAL",
     "ReadbackCalibration",
     "StrengthVariable",
-    "SumTerm",
     "TurnArrayVariable",
     "TurnSetpointVariable",
     "TurnStateVariable",
+    "WeightedInput",
     "pilot_tone_on",
     "rf_on",
     "turn_variable_from_wiring",
     "slice_factors",
-    "sum_terms",
     "variable_from_wiring",
+    "weighted_inputs",
 ]
