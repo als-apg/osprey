@@ -12,7 +12,7 @@ Written into ``<render>/data/simulator/``::
                          schema osprey.facility.seeds/3 when a seed names an array
     arrays/<checksum>.npy  a byte copy of each NumPy array file a seed names
     follows.json         {schema: osprey.facility.follows/1, totals: {...}, pairs: [...]}
-    scenarios.json       {schema: osprey.facility.scenarios/4, scenarios: [...]}
+    scenarios.json       {schema: osprey.facility.scenarios/5, scenarios: [...]}
     scenarios/<name>/    a byte copy of each file a scenario's logbook entries attach
 
 ``models`` lists the served physics models sorted by name, then ``texture``;
@@ -74,14 +74,13 @@ agree.
 states carried verbatim, but that a key of ``overrides``, ``couple``, ``noise``,
 ``channel_faults``, and an entry of ``still``, that
 names a served model's wiring record under ``also`` is written as the record's ``address``;
+``channel_faults`` is ``{<address>: <word>}``, the addresses and selections the
+scenario file lists under each word resolved
+(:func:`osprey_facility.scenario_channels.channel_faults`);
 ``errors`` maps each model a scenario's errors resolve to
 (:func:`osprey_facility.scenario_errors.scenario_errors`) to ``{targets, stated}``,
 each target a record address, an element name or ``lattice``, plus
 ``inactive: model not simulated`` when the render does not serve the model;
-``stopped_servers`` keeps only the IOCs this render serves, and each named IOC of
-a model the render does not serve moves to ``inactive_servers``, mapped to
-``model not served``, and stops nothing; such a name is refused only when its
-scenario is one of the render's ``simulation.default_scenarios``;
 ``still`` is the sorted list of float addresses its ``all``, addresses and
 selections resolve to; a scenario named ``still`` that stills every float
 reading is listed when no file defines one. Each
@@ -107,7 +106,6 @@ from pathlib import Path
 from typing import Any
 
 from osprey.facility.views import ViewInputs, view_bytes
-from osprey_connectors.simulation.servers import served_servers
 from osprey_connectors.simulation.state import STILL_SCENARIO
 from osprey_connectors.simulation.values import DEFAULT_VALUE_TYPE, is_waveform
 from osprey_connectors.simulation.view import (
@@ -137,6 +135,7 @@ except ImportError:
     ARRAYS_DIR = None  # type: ignore[assignment]
 from osprey_facility import DEFAULT_ROLE, STILL_ALL, TEXTURE, source_tree, wiring_addresses
 from osprey_facility.records import FacilityRecords
+from osprey_facility.scenario_channels import channel_faults
 from osprey_facility.scenario_errors import scenario_errors
 from osprey_facility.scenarios import scenario_logbook
 from osprey_facility.simulated import resolved_still, server_health_addresses, status_address
@@ -154,7 +153,6 @@ __all__ = [
     "ADDRESSES_SCHEMA",
     "DECKS_DIR",
     "INACTIVE_NOT_SIMULATED",
-    "INACTIVE_UNSERVED",
     "SCENARIOS_DIR",
     "SCENARIOS_FILE",
     "SCENARIOS_SCHEMA",
@@ -177,9 +175,6 @@ __all__ = [
 FOLLOWS_FILE = "follows.json"
 FOLLOWS_SCHEMA = "osprey.facility.follows/1"
 
-#: The mark a scenario's stopped servers carry for a model the render does not serve.
-INACTIVE_UNSERVED = "model not served"
-
 #: The mark a scenario's errors carry for a model the render does not serve.
 INACTIVE_NOT_SIMULATED = "model not simulated"
 
@@ -190,7 +185,8 @@ _CHANNEL_OPTIONAL_KEYS = ("options", "shape", "precision", "started_by")
 _ELEMENT_TYPE = "element_type"
 _DEFAULT_ELEMENT_TYPE = "float64"
 
-#: The scenario blocks ``scenarios.json`` carries verbatim when stated.
+#: The scenario blocks ``scenarios.json`` carries verbatim when stated;
+#: ``channel_faults``, ``still`` and ``errors`` it writes resolved.
 _SCENARIO_BLOCKS = (
     "description",
     "overrides",
@@ -201,14 +197,12 @@ _SCENARIO_BLOCKS = (
     "drivers",
     "couple",
     "noise",
-    "channel_faults",
-    "stopped_servers",
     "clock",
     "writes_per_step",
 )
 
 #: The scenario blocks keyed by channel address.
-_ADDRESS_KEYED_BLOCKS = ("overrides", "couple", "noise", "channel_faults")
+_ADDRESS_KEYED_BLOCKS = ("overrides", "couple", "noise")
 
 #: The scenario ``scenarios.json`` lists when no file defines ``still``.
 _BUILT_IN_STILL = {
@@ -609,51 +603,6 @@ def _follows_document(doc: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _split_stopped_servers(
-    inputs: ViewInputs, scenario: Mapping[str, Any]
-) -> tuple[list[str], dict[str, str]]:
-    """A scenario's ``stopped_servers``: the names this render stops, and the inactive rest.
-
-    The validator refuses a name that is no simulated IOC of the facility;
-    only the render knows which models it serves. A name of an unserved model
-    stops nothing, so it follows the rule for an error on an unserved model: it
-    is marked ``model not served`` and left out of the stop. It is refused only
-    when the scenario is one of the render's default scenarios, which would
-    otherwise come up stopping nothing.
-
-    Raises:
-        FacilityBuildError: ``value-invalid``: a default scenario names an IOC
-            this render does not serve.
-    """
-    from osprey.simulation.apply import started_default_scenarios
-    from osprey_facility.errors import FacilityBuildError
-
-    name = str(scenario["name"])
-    physics = [
-        str(model["name"])
-        for model in inputs.records.document.get("models", [])
-        if model["name"] in inputs.served
-        and model["name"] != TEXTURE
-        and model.get("engine") != TEXTURE
-    ]
-    known = served_servers(physics)
-    stopped = [str(ioc) for ioc in scenario["stopped_servers"] if ioc in known]
-    unserved = [str(ioc) for ioc in scenario["stopped_servers"] if ioc not in known]
-    if unserved and name in started_default_scenarios(inputs.rendered_config):
-        raise FacilityBuildError(
-            "value-invalid",
-            name,
-            [source_tree.keyed_file("scenarios", name)],
-            f"serve the model in this render, remove `{unserved[0]}` from `stopped_servers`, "
-            f"or drop `{name}` from `simulation.default_scenarios`; "
-            f"this render serves {', '.join(f'`{ioc}`' for ioc in sorted(known))}",
-            record_kind="scenario",
-            detail=f"default scenario `{name}`'s `stopped_servers` names `{unserved[0]}`, "
-            "which this render does not serve",
-        )
-    return stopped, dict.fromkeys(unserved, INACTIVE_UNSERVED)
-
-
 def _record_addresses(records: FacilityRecords, served: Iterable[str]) -> dict[str, str]:
     """Each address a served model's wiring record names under ``also``, mapped to its ``address``.
 
@@ -696,10 +645,10 @@ def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
                 entry[block] = _by_record_address(scenario[block], record_of)
             else:
                 entry[block] = copy.deepcopy(scenario[block])
-        if scenario.get("stopped_servers"):
-            entry["stopped_servers"], inactive = _split_stopped_servers(inputs, scenario)
-            if inactive:
-                entry["inactive_servers"] = inactive
+        if scenario.get("channel_faults") is not None:
+            entry["channel_faults"] = _by_record_address(
+                channel_faults(inputs.records, scenario), record_of
+            )
         if scenario.get("still") is not None:
             still = resolved_still(inputs.records, scenario)
             entry["still"] = sorted({record_of.get(address, address) for address in still})

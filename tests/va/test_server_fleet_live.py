@@ -74,7 +74,7 @@ MIN_TOOL_CALLS = 20
 
 #: How long a held CA client may take to find a restarted IOC's channel again:
 #: it searches for a lost channel with a growing backoff
-#: (``test_stopped_servers_live.RESTART_TIMEOUT_S``).
+#: (``test_unreachable_channels_live.RESTART_TIMEOUT_S``).
 RESTART_TIMEOUT_S = 120.0
 
 

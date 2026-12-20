@@ -72,9 +72,9 @@ anything else, which is served next as it was queued, so nothing is served
 out of its arrival order. A merged pass that fails is rolled back and its
 writes are served one cycle each, so every put gets its own verdict.
 
-**Stopped IOCs.** The addresses of the simulated IOCs the composite's active
-scenarios stop (``stopped_servers``) are withheld on both transports, as a
-stopped IOC withholds them: on Channel Access the server no longer answers a
+**Unreachable channels.** The addresses the composite's active scenarios
+make ``unreachable`` (under ``channel_faults``) are withheld on both
+transports, as a stopped IOC withholds its channels: on Channel Access the server no longer answers a
 search for them and drops every channel already attached, so a held client
 sees its channel disconnect and a read of it fails as unreachable; on
 PVAccess the shared PV is closed, so a read waits and times out. Nothing is

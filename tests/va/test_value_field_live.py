@@ -3,8 +3,8 @@
 In Channel Access ``<record>.VAL`` is the record itself. A view states the
 record once, and the served virtual accelerator answers under both names with
 one channel: a read, a put, a monitor and the alarm state under either name
-are the record's, the put record states the record, and a record withheld for
-a stopped IOC answers under neither. PVAccess provides the same channel under
+are the record's, the put record states the record, and a record withheld as
+``unreachable`` answers under neither. PVAccess provides the same channel under
 both names.
 
 The entrypoint is booted over a stub view in a spawned process, with a put
@@ -97,8 +97,8 @@ BAND = [-10.0, 10.0]
 REBUILD = "zz-vf-rebuild"
 #: The scenario that makes :data:`RECORD` read as disconnected, which carries an alarm.
 LOST = "zz-vf-lost"
-#: The scenario that stops the IOC of every channel of this view.
-STOPPED = "zz-vf-stopped"
+#: The scenario that makes :data:`RECORD` and :data:`SPARE` unreachable.
+STOPPED = "zz-vf-unreachable"
 #: The alarm severity of a reading with no valid value.
 INVALID = 3
 
@@ -166,7 +166,7 @@ def _write_view(data_dir: Path) -> Path:
                 {"name": "nominal"},
                 {"name": REBUILD},
                 {"name": LOST, "channel_faults": {RECORD: "disconnected"}},
-                {"name": STOPPED, "stopped_servers": ["sim-texture"]},
+                {"name": STOPPED, "channel_faults": {RECORD: "unreachable", SPARE: "unreachable"}},
             ]
         },
     }
@@ -624,10 +624,10 @@ class TestPvAccess:
         assert _pva_try(at_start, "ZZVF:K:NONE" + VAL) == "TimeoutError"
 
 
-class TestAStoppedIoc:
-    """Last in the module: a held client finds a restarted channel on its own backoff."""
+class TestAnUnreachableRecord:
+    """Last in the module: a held client finds a reachable-again channel on its own backoff."""
 
-    def test_a_stopped_iocs_record_answers_under_neither_name_then_under_both_again(
+    def test_an_unreachable_record_answers_under_neither_name_then_under_both_again(
         self, at_start: _Served
     ) -> None:
         held = (RECORD, RECORD + VAL)

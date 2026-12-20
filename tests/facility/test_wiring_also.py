@@ -450,7 +450,7 @@ def test_a_scenario_block_keyed_by_a_further_address_is_written_under_the_record
         "name": "shifted",
         "overrides": {SETPOINT_ALSO: -90.0},
         "noise": {READING_ALSO: {"absolute": 0.2}},
-        "channel_faults": {READING_ALSO: "frozen"},
+        "channel_faults": {"frozen": [READING_ALSO]},
     }
     tree["simulation/scenarios/quiet.yaml"] = {"name": "quiet", "still": [READING_ALSO]}
 

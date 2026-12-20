@@ -218,10 +218,12 @@ def test_scenario_record_shape(core: dict) -> None:
     assert "Retired" in faults["description"] and "`errors`" in faults["description"]
     channel_faults = scenario["channel_faults"]
     assert channel_faults["range"] == "Any" and not channel_faults.get("multivalued")
-    for word in ("stuck", "frozen", "disconnected"):
+    for word in ("stuck", "frozen", "disconnected", "unreachable"):
         assert f"`{word}`" in channel_faults["description"]
     stopped_servers = scenario["stopped_servers"]
     assert stopped_servers["range"] == "string" and stopped_servers.get("multivalued")
+    assert "Retired" in stopped_servers["description"]
+    assert "`channel_faults.unreachable`" in stopped_servers["description"]
 
 
 def test_measurement_block(core: dict) -> None:

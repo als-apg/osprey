@@ -2406,18 +2406,18 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "value_invalid__channel_fault_role": (
-        _plain(scenario("warm", {"channel_faults": {"BPM1:X": "stuck"}})),
+        _plain(scenario("warm", {"channel_faults": {"stuck": ["BPM1:X"]}})),
         (
-            "facility: value-invalid: scenario warm — `channel_faults.BPM1:X` is `stuck` on a "
+            "facility: value-invalid: scenario warm — `channel_faults.stuck` BPM1:X is a "
             "readback channel; fix: `stuck` faults a setpoint, `frozen` a reading, "
-            "`disconnected` any channel"
+            "`disconnected` and `unreachable` any channel"
         ),
     ),
     "value_invalid__channel_fault_word": (
-        _plain(scenario("warm", {"channel_faults": {"BPM1:X": "offline"}})),
+        _plain(scenario("warm", {"channel_faults": {"offline": ["BPM1:X"]}})),
         (
-            "facility: value-invalid: scenario warm — `channel_faults.BPM1:X` is `offline`; "
-            "fix: write one of `stuck`, `frozen`, `disconnected`"
+            "facility: value-invalid: scenario warm — `channel_faults.offline` is no channel "
+            "fault; fix: use one of `stuck`, `frozen`, `disconnected`, `unreachable`"
         ),
     ),
     "value_invalid__archiver_days_ago_negative": (

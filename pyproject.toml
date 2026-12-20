@@ -1424,6 +1424,7 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.retired` | framework job: `osprey.cli`, `osprey.repo_retired`
 #   `osprey_facility.render` | framework job: `osprey.apps.sdk`, `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views`
 #   `osprey_facility.roots` | framework job: `osprey.cli`, `osprey.facility.bundled`
+#   `osprey_facility.scenario_channels` | framework job: `osprey.facility.settings`, `osprey.facility.views`
 #   `osprey_facility.scenario_errors` | framework job: `osprey.facility.views`
 #   `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply`
 #   `osprey_facility.schema` | fork/tool
