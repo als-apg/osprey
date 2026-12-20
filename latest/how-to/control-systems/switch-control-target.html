@@ -1269,6 +1269,10 @@ let that lane come up searching for channels at nowhere.</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">queue_start</span></code> must name that lane. So a plan composed for the simulator
 cannot be started on the machine because the deployment moved in between.</p></li>
 </ul>
+<p>On either deployment, the <code class="docutils literal notranslate"><span class="pre">lane</span></code> argument of <code class="docutils literal notranslate"><span class="pre">queue_add</span></code>, <code class="docutils literal notranslate"><span class="pre">queue_start</span></code>
+and <code class="docutils literal notranslate"><span class="pre">queue_remove</span></code> takes only the lane ids the deployment renders, and each
+tool lists them. A control target name such as <code class="docutils literal notranslate"><span class="pre">va</span></code> is not a lane id and is
+refused with <code class="docutils literal notranslate"><span class="pre">unknown_bluesky_lane</span></code>.</p>
 <p>Switching moves which lane is addressed. It does not restart any lane’s
 containers. See <a class="reference internal" href="../bluesky/index.html"><span class="doc">Bluesky Integration</span></a> for the plan stack itself.</p>
 <p>The <strong>BLUESKY panel</strong> follows the same two-lane deployment with a picker of its
