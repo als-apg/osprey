@@ -744,8 +744,8 @@ A login starts on the deployment's default target unless its file names its
 own start, ``control_system.target_switch.start``, such as ``live`` for an
 operator login on a deployment that defaults to the simulator. It is reached by
 an ordinary switch, with the switch's gates, the first time the login opens
-(:ref:`switch-login-start`). Every other ``control_system`` connection key
-stays the deployment's.
+(:ref:`switch-login-start`). Every other ``control_system`` key, the rest of
+the ``target_switch`` block included, stays the deployment's.
 
 A login file carries no ``apps:``. Which logins show an application is the
 application's own ``shown`` line in ``profile.yml``

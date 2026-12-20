@@ -170,3 +170,45 @@ def test_a_render_without_a_start_has_nothing_to_judge():
 def test_the_login_render_keeps_the_deployment_default():
     """Health, the plan lanes and Phoebus read the default, which the start never moves."""
     assert default_target(_rendered("live")["control_system"]) == "va"
+
+
+# -- the rest of the target-switch block is the deployment's --------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        # Vouches for the gateway table, which is the deployment's.
+        ("control_system.target_switch.live_gateway_acknowledged", "gw.example.org"),
+        ("control_system.target_switch.drain_timeout_s", "5"),
+        ("control_system.target_switch.probe_timeout_s", "5"),
+        ("control_system.target_switch.probe_interval_s", "30"),
+    ],
+)
+@pytest.mark.parametrize("nested", [False, True], ids=["dotted", "nested"])
+def test_the_switch_s_own_keys_are_refused_in_a_login_file(tmp_path, key, value, nested):
+    leaf = key.rsplit(".", 1)[1]
+    text = (
+        f"config:\n  control_system:\n    target_switch:\n      {leaf}: {value}\n"
+        if nested
+        else f"config:\n  {key}: {value}\n"
+    )
+    layer, path = _login(tmp_path, text)
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        render_document(_HOST, layer, _LOGIN, layer_path=path)
+
+    line = 4 if nested else 2
+    assert str(excinfo.value).startswith(f"{_LOGIN}:{line} sets {key},")
+
+
+def test_a_nested_start_beside_nothing_else_is_still_a_login_s(tmp_path):
+    layer, path = _login(
+        tmp_path, "config:\n  control_system:\n    target_switch:\n      start: va\n"
+    )
+
+    rendered = render_document(_HOST, layer, _LOGIN, layer_path=path)
+
+    from osprey.cli.build_sources import config_leaves
+
+    assert config_leaves(rendered["config"])["control_system.target_switch.start"] == "va"

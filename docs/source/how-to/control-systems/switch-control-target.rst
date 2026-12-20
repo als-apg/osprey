@@ -237,7 +237,9 @@ it, you say *"the gateways in this config really are my facility's machine"*.
 Nothing infers that. The shipped example value looks like a real hostname, so
 no check could tell an operator's answer from a placeholder. This gate is the
 live machine's alone. For the stand-in, the line in the build profile that
-stood the stand-in up said the same thing.
+stood the stand-in up said the same thing. It is set once, in ``profile.yml``, for every login:
+it vouches for the gateway table, which is the deployment's. A login file that
+sets it is refused, as are the switch's timing keys.
 
 The archive is not a gate. The deployment's own store is the virtual
 accelerator's: the recorder samples the simulator and nothing else. The live

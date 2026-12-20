@@ -2415,7 +2415,8 @@ keys:
       the login's record opens and nobody has switched it yet. Reached by one
       ordinary switch request, so the switch's gates apply; a refused start
       leaves the login on the default target. Refused in profile.yml, where
-      control_system.type is the deployment's start.
+      control_system.type is the deployment's start. The only target_switch
+      key a login file may set; the rest of the block is the deployment's.
     default: derived
     default_note: >-
       unset means the login starts on the deployment default, control_system.type
@@ -7033,7 +7034,7 @@ setting_families:
       - control_system.login_tiers
       - control_system.limits_checking.*
       - control_system.write_tools
-      - control_system.target_switch.*
+      - control_system.target_switch.start
   approval:
     label: Approval
     meaning: >-
