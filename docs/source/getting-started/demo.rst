@@ -242,30 +242,14 @@ The agent **never fabricates PV names**: every address it returns is one the
 graph or the directory holds. For the other search strategies, see
 :doc:`../how-to/use-channel-finder`.
 
-**Stop a server.** When channels stop answering, the first question is which
-server went down. The preset's server fleet service reads the heartbeat of
-every simulated server every 10 s. The simulator uses the EPICS words, so its
-servers are IOCs, and the panel lists them in the **IOCs** view, each as
-``alive``. The ``bts-server-stopped`` scenario stops ``sim-BTS``, the IOC of the
-booster-to-storage transfer line. Add it to the active set:
-
-.. code-block:: bash
-
-   osprey sim apply rf-thermal demo-history bts-server-stopped
-
-Within two refresh periods ``sim-BTS`` turns ``silent`` and moves to the top
-of the IOCs view. Ask the agent *"which IOCs are down?"* and its
-``server_fleet`` tool names it. Everything the IOC serves goes quiet with it:
-the current setpoints and readbacks of the BTS correctors, quadrupoles and
-bends, the BTS BPM positions and the status and health channels of the IOC
-itself give no answer, so a BTS trajectory read or steering write fails. Only
-the IOC's answers stop: the other ``BTS:`` channels (magnet statuses, screens,
-BPM sum signals, the charge monitor) are served by ``sim-texture`` and keep
-answering, as do the storage ring, the booster and the LTB line, and injection
-and the stored beam are unchanged. To start the IOC again, run ``osprey sim apply rf-thermal
-demo-history``, and it returns to ``alive`` within two refresh periods. Both
-commands reseed the logbook and the archive windows of the active set
-(:doc:`/how-to/control-systems/use-virtual-accelerator`).
+**Which servers are running.** When channels stop answering, the first
+question is which server went down. The preset's server fleet service reads the
+heartbeat of every simulated server every 10 s. The simulator uses the EPICS
+words, so its servers are IOCs, and the panel lists them in the **IOCs** view,
+each as ``alive``. Ask the agent *"which IOCs are down?"* and its
+``server_fleet`` tool answers from the same snapshot. An IOC that stops
+answering turns ``silent`` within two refresh periods and moves to the top of
+the view; no demo scenario stops one.
 :ref:`channel-finder-server-fleet` explains the states.
 
 Step 4: Search the Electronic Logbook
