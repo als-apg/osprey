@@ -193,7 +193,7 @@ its fields:
        drives a readback from its setpoint only where exactly one setpoint
        names it, the two agree in type and the readback states no ``idle``;
        any other readback it drives from no setpoint. The readback's seed ``follows`` changes that for one pair
-       (see Seeds).
+       (see Behaviours).
    * - ``tolerance``
      - On a float setpoint, how close its readback must come before a move
        counts as done: ``{absolute: <x>}`` in the channel's unit or
@@ -208,7 +208,7 @@ its fields:
        channel is never a status. Several commands may share one status. A status that states ``idle``
        is never followed: ``follows`` naming a setpoint on it stops the build
        with ``command-invalid``. In the simulator, the status's seed
-       ``responds`` plays the act (see Seeds).
+       ``responds`` plays the act (see Behaviours).
    * - ``timeout_s``
      - On a command whose status states ``idle``: the longest one act may
        take, in seconds. A command and its status state the two together.
@@ -663,7 +663,7 @@ here):
      noise:
        absolute: 0.01
 
-``start`` is the starting value; ``noise`` is Gaussian, ``{absolute:
+``start`` is the value the channel starts at; ``noise`` is Gaussian, ``{absolute:
 <sigma>}`` in the channel's unit or ``{relative: <fraction>}``; ``drift`` is
 ``{amplitude, period_s}``; ``clamp`` is ``[low, high]``; ``linear`` makes the
 value a weighted sum of other channels. A wired channel starts from its deck
