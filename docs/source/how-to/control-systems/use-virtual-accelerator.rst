@@ -518,8 +518,13 @@ What a switch does to the running simulator
 It writes the project's ``var/agent_data/simulation/active_scenarios`` file
 (``var/agent_data/simulation/standin/active_scenarios`` for the stand-in's set),
 and the simulator re-reads the file on its next pass (``simulation.tick_s``,
-1 s by default). The machine then starts again at the new set's start state:
-setpoints written during the session are dropped, served and in process alike.
+1 s by default). The simulator then starts again at the new set's start
+state, in both venues: every model is rebuilt and every client write is
+dropped. Applying the set that is already active does the same.
+
+To return to the start state without changing the set, run
+``osprey sim reset`` (``--target standin`` for the stand-in). It keeps the set
+and its apply time and touches nothing stored; see :ref:`cli-osprey-sim`.
 
 The served simulator's container mounts two directories:
 
@@ -1759,7 +1764,8 @@ Channels with a record in ``facility/limits.yaml`` carry a min/max range,
 and a write outside that range is rejected before it reaches the IOC; an
 in-range write goes through. The write switch's positions apply
 unchanged — the Virtual Accelerator connector inherits the same write-safety
-wiring as the EPICS connector.
+wiring as the EPICS connector. The simulator refuses an out-of-range write
+itself too, one made with limits checking off or from a Channel Access client.
 
 Write to the simulator without arming the machine
 -------------------------------------------------
