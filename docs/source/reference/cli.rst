@@ -1589,7 +1589,8 @@ the current directory is used.
 
 ``osprey sim apply NAMES... [--target <va|standin>] [--no-seed] [--no-seed-logbook] [--no-seed-archiver] [--yes] [--now ISO8601] [--repo DIRECTORY]``
    Make ``NAMES`` the active scenario set, with ``nominal`` always included,
-   and seed their stored data: the ARIEL logbook is purged and reseeded from
+   put the instance into its start state as ``osprey sim reset`` does, also
+   when the set is already active, and seed their stored data: the ARIEL logbook is purged and reseeded from
    the set's logbook entries, and the stored archive is rebuilt: its generated
    history is recomputed under the set up to the apply time, and its recorded
    history is deleted. A store no deploy has seeded is left alone without a
@@ -1617,15 +1618,14 @@ the current directory is used.
    deployment whose own target is the stand-in; ``--target va`` changes the
    set the stored data follows. While the render still shares one set between
    both instances, the command changes that set, says both follow it, and refuses
-   ``--target standin``. An apply, of the same set too, puts the instance
-   into its start state, as ``osprey sim reset`` does.
+   ``--target standin``.
 
 ``osprey sim reset [--target <va|standin>] [--repo DIRECTORY]``
    Put a simulator instance into its start state: every model is rebuilt at
    the active scenarios and every client write is dropped, in the container
    and in process alike. The active set and its apply time stay, and nothing
-   stored is touched. The command prints ``✓ Reset: <names>`` and a note
-   saying so. ``--target`` resolves as for ``osprey sim apply``. An instance
+   stored is touched. The command prints a ``✓ Reset`` line naming the set and
+   a note saying so. ``--target`` resolves as for ``osprey sim apply``. An instance
    no set was ever applied to exits 1 naming the ``osprey sim apply`` command
    that gives it one.
 
