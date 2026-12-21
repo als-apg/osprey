@@ -3018,7 +3018,7 @@ refuse, and forcing it risks the whole ring's vacuum.
 #: file the build assembles from them.
 FACILITY_PLACES_YAML = """\
 - id: SR
-  level: machine
+  level: system
   description: Storage ring
 """
 

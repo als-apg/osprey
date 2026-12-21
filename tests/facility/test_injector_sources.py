@@ -515,7 +515,7 @@ def test_every_gtl_and_ln_table_row_is_a_channel() -> None:
 def test_places_gtl_and_ln_exist_and_hold_their_devices() -> None:
     places = {record["id"]: record for record in _committed("records/places.yaml")}
     for section in STANDIN_SECTIONS:
-        assert places[section]["level"] == "machine"
+        assert places[section]["level"] == "system"
         assert places[section]["description"]
     devices = {key: value for key, value in _devices().items() if _is_standin(key)}
     assert devices
@@ -705,7 +705,7 @@ def test_the_frozen_bts_records_are_not_emitted() -> None:
 def test_place_ltb_spans_its_deck_and_holds_its_devices() -> None:
     places = {record["id"]: record for record in _committed("records/places.yaml")}
     ltb = places["LTB"]
-    assert ltb["level"] == "machine"
+    assert ltb["level"] == "system"
     assert ltb["description"] and ltb["names"]
     assert ltb["span"] == {"model": "LTB", "from_marker": "START"}
     order = list(places)
@@ -982,7 +982,7 @@ def test_the_injector_places_carry_their_hand_authored_text_in_beam_order() -> N
     assert tuple(injector.PLACE_TEXT) == INJECTOR_PLACES
     for key, (description, names) in injector.PLACE_TEXT.items():
         place = places[key]
-        assert place["level"] == "machine", key
+        assert place["level"] == "system", key
         assert place["description"] == description, key
         assert description.startswith(f"{description.split(' (')[0]} ({key}): "), key
         assert "\n" not in description, key
