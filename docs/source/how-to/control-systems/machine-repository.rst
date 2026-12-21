@@ -152,6 +152,10 @@ every deployment that mounts the machine repository before the machine
 repository changes: an older OSPREY reads a moved machine without the moved
 files, and says nothing.
 
+``osprey upgrade --check`` shows whether the machine's facility tree is behind
+the installed OSPREY, and run in any mounting deployment it reads the same
+number (:ref:`reference-versioned-things`).
+
 #. In each mounting deployment, upgrade OSPREY and run
    ``osprey init --revalidate``. It leaves the machine as it is and prints the
    commands that move it under "Left for you to do by hand"; its builds refuse

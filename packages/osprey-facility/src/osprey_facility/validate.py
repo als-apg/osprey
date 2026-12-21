@@ -71,6 +71,7 @@ from osprey_facility.pairing import (
     seed_follows,
 )
 from osprey_facility.plan_names import is_plan_name
+from osprey_facility.reading import FACILITY_HEADER
 from osprey_facility.records import ChannelSelection, FacilityRecords
 from osprey_facility.relations import shape_problems
 from osprey_facility.retired import refuse_retired
@@ -142,9 +143,6 @@ STAGES: tuple[str, ...] = (
     "compute",
     "views",
 )
-
-#: The header of the combined facility file.
-FACILITY_HEADER = "osprey.facility.facility/4"
 
 #: The order errors print in: one entry per row of the error table.
 _TABLE_ROWS: tuple[tuple[str, ...], ...] = (

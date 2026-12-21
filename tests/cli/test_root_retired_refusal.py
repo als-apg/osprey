@@ -285,6 +285,7 @@ EXEMPT: dict[str, str] = {
     "write-authorization list": "reads the running deployment's grants",
     "write-authorization revoke": "acts on the running deployment's grants",
     "knowledge seed-from-ttl": "reads the build's graph and writes the bundle it is given",
+    "upgrade": "reports the stamp; reads an unmigrated repo by design",
     # Resolve no deployment repo.
     "web": "launches a web terminal over the directory it is given",
     "health": "checks the host and the services it finds",

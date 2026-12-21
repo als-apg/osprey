@@ -1218,6 +1218,7 @@ Upgrading OSPREY
 .. code-block:: bash
 
    pip install -U osprey-framework
+   osprey upgrade --check        # what this release changes for the repository
    osprey init --revalidate      # applies the presets' changes, prints the diff
    # review the diff; drop any change you do not want; commit
    osprey validate

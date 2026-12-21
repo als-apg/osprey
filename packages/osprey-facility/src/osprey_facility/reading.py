@@ -25,7 +25,11 @@ from typing import Any
 
 from osprey_facility.errors import FacilityFileError
 
-__all__ = ["READS", "REBUILD", "check_header", "load_facility"]
+__all__ = ["FACILITY_HEADER", "READS", "REBUILD", "check_header", "load_facility"]
+
+#: The header of the combined facility file: its readers' contract, which
+#: changes only when its readers must change.
+FACILITY_HEADER = "osprey.facility.facility/4"
 
 #: The facility-document headers this reader reads, compared as exact strings.
 READS: frozenset[str] = frozenset({"osprey.facility.facility/4"})
@@ -78,7 +82,10 @@ def check_header(document: object, source: str) -> None:
             return
         plain = isinstance(header, str) and header and header == header.strip()
         found = header if plain else repr(header)
-    raise FacilityFileError(f"{source} is {found}; this reader reads {_expected()} {REBUILD}")
+    error = FacilityFileError(f"{source} is {found}; this reader reads {_expected()} {REBUILD}")
+    if "schema" in document and isinstance(document["schema"], str):
+        error.header = document["schema"]
+    raise error
 
 
 def load_facility(path: Path | str) -> dict[str, Any]:

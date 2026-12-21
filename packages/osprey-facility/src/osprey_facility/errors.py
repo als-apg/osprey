@@ -128,6 +128,10 @@ class FacilityFileError(ValueError):
     file is ever an absence; every other defect of the file stops here.
     """
 
+    #: The header a refused document carries, when it carries one as a string;
+    #: ``None`` for every other refusal.
+    header: str | None = None
+
 
 class FacilityError(Exception):
     """An error the facility description stops with.

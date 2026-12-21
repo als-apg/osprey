@@ -25,6 +25,7 @@ names another one explicitly.
    osprey init               # Create a deployment repo from a preset
    osprey set KEY=VALUE      # Write a setting into profile.yml
    osprey validate           # Check profile.yml without building
+   osprey upgrade --check    # Check whether the repo needs an upgrade
    osprey build              # Render build/ from profile.yml
    osprey up                 # Start the deployment, as built
    osprey down               # Stop it, keeping all data
@@ -302,6 +303,57 @@ wrote it from is refused or listed, in ``profile.yml``, a login file, or
    osprey validate tiers/readonly.yml
    osprey validate users/alice.yml
    osprey validate --repo ~/my-assistant
+
+osprey upgrade
+==============
+
+Check whether the deployment repository needs an upgrade to work with the
+OSPREY installed.
+
+.. code-block:: bash
+
+   osprey upgrade --check [--json] [--repo DIRECTORY]
+
+A repository records which format its files are written in, in two rows of
+one table: the **deployment** row in ``.osprey/format`` covers the profile and
+the rest of the deployment's own files, and the **facility** row in
+``.osprey-format`` at the root of the facility tree covers the machine facts.
+The facility row sits with the facility tree, so deployments that mount one
+machine repository through ``machine:`` read the same number. A missing stamp,
+or a missing row in it, reads as format 1.
+
+``--check`` places each row against the format the installed packages read
+and shows one of:
+
+- **current** — nothing to do.
+- **older** — run ``osprey upgrade``; the row lists, with their kind and note,
+  the changes between its format and the current one. A facility tree still
+  where OSPREY 2026.11 kept it reads older too.
+- **newer**, or a row this release does not know — a newer release wrote the
+  stamp; install a newer ``osprey-framework`` (deployment row) or
+  ``osprey-facility`` (facility row).
+- **unreadable** — the stamp, ``profile.yml`` or the shipped changes cannot be
+  read; the row says how to repair it.
+- **no tree** — the repository has no facility tree (``facility/`` holds no
+  machine facts and ``machine:`` is not set). This is not a failure.
+- **tree missing** — ``machine:`` names a directory with no
+  ``identity.yaml``; the row says where to point it.
+
+It also shows the header ``facility.json`` is written with, beside the one
+the last build wrote; that line is for reading and never fails the check.
+
+Exits 0 when every row is current or has no tree, 1 otherwise. ``--check``
+writes nothing, needs no network, containers or build, and reads a repository
+this release would refuse to build. ``--json`` prints the same report as one
+JSON document (``ok``, ``rows``, ``contracts``) for a script or an agent to
+read.
+
+Without ``--check``, ``osprey upgrade`` refuses: this release can only check.
+
+.. code-block:: bash
+
+   osprey upgrade --check
+   osprey upgrade --check --json --repo ~/my-assistant
 
 osprey config
 =============

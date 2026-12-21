@@ -298,6 +298,8 @@ holds this table equal to it.
      - refuse
    * - ``osprey_panels.cli._graph``
      - refuse
+   * - ``osprey.cli.upgrade_cmd._contracts``
+     - report-corrupt
 
 The write guard (``osprey.runtime.guarded_run``) refuses, because a write must
 never pass on a document the guard cannot vouch for.

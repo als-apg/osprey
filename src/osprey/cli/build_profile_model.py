@@ -737,30 +737,14 @@ class BuildProfile:
             )
         identity = machine / "identity.yaml"
         if not identity.is_file():
+            from osprey.cli.machine_missing import machine_missing_remedy
+
             named = self.machine.rstrip("/")
-            # A machine repository is another deployment root on its own
-            # release: its facility sits at the facility row's path, or at
-            # that row's former location on a release before the move.
-            spellings = (facility_in_repo, *repo_layout.former_locations(facility_in_repo))
-            found = next(
-                (rel for rel in spellings if machine.joinpath(*rel.split("/")).is_dir()), None
-            )
-            if found is not None:
-                hint = (
-                    f"; {named}/{found} exists, so `machine:` likely names the repository "
-                    f"top instead of its facility directory: state `machine: {named}/{found}`"
-                )
-            else:
-                hint = "; a machine repository holds it at " + " or ".join(
-                    f"`<machine>/{rel}`" for rel in spellings
-                )
             raise FacilityBuildError(
                 "machine-missing",
                 f"{named}/identity.yaml",
                 [self.machine],
-                "point `machine:` at the machine repository's facility directory "
-                "(the one holding identity.yaml); for a git submodule, run "
-                "`git submodule update --init`" + hint,
+                machine_missing_remedy(named, machine),
                 record_kind="path",
                 detail=(
                     f"the machine root {self.machine!r} (resolved: {machine}) holds no "

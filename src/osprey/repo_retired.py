@@ -77,6 +77,7 @@ from osprey_facility.roots import FacilityRoots
 
 __all__ = [
     "PATH_KEYS",
+    "ProfileRootsUnread",
     "RetiredPlan",
     "RetiredRoot",
     "RetiredRootRefused",
@@ -85,6 +86,7 @@ __all__ = [
     "find_retired_root",
     "leftover_lines",
     "plan_retired",
+    "profile_facility_roots",
     "refuse_retired_layout",
     "source_of",
     "successor_of",
@@ -399,8 +401,8 @@ def plan_retired(repo_root: Path, facility_roots: FacilityRoots | None = None) -
     """
     layout = find_retired_root(repo_root)
     root = layout.root
-    roots = facility_roots if facility_roots is not None else _profile_facility_roots(root)
-    if roots is None:
+    roots = facility_roots if facility_roots is not None else profile_facility_roots(root)
+    if not isinstance(roots, FacilityRoots):
         return RetiredPlan(layout=layout)
     return RetiredPlan(layout=layout, facility_roots=roots, facility=_facility(root, layout, roots))
 
@@ -517,24 +519,48 @@ def deployment_root(repo: Path | None) -> Path:
 # --- the facility half ---------------------------------------------------------
 
 
-def _profile_facility_roots(root: Path) -> FacilityRoots | None:
+@dataclass(frozen=True)
+class ProfileRootsUnread:
+    """Why ``profile.yml`` names no facility roots that can be read.
+
+    ``sentence`` says what is wrong and how to repair it.
+    """
+
+    sentence: str
+
+
+def profile_facility_roots(root: Path) -> FacilityRoots | ProfileRootsUnread:
     """The facility roots ``profile.yml`` names, read raw, as they lie after the root moves.
 
     The content root is the ``facility`` row; the machine root is the same
-    tree unless ``machine:`` names another directory. ``None`` when the
-    profile cannot be read as a mapping, or when the two roots overlap, which
-    the build itself reports.
+    tree unless ``machine:`` names another directory. Both roots are resolved
+    before they are compared, as the build compares them, so a machine root
+    reached through a symlink overlaps when its target does. The machine root
+    is returned resolved. A profile that is not a readable mapping, and two
+    roots that overlap, are each a :class:`ProfileRootsUnread` with its own
+    repair sentence.
     """
-    document = _load(root / repo_layout.entry("profile.yml").path)
+    profile = repo_layout.entry("profile.yml").path
+    facility = repo_layout.entry("facility").path
+    document = _load(root / profile)
     if not isinstance(document, dict):
-        return None
-    content = root.joinpath(*repo_layout.entry("facility").path.split("/"))
+        return ProfileRootsUnread(
+            f"{profile} cannot be read as a mapping of settings, so where the facility "
+            f"tree lies is unknown; make {profile} valid YAML with one key per line",
+        )
+    content = root.joinpath(*facility.split("/"))
     machine = document.get("machine")
     if not isinstance(machine, str) or not machine.strip():
         return FacilityRoots.single(content)
-    machine_dir = Path(os.path.normpath(root / machine))
-    if machine_dir.is_relative_to(content) or content.is_relative_to(machine_dir):
-        return None
+    machine_dir = (root / machine).resolve()
+    resolved_content = content.resolve()
+    if machine_dir.is_relative_to(resolved_content) or resolved_content.is_relative_to(machine_dir):
+        return ProfileRootsUnread(
+            f"the machine root {machine!r} and the deployment's {facility}/ tree overlap, "
+            f"so one directory would be read both as machine facts and as the deployment's "
+            f"own content; point `machine:` at a directory outside the deployment's "
+            f"`{facility}/` tree, and not at a directory holding it",
+        )
     return FacilityRoots(machine=machine_dir, content=content)
 
 
