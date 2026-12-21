@@ -53,6 +53,12 @@ class _PausedMidRestore(MockSettable):
     that follows lands on the plan while it waits on this very restore, as it
     does on a corrector whose readback is still settling. Every other move,
     a second restore included, completes as `MockSettable`'s does.
+
+    The interrupted move sets ``move_ended`` when it is over. The Run Engine
+    stays paused only until the test aborts it, so the test waits for that
+    event first: a move still looking for the paused state after the abort
+    would never see it, and would fail on the Run Engine's loop long after
+    its test had passed.
     """
 
     def __init__(self, name: str, initial_value: float, pause_on: float | None = None) -> None:
@@ -60,13 +66,18 @@ class _PausedMidRestore(MockSettable):
         self.pause_on = initial_value if pause_on is None else pause_on
         self.run_engine: RunEngine | None = None
         self.interrupted = False
+        self.move_ended = threading.Event()
 
     @AsyncStatus.wrap
     async def set(self, value: float) -> None:
-        if value == self.pause_on and not self.interrupted:
-            run_engine = self.run_engine
-            assert run_engine is not None
-            self.interrupted = True
+        if value != self.pause_on or self.interrupted:
+            await self.setpoint.set(value)
+            self._set_readback(value)
+            return
+        run_engine = self.run_engine
+        assert run_engine is not None
+        self.interrupted = True
+        try:
             threading.Thread(
                 target=run_engine.request_pause, kwargs={"defer": False}, daemon=True
             ).start()
@@ -75,15 +86,22 @@ class _PausedMidRestore(MockSettable):
                 if time.monotonic() > deadline:
                     raise RuntimeError("the Run Engine never paused")
                 await asyncio.sleep(0.01)
-        await self.setpoint.set(value)
-        self._set_readback(value)
+            await self.setpoint.set(value)
+            self._set_readback(value)
+        finally:
+            self.move_ended.set()
 
 
-def _pause_then_abort(run_engine: RunEngine, plan: Any) -> None:
-    """Run *plan* until the device pauses it, then abort it as the queue server does."""
+def _pause_then_abort(run_engine: RunEngine, plan: Any, paused_by: _PausedMidRestore) -> None:
+    """Run *plan* until *paused_by* pauses it, then abort it as the queue server does.
+
+    The abort waits for the interrupted move to end, so no move of this test
+    is still running on the Run Engine's loop when the test returns.
+    """
     with pytest.raises(RunEngineInterrupted):
         run_engine(plan)
     assert run_engine.state == "paused"
+    assert paused_by.move_ended.wait(_PAUSE_DEADLINE_S), "the interrupted move never ended"
     run_engine.abort("operator abort")
 
 
@@ -120,7 +138,7 @@ def test_orm_abort_during_a_restore_ends_the_plan_and_moves_no_further_corrector
     run_engine.subscribe(lambda name, doc: stops.append(doc) if name == "stop" else None)
     hcm1.run_engine = run_engine
 
-    _pause_then_abort(run_engine, orm_plan(devices, params))
+    _pause_then_abort(run_engine, orm_plan(devices, params), hcm1)
 
     assert hcm1.interrupted
     assert [name for name, _ in writes if name == "hcm2"] == []
@@ -162,7 +180,7 @@ def test_orm_abort_during_a_sweep_restores_the_corrector_and_moves_no_further_co
     run_engine.subscribe(lambda name, doc: stops.append(doc) if name == "stop" else None)
     hcm1.run_engine = run_engine
 
-    _pause_then_abort(run_engine, orm_plan(devices, params))
+    _pause_then_abort(run_engine, orm_plan(devices, params), hcm1)
 
     assert hcm1.interrupted
     assert writes == [("hcm1", -0.5), ("hcm1", 1.5), ("hcm1", 2.5)]
@@ -230,7 +248,7 @@ def test_bump_abort_during_a_restore_restores_every_corrector_and_ends_as_an_abo
     run_engine.subscribe(lambda name, doc: stops.append(doc) if name == "stop" else None)
     hcm2.run_engine = run_engine
 
-    _pause_then_abort(run_engine, bump_plan(devices, params))
+    _pause_then_abort(run_engine, bump_plan(devices, params), hcm2)
 
     assert hcm2.interrupted
     assert saves == rows

@@ -198,7 +198,7 @@ class OspreyDevice(DeviceAccess):
         address = self._reference.address
         native = self._to_native(value)
         _run.write(
-            [address],
+            {address: native},
             lambda **kwargs: osprey.runtime.write_channel(address, native, **kwargs),
             lambda exc: map_write_error(exc, address),
             map_read=map_read_error,

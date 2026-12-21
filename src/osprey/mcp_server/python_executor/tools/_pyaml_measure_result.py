@@ -10,7 +10,8 @@ one kind, told by the caller whether the kind's result is a response matrix
   digest of the pyAML view the script loaded, the ``modulation`` (and ``by``)
   the script ran, and ``moved``: ``[address, before]`` for every setpoint the
   call moved, in first-write order, with the value it held before the call (a
-  non-finite value spelled as Python spells it);
+  non-finite value spelled as Python spells it), and ``restored``: the
+  addresses of ``moved`` whose last write put that value back;
 * the steps: ``deltas`` by variable and ``delta_limited_by``, the setpoint
   whose ``max_step`` bounded a step; a group adds ``delta_basis``; an RF step
   adds ``rf_span_hz`` and ``rf_limited_by``, the chromaticity monitor
@@ -170,6 +171,17 @@ def _moved(line: Mapping[str, Any]) -> list[list[Any]]:
     ]
 
 
+def _restored(line: Mapping[str, Any], moved: list[list[Any]]) -> list[str]:
+    """The addresses of ``moved`` the script says were written back."""
+    value = _require(line, "restored")
+    listed = {address for address, _before in moved}
+    if not isinstance(value, list) or not all(
+        isinstance(address, str) and address in listed for address in value
+    ):
+        raise MeasureResultError(f"'restored' is not a list of moved addresses: {value!r}")
+    return list(value)
+
+
 def _steps(line: Mapping[str, Any]) -> dict[str, Any]:
     """The steps the script took, as it reported them: ``deltas`` by variable."""
     value = _require(line, "deltas")
@@ -242,6 +254,7 @@ def parse_measure_result(
         "completed": completed,
         "moved": _moved(line),
     }
+    result["restored"] = _restored(line, result["moved"])
     for name in _ECHOED:
         if name in line:
             result[name] = _string(line, name)
@@ -404,7 +417,8 @@ def label_result(result: Mapping[str, Any], labels: MeasureLabels) -> dict[str, 
     ``{name, groups}`` for a role's array stepped as one knob, ``groups`` the
     group ids the role names. ``deltas`` and ``missing`` are keyed by the
     same address where one exists, else by the array name or the kind. Each
-    ``moved`` entry is ``{address, device, before}``.
+    ``moved`` entry is ``{address, device, before}``; ``restored`` stays a list
+    of addresses.
 
     Args:
         result: A result :func:`parse_measure_result` returned.

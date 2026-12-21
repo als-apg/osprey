@@ -7,7 +7,7 @@ answers from a dict; the facts record, the digests, the copy and the reference
 grammar are the real ones. The stop cases run the real ``run_tool`` in a
 throwaway deployment repo under a ``pyaml_measure`` hold, to show a stopped or
 failed measurement ends the script with its result listing every setpoint it
-moved, and nothing written back. The round-trip cases hand the script's stdout to the parser.
+moved and which of them it wrote back. The round-trip cases hand the script's stdout to the parser.
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ def measured(guarded_repo: Path) -> Iterator[None]:  # noqa: ARG001, F811 - the 
 
 MODEL = "SR"
 VIEW_PATH = f"data/pyaml/{MODEL}/configuration.yaml"
-CONFIGURATION = "type: pyaml.accelerator\nmachine: SR\nlattice: ${path:lattice.json}\n"
+CONFIGURATION = "type: pyaml.accelerator\nmachine: SR\nlattice: $path(lattice.json)\n"
 H_NAMES = ("SR:HCM:01:SP", "SR:HCM:02:SP")
 V_NAMES = ("SR:VCM:01:SP",)
 QUADS = ("SR:QF:01:SP", "SR:QF:02:SP")
@@ -755,8 +755,44 @@ def test_a_stopped_measurement_ends_with_its_result_listing_what_it_moved(
     assert result["completed"] is False
     assert result["missing"] == {QUADS[1]: None}
     assert result["moved"] == [[QUADS[0], 0.0], [QUADS[1], 0.0]]
+    assert result["restored"] == []
     assert "GUARDED_RUN_RESTORE" not in captured.out + captured.err
     assert machine.values == dict.fromkeys(QUADS, 0.5), "nothing is written back"
+
+
+def test_a_stopped_measurement_that_put_its_setpoint_back_says_which(
+    render,
+    execution,
+    capsys,
+    holder,
+    measured,  # noqa: ARG001 - the run lock held for pyaml_measure
+    monkeypatch,
+):
+    """As pyAML's interrupted bipolar orm does: the stepped setpoint goes back, and is named."""
+    monkeypatch.setattr(run_tool_module, "run_tool", REAL_RUN_TOOL)
+    machine = FakeRuntime(dict.fromkeys(QUADS, 0.0)).install(
+        monkeypatch, ("read_channels", "write_channel", "channel_limits")
+    )
+
+    def stop_and_put_back(callback: Any) -> None:
+        machine.set(QUADS[0], 0.5)
+        machine.set(QUADS[0], 0.0)
+        callback(Action.RESTORE, {"idx": 0, "magnet": QUADS[0], "dtune": [0.1, 0.2]})
+        machine.set(QUADS[1], 0.5)
+        machine.set(QUADS[1], 0.0)
+
+    holder.tool.trm.on_measure = stop_and_put_back
+    holder.tool.trm.outcome = False
+
+    captured = _execute(render, execution, capsys, kind="trm", by="magnet")
+
+    (line,) = [line for line in captured.out.splitlines() if line.startswith(RESULT_TAG + " ")]
+    result = json.loads(line[len(RESULT_TAG) + 1 :])
+    assert result["completed"] is False
+    assert result["moved"] == [[QUADS[0], 0.0], [QUADS[1], 0.0]]
+    assert result["restored"] == [QUADS[0], QUADS[1]]
+    assert machine.values == dict.fromkeys(QUADS, 0.0)
+    assert parse_measure_result(captured.out, "trm", matrix=True)["restored"] == list(QUADS[:2])
 
 
 def test_a_tool_that_raises_prints_a_stopped_line_then_fails(
@@ -787,6 +823,7 @@ def test_a_tool_that_raises_prints_a_stopped_line_then_fails(
     result = json.loads(line[len(RESULT_TAG) + 1 :])
     assert result["completed"] is False
     assert result["moved"] == [[QUADS[0], 0.0]]
+    assert result["restored"] == []
     assert result["missing"] == {QUADS[1]: "the tune readback went away"}
     assert parse_measure_result(out, "trm", matrix=True)["missing"] == {
         QUADS[1]: "the tune readback went away"
