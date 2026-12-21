@@ -249,6 +249,19 @@
     </div>
   </section>
 
+  <section class="osprey-card" id="range-picker">
+    <header class="osprey-card-head"><span class="osprey-card-title">Range picker</span>
+      <span class="osprey-card-sub">a time window in one field, in facility time</span></header>
+    <div class="osprey-card-body">
+      <div class="row">
+        <div class="osprey-field">
+          <div class="osprey-field-label"><span class="osprey-field-name">Window</span></div>
+          <button class="osprey-field-input osprey-range-trigger" type="button" id="demo-range"></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="stack" id="status-strip">
     <div class="osprey-status-strip">
       <span class="osprey-fact"><span class="osprey-kicker">Target</span><span class="osprey-fact-value">simulation</span></span>
@@ -420,16 +433,18 @@
 </div>
 <script type="module">
   // Behaviour for the specimens above: the segmented controls, the
-  // disclosures, the master-detail splitter and the machine map.
+  // disclosures, the range picker, the master-detail splitter and the machine map.
   import { icon } from '/design-system/js/icons.js';
   import { initSplitter } from '/design-system/js/splitter.js';
   import { wireDisclosures } from '/design-system/js/components/disclosure.js';
   import { wireSegmented } from '/design-system/js/components/segmented.js';
+  import { attachRangePicker } from '/design-system/js/components/range-picker.js';
   import '/design-system/js/components/osprey-machine-map.js';
   import { markPageReady } from '/design-system/js/page-ready.js';
 
   document.querySelectorAll('[data-demo-seg]').forEach((seg) => wireSegmented(seg, () => {}));
   wireDisclosures(document.body);
+  attachRangePicker(document.getElementById('demo-range'));
   document.getElementById('demo-search').prepend(icon('search'));
   initSplitter({
     handle: document.getElementById('demo-splitter'),

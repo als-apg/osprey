@@ -121,6 +121,24 @@ describe('openPopover', () => {
     expect($('menu').style.left).toBe('');
   });
 
+  test("'below-start' left-aligns 4 px under the anchor", () => {
+    openPopover($('menu'), $('opener'), { place: 'below-start' });
+
+    expect($('menu').style.top).toBe('132px');
+    expect($('menu').style.left).toBe('8px');
+    expect($('menu').style.right).toBe('');
+  });
+
+  test("'below-start' moves left rather than leave the right of the window", () => {
+    Object.defineProperty($('menu'), 'offsetWidth', { value: 300, configurable: true });
+    const right = window.innerWidth - 20;
+    stubRect($('opener'), { top: 100, bottom: 128, left: right - 100, right });
+
+    openPopover($('menu'), $('opener'), { place: 'below-start' });
+
+    expect($('menu').style.left).toBe(`${window.innerWidth - 308}px`);
+  });
+
   test("'beside-right' starts 8 px right of the edge, level with the anchor", () => {
     openPopover($('menu'), $('opener'), { place: 'beside-right', edge: $('sidebar') });
 
