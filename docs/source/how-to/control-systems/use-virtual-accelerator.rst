@@ -360,14 +360,14 @@ standing in for, or of who may alter it, rather than of OSPREY:
 
    * - Variable
      - What it does
-   * - ``VA_POLL_INTERVAL_S``
+   * - ``VA_TICK_S``
      - Seconds the IOC pauses between two periodic passes, in which it
        republishes the values it reads out of the composite. Set by
        ``simulation.tick_s`` (default ``1.0``), which ``osprey build`` renders
        into the compose file; a project ``.env`` value is not read. Lower it
        for a demo that should look live. A write is answered without waiting
        for a periodic pass to finish.
-   * - ``VA_FAST_INTERVAL_S``
+   * - ``VA_FAST_TICK_S``
      - The fast period: seconds between publications of the readings a model
        serves faster than its passes, such as an injection chain's
        fast current (:ref:`va-injection-chain`). Set by

@@ -29,11 +29,11 @@ Environment:
     The directory holding the ``active_scenarios`` file ``osprey sim apply``
     writes; the composite re-reads it when it changes. Unset serves
     ``nominal`` alone.
-``VA_POLL_INTERVAL_S``
+``VA_TICK_S``
     The pause between the runner's periodic passes, in seconds, greater than
     zero;
     :data:`~osprey_connectors.simulation.DEFAULT_TICK_S` when unset.
-``VA_FAST_INTERVAL_S``
+``VA_FAST_TICK_S``
     The fast period of the runner's timed passes between ticks, in seconds,
     greater than zero;
     :data:`~osprey_connectors.simulation.DEFAULT_FAST_TICK_S` when unset.
@@ -147,7 +147,7 @@ def _resolve_instance() -> str:
 
 
 def _resolve_tick_interval() -> float:
-    """Read ``VA_POLL_INTERVAL_S`` as seconds greater than zero.
+    """Read ``VA_TICK_S`` as seconds greater than zero.
 
     Returns:
         The stated period, or
@@ -155,15 +155,17 @@ def _resolve_tick_interval() -> float:
         is unset or empty.
 
     Raises:
-        SystemExit: The value is not a number, or is zero or below.
+        SystemExit: The value is not a number, or is zero or below, or the
+            retired ``VA_POLL_INTERVAL_S`` is set.
     """
     from osprey_connectors.simulation import DEFAULT_TICK_S
 
-    return _resolve_seconds("VA_POLL_INTERVAL_S", DEFAULT_TICK_S)
+    _refuse_retired("VA_POLL_INTERVAL_S", "VA_TICK_S")
+    return _resolve_seconds("VA_TICK_S", DEFAULT_TICK_S)
 
 
 def _resolve_fast_interval() -> float:
-    """Read ``VA_FAST_INTERVAL_S`` as seconds greater than zero.
+    """Read ``VA_FAST_TICK_S`` as seconds greater than zero.
 
     Returns:
         The stated fast period, or
@@ -171,11 +173,22 @@ def _resolve_fast_interval() -> float:
         variable is unset or empty.
 
     Raises:
-        SystemExit: The value is not a number, or is zero or below.
+        SystemExit: The value is not a number, or is zero or below, or the
+            retired ``VA_FAST_INTERVAL_S`` is set.
     """
     from osprey_connectors.simulation import DEFAULT_FAST_TICK_S
 
-    return _resolve_seconds("VA_FAST_INTERVAL_S", DEFAULT_FAST_TICK_S)
+    _refuse_retired("VA_FAST_INTERVAL_S", "VA_FAST_TICK_S")
+    return _resolve_seconds("VA_FAST_TICK_S", DEFAULT_FAST_TICK_S)
+
+
+def _refuse_retired(retired: str, current: str) -> None:
+    """Refuse the boot when the environment sets ``retired``, the old name of ``current``."""
+    if retired in os.environ:
+        raise SystemExit(
+            f"FATAL: {retired} is now {current}. The compose file was rendered "
+            "before the rename; rebuild it with `osprey build`."
+        )
 
 
 def _resolve_seconds(variable: str, default: float) -> float:

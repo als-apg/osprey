@@ -65,10 +65,10 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
   stand-in. It is the one directory the IOC writes: the composite appends each
   physics model's log records to `<model>.log` there, so a reader tells the
   two machines apart by where a record sits.
-- **`VA_POLL_INTERVAL_S`** is the pause between the runner's periodic
+- **`VA_TICK_S`** is the pause between the runner's periodic
   passes, in seconds, greater than zero (the compose block fills it from
   `simulation.tick_s`); unset, the default tick applies.
-  **`VA_FAST_INTERVAL_S`** is the fast period of the timed passes between
+  **`VA_FAST_TICK_S`** is the fast period of the timed passes between
   ticks, in seconds, greater than zero (filled from `simulation.fast_tick_s`);
   unset, the default `0.1` applies. **`VA_MODEL_WRITE_TOKEN`**
   arms model RPC writes; unset refuses them.
