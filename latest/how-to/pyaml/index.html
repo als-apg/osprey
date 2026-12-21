@@ -679,10 +679,14 @@ finite number refuses the measurement.</p>
 <p>Every write of one measurement runs under the control target’s run lock:</p>
 <ul class="simple">
 <li><p>A second read-write run on the target is refused while the measurement runs.</p></li>
-<li><p>A measurement that stops part-way, fails or is interrupted leaves each
-setpoint where it stopped.</p></li>
+<li><p>A measurement pyAML’s own tool runs writes the setpoint it was stepping back
+to its value before the measurement when it stops part-way or fails. A
+measurement OSPREY steps itself (unipolar <code class="docutils literal notranslate"><span class="pre">orm</span></code> and <code class="docutils literal notranslate"><span class="pre">dispersion</span></code>, <code class="docutils literal notranslate"><span class="pre">trm</span></code>
+and <code class="docutils literal notranslate"><span class="pre">crm</span></code> by group) and every killed run leave each setpoint where it
+stopped.</p></li>
 <li><p>After such a stop, the result’s <code class="docutils literal notranslate"><span class="pre">moved</span></code> lists each setpoint whose write may
-have gone out, an unknown outcome included, with its value before the call.
+have gone out, an unknown outcome included, with its value before the call,
+and <code class="docutils literal notranslate"><span class="pre">restored</span></code> names those written back to that value.
 The <code class="docutils literal notranslate"><span class="pre">pyaml-tools</span></code> skill tells the agent to report these setpoints to the
 operator.</p></li>
 <li><p>A measurement that reaches the execution timeout is killed like any other

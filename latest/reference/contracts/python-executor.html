@@ -578,8 +578,11 @@ tools to the <code class="docutils literal notranslate"><span class="pre">python
 <section id="pyaml-measure">
 <h3><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code><a class="headerlink" href="#pyaml-measure" title="Link to this heading">#</a></h3>
 <p>Steps setpoints on the control target through pyAML. pyAML puts each stepped
-knob back within the measurement; a run that stops, fails or is interrupted
-leaves each setpoint where it stopped. Every
+knob back within the measurement. A measurement pyAML’s own tool runs also
+writes the setpoint it was stepping back to its value before the measurement
+when it stops or fails. A measurement OSPREY steps itself (unipolar <code class="docutils literal notranslate"><span class="pre">orm</span></code> and
+<code class="docutils literal notranslate"><span class="pre">dispersion</span></code>, <code class="docutils literal notranslate"><span class="pre">trm</span></code> and <code class="docutils literal notranslate"><span class="pre">crm</span></code> by group) and every killed run leave each
+setpoint where it stopped. Every
 call for a kind the model’s measurement file lists asks for approval at the
 switch’s <em>asked</em> position; any other call reaches the tool unasked and is
 refused there. With writes off it is denied like every write tool.
@@ -658,14 +661,16 @@ a modelled column; a group with an unmodelled member has none, and its group
 step is refused.</p>
 <p>The run starts only on the view the build recorded and the approval record
 names (<code class="docutils literal notranslate"><span class="pre">approved_view_sha256</span></code>), and every write runs under the target’s run
-lock; nothing is written back. The result
+lock. The result
 names every row, column and step by address and device id and carries the
 view’s <code class="docutils literal notranslate"><span class="pre">sha256</span></code>, the <code class="docutils literal notranslate"><span class="pre">shape</span></code>, <code class="docutils literal notranslate"><span class="pre">data_file</span></code> and <code class="docutils literal notranslate"><span class="pre">artifact_id</span></code>. The file
 saved is the one the run left in its own execution folder under the script’s
 fixed name; a run that names any other file saves nothing, answers
 <code class="docutils literal notranslate"><span class="pre">data_file</span></code> as <code class="docutils literal notranslate"><span class="pre">null</span></code> and says why in <code class="docutils literal notranslate"><span class="pre">data_file_refused</span></code>. Every result
 carries <code class="docutils literal notranslate"><span class="pre">moved</span></code>, each setpoint the call moved as <code class="docutils literal notranslate"><span class="pre">{address,</span> <span class="pre">device,</span> <span class="pre">before}</span></code>
-with its value before the call, and <code class="docutils literal notranslate"><span class="pre">missing</span></code>: <code class="docutils literal notranslate"><span class="pre">{}</span></code> for a completed run;
+with its value before the call, <code class="docutils literal notranslate"><span class="pre">restored</span></code>, the addresses of <code class="docutils literal notranslate"><span class="pre">moved</span></code> whose
+last write put that value back (every other one is where the run left it), and
+<code class="docutils literal notranslate"><span class="pre">missing</span></code>: <code class="docutils literal notranslate"><span class="pre">{}</span></code> for a completed run;
 for a stopped run each setpoint address not measured, or the kind when none is
 left, mapped to the first line of what stopped the run, or <code class="docutils literal notranslate"><span class="pre">null</span></code> when
 nothing raised (see

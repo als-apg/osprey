@@ -831,16 +831,26 @@ itself (an <code class="docutils literal notranslate"><span class="pre">OSError<
 </section>
 <section id="what-the-lock-does-not-do">
 <h2>What the lock does not do<a class="headerlink" href="#what-the-lock-does-not-do" title="Link to this heading">#</a></h2>
-<p>A killed or failed tool leaves setpoints where they stopped; the result lists
-them with their old values.</p>
+<p>The lock writes nothing back; the result lists every setpoint a run moved with
+its old value and names those the tool wrote back.</p>
 <ul class="simple">
 <li><p>The lock records and restores nothing.</p></li>
-<li><p>A run that is killed, fails or is interrupted leaves every setpoint where it
-stopped, as the MATLAB Middle Layer and pyAML do.</p></li>
+<li><p>A measurement pyAML’s own tool runs writes the setpoint it was stepping back
+to its value before the measurement when it stops or fails: <code class="docutils literal notranslate"><span class="pre">orm</span></code> and
+<code class="docutils literal notranslate"><span class="pre">dispersion</span></code> stepped bipolar, <code class="docutils literal notranslate"><span class="pre">trm</span></code> and <code class="docutils literal notranslate"><span class="pre">crm</span></code> stepped by magnet, and
+<code class="docutils literal notranslate"><span class="pre">chromaticity_monitor</span></code>.</p></li>
+<li><p>A measurement OSPREY steps itself leaves every setpoint where it stopped:
+<code class="docutils literal notranslate"><span class="pre">orm</span></code> and <code class="docutils literal notranslate"><span class="pre">dispersion</span></code> stepped unipolar, <code class="docutils literal notranslate"><span class="pre">trm</span></code> and <code class="docutils literal notranslate"><span class="pre">crm</span></code> stepped by
+group. A <code class="docutils literal notranslate"><span class="pre">crm</span></code> by group still has its RF frequency written back, by the
+chromaticity monitor it reads.</p></li>
+<li><p>A killed run writes nothing back.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> and <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> list in their result every setpoint
 whose write may have gone out, a write whose outcome is unknown included,
 with its value before the call (<code class="docutils literal notranslate"><span class="pre">moved</span></code>), whether the run completed,
 stopped or failed.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> also names the setpoints of <code class="docutils literal notranslate"><span class="pre">moved</span></code> whose last write put
+that value back (<code class="docutils literal notranslate"><span class="pre">restored</span></code>). A write back that raised, or whose outcome is
+unknown, is not named.</p></li>
 <li><p>A run killed outright cannot list values, and its failure names the channels
 it attempted. That includes a run that reaches the execution timeout:
 nothing stops a tool early to leave time for a report, so it is killed like
