@@ -1489,7 +1489,7 @@ def _log_query_timing(workflow: SDKWorkflowResult, render: Path) -> None:
     model rather than in OSPREY's tools. Durations, turns and tokens are the
     agent SDK's own accounting on the final ``ResultMessage``; ``tool_calls``
     and ``tool_errors`` count the query's tool traces, subagents' included, and
-    an error the agent corrected is counted like any other; the wait on the
+    a refused input or a lookup that finds nothing is counted like any other; the wait on the
     model (``model_wait_ms`` over ``span_ms``) comes from the session's
     transcripts (:func:`model_wait`). Off unless the variable is set.
     """
