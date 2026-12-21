@@ -196,10 +196,10 @@ def no_control_target(config: Any, record: ControlContext | None) -> NoControlTa
     if record is None:
         section = config.get(_SECTION) if isinstance(config, Mapping) else None
         try:
-            on = default_target(section if isinstance(section, Mapping) else {})
+            home: str = default_target(section if isinstance(section, Mapping) else {})
         except ValueError:
-            on = ""
-        return None if on in targets else _no_target(config, targets, on, None)
+            home = ""
+        return None if home in targets else _no_target(config, targets, home, None)
     if record.target in targets:
         return None
     return _no_target(config, targets, record.target, record.last_switch)
