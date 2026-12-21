@@ -28,8 +28,11 @@ from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from osprey.repo_layout import entry
+
 #: The render directory holding everything below; nothing else is written there.
-PERSON_TEXT_ROOT = PurePosixPath("agent/context")
+#: The render keeps the people's texts where the deployment keeps them.
+PERSON_TEXT_ROOT = PurePosixPath(entry("web-terminal-context").path)
 #: Where a render keeps its people's own texts, one ``<login>.md`` each.
 PERSON_TEXTS_DIR = PERSON_TEXT_ROOT / "people"
 #: The file ``CLAUDE.md`` imports: a link to the signed-in login's own text.
@@ -161,11 +164,13 @@ def _plain_name(login: str | None) -> bool:
 
 
 def _link(render_dir: Path, target: PurePosixPath) -> None:
-    """Point the link at *target*, relative to the link, replacing it in one rename."""
+    """Point the link at *target*, relative to the link.
+
+    Both callers run before any session reads the render (the build, and the
+    container start ahead of the privilege drop), so the link is removed and
+    made again rather than swapped in place.
+    """
     link = render_dir / PERSON_TEXT_LINK
     relative = os.path.relpath(target, PERSON_TEXT_LINK.parent)
-    staged = link.with_name(f".{link.name}.new")
-    if staged.is_symlink() or staged.exists():
-        staged.unlink()
-    staged.symlink_to(relative)
-    staged.replace(link)
+    link.unlink(missing_ok=True)
+    link.symlink_to(relative)
