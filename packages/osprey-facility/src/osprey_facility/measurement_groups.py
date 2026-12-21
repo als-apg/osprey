@@ -19,6 +19,7 @@ from osprey_facility.sources import group_families
 
 __all__ = [
     "GROUP_ROLES",
+    "MAGNET_ROLES",
     "ROLE_PLANES",
     "measurement_groups",
     "tune_references",
@@ -28,6 +29,11 @@ __all__ = [
 #: The group roles the view writes an array for, in the order it writes them.
 GROUP_ROLES: tuple[str, ...] = tuple(
     role for role, sort in SHIPPED_SORTS.items() if sort != "instrument"
+)
+
+#: The group roles that stand for magnets: a member is a setpoint that sets one.
+MAGNET_ROLES: tuple[str, ...] = tuple(
+    role for role, sort in SHIPPED_SORTS.items() if sort == "setpoints"
 )
 
 #: The plane each corrector role steers; a role not named here takes every plane.
@@ -77,11 +83,15 @@ def measurement_groups(
 ) -> dict[str, list[str]]:
     """The addresses each group role of a model's measurement file stands for.
 
-    ``bpm`` is the readbacks the model wires as monitors, in both planes;
-    ``hcor`` the setpoints the model wires whose plane its engine describes as
-    ``x``, ``vcor`` those it describes as ``y``; ``quad`` and ``sext`` every
-    setpoint the model wires; a role a registered kind declares the monitors
-    or the setpoints the model wires, in every plane, as the kind sorts it.
+    ``bpm`` is the readbacks the model wires as monitors, in both planes.
+    ``hcor``, ``vcor``, ``quad`` and ``sext`` (:data:`MAGNET_ROLES`) are the
+    setpoints that set a magnet: those the model wires to a lattice element, by
+    ``element`` or by ``slices``; ``hcor`` of them those whose plane the engine
+    describes as ``x``, ``vcor`` those it describes as ``y``. A written input
+    that names no element, such as an input a supply sums into its setpoint, is
+    in none of the four, whatever device it is on. A role a registered kind
+    declares is the monitors or the setpoints the model wires, in every plane,
+    as the kind sorts it, with or without an element.
     Each is taken over the member devices of every
     group the role names: the channels on a member device and the channels
     naming one as an endpoint, visiting the
@@ -115,6 +125,7 @@ def measurement_groups(
             continue
         wanted = "monitor" if known[role] == "monitors" else "setpoint"
         plane = ROLE_PLANES.get(role)
+        sets_a_magnet = role in MAGNET_ROLES
         members = [
             member
             for group_id in group_families(groups_named.get(role))
@@ -127,6 +138,8 @@ def measurement_groups(
                 if entry is None or entry.get("engine_role") != wanted:
                     continue
                 if plane is not None and entry.get("plane") != plane:
+                    continue
+                if sets_a_magnet and entry.get("element") is None and not entry.get("slices"):
                     continue
                 addresses.setdefault(address, None)
         found[role] = list(addresses)
