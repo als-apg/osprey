@@ -201,7 +201,7 @@ training sessions on the :doc:`Virtual Accelerator <virtual-accelerator>`.
 **The scenario file.** A scenario is one YAML file,
 ``facility/simulation/scenarios/<name>.yaml``, and says how the machine departs from
 the base machine: ``overrides`` set live values, ``errors`` state what is
-physically wrong where it sits, ``channel_faults`` make a channel stuck, frozen or disconnected,
+physically wrong where it sits, ``channel_faults`` make a channel stuck, frozen, disconnected or unreachable,
 ``archiver`` events shape a channel's history, ``drivers`` and ``couple`` give
 several channels one slow shared cause, and ``logbook`` entries narrate it, dated
 in days ago and not on a calendar. ``osprey build`` puts the scenarios into the

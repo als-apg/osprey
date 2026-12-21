@@ -404,7 +404,7 @@ on them; :ref:`cli-osprey-sim` has their options.
 The scenarios the demo ships
 ----------------------------
 
-The demo preset ships eight scenarios in
+The demo preset ships seven scenarios in
 ``facility/simulation/scenarios/``:
 
 .. list-table::
@@ -443,10 +443,6 @@ The demo preset ships eight scenarios in
      - Three past agent sessions (a sector-7 beam loss, an approved corrector
        nudge, an orbit review), with the archive events and logbook entries
        behind them.
-   * - ``bts-server-stopped``
-     - The BTS transfer-line IOC ``sim-BTS`` stops. The BTS magnet currents
-       and BPM positions give no answer; every other channel keeps
-       answering.
 
 The preset starts a fresh deployment in ``rf-thermal`` and ``demo-history``,
 as the profile key ``simulation.default_scenarios`` names (see

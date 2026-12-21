@@ -1,10 +1,11 @@
-"""Live: a scenario's ``stopped_servers`` on both wires, with held clients.
+"""Live: the ``unreachable`` channel fault on both wires, with held clients.
 
-A simulated IOC a scenario stops withholds every one of its channels, as a
-stopped IOC does: a held Channel Access client sees its channel disconnect
-and a fresh one finds nothing, a PVAccess read times out -- both *no answer*,
-never a refusal and never a frozen value. Removing the scenario serves them
-again, without a restart. The in-process half is the connectors package's own ``test_stopped_servers.py``.
+A channel a scenario makes ``unreachable`` is withheld, as a stopped IOC
+withholds its channels: a held Channel Access client sees its channel
+disconnect and a fresh one finds nothing, a PVAccess read times out -- both
+*no answer*, never a refusal and never a frozen value. Removing the scenario
+serves them again, without a restart. The in-process half is the connectors
+package's own ``test_unreachable_channels.py``.
 
 The server, its clients and the stub view are the model runner seam's
 (``tests/va/test_lume_pva_seam.py``), imported so the two suites serve the
@@ -18,7 +19,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -29,7 +29,6 @@ from tests.va._collection import assert_module_collected
 from tests.va.test_lume_pva_seam import (  # the seam's harness and stub view
     CA_PORTS,
     CA_TIMEOUT_S,
-    STUB_CODE,
     STUB_COUNT,
     STUB_RANGE,
     STUB_SETPOINT,
@@ -45,15 +44,14 @@ from tests.va.test_lume_pva_seam import (  # the seam's harness and stub view
 #: Floor for this module's own test count.
 MIN_COLLECTED_TESTS = 1
 
-#: The scenario of the stop view that stops the stub child ``M``'s IOC.
-STOP_SCENARIO = "m-stopped"
-#: ``M``'s IOC uptime, the stop view's one IOC health address: a reading that
-#: moves with the clock, so a value held from the stop shows as one that did not.
-M_UPTIME = f"{STUB_CODE}:SIM:M:UPTIME"
-#: A short read: a stopped IOC's channel answers nothing, so every read of it
+#: The scenario of the stop view that makes two of the stub's channels unreachable.
+STOP_SCENARIO = "m-unreachable"
+#: The channels it makes unreachable.
+UNREACHABLE = (STUB_RANGE, STUB_SETPOINT)
+#: A short read: an unreachable channel answers nothing, so every read of it
 #: runs to its deadline.
 STOP_READ_S = 2.0
-#: How long a held CA client may take to find a restarted IOC's channel again:
+#: How long a held CA client may take to find a channel reachable again:
 #: it searches for a lost channel with a growing backoff.
 RESTART_TIMEOUT_S = 120.0
 
@@ -156,12 +154,9 @@ def stop_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Server]:
     view_dir = _write_stub_view(root)
     scenarios = view_dir / "scenarios.json"
     document = json.loads(scenarios.read_text(encoding="utf-8"))
-    document["scenarios"].append({"name": STOP_SCENARIO, "stopped_servers": ["sim-M"]})
+    faults = dict.fromkeys(UNREACHABLE, "unreachable")
+    document["scenarios"].append({"name": STOP_SCENARIO, "channel_faults": faults})
     scenarios.write_text(json.dumps(document), encoding="utf-8")
-    addresses = view_dir / "addresses.json"
-    listed = json.loads(addresses.read_text(encoding="utf-8"))
-    listed["server_health"] = [M_UPTIME]
-    addresses.write_text(json.dumps(listed), encoding="utf-8")
     state_dir = root / "state"
     state_dir.mkdir()
     with _served(
@@ -170,22 +165,20 @@ def stop_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Server]:
         yield served
 
 
-class TestStoppedServer:
-    """A scenario's ``stopped_servers``: held clients on both wires get no answer, then answers."""
+class TestUnreachableChannels:
+    """``unreachable`` channels: held clients on both wires get no answer, then answers."""
 
-    def test_a_stopped_servers_channels_give_held_clients_no_answer_then_answer_again(
+    def test_unreachable_channels_give_held_clients_no_answer_then_answer_again(
         self, stop_server: _Server
     ) -> None:
         assert stop_server.state_dir is not None
-        stopped = (STUB_RANGE, STUB_SETPOINT, f"{STUB_CODE}:SIM:M:STATUS", M_UPTIME)
+        stopped = UNREACHABLE
         # Connected on both wires first, at the module's own deadline: the
         # channels these clients hold are the ones the stop must silence.
         for address in (STUB_COUNT, *stopped):
             stop_server.pva_get(address)
             assert _ca_connects(address), f"{address} did not answer before the stop"
             assert _ca_try(address).ok
-        uptime_before = float(_ca_try(M_UPTIME))
-        read_at = time.monotonic()
         try:
             _activate(stop_server.state_dir, STOP_SCENARIO)
             for address in stopped:
@@ -194,14 +187,13 @@ class TestStoppedServer:
                     f"{address} on the held CA client: {failure}"
                 )
                 assert _pva_try(stop_server, address) == "TimeoutError"
-            # Another IOC of the same server keeps answering on both wires.
+            # Another channel of the same server keeps answering on both wires.
             assert _ca_try(STUB_COUNT).ok
             assert _pva_try(stop_server, STUB_COUNT) == "answered"
             # A client that was not connected finds nothing either.
             assert _connector_outcome("stop", STUB_RANGE) == "ChannelUnreachableError"
         finally:
             _activate(stop_server.state_dir)
-        restarted_after_s = time.monotonic() - read_at
         for address in stopped:
             # The held client searches again for its lost channel, on its own backoff.
             assert _wait_until(
@@ -209,16 +201,6 @@ class TestStoppedServer:
             ), f"{address} never answered again"
             assert _wait_until(lambda a=address: _pva_try(stop_server, a) == "answered")
         assert _connector_outcome("stop", STUB_RANGE) == "answered"
-        # Answering again is the current value, on both wires: the uptime has
-        # moved on by at least the time the IOC was down, never held from the stop.
-        for uptime_after in (
-            float(_ca_try(M_UPTIME)),
-            float(stop_server.pva_get(M_UPTIME)["value"]),
-        ):
-            assert uptime_after >= uptime_before + restarted_after_s - 1.0, (
-                f"{M_UPTIME} answered {uptime_after} after {restarted_after_s:.1f} s down, "
-                f"from {uptime_before}"
-            )
 
 
 def test_this_module_collects_its_whole_suite(request: pytest.FixtureRequest) -> None:

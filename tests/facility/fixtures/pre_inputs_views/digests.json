@@ -6,7 +6,7 @@
     "decks/BTS.json": "175b2e97e7ac7b613659d24b2db59237c0e41f3d73fb58cb9fc75825d3abbb5a",
     "decks/LTB.json": "23e94ce9ae4726f5653b430669f60d91543c5eb1f7475af1a376906d8b766646",
     "decks/SR.json": "8f48bf5673c78e2a8c00fcd53a5b2b2180d6fdb7870ae78139e4fd6e751f0288",
-    "scenarios.json": "24373e367eb95cd38cb4f779f12113be5fd7a598363fa2dd9a034343e3bcd7b8",
+    "scenarios.json": "b49815a7b8759405cf590f7e479619694f3c90e45fad5031f10e5fb75488c74a",
     "scenarios/bpm-polarity/plots/corrector_bump_test.png": "754db6d9f351f306b7f5490d112164ea80dfe9c898a33976e25663b9f01f1372",
     "scenarios/nominal/plots/orbit_rms.json": "d6c2361c2b8a786e2e2943d74a3bc38c8921d81ff649f95bb9f69e2dc8586b8f",
     "scenarios/rf-thermal/plots/cavity_temperatures.json": "e1a5bc017add874c1513e2f5f7a4350af21af624bf121541f1c2a78df73b96c5",
@@ -16,7 +16,7 @@
   "injection": {
     "addresses.json": "3cdc460d335e4f489cd3dc8f53148d6f9b4bef11e72153812477cf29be598db1",
     "behaviours.json": "f796b1b7dd5469f1d648f966c7c88cd90600002617d11024dfca40a0fd7903f3",
-    "scenarios.json": "167a4cf9cc1f094c3297a9b18a70b67069ba346535b55dff5ee84bdeec4cb60d",
+    "scenarios.json": "10a0c1bc6a3fe9710912db3ada7334d6d824e7c1cea713396ca594965d64a44b",
     "served_models.json": "9735d50ca533fa32b43eb36cd0eebda86fe7dfacb3da62019dc12b2f0c300f6a",
     "variables.json": "6f815907459f5dcabe66910402a1d10e04489987adb9739ded3d5a826de5b394"
   },
@@ -25,7 +25,7 @@
     "behaviours.json": "08853870c58cf830227e7b56de1f4d7adc92e69623a46dfcba0f755d2d28fe3c",
     "decks/LTB.json": "486811ce6841ad0744ced5e8118fbab2272618f462a09087cc1e3eaf5b28c8b4",
     "decks/StorageRing.json": "b34db28a2d03cf41a8a61f9349e44ca34366f4909a834f125ca041c8cd2e8b42",
-    "scenarios.json": "9b03fce9aa714e5c5d8a29eee23f8378e364b6cd05d51b619bc858e7e698647c",
+    "scenarios.json": "6121a46ae2a54d690f91de9e6d52ba5098592403e3c048336dfd73ae9b5ac3d8",
     "served_models.json": "da84e3d42cb9bce7b4ba830bc38487d5cdd0f802e7642f42a50913d610091fe6",
     "variables.json": "23a77289825db2cb28f67a0f4d8780b28cd3b66eb3c50f0cf47806cf44dec517"
   },
@@ -33,7 +33,7 @@
     "addresses.json": "ea054ecd7a4abf891a1e14561577f70a9ed9760f1ae1cdba34e42059710b78a2",
     "behaviours.json": "83e8baf2c80d82f8a914ea1b38fad0d4a7379c67e729cc5dc485115d2d4e3008",
     "decks/StorageRing.json": "51d4fa04a1d560f962a8ed3ad3248d736b573876778e7590949ee9acdd991973",
-    "scenarios.json": "c0e1b9256cea353a11d97f938edee4fde4f63f11134d5e8f5afca4d496857caf",
+    "scenarios.json": "d20f48071812a1dfe71b6cd81cadb3ebd6a1df603977fd16975bbb4e9f824b36",
     "served_models.json": "c7ac64a6b7880c30c0fdb91c009c107df18f11f8cb462b1d0b0dc99487322f44",
     "variables.json": "5fc022e6c62a5297a2e0c4da52b5b7b176a7a14f96167802237e40892e7a5451"
   }

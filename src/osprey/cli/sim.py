@@ -627,6 +627,8 @@ def apply_command(
 
     on = f" on {target}" if named else ""
     output.report(f"✓ Active scenarios{on}: " + ", ".join(result.active))
+    for line in result.no_effect:
+        output.note(f"({line})")
     if shared:
         output.note(_SHARED_SET_NOTE)
     if telemetry_only:

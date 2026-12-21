@@ -305,8 +305,23 @@ class _ErrorRecord(TypedDict):
     inactive: NotRequired[str]
 
 
+class _InactiveChannelFault(TypedDict):
+    """A scenario's channel fault that has no effect, and why.
+
+    ``fault`` is the fault word; ``inactive`` says why it has no effect, as on
+    a channel of a model the deployment does not simulate.
+    """
+
+    fault: str
+    inactive: str
+
+
 class ScenarioRecord(TypedDict, total=False):
-    """One scenario of ``scenarios.json``."""
+    """One scenario of ``scenarios.json``.
+
+    ``channel_faults`` holds the faults the simulator applies;
+    ``inactive_channel_faults`` those it does not, by address.
+    """
 
     name: Required[str]
     description: str
@@ -318,7 +333,7 @@ class ScenarioRecord(TypedDict, total=False):
     couple: Mapping[str, Sequence[CouplingTerm]]
     noise: Mapping[str, NoiseRecord]
     channel_faults: Mapping[str, str]
-    stopped_servers: Sequence[str]
+    inactive_channel_faults: Mapping[str, _InactiveChannelFault]
     still: Sequence[str]
     errors: Mapping[str, _ErrorRecord]
 

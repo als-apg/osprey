@@ -129,6 +129,9 @@ class ApplyResult:
     ingested_entries: int = 0
     """Entries from a facility logbook the logbook held; when non-zero the
     logbook was neither purged nor seeded."""
+    no_effect: tuple[str, ...] = ()
+    """One line per active scenario whose channel faults include some that have
+    no effect on this deployment, naming how many and why."""
 
 
 @dataclass
@@ -279,9 +282,7 @@ def apply_scenarios(
     Raises:
         ValueError: If the render carries no simulator view, a scenario name is
             unknown, the requested set does not compose (channel collision), or
-            a requested scenario stops an IOC of a model the render does not
-            serve, or one the osprey-connectors it was built with cannot stop
-            (its ``inactive_servers``), or ``target`` is not a simulator target.
+            ``target`` is not a simulator target.
             Nothing has been written.
         RuntimeError: A session holds a plot and its job could not be run;
             nothing has been written.
@@ -306,7 +307,6 @@ def apply_scenarios(
             "Run 'osprey build'."
         )
     scenarios = _scenarios(view)
-    _refuse_inactive_stops(scenarios, names)
 
     # Default anchor in the FACILITY zone (not UTC): the anchor's tzinfo is the
     # zone each seeded logbook entry's relative time-of-day resolves into, and it
@@ -389,7 +389,29 @@ def apply_scenarios(
         telemetry_only=telemetry_only,
         ingested_entries=ingested,
         session_seeds=tuple(session_seeds),
+        no_effect=_faults_without_effect(scenarios, active),
     )
+
+
+def _faults_without_effect(
+    scenarios: Mapping[str, Mapping[str, Any]], active: Sequence[str]
+) -> tuple[str, ...]:
+    """A line per active scenario naming how many of its channel faults have no effect, and why.
+
+    The view lists a fault on a channel the deployment does not simulate under
+    the scenario's ``inactive_channel_faults``; the scenario applies without it.
+    """
+    lines: list[str] = []
+    for name in active:
+        inactive = (scenarios.get(name) or {}).get("inactive_channel_faults") or {}
+        reasons: dict[str, int] = {}
+        for record in inactive.values():
+            reason = str(record.get("inactive"))
+            reasons[reason] = reasons.get(reason, 0) + 1
+        for reason, count in sorted(reasons.items()):
+            faults = "channel fault has" if count == 1 else "channel faults have"
+            lines.append(f"{name}: {count} {faults} no effect ({reason})")
+    return tuple(lines)
 
 
 class ApplyIncompleteError(RuntimeError):
@@ -524,29 +546,6 @@ def _scenarios(view: SimulatorView) -> dict[str, Any]:
     # released connectors floor it also runs against has no records module.
     # So the value stays as ``_plain`` returns it.
     return {str(scenario["name"]): _plain(scenario) for scenario in view.scenarios()}
-
-
-def _refuse_inactive_stops(
-    scenarios: Mapping[str, Mapping[str, Any]], names: Sequence[str]
-) -> None:
-    """Refuse a requested scenario that stops an IOC this render cannot stop.
-
-    The view keeps the name of an IOC whose model the render does not serve out
-    of the scenario's ``stopped_servers`` and lists it under ``inactive_servers``
-    instead, so the scenario would apply without the stop it describes. Applying
-    it is refused rather than run half-way.
-
-    Raises:
-        ValueError: A requested scenario lists an inactive IOC.
-    """
-    for name in names:
-        inactive = (scenarios.get(name) or {}).get("inactive_servers") or {}
-        if inactive:
-            listed = ", ".join(f"{ioc} ({why})" for ioc, why in sorted(inactive.items()))
-            raise ValueError(
-                f"Scenario {name!r} stops IOC(s) this render does not serve: {listed}; "
-                "serve their model to apply it."
-            )
 
 
 def _plain(value: Any) -> Any:

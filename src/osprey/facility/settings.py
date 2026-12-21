@@ -22,13 +22,14 @@ from osprey.facility.views.benchmarks import BENCHMARK_DATASET_KEY, QUERY_SOURCE
 from osprey.repo_layout import display_path, entry, render_path
 from osprey.simulation import DEFAULT_SCENARIOS_KEY
 from osprey.utils.config_paths import render_facility_relative, resolve_config_relative_path
-from osprey_connectors.simulation.servers import server_addresses
+from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS
 from osprey_connectors.simulation.state import STILL_SCENARIO
 from osprey_connectors.types import LIVE_STANDIN, VIRTUAL_ACCELERATOR
 from osprey_connectors.workspace import BUILD_DIR_NAME
-from osprey_facility import DEFAULT_ROLE, TEXTURE, source_tree
+from osprey_facility import DEFAULT_ROLE, source_tree
 from osprey_facility.errors import FacilityBuildError, quoted_slots
 from osprey_facility.records import FacilityRecords
+from osprey_facility.scenario_channels import channel_faults
 from osprey_facility.served import SIMULATION_MODELS_KEY, resolve_served, served_scope
 from osprey_facility.start import start_targets
 
@@ -240,41 +241,24 @@ def _check_probe(inputs: _Inputs) -> None:
     _check_probe_answers(inputs)
 
 
-def _probe_ioc(inputs: _Inputs, address: str) -> str:
-    """The simulated IOC serving ``address``, by the rule the composite stops IOCs by."""
-    models = sorted(inputs.records.of_kind("model"), key=lambda model: str(model["name"]))
-    physics = [
-        str(model["name"])
-        for model in models
-        if str(model["name"]) in inputs.served
-        and str(model["name"]) != TEXTURE
-        and model.get("engine") != TEXTURE
-    ]
-    # A channel's owner is the first model, by name, whose wiring reads or writes it.
-    owner = next(
-        (
-            str(model["name"])
-            for model in models
-            if any(str(wire.get("address")) == address for wire in model.get("wiring", []))
-        ),
-        None,
-    )
-    by_server = server_addresses(physics, {address: owner}, {}, {})
-    return next(ioc for ioc, addresses in by_server.items() if address in addresses)
-
-
 def _check_probe_answers(inputs: _Inputs) -> None:
-    """Refuse a scenario that stops the IOC serving the target's probe channel.
+    """Refuse a scenario that makes the target's probe channel ``unreachable``.
 
-    The probe is how the fleet knows its read path is up: stopping its IOC
-    reads as the read path down, every IOC unknown, not as one IOC stopped.
+    The probe is how the fleet knows its read path is up: a probe that gives
+    no answer reads as the read path down, every IOC unknown, not as one
+    channel gone.
     """
-    scenarios = [
-        scenario
+    unreachable = [word for word, fault in CHANNEL_FAULTS.items() if not fault.answers]
+    reached = {
+        str(scenario["name"]): {
+            address
+            for address, word in channel_faults(inputs.records, scenario).items()
+            if word in unreachable
+        }
         for scenario in inputs.records.document.get("scenarios", [])
-        if scenario.get("stopped_servers")
-    ]
-    if not scenarios:
+        if scenario.get("channel_faults")
+    }
+    if not any(reached.values()):
         return
     probes = [(key, inputs.stated(key)) for key in SERVED_PROBE_KEYS]
     if probes[0][1] is None:
@@ -282,15 +266,15 @@ def _check_probe_answers(inputs: _Inputs) -> None:
     for key, address in probes:
         if address is None:
             continue
-        ioc = _probe_ioc(inputs, str(address))
-        for scenario in scenarios:
-            if ioc in scenario["stopped_servers"]:
+        for name, addresses in sorted(reached.items()):
+            if str(address) in addresses:
                 raise _refusal(
                     key,
-                    f"the probe channel `{address}` is served by `{ioc}`, which scenario "
-                    f"`{scenario['name']}` stops: the fleet would read as its read path down",
-                    f"remove `{ioc}` from scenario `{scenario['name']}`'s `stopped_servers`, "
-                    f"or set `{key}` to a readback another simulated IOC serves",
+                    f"the probe channel `{address}` is unreachable in scenario `{name}`: the "
+                    "fleet would read as its read path down",
+                    f"take `{address}` out of scenario `{name}`'s "
+                    f"`channel_faults.unreachable`, or set `{key}` to a readback no scenario "
+                    "makes unreachable",
                 )
 
 

@@ -152,7 +152,7 @@ class ChannelSelection:
         plane: The ``plane`` of the wiring record naming a channel's address.
 
     Raises:
-        ValueError: The selection names neither a model nor a place, a value is
+        ValueError: The selection names no model, place or group, a value is
             not a string, or an engine_role or plane is outside the facility schema's
             vocabulary.
     """
@@ -175,8 +175,8 @@ class ChannelSelection:
         ):
             if value is not None and not isinstance(value, str):
                 raise ValueError(f"a selection's values are strings, not {value!r}")
-        if self.model is None and self.place is None:
-            raise ValueError("a selection names a model or a place")
+        if self.model is None and self.place is None and self.group is None:
+            raise ValueError("a selection names a model, a place or a group")
         if self.engine_role is not None or self.plane is not None:
             self._check_wiring_vocabulary()
 

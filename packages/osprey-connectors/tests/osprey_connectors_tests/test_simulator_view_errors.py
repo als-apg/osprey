@@ -30,8 +30,8 @@ def _view(
     return SimulatorView.open(tmp_path)
 
 
-def test_the_scenarios_schema_is_4() -> None:
-    assert SCENARIOS_SCHEMA == "osprey.facility.scenarios/4"
+def test_the_scenarios_schema_is_5() -> None:
+    assert SCENARIOS_SCHEMA == "osprey.facility.scenarios/5"
 
 
 def test_a_schema_3_file_is_not_read(tmp_path: Path) -> None:
