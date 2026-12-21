@@ -688,6 +688,16 @@ roles, whether or not a listed kind uses them, plus every role a listed kind
 declares; any other role stops the build. A declaration that re-sorts a
 shipped role, or sorts a role differently from another registered kind, is
 refused at registration.</p>
+<p>A group role stands for channels of the member devices of the groups it
+names: the channels on a member device and those naming one as an endpoint.
+<code class="docutils literal notranslate"><span class="pre">bpm</span></code> holds the readbacks the model wires as monitors. The four magnet
+roles, <code class="docutils literal notranslate"><span class="pre">hcor</span></code>, <code class="docutils literal notranslate"><span class="pre">vcor</span></code>, <code class="docutils literal notranslate"><span class="pre">quad</span></code> and <code class="docutils literal notranslate"><span class="pre">sext</span></code>, hold the setpoints that set a
+magnet: the setpoints the model wires to a lattice element, by <code class="docutils literal notranslate"><span class="pre">element</span></code> or
+by <code class="docutils literal notranslate"><span class="pre">slices</span></code>, <code class="docutils literal notranslate"><span class="pre">hcor</span></code> and <code class="docutils literal notranslate"><span class="pre">vcor</span></code> each those of its plane. A written input
+the model wires with no element, such as an input a supply sums into its
+setpoint, is a member of no magnet role, whatever device it is on. A role a
+kind declares with the sort <code class="docutils literal notranslate"><span class="pre">setpoints</span></code> holds every setpoint the model wires
+on its devices, with or without an element.</p>
 </section>
 <section id="the-kind-s-sub-block">
 <h2>The kind’s sub-block<a class="headerlink" href="#the-kind-s-sub-block" title="Link to this heading">#</a></h2>
