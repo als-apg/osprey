@@ -1502,7 +1502,7 @@ class TestDemoTiersAndApps:
             # fallback, the simulator the baseline names.
             "bluesky": {"port": host["services"]["bluesky"]["port"]},
             "virtual_accelerator": {"port": host["services"]["virtual_accelerator"]["port"]},
-            "live_standin": {"port": host["services"]["live_standin"]["port"]},
+            "standin": {"port": host["services"]["standin"]["port"]},
             # The demo turns the server fleet on; the tier's `server_fleet` tool
             # dials the host's fleet service.
             "server_fleet": {"port": host["services"]["server_fleet"]["port"]},

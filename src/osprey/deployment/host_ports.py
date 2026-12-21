@@ -141,7 +141,7 @@ _SERVICE_REMEDY_KEYS = {
     # its published port is contestable in the same way — and its own key is
     # what moves it: lowering ``services.virtual_accelerator.port`` moves the
     # machine this project runs against and leaves the stand-in where it was.
-    "live-standin": "services.live_standin.port",
+    "standin": "services.standin.port",
     # The compose name is hyphenated; the key that moves its one published
     # port is the service's own, underscored.
     "model-solver": "services.model_solver.port",
@@ -197,7 +197,7 @@ _SERVICE_LAYOUT_SLOTS = {
     "bluesky-web": ("bluesky_web",),
     "optimizer": ("optimizer",),
     "optimizer-web": ("optimizer_web",),
-    "live-standin": ("va_standin",),
+    "standin": ("va_standin",),
     "model-solver": ("model_solver",),
     "change-proposals": ("change_proposals",),
     "live-switches": ("live_switches",),

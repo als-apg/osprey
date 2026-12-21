@@ -143,7 +143,7 @@ def _write_config(
         },
     }
     blocks = (("virtual_accelerator", va_gateway), ("epics", live_gateway))
-    for block, gateway in (*blocks, ("live_standin", standin_gateway)):
+    for block, gateway in (*blocks, ("standin", standin_gateway)):
         if gateway is None:
             continue
         address, port = gateway
@@ -159,8 +159,8 @@ def _write_config(
         config["services"]["virtual_accelerator"] = {"port": va_port}
         config["deployed_services"].append("virtual_accelerator")
     if standin_port is not None:
-        config["services"]["live_standin"] = {"port": standin_port}
-        config["deployed_services"].append("live_standin")
+        config["services"]["standin"] = {"port": standin_port}
+        config["deployed_services"].append("standin")
     config.update(extra)
     path.write_text(yaml.safe_dump(config), encoding="utf-8")
     return path
@@ -904,7 +904,7 @@ async def test_a_stand_in_beside_the_virtual_accelerator_changes_nothing(tmp_pat
     assert writer.samples[0][1] == {"SR:BPM01:X": 1.5}
 
 
-@pytest.mark.parametrize("baseline", ["live_standin", "epics", "mock"])
+@pytest.mark.parametrize("baseline", ["standin", "epics", "mock"])
 async def test_the_simulator_is_recorded_whatever_machine_the_sessions_start_on(
     tmp_path: Path, baseline: str
 ) -> None:
@@ -1409,7 +1409,7 @@ def test_control_system_type_reads_the_file_each_time(tmp_path: Path) -> None:
 #: kwargs: sessions open on the stand-in, and both the simulator and the
 #: stand-in are built — the simulator on the port the ``va`` block is filled from.
 _STANDIN_BASELINE = {
-    "control_system_type": "live_standin",
+    "control_system_type": "standin",
     "standin_gateway": ("127.0.0.1", 5074),
     "standin_port": 5074,
 }
@@ -1421,7 +1421,7 @@ _STANDIN_BASELINE = {
         pytest.param({}, RecordingFacts("virtual_accelerator", True), id="the-plain-simulator"),
         pytest.param(
             _STANDIN_BASELINE,
-            RecordingFacts("live_standin", True),
+            RecordingFacts("standin", True),
             id="the-demo-shape-opens-on-its-stand-in",
         ),
         pytest.param(
@@ -1482,7 +1482,7 @@ def test_recording_facts_answer_for_the_machine_this_archive_records(
     """Both facts out of one parse, and the gate decided by the `va` target's own
     derived endpoint — the same resolver the roster and the switch use — judged
     against the simulator the deployment published, never by the type and
-    never from the `epics` or `live_standin` blocks."""
+    never from the `epics` or `standin` blocks."""
     config_path = _write_config(tmp_path / "config.yml", **config_kwargs)
 
     assert read_recording_facts(config_path) == expected

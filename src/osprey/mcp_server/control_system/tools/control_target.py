@@ -327,7 +327,7 @@ def target_rows(
     rows: dict[str, dict[str, Any]] = {}
     # The configured targets and never CONTROL_TARGETS: the constant is the
     # vocabulary of machines that can exist, and looping it would hand a
-    # deployment with no `control_system.connector.live_standin` block a
+    # deployment with no `control_system.connector.standin` block a
     # `standin` row describing a soft IOC nobody stood up. `configured_targets`
     # takes the section rather than the whole config, and answers a missing or
     # malformed one with the baseline alone.

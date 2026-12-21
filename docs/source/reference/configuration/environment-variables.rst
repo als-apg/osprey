@@ -197,7 +197,7 @@ points it reads.
      - What it does
    * - ``VA_INSTANCE``
      - Which instance the container serves as: ``virtual_accelerator`` or
-       ``live_standin``. Required; a missing or unknown value refuses the
+       ``standin``. Required; a missing or unknown value refuses the
        boot. It is written into the model logs and the model RPC's
        ``status`` reply.
    * - ``VA_DATA_DIR``

@@ -480,10 +480,10 @@ class TestMoleBlock:
         was built and recorded, and whatever machine the sessions start on —
         the recorder samples the simulator this deployment built."""
         config = {
-            "control_system": {"type": types.LIVE_STANDIN},
+            "control_system": {"type": types.STANDIN},
             "archiver": MONGODB_BLOCK,
-            "services": {"virtual_accelerator": {"port": 5064}, "live_standin": {"port": 5074}},
-            "deployed_services": ["virtual_accelerator", "live_standin", "archiver_recorder"],
+            "services": {"virtual_accelerator": {"port": 5064}, "standin": {"port": 5074}},
+            "deployed_services": ["virtual_accelerator", "standin", "archiver_recorder"],
         }
         assert mole_block(config, "va")
         assert mole_block(config, "standin") == {}

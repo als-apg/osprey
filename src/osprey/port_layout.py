@@ -231,7 +231,7 @@ LAYOUT: tuple[PortSlot, ...] = (
     PortSlot("live_switches", 87, "services", "services.live_switches.port"),
     # Virtual-accelerator instance n >= 2, at index n - 2. Instance 1 is the
     # Channel Access exception and is not in the block at all.
-    PortSlot("va_standin", 90, "services", "services.live_standin.port"),
+    PortSlot("va_standin", 90, "services", "services.standin.port"),
     PortSlot("web", 100, "panels", "modules.web_terminals.web_base_port", True),
     PortSlot("artifact", 200, "panels", "modules.web_terminals.artifact_base_port", True),
     PortSlot("ariel", 300, "panels", "modules.web_terminals.ariel_base_port", True),

@@ -2260,7 +2260,7 @@ _LANE_KEYS = ("bluesky", "bluesky_va", "bluesky_live", "bluesky_standin")
 #: import neither ``osprey_connectors.types`` nor ``target_state``'s
 #: ``TARGET_VA``/``TARGET_LIVE``/``TARGET_STANDIN``.
 _VIRTUAL_ACCELERATOR_TYPE = "virtual_accelerator"
-_LIVE_STANDIN_TYPE = "live_standin"
+_STANDIN_TYPE = "standin"
 _TARGET_VA = "va"
 _TARGET_LIVE = "live"
 _TARGET_STANDIN = "standin"
@@ -2269,7 +2269,7 @@ _TARGET_STANDIN = "standin"
 #: absent from this table describes the facility's own machine, hence ``live``.
 _DEFAULT_TARGETS = {
     _VIRTUAL_ACCELERATOR_TYPE: _TARGET_VA,
-    _LIVE_STANDIN_TYPE: _TARGET_STANDIN,
+    _STANDIN_TYPE: _TARGET_STANDIN,
 }
 
 

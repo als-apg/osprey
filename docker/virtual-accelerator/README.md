@@ -46,7 +46,7 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
   decks of the lattice-backed models, re-rendered from the project's
   `facility/` on every build. Read-only; the IOC never writes it, and a
   missing view file refuses the boot by its path.
-- **Set `VA_INSTANCE`** to `virtual_accelerator` or `live_standin`.
+- **Set `VA_INSTANCE`** to `virtual_accelerator` or `standin`.
   **Required** — a missing or unknown value refuses the boot. The value is
   written into the composite's log records and the model RPC's `status`
   reply. The compose blocks `osprey build` renders set it on each instance.

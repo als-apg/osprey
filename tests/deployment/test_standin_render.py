@@ -11,7 +11,7 @@ they are.
 
 Two projections are asserted here, all on a real build of the exemplar:
 
-* ``services.live_standin.port`` — ungated, alone among the service ports,
+* ``services.standin.port`` — ungated, alone among the service ports,
   because it is the whole evidence the ``standin`` slot's label is derived
   from. The stand-in is its own target now: the rehearsal words belong to the
   ``standin`` slot, and ``live`` stays the real machine's banner — it names the
@@ -103,7 +103,7 @@ def _build_exemplar(dest: Path, *, standin: int | None) -> Path:
         profile.pop("apps", None)
     else:
         block["standin"] = standin
-        profile["config"]["control_system.type"] = "live_standin"
+        profile["config"]["control_system.type"] = "standin"
     ruamel.dump(profile, profile_path)
 
     with preserved_environ():
@@ -134,7 +134,7 @@ def _host_config(repo: Path) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("render", RENDERS)
-def test_live_standin_render_projects_the_port_and_nothing_else(standin_repo, render: str) -> None:
+def test_standin_render_projects_the_port_and_nothing_else(standin_repo, render: str) -> None:
     """The stand-in reaches a render as one key: where to dial it.
 
     ``path`` is the deployment's own business — a render runs no containers
@@ -144,7 +144,7 @@ def test_live_standin_render_projects_the_port_and_nothing_else(standin_repo, re
     """
     config = _render_config(standin_repo, render)
 
-    assert config["services"]["live_standin"] == {"port": STANDIN_PORT}
+    assert config["services"]["standin"] == {"port": STANDIN_PORT}
     assert not config.get("deployed_services")
     for name, block in config["services"].items():
         assert "path" not in block, f"{name}: {block}"
@@ -189,7 +189,7 @@ def test_the_live_slot_is_never_renamed_a_stand_in(standin_repo, render: str) ->
     assert port != str(STANDIN_PORT), metadata["endpoint"]
 
 
-def test_live_standin_render_tells_every_render_the_same_thing(standin_repo) -> None:
+def test_standin_render_tells_every_render_the_same_thing(standin_repo) -> None:
     """Two machines, two labels, the same pair whatever the login may do.
 
     The tier decides which gateway role a session selects, never which machine
@@ -272,7 +272,7 @@ def test_a_render_of_a_deployment_with_no_stand_in_is_told_of_none(plain_repo, r
     the ``standin`` slot to dial, and neither slot carries the parenthesis.
     """
     config = _render_config(plain_repo, render)
-    assert "live_standin" not in config["services"]
+    assert "standin" not in config["services"]
 
     metadata = target_display_metadata(config)
     assert metadata["live"]["label"] == LIVE_LABEL

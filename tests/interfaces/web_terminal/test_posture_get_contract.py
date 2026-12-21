@@ -186,7 +186,7 @@ def render(
 ):
     """A render carrying all three control targets.
 
-    ``epics`` is the facility's own machine, ``live_standin`` the co-deployed
+    ``epics`` is the facility's own machine, ``standin`` the co-deployed
     stand-in, ``virtual_accelerator`` the simulator — three connector blocks,
     therefore three targets, which is what makes ``configured_targets`` answer
     with three names and ``session_posture`` with one ceiling each. The
@@ -225,7 +225,7 @@ def render(
         del va["gateways"]["read_only"]["port"]
     config = {
         "control_system": {
-            "type": "live_standin",
+            "type": "standin",
             # The deployment's write tier (PR-3): only ``"allowed"`` arms.
             "writes": "allowed" if global_writes else "never",
             # The keys a switch is judged on besides the gateways: a channel to
@@ -244,7 +244,7 @@ def render(
                         | ({} if live_write_port is None else {"port": live_write_port}),
                     },
                 },
-                "live_standin": {
+                "standin": {
                     "probe_channel": "SR:PROBE",
                     "gateways": {role: dict(standin_gateway) for role in standin_roles},
                 },
@@ -255,8 +255,8 @@ def render(
         # refused as ``invented_history`` and every row would answer with that
         # instead of the roster fact under test.
         "archiver": {"type": "epics_archiver"},
-        "services": {"live_standin": {"port": STANDIN_PORT}},
-        "deployed_services": ["virtual_accelerator", "live_standin"],
+        "services": {"standin": {"port": STANDIN_PORT}},
+        "deployed_services": ["virtual_accelerator", "standin"],
     }
     if display_names is not None:
         config["control_system"]["target_display_names"] = display_names
@@ -472,7 +472,7 @@ class TestTheTarget:
         assert [row["target"] for row in payload["targets"] if row["active"]] == ["va"]
 
     def test_the_baseline_row_is_the_renders_own_target(self, client):
-        """A ``live_standin`` deployment's baseline is the stand-in, not ``live``."""
+        """A ``standin`` deployment's baseline is the stand-in, not ``live``."""
         payload = get_posture(client)
         assert [row["target"] for row in payload["targets"] if row["is_baseline"]] == ["standin"]
 

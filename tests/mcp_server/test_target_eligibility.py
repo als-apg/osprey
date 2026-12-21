@@ -50,7 +50,7 @@ STANDIN = "standin"
 
 EPICS_TYPE = "epics"
 VA_TYPE = "virtual_accelerator"
-STANDIN_TYPE = "live_standin"
+STANDIN_TYPE = "standin"
 
 #: A control system the switch has no way to dial. Any type for which
 #: ``speaks_channel_access`` is false would do; this one is a real connector a facility
@@ -58,7 +58,7 @@ STANDIN_TYPE = "live_standin"
 UNSWITCHABLE_TYPE = "doocs"
 
 #: The port this deployment's stand-in soft IOC serves, as
-#: ``services.live_standin.port`` projects it and as the stand-in's own gateways
+#: ``services.standin.port`` projects it and as the stand-in's own gateways
 #: dial it. Deliberately not 5064: a stand-in on the Channel Access default
 #: would let a block that simply never set a port pass the deployed check.
 STANDIN_PORT = 5094
@@ -179,7 +179,7 @@ def _standin_config(
     """A rendered config for a deployment that co-deploys the stand-in.
 
     Three top-level facts beyond :func:`_config`: the stand-in's own connector
-    block, the ``services.live_standin.port`` the build projects when a profile
+    block, the ``services.standin.port`` the build projects when a profile
     asked for a stand-in, and the ``deployed_services`` list. ``recorder``
     lists the ``archiver_recorder`` there — the store is then written, and it
     is the virtual accelerator's; no gate reads it, which the tests that pass
@@ -194,7 +194,7 @@ def _standin_config(
         }
     config = _config(connector=connector, **kwargs)
     if standin_port is not None:
-        config["services"] = {"live_standin": {"port": standin_port}}
+        config["services"] = {"standin": {"port": standin_port}}
     config["deployed_services"] = ["mcp_server"] + (["archiver_recorder"] if recorder else [])
     return config
 
@@ -635,7 +635,7 @@ def test_a_standin_block_pointed_at_a_gateway_is_not_this_deployments_standin() 
 
     assert verdict.eligible is False
     assert verdict.reason == te.REASON_STANDIN_NOT_DEPLOYED
-    assert "services.live_standin.port" in verdict.detail
+    assert "services.standin.port" in verdict.detail
     assert "gw.example.org" in verdict.detail
 
 
@@ -765,7 +765,7 @@ def test_the_return_exemption_does_not_excuse_the_standins_deployed_check() -> N
     assert verdict.reason == te.REASON_STANDIN_NOT_DEPLOYED
 
 
-# The roster on a live_standin baseline, written out per row rather than
+# The roster on a standin baseline, written out per row rather than
 # computed: session on the stand-in it was built for, and the two other machines
 # judged from there. The ``live`` row is the one that moves, and it moves on
 # the acknowledgment alone: the recorder writes the virtual accelerator's store
@@ -1393,7 +1393,7 @@ def test_eligible_from_baseline_is_the_static_view_of_a_live_baseline() -> None:
         (LIVE, VA, VA, te.DIRECTION_AWAY),
         (VA, LIVE, LIVE, te.DIRECTION_AWAY),
         (VA, VA, VA, te.DIRECTION_AWAY),
-        # A live_standin baseline is a baseline like any other: coming home to
+        # A standin baseline is a baseline like any other: coming home to
         # it from either of the other two machines is a return.
         (STANDIN, LIVE, STANDIN, te.DIRECTION_BACK),
         (STANDIN, VA, STANDIN, te.DIRECTION_BACK),

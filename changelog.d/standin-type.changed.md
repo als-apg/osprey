@@ -1,0 +1,1 @@
+**Breaking change:** The stand-in's connector type, connector block, service and compose service are `standin` (were `live_standin` and `live-standin`); a profile, `osprey set` line or rendered config that still names `live_standin` is refused with a message naming `standin`, and `osprey init --revalidate` renames it in the profile.

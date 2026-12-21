@@ -39,7 +39,7 @@ _REHEARSAL = {"standin": {"machine_kind": "rehearsal"}}
 #: (id, reports as (pid, payload-or-raw-text), expected kind of ``standin``).
 #: ``None`` as the pid means this test process, which is alive.
 REPORT_FIXTURES: list[tuple[str, list[tuple[int | None, Any]], str]] = [
-    ("live-standin", [(None, {"targets": _REHEARSAL})], "rehearsal"),
+    ("standin", [(None, {"targets": _REHEARSAL})], "rehearsal"),
     ("standin-elsewhere", [(None, {"targets": {"standin": {"machine_kind": "real"}}})], "real"),
     ("no-report", [], "real"),
     # A label that claims the rehearsal is display text, not a kind (C-KIND).
@@ -110,9 +110,7 @@ def test_both_readers_resolve_the_same_directory_by_default(tmp_path, monkeypatc
 
 def test_the_name_tables_match():
     assert reader._MACHINE_KINDS == {
-        target: posture_store.machine_kind(
-            {"type": "epics", "connector": {"live_standin": {}}}, target
-        )
+        target: posture_store.machine_kind({"type": "epics", "connector": {"standin": {}}}, target)
         for target in ("live", "standin", "va")
     }
     assert reader._MACHINE_KINDS["standin"] == "real"

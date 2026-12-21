@@ -265,7 +265,7 @@ pytestmark = [pytest.mark.requires_als_profiles]
 # ===================================================================
 
 #: The connector types the lane accepts a configured target resolving to.
-SIMULATED_TYPES = frozenset({"virtual_accelerator", "live_standin"})
+SIMULATED_TYPES = frozenset({"virtual_accelerator", "standin"})
 
 #: The connector blocks that address a facility's own machine.
 REAL_BLOCKS = ("epics", "tango", "doocs")

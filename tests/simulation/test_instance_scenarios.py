@@ -41,7 +41,7 @@ T0 = 1_760_000_000.0
 READING = "T:READING"
 
 TWO_INSTANCES: dict[str, Any] = {
-    "deployed_services": ["virtual_accelerator", "live_standin"],
+    "deployed_services": ["virtual_accelerator", "standin"],
 }
 
 
@@ -112,7 +112,7 @@ def test_the_stored_data_follows_va() -> None:
     [
         ({}, "va"),
         ({"control_system": {"type": "virtual_accelerator"}}, "va"),
-        ({"control_system": {"type": "live_standin"}}, "standin"),
+        ({"control_system": {"type": "standin"}}, "standin"),
         ({"control_system": {"type": "epics"}}, "va"),
     ],
 )
@@ -125,8 +125,8 @@ def test_the_default_target_is_the_deployments_own(config: dict[str, Any], expec
     [
         ([], ()),
         (["virtual_accelerator"], ("va",)),
-        (["live_standin", "virtual_accelerator"], ("va", "standin")),
-        (["live_standin"], ("standin",)),
+        (["standin", "virtual_accelerator"], ("va", "standin")),
+        (["standin"], ("standin",)),
     ],
 )
 def test_the_deployed_targets_are_the_instances_run_as_services(
@@ -253,7 +253,7 @@ def test_a_start_set_is_asked_of_a_simulator_target_alone(defaults: object) -> N
     [
         ([], ("other",)),
         (["virtual_accelerator"], ("other",)),
-        (["virtual_accelerator", "live_standin"], ("other", "cut")),
+        (["virtual_accelerator", "standin"], ("other", "cut")),
     ],
 )
 def test_the_sets_a_deployment_starts_in_are_those_of_the_instances_it_runs(

@@ -31,7 +31,7 @@ import pytest
 from osprey_connectors.types import (
     EPICS,
     IN_PROCESS,
-    LIVE_STANDIN,
+    STANDIN,
     TARGET_LIVE,
     TARGET_STANDIN,
     TARGET_VA,
@@ -73,17 +73,17 @@ def _section(
 def test_a_standin_baseline_is_switch_capable_and_does_not_raise():
     """The baseline is resolved, not looked up among ``live`` and ``va``.
 
-    A ``live_standin`` deployment is baselined on a third target, and asking
+    A ``standin`` deployment is baselined on a third target, and asking
     whether it can switch must answer rather than raise — every roster and
     render is downstream of this predicate.
     """
     # Arrange
     section = _section(
-        LIVE_STANDIN,
+        STANDIN,
         connector={
             "epics": EPICS_BLOCK,
             "virtual_accelerator": VA_BLOCK,
-            LIVE_STANDIN: {"port": 5074},
+            STANDIN: {"port": 5074},
         },
     )
 
@@ -101,10 +101,10 @@ def test_a_standin_beside_a_simulator_is_switch_capable_without_a_live_block():
     """
     # Arrange
     section = _section(
-        LIVE_STANDIN,
+        STANDIN,
         connector={
             "virtual_accelerator": VA_BLOCK,
-            LIVE_STANDIN: {"port": 5074},
+            STANDIN: {"port": 5074},
         },
     )
 
@@ -120,7 +120,7 @@ def test_a_va_baseline_beside_a_standin_is_switch_capable():
         VIRTUAL_ACCELERATOR,
         connector={
             "virtual_accelerator": VA_BLOCK,
-            LIVE_STANDIN: {"port": 5074},
+            STANDIN: {"port": 5074},
         },
     )
 
@@ -137,9 +137,7 @@ def test_a_va_baseline_beside_a_standin_is_switch_capable():
             _section(VIRTUAL_ACCELERATOR, connector={"virtual_accelerator": {"port": 5064}}),
             id="va-only",
         ),
-        pytest.param(
-            _section(LIVE_STANDIN, connector={LIVE_STANDIN: {"port": 5074}}), id="standin-only"
-        ),
+        pytest.param(_section(STANDIN, connector={STANDIN: {"port": 5074}}), id="standin-only"),
         pytest.param(_section(), id="no-type"),
     ],
 )
@@ -190,9 +188,7 @@ def test_the_in_process_simulator_carrying_a_live_block_is_switch_capable():
             _section(VIRTUAL_ACCELERATOR, connector={"virtual_accelerator": {"port": 5064}}),
             id="va-only",
         ),
-        pytest.param(
-            _section(LIVE_STANDIN, connector={LIVE_STANDIN: {"port": 5074}}), id="standin-only"
-        ),
+        pytest.param(_section(STANDIN, connector={STANDIN: {"port": 5074}}), id="standin-only"),
         pytest.param(_section(), id="no-type"),
         pytest.param(
             _section(
@@ -209,18 +205,18 @@ def test_the_in_process_simulator_carrying_a_live_block_is_switch_capable():
                 VIRTUAL_ACCELERATOR,
                 connector={
                     "virtual_accelerator": VA_BLOCK,
-                    LIVE_STANDIN: {"port": 5074},
+                    STANDIN: {"port": 5074},
                 },
             ),
             id="va-and-standin",
         ),
         pytest.param(
             _section(
-                LIVE_STANDIN,
+                STANDIN,
                 connector={
                     "epics": EPICS_BLOCK,
                     "virtual_accelerator": VA_BLOCK,
-                    LIVE_STANDIN: {"port": 5074},
+                    STANDIN: {"port": 5074},
                 },
             ),
             id="standin-baseline-three-blocks",
@@ -260,7 +256,7 @@ def test_the_configured_targets_are_the_baseline_and_every_block_behind_one():
         connector={
             "epics": EPICS_BLOCK,
             "virtual_accelerator": VA_BLOCK,
-            LIVE_STANDIN: {"port": 5074},
+            STANDIN: {"port": 5074},
         },
     )
 
@@ -272,11 +268,11 @@ def test_a_standin_baseline_keeps_the_vocabulary_order():
     """Its own target is in the list, where :data:`CONTROL_TARGETS` puts it."""
     # Arrange
     section = _section(
-        LIVE_STANDIN,
+        STANDIN,
         connector={
             "epics": EPICS_BLOCK,
             "virtual_accelerator": VA_BLOCK,
-            LIVE_STANDIN: {"port": 5074},
+            STANDIN: {"port": 5074},
         },
     )
 
@@ -309,7 +305,7 @@ def test_a_target_without_a_usable_block_is_not_configured(standin_block: Any):
     # Arrange
     connector: dict[str, Any] = {"epics": EPICS_BLOCK}
     if standin_block is not ...:
-        connector[LIVE_STANDIN] = standin_block
+        connector[STANDIN] = standin_block
     section = _section(EPICS, connector=connector)
 
     # Act / Assert
@@ -331,7 +327,7 @@ def test_the_baseline_is_configured_even_with_no_block_of_its_own():
     assert configured_targets(_section()) == [TARGET_VA]
     assert configured_targets(_section(connector={})) == [TARGET_VA]
     assert configured_targets(_section(VIRTUAL_ACCELERATOR)) == [TARGET_VA]
-    assert configured_targets(_section(LIVE_STANDIN)) == [TARGET_STANDIN]
+    assert configured_targets(_section(STANDIN)) == [TARGET_STANDIN]
 
 
 @pytest.mark.parametrize(

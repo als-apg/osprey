@@ -28,7 +28,7 @@ import pytest
 from osprey_connectors import types
 from osprey_connectors.types import (
     EPICS,
-    LIVE_STANDIN,
+    STANDIN,
     TARGET_LIVE,
     TARGET_STANDIN,
     TARGET_VA,
@@ -134,10 +134,10 @@ def test_a_section_that_is_not_a_mapping_is_never(section: Any) -> None:
         ),
         pytest.param(
             {
-                "type": LIVE_STANDIN,
+                "type": STANDIN,
                 "writes_enabled": True,
                 "connector": {
-                    LIVE_STANDIN: {"writes_enabled": True},
+                    STANDIN: {"writes_enabled": True},
                     "mypackage.Site": {"writes_enabled": True},
                 },
             },
@@ -256,7 +256,7 @@ def _report(directory: Path, pid: int, targets: Any) -> None:
     (directory / f"server_{pid}.json").write_text(json.dumps(payload), encoding="utf-8")
 
 
-def test_published_kind_of_a_live_standin_is_rehearsal(tmp_path: Path) -> None:
+def test_published_kind_of_a_standin_is_rehearsal(tmp_path: Path) -> None:
     _report(tmp_path, os.getpid(), {"standin": {"machine_kind": "rehearsal"}})
     assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path) == "rehearsal"
 
@@ -280,12 +280,12 @@ def _anchored_config(tmp_path: Path, *, standin_port: int | None):
         "control_system": {
             "type": "epics",
             "connector": {
-                "live_standin": {"gateways": {"read_only": {"address": "localhost", "port": 5094}}},
+                "standin": {"gateways": {"read_only": {"address": "localhost", "port": 5094}}},
             },
         },
     }
     if standin_port is not None:
-        config["services"] = {"live_standin": {"port": standin_port}}
+        config["services"] = {"standin": {"port": standin_port}}
     path = tmp_path / "config.yml"
     path.write_text(yaml.safe_dump(config), encoding="utf-8")
     return config_anchored_at(path)

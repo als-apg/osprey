@@ -435,7 +435,7 @@ FORBIDDEN: dict[str, tuple[re.Pattern[str], ...]] = {
         ),
         re.compile(
             r"\b(?:control_system|writes_enabled|write_tools|login_tiers|remove_deny"
-            r"|live_standin|writes_tier)\b"
+            r"|standin|writes_tier)\b"
         ),
     ),
     "file": (

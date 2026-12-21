@@ -50,7 +50,7 @@ the deployment **starts** on:
    * - ``epics``
      - Production EPICS, pointed at the facility gateway. Untouched by this
        guide.
-   * - ``live_standin``
+   * - ``standin``
      - The **live stand-in** — a second soft IOC the deployment runs for
        itself, served by the EPICS connector from its own connector block.
        Available only where the build profile stood one up; see `Rehearsing
@@ -206,7 +206,7 @@ The two simulated machines run one image over one simulator view, so both
 serve the same channels and the same models. Each holds an active scenario set
 of its own. The two machines are told apart by a write to
 the sandbox not showing on the stand-in and by the model RPC status naming its
-instance (``virtual_accelerator`` or ``live_standin``). The label stays honest:
+instance (``virtual_accelerator`` or ``standin``). The label stays honest:
 the banner reads ``Rehearsal — nothing moves`` and the Web Terminal's header
 chip reads *Rehearsal*.
 :doc:`switch-control-target` has the ritual itself.
@@ -2158,7 +2158,7 @@ The honesty rule
 There is one configuration this stack refuses: a machine the deployment stands
 up for itself and serves over the network, paired with the **mock archiver**.
 Such a machine is the ``virtual_accelerator`` control system served from its
-container, or the ``live_standin`` one. No archiver set at all resolves to the
+container, or the ``standin`` one. No archiver set at all resolves to the
 same thing as the mock archiver, so it is refused the same way.
 
 The reason is what the two do differently. The Virtual Accelerator serves

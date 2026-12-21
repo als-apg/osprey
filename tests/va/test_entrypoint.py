@@ -213,7 +213,7 @@ class TestTheView:
 
 
 class TestTheInstance:
-    @pytest.mark.parametrize("instance", ["virtual_accelerator", "live_standin"])
+    @pytest.mark.parametrize("instance", ["virtual_accelerator", "standin"])
     @pytest.mark.usefixtures("served")
     def test_the_instance_reaches_the_composite_and_the_runner(
         self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch, instance: str

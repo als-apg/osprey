@@ -35,7 +35,7 @@ from tests.cli.test_bluesky_lane_config import STANDIN_PORT, _read_config, _writ
 BASELINES = [
     ("virtual_accelerator", ("bluesky", "va"), ("bluesky_live", "live")),
     ("epics", ("bluesky", "live"), ("bluesky_va", "va")),
-    ("live_standin", ("bluesky", "standin"), ("bluesky_va", "va")),
+    ("standin", ("bluesky", "standin"), ("bluesky_va", "va")),
 ]
 
 

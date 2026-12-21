@@ -213,7 +213,7 @@ __all__ = [
 logger = get_logger("simulation_composite")
 
 #: The serving instances a model log record names.
-_INSTANCES = ("virtual_accelerator", "live_standin", "in_process")
+_INSTANCES = ("virtual_accelerator", "standin", "in_process")
 
 #: The longest status text, in UTF-8 bytes.
 _STATUS_MAX_BYTES = 1023

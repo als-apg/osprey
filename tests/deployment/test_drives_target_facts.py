@@ -331,13 +331,13 @@ def test_channel_access_on_the_bridge_names_the_co_deployed_simulator(repo: Path
 
 
 def test_channel_access_on_the_bridge_names_the_co_deployed_stand_in(repo: Path) -> None:
-    config = _config({"type": "live_standin", "writes": "allowed"})
-    config["services"]["live_standin"] = {"path": "services/virtual_accelerator", "port": 5072}
-    config["deployed_services"].append("live_standin")
+    config = _config({"type": "standin", "writes": "allowed"})
+    config["services"]["standin"] = {"path": "services/virtual_accelerator", "port": 5072}
+    config["deployed_services"].append("standin")
 
     svc, _ = _render(repo, config)
 
-    assert svc["environment"]["EPICS_CA_NAME_SERVERS"] == "live-standin:5072"
+    assert svc["environment"]["EPICS_CA_NAME_SERVERS"] == "standin:5072"
 
 
 def test_channel_access_on_the_bridge_names_a_live_gateway(repo: Path) -> None:
@@ -428,9 +428,9 @@ def test_a_simulator_that_is_not_deployed_refuses_naming_the_service() -> None:
 
 
 def test_a_stand_in_with_no_port_refuses_naming_the_service() -> None:
-    config = _config({"type": "live_standin", "writes": "allowed"})
-    config["services"]["live_standin"] = {"path": "services/virtual_accelerator"}
-    config["deployed_services"].append("live_standin")
+    config = _config({"type": "standin", "writes": "allowed"})
+    config["services"]["standin"] = {"path": "services/virtual_accelerator"}
+    config["deployed_services"].append("standin")
 
     with pytest.raises(DeploymentPreconditionError, match=KEY):
         _inject_project_metadata(config)

@@ -21,7 +21,7 @@
 
     A project has ONE unless its build profile set
     `virtual_accelerator.standin`, in which case the build wrote a second
-    `services.live_standin` block beside `services.virtual_accelerator` and
+    `services.standin` block beside `services.virtual_accelerator` and
     appended it to `deployed_services`. Instance 1 keeps the historical
     `virtual_accelerator` key so a single-instance deployment renders
     byte-for-byte what it rendered before this axis existed; instance 2 is
@@ -40,7 +40,7 @@
     config.yml but not deployed cannot conjure a second container; that is the
     same membership rule every other service here is gated on. -#}
 {%- set instance_keys = ['virtual_accelerator'] -%}
-{%- if 'live_standin' in deployed_services %}{% set _ = instance_keys.append('live_standin') %}{% endif -%}
+{%- if 'standin' in deployed_services %}{% set _ = instance_keys.append('standin') %}{% endif -%}
 # The virtual-accelerator service owns the PyAT-backed EPICS soft-IOC (see
 # the osprey.services.virtual_accelerator package). Its image is built from the
 # Dockerfile beside this file unless services.virtual_accelerator.image names a
@@ -60,7 +60,7 @@
 {%- if instance_keys | length > 1 %}
 #
 # THIS DEPLOYMENT RENDERS TWO INSTANCES. `virtual-accelerator` is the machine
-# this project runs against; `live-standin` stands in for the live target, so
+# this project runs against; `standin` stands in for the live target, so
 # a session can rehearse against that machine's shape without touching it. They
 # run one image, built at most once, on distinct Channel Access ports, reading the same
 # simulator view. Each has an active scenario set of its own, so one can run the
@@ -81,7 +81,7 @@ services:
     spelling is decided once, here, instead of in a dozen interpolations.
 
     `instance` is the compose-safe form of the service key
-    (`virtual-accelerator`, `live-standin`) and names both the compose service
+    (`virtual-accelerator`, `standin`) and names both the compose service
     — which is how in-network consumers reach the IOC over Channel Access — and
     the container.
 

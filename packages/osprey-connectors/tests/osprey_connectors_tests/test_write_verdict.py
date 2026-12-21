@@ -115,7 +115,7 @@ def test_everything_in_place_allows(root):
     )
 
 
-STANDIN_SECTION = {**LIVE, "connector": {"live_standin": {"prefix": "S:"}}}
+STANDIN_SECTION = {**LIVE, "connector": {"standin": {"prefix": "S:"}}}
 
 #: The words only the rehearsal machine may be described with (FR 7).
 REHEARSAL_WORDS = ("rehearsal", "nothing moves")
@@ -135,7 +135,7 @@ def test_kind_names_the_machine(root):
     assert write_verdict(STANDIN_SECTION, "standin").kind == "rehearsal"
 
 
-def test_a_live_standin_reads_rehearsal(root):
+def test_a_standin_reads_rehearsal(root):
     _host(root, switch={"standin": "asked"})
     _report(root, "rehearsal")
     assert write_verdict(STANDIN_SECTION, "standin") == WriteVerdict(

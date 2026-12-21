@@ -173,6 +173,11 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults",
         # The reset of a simulator target: its readers rebuild, nothing is written.
         "osprey_connectors.simulation.state.signal_reset",
+        # Renamed standin: the stand-in's connector type is standin (was live_standin).
+        "osprey_connectors.standin.STANDIN_PORT_KEY",
+        "osprey_connectors.standin.standin_active",
+        "osprey_connectors.standin.standin_port",
+        "osprey_connectors.types.STANDIN",
     }
 )
 
@@ -198,6 +203,11 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.ScenarioRecord.stopped_servers",
         # Its one caller stopped whole servers; `unreachable` faults by address.
         "osprey_connectors.simulation.servers.server_addresses",
+        # Renamed standin: the stand-in's connector type is standin (was live_standin).
+        "osprey_connectors.standin.LIVE_STANDIN_PORT_KEY",
+        "osprey_connectors.standin.live_standin_active",
+        "osprey_connectors.standin.live_standin_port",
+        "osprey_connectors.types.LIVE_STANDIN",
     }
 )
 
@@ -246,53 +256,54 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "'Live — writes move hardware', 'rehearsal': 'Rehearsal — nothing moves', "
         "'virtual': 'Virtual — nothing moves'}",
     ),
-    # The built-in table gains the archiver of a deployment that keeps no history.
+    # Renamed standin: the stand-in's connector type is standin (was live_standin).
     "osprey_connectors.factory.BUILTIN_CONNECTORS": (
         "Attribute value was changed: (BuiltinConnector(types.EPICS, 'control_system', "
         "'osprey_connectors.control_system._epics_connector', 'EPICSConnector', 'EPICS "
         "Channel Access control system connector'), "
         "BuiltinConnector(types.VIRTUAL_ACCELERATOR, 'control_system', "
-        "'osprey_connectors.control_system._va_connector', 'VirtualAcceleratorConnector', "
-        "'Virtual Accelerator connector for PyAT-backed soft-IOC simulations'), "
+        "'osprey_connectors.control_system._va_connector', 'VirtualAcceleratorConnector',"
+        " 'Virtual Accelerator connector for PyAT-backed soft-IOC simulations'), "
         "BuiltinConnector(types.DOOCS, 'control_system', "
         "'osprey_connectors.control_system._doocs_connector', 'DOOCSConnector', 'DOOCS "
         "control system connector (requires doocs4py)'), BuiltinConnector(types.TANGO, "
         "'control_system', 'osprey_connectors.control_system._tango_connector', "
-        "'TangoConnector', 'TANGO Controls control system connector (requires PyTango)'), "
-        "BuiltinConnector(types.OPCUA, 'control_system', "
+        "'TangoConnector', 'TANGO Controls control system connector (requires PyTango)'),"
+        " BuiltinConnector(types.OPCUA, 'control_system', "
         "'osprey_connectors.control_system._opcua_connector', 'OPCUAConnector', 'OPC UA "
-        "control system connector (requires asyncua)'), BuiltinConnector(types.LIVE_STANDIN, "
-        "'control_system', 'osprey_connectors.control_system._epics_connector', "
-        "'EPICSConnector', 'Live stand-in connector: the facility-shaped soft IOC a "
-        "deployment runs for itself, served over Channel Access'), "
-        "BuiltinConnector(types.MOCK_ARCHIVER, 'archiver', "
+        "control system connector (requires asyncua)'), "
+        "BuiltinConnector(types.LIVE_STANDIN, 'control_system', "
+        "'osprey_connectors.control_system._epics_connector', 'EPICSConnector', 'Live "
+        "stand-in connector: the facility-shaped soft IOC a deployment runs for itself, "
+        "served over Channel Access'), BuiltinConnector(types.MOCK_ARCHIVER, 'archiver', "
         "'osprey_connectors.archiver._mock_archiver_connector', 'MockArchiverConnector', "
         "'Mock archiver connector for development and testing'), "
         "BuiltinConnector(types.EPICS_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._epics_archiver_connector', 'EPICSArchiverConnector', "
-        "'EPICS Archiver Appliance connector'), BuiltinConnector(types.MONGODB_ARCHIVER, "
-        "'archiver', 'osprey_connectors.archiver._mongodb_archiver_connector', "
-        "'MongoDBArchiverConnector', 'MongoDB archiver connector for time-series PV data'), "
-        "BuiltinConnector(types.DOOCS_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._doocs_archiver_connector', 'DOOCSArchiverConnector', "
-        "'DOOCS local history connector (requires doocs4py)'), "
+        "'osprey_connectors.archiver._epics_archiver_connector', "
+        "'EPICSArchiverConnector', 'EPICS Archiver Appliance connector'), "
+        "BuiltinConnector(types.MONGODB_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._mongodb_archiver_connector', "
+        "'MongoDBArchiverConnector', 'MongoDB archiver connector for time-series PV "
+        "data'), BuiltinConnector(types.DOOCS_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._doocs_archiver_connector', "
+        "'DOOCSArchiverConnector', 'DOOCS local history connector (requires doocs4py)'), "
         "BuiltinConnector(types.MYA_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._mya_archiver_connector', 'MYAArchiverConnector', 'MYA "
-        "archiver connector, read over the myquery HTTP service (requires "
+        "'osprey_connectors.archiver._mya_archiver_connector', 'MYAArchiverConnector', "
+        "'MYA archiver connector, read over the myquery HTTP service (requires "
         "jlab-archiver-client)')) -> (BuiltinConnector(types.EPICS, 'control_system', "
         "'osprey_connectors.control_system._epics_connector', 'EPICSConnector', 'EPICS "
         "Channel Access control system connector'), "
         "BuiltinConnector(types.VIRTUAL_ACCELERATOR, 'control_system', "
-        "'osprey_connectors.control_system._va_connector', 'VirtualAcceleratorConnector', "
-        "'Virtual Accelerator connector for PyAT-backed soft-IOC simulations'), "
+        "'osprey_connectors.control_system._va_connector', 'VirtualAcceleratorConnector',"
+        " 'Virtual Accelerator connector for PyAT-backed soft-IOC simulations'), "
         "BuiltinConnector(types.DOOCS, 'control_system', "
         "'osprey_connectors.control_system._doocs_connector', 'DOOCSConnector', 'DOOCS "
         "control system connector (requires doocs4py)'), BuiltinConnector(types.TANGO, "
         "'control_system', 'osprey_connectors.control_system._tango_connector', "
-        "'TangoConnector', 'TANGO Controls control system connector (requires PyTango)'), "
-        "BuiltinConnector(types.OPCUA, 'control_system', "
+        "'TangoConnector', 'TANGO Controls control system connector (requires PyTango)'),"
+        " BuiltinConnector(types.OPCUA, 'control_system', "
         "'osprey_connectors.control_system._opcua_connector', 'OPCUAConnector', 'OPC UA "
-        "control system connector (requires asyncua)'), BuiltinConnector(types.LIVE_STANDIN, "
+        "control system connector (requires asyncua)'), BuiltinConnector(types.STANDIN, "
         "'control_system', 'osprey_connectors.control_system._epics_connector', "
         "'EPICSConnector', 'Live stand-in connector: the facility-shaped soft IOC a "
         "deployment runs for itself, served over Channel Access'), "
@@ -300,19 +311,20 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "'osprey_connectors.archiver._mock_archiver_connector', 'MockArchiverConnector', "
         "'Mock archiver connector for development and testing'), "
         "BuiltinConnector(types.EPICS_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._epics_archiver_connector', 'EPICSArchiverConnector', "
-        "'EPICS Archiver Appliance connector'), BuiltinConnector(types.MONGODB_ARCHIVER, "
-        "'archiver', 'osprey_connectors.archiver._mongodb_archiver_connector', "
-        "'MongoDBArchiverConnector', 'MongoDB archiver connector for time-series PV data'), "
-        "BuiltinConnector(types.DOOCS_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._doocs_archiver_connector', 'DOOCSArchiverConnector', "
-        "'DOOCS local history connector (requires doocs4py)'), "
+        "'osprey_connectors.archiver._epics_archiver_connector', "
+        "'EPICSArchiverConnector', 'EPICS Archiver Appliance connector'), "
+        "BuiltinConnector(types.MONGODB_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._mongodb_archiver_connector', "
+        "'MongoDBArchiverConnector', 'MongoDB archiver connector for time-series PV "
+        "data'), BuiltinConnector(types.DOOCS_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._doocs_archiver_connector', "
+        "'DOOCSArchiverConnector', 'DOOCS local history connector (requires doocs4py)'), "
         "BuiltinConnector(types.MYA_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._mya_archiver_connector', 'MYAArchiverConnector', 'MYA "
-        "archiver connector, read over the myquery HTTP service (requires "
+        "'osprey_connectors.archiver._mya_archiver_connector', 'MYAArchiverConnector', "
+        "'MYA archiver connector, read over the myquery HTTP service (requires "
         "jlab-archiver-client)'), BuiltinConnector(types.NO_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._no_archiver_connector', 'NoArchiverConnector', 'The "
-        "archiver of a deployment that keeps no history: every read is empty'))",
+        "'osprey_connectors.archiver._no_archiver_connector', 'NoArchiverConnector', 'The"
+        " archiver of a deployment that keeps no history: every read is empty'))",
     ),
     # A framework tool is known by its full name against the render's
     # framework_prefixes, so a short name handed in can no longer decide it.
@@ -351,6 +363,25 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     "osprey_connectors.simulation.view.SCENARIOS_SCHEMA": (
         "Attribute value was changed: 'osprey.facility.scenarios/3' -> "
         "'osprey.facility.scenarios/5'",
+    ),
+    # Renamed standin: the stand-in's connector type is standin (was live_standin).
+    "osprey_connectors.types.INVENTED_HISTORY_TYPES": (
+        "Attribute value was changed: (VIRTUAL_ACCELERATOR, LIVE_STANDIN) -> "
+        "(VIRTUAL_ACCELERATOR, STANDIN)",
+    ),
+    # Renamed standin: the stand-in's connector type is standin (was live_standin).
+    "osprey_connectors.types.RETIRED_CONTROL_SYSTEM_TYPES": (
+        "Attribute value was changed: {'mock': VIRTUAL_ACCELERATOR} -> {'mock': "
+        "VIRTUAL_ACCELERATOR, 'live_standin': STANDIN}",
+    ),
+    # Renamed standin: the stand-in's connector type is standin (was live_standin).
+    "osprey_connectors.types.SET_CONTROL_SYSTEM_TYPES": (
+        "Attribute value was changed: [*CLI_CONTROL_SYSTEM_TYPES, LIVE_STANDIN] -> "
+        "[*CLI_CONTROL_SYSTEM_TYPES, STANDIN]",
+    ),
+    # Renamed standin: the stand-in's connector type is standin (was live_standin).
+    "osprey_connectors.types.STANDIN_TYPES": (
+        "Attribute value was changed: (LIVE_STANDIN,) -> (STANDIN,)",
     ),
 }
 

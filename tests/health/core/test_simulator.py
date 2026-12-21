@@ -34,8 +34,8 @@ VA_CONTAINER = {
 }
 VA_AND_STANDIN = {
     "control_system": {
-        "type": "live_standin",
-        "connector": {"virtual_accelerator": {"host": "localhost"}, "live_standin": {}},
+        "type": "standin",
+        "connector": {"virtual_accelerator": {"host": "localhost"}, "standin": {}},
     }
 }
 IN_PROCESS = {
@@ -204,31 +204,31 @@ def test_the_child_prints_each_models_status_read_through_the_connector(
         # A stand-in baseline beside the simulator: each target is read through its own type.
         (
             {
-                "type": "live_standin",
-                "connector": {"live_standin": {}, "virtual_accelerator": {"port": 5064}},
+                "type": "standin",
+                "connector": {"standin": {}, "virtual_accelerator": {"port": 5064}},
             },
             "va",
             "virtual_accelerator",
         ),
         (
             {
-                "type": "live_standin",
-                "connector": {"live_standin": {}, "virtual_accelerator": {"port": 5064}},
+                "type": "standin",
+                "connector": {"standin": {}, "virtual_accelerator": {"port": 5064}},
             },
             "standin",
-            "live_standin",
+            "standin",
         ),
         (
             {
                 "type": "virtual_accelerator",
-                "connector": {"live_standin": {}, "virtual_accelerator": {"port": 5064}},
+                "connector": {"standin": {}, "virtual_accelerator": {"port": 5064}},
             },
             "standin",
-            "live_standin",
+            "standin",
         ),
         # The baseline's own target, and no target, keep the section as written.
         ({}, "va", None),
-        ({"type": "live_standin", "connector": {"live_standin": {}}}, None, "live_standin"),
+        ({"type": "standin", "connector": {"standin": {}}}, None, "standin"),
     ],
 )
 def test_a_targets_models_are_read_through_that_targets_own_connector(

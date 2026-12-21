@@ -162,7 +162,7 @@ def standin_config(
     Three targets, three connector blocks: ``virtual_accelerator`` (the sandbox,
     and this deployment's own baseline type), ``epics`` (the facility's authored
     machine — the only entry that is neither simulated nor the stand-in, which
-    is what makes ``live`` resolve to it), and ``live_standin`` (the second
+    is what makes ``live`` resolve to it), and ``standin`` (the second
     virtual accelerator, dialled on loopback at the stand-in's port).
 
     *standin_port*, *gateway_host* and *gateway_port* are the three conjuncts of
@@ -182,7 +182,7 @@ def standin_config(
     The display cases below need nothing more than that. The roster cases need
     the rest of a deployment an operator could actually switch on, and take it
     from the same builder rather than a second copy of these three blocks:
-    *baseline_type* is ``control_system.type`` — ``live_standin`` for a
+    *baseline_type* is ``control_system.type`` — ``standin`` for a
     deployment baselined on its own stand-in — *va_gateways* gives the simulator
     a gateway pair so it is a destination and not merely a description, and
     *acknowledged* sets the one FR-8 fact the live machine is gated on (the
@@ -215,7 +215,7 @@ def standin_config(
                     "write_access": dict(live_gateway),
                 },
             },
-            "live_standin": {
+            "standin": {
                 "probe_channel": STANDIN_PROBE,
                 "gateways": {
                     "read_only": dict(gateway),
@@ -231,9 +231,9 @@ def standin_config(
         control_system["target_switch"] = {ACK_LEAF: REAL_GATEWAY_HOST}
     raw = {"control_system": control_system, "archiver": {"type": archiver_type}}
     if standin_port is not None:
-        raw["services"] = {"live_standin": {"port": standin_port}}
+        raw["services"] = {"standin": {"port": standin_port}}
         if deployed:
-            raw["deployed_services"] = ["virtual_accelerator", "live_standin"]
+            raw["deployed_services"] = ["virtual_accelerator", "standin"]
     if recorder:
         raw.setdefault("deployed_services", []).append("archiver_recorder")
     return raw
@@ -256,13 +256,13 @@ def without_a_standin(**kwargs):
     """The same deployment, before anybody stood a stand-in up.
 
     Two targets and two blocks: the facility's ``epics`` machine and the
-    simulator. Neither the ``live_standin`` connector block nor the
-    ``services.live_standin`` port the build projects for it exists, which is
+    simulator. Neither the ``standin`` connector block nor the
+    ``services.standin`` port the build projects for it exists, which is
     the shape every deployment in this repository had before the stand-in was a
     target at all.
     """
     raw = standin_config(**kwargs)
-    del raw["control_system"]["connector"]["live_standin"]
+    del raw["control_system"]["connector"]["standin"]
     raw.pop("services", None)
     return raw
 
@@ -678,14 +678,14 @@ class TestThreeTargetRoster:
     ):
         """Three machines, three rows, and the session sitting on the stand-in.
 
-        ``control_system.type: live_standin`` is a legitimate baseline: the
+        ``control_system.type: standin`` is a legitimate baseline: the
         deployment's own machine is the soft IOC it stands up, so that is where
         a session starts and that is the row marked active. ``live`` still means
         the facility's authored ``epics`` block — the stand-in never renames it
         — and the simulator is untouched beside both.
         """
         raw = standin_config(
-            baseline_type="live_standin",
+            baseline_type="standin",
             va_gateways=True,
             strict_limits=True,
             acknowledged=True,
@@ -709,7 +709,7 @@ class TestThreeTargetRoster:
         assert rows["standin"]["eligible"] is True
         assert rows["standin"]["label"] == REHEARSAL_LABEL
         assert rows["standin"]["real_machine"] is False
-        assert rows["standin"]["connector_type"] == "live_standin"
+        assert rows["standin"]["connector_type"] == "standin"
         assert rows["standin"]["probe_channel"] == STANDIN_PROBE
 
         # ``live`` is the facility's own machine, reached through its own block.
@@ -734,7 +734,7 @@ class TestThreeTargetRoster:
         reports the stand-in usable and the facility's machine not.
         """
         raw = standin_config(
-            baseline_type="live_standin",
+            baseline_type="standin",
             va_gateways=True,
             strict_limits=True,
             acknowledged=False,
@@ -760,7 +760,7 @@ class TestThreeTargetRoster:
         close the row.
         """
         raw = standin_config(
-            baseline_type="live_standin",
+            baseline_type="standin",
             va_gateways=True,
             strict_limits=True,
             acknowledged=True,
@@ -787,7 +787,7 @@ class TestThreeTargetRoster:
         the point of standing a stand-in up beside it rather than instead of it.
         """
         raw = standin_config(
-            baseline_type="live_standin",
+            baseline_type="standin",
             va_gateways=True,
             strict_limits=True,
             acknowledged=True,
@@ -810,7 +810,7 @@ class TestThreeTargetRoster:
     ):
         """The target exists, so it gets a row; the endpoint is not the container.
 
-        A ``live_standin`` block repointed at a gateway on another host is a
+        A ``standin`` block repointed at a gateway on another host is a
         configured target — hence a row — but not the stand-in this deployment
         co-deploys, so the row says so with the reason a switch would refuse
         with. That distinction is exactly what an absent row could not express.
@@ -830,13 +830,13 @@ class TestThreeTargetRoster:
         assert "standin" in rows
         assert rows["standin"]["available_now"] is False
         assert rows["standin"]["reason"] == REASON_STANDIN_NOT_DEPLOYED
-        assert rows["standin"]["connector_type"] == "live_standin"
+        assert rows["standin"]["connector_type"] == "standin"
 
     @pytest.mark.usefixtures("no_prober")
     async def test_a_deployment_with_no_standin_has_no_standin_row(self, make_manager, monkeypatch):
         """Widening the vocabulary must not grow a row on a two-target deployment.
 
-        No ``control_system.connector.live_standin`` block means no stand-in
+        No ``control_system.connector.standin`` block means no stand-in
         target, and the roster of such a deployment enumerates exactly what it
         always did. A ``standin`` row here would describe a soft IOC nobody
         stood up.
@@ -858,7 +858,7 @@ class TestThreeTargetRoster:
 # asserted further up, through the tool.
 
 
-class TestLiveStandinLabel:
+class TestStandinLabel:
     """What each of the three targets is called, and which one may be a stand-in.
 
     Pinned on :func:`target_display_metadata` rather than through the tool,
@@ -921,7 +921,7 @@ class TestLiveStandinLabel:
         assert metadata["standin"]["label"] == REHEARSAL_LABEL
 
     def test_a_deployment_that_stood_no_standin_up_does_not_name_one(self):
-        """No ``services.live_standin`` block: the first conjunct fails.
+        """No ``services.standin`` block: the first conjunct fails.
 
         The target still gets its slot and is described as what it would be
         dialling. Refusing it is ``standin_not_deployed``'s job, not the
@@ -965,7 +965,7 @@ class TestLiveStandinLabel:
         """
         raw = standin_config(deployed=False)
         assert "deployed_services" not in raw
-        assert raw["services"] == {"live_standin": {"port": STANDIN_PORT}}
+        assert raw["services"] == {"standin": {"port": STANDIN_PORT}}
 
         metadata = target_display_metadata(raw)
 
@@ -1274,7 +1274,7 @@ class TestLimitsPostureRows:
         from its own.
         """
         raw = standin_config(
-            baseline_type="live_standin",
+            baseline_type="standin",
             va_gateways=True,
             strict_limits=True,
             acknowledged=True,

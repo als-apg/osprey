@@ -11,7 +11,7 @@ writes, under the active set the containers serve, naming writable setpoints
 at values inside their bands and away from their defaults -- before booting
 two containers over the same view and state directory, the sandbox
 (``VA_INSTANCE=virtual_accelerator``) and the stand-in
-(``VA_INSTANCE=live_standin``). A wired setpoint's start value is its wiring
+(``VA_INSTANCE=standin``). A wired setpoint's start value is its wiring
 default and a texture setpoint's is its seed's nominal, and the journal names
 one of each kind. Three ticks after each container serves, every such setpoint
 reads its start value over Channel Access.
@@ -54,7 +54,7 @@ CONTAINER_PREFIX = "osprey-va-e2e-journal"
 
 #: The instance each container serves as.
 SANDBOX_INSTANCE = "virtual_accelerator"
-STANDIN_INSTANCE = "live_standin"
+STANDIN_INSTANCE = "standin"
 INSTANCES = (SANDBOX_INSTANCE, STANDIN_INSTANCE)
 
 #: A local run on Apple Silicon is emulated.

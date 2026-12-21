@@ -200,7 +200,7 @@ class TestDemoRenderedConfig:
         flip must not drop or gate any of them. Mirrors
         ``TestDemoTurnkeyPlanServices`` in test_build_profile.py,
         which asserted the same membership before this preset moved its
-        baseline. ``live_standin`` joined the list when the preset shipped
+        baseline. ``standin`` joined the list when the preset shipped
         ``virtual_accelerator.standin: 5074`` active: the second simulator
         copy is deployed by default, so a fresh build stands its ``standin``
         target up rather than only naming it."""
@@ -208,7 +208,7 @@ class TestDemoRenderedConfig:
         assert "bluesky" in deployed
         assert "virtual_accelerator" in deployed
         assert "bluesky_web" in deployed
-        assert "live_standin" in deployed
+        assert "standin" in deployed
 
 
 class TestDemoTierFloor:

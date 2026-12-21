@@ -77,7 +77,7 @@ GENERATION = 4
 
 #: The metadata a writer records for the stand-in slot. Written into the report
 #: by the tests that need it rather than into :func:`published_targets`, because
-#: a deployment without a ``live_standin`` block publishes no such slot at all.
+#: a deployment without a ``standin`` block publishes no such slot at all.
 #: ``machine_kind`` is what the controls server publishes while the slot really
 #: is this deployment's stand-in.
 STANDIN_META = {
@@ -271,7 +271,7 @@ def test_a_label_never_softens_the_real_machine_words(approval, deployment):
 
 
 @pytest.mark.usefixtures("alive_everything")
-def test_the_live_standin_reads_as_the_rehearsal(approval, deployment):
+def test_the_standin_reads_as_the_rehearsal(approval, deployment):
     """A ``standin`` a live server publishes as this deployment's stand-in.
 
     The rehearsal words, with the endpoint beside them, on the identity line.
@@ -681,11 +681,11 @@ def test_a_standin_baseline_deployment_names_its_lanes_for_the_standin(approval)
     """The lane baseline follows the deployment's own connector type.
 
     A lane block that declares no ``target`` serves the deployment baseline, and
-    a ``live_standin`` deployment's baseline is ``standin``. Answering ``live``
+    a ``standin`` deployment's baseline is ``standin``. Answering ``live``
     here would name the facility's own machine over a deployment that is not
     wired to it — the one direction a wrong answer must never go.
     """
-    standin = {"control_system": {"type": "live_standin"}}
+    standin = {"control_system": {"type": "standin"}}
     facility = {"control_system": {"type": "epics"}}
 
     assert approval._default_target(standin) == "standin"
@@ -950,7 +950,7 @@ def test_end_to_end_switch_prompt_previews_the_destination(tmp_path, hook_runner
 STANDIN_SECTION = {
     "type": "epics",
     "writes": "allowed",
-    "connector": {"epics": {}, "live_standin": {"prefix": "S:"}},
+    "connector": {"epics": {}, "standin": {"prefix": "S:"}},
 }
 
 
@@ -1120,13 +1120,13 @@ def test_a_simulator_only_deployment_reaches_one_target(reader):
         # pointed at, and ``live`` — underivable here — is simply not among them.
         pytest.param(
             {
-                "type": "live_standin",
+                "type": "standin",
                 "connector": {
                     "virtual_accelerator": {"port": 5075},
-                    "live_standin": {"port": 5074},
+                    "standin": {"port": 5074},
                 },
             },
-            {"standin": "live_standin", "va": "virtual_accelerator"},
+            {"standin": "standin", "va": "virtual_accelerator"},
             id="standin-beside-a-simulator-without-a-live-block",
         ),
     ],

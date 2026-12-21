@@ -128,7 +128,7 @@ otherwise the single type ``control_system.type`` builds, read by TYPE under
 the default target that names it. Iterating the target vocabulary instead
 would answer for a machine no session here ever reaches: without the switch, ``live`` names a block the
 connector the runtime built never serves, and a deployment with no
-``live_standin`` block would grow a ``standin`` slot for a soft IOC nobody
+``standin`` block would grow a ``standin`` slot for a soft IOC nobody
 stood up.
 
 The write verdict (a third question, answered from config and the record)
@@ -255,14 +255,14 @@ SIMULATED_TYPES = (VIRTUAL_ACCELERATOR_TYPE,)
 #: facility's authored block stays the one thing ``live`` can mean. Reachable
 #: only through the ``standin`` target: a stand-in is a machine in its own
 #: right, never a candidate for a deployment's live one.
-LIVE_STANDIN_TYPE = "live_standin"
-STANDIN_TYPES = (LIVE_STANDIN_TYPE,)
+STANDIN_TYPE = "standin"
+STANDIN_TYPES = (STANDIN_TYPE,)
 
 #: The target each self-standing machine's type is the baseline of. A type
 #: absent from this table describes the facility's own machine, hence ``live``.
 _DEFAULT_TARGETS = {
     VIRTUAL_ACCELERATOR_TYPE: TARGET_VA,
-    LIVE_STANDIN_TYPE: TARGET_STANDIN,
+    STANDIN_TYPE: TARGET_STANDIN,
 }
 
 #: The agent-data root stamp a session child carries. Read by NAME rather than
@@ -329,7 +329,7 @@ __all__ = [
     "KIND_WORDS",
     "LAUNCH_POSTURE_ALL_TARGETS",
     "LAUNCH_POSTURE_ENV_VAR",
-    "LIVE_STANDIN_TYPE",
+    "STANDIN_TYPE",
     "LOGIN_TIERS_LEAF",
     "NO_OWNER",
     "POSTURE_SANDBOX",
@@ -942,7 +942,7 @@ def target_type(section, target):
     if target == TARGET_VA:
         return VIRTUAL_ACCELERATOR_TYPE
     if target == TARGET_STANDIN:
-        return LIVE_STANDIN_TYPE
+        return STANDIN_TYPE
     if target == TARGET_LIVE:
         return _live_type(section)
     return None
@@ -986,7 +986,7 @@ def _configured_targets(section):
     Read from the config rather than looped over :data:`CONTROL_TARGETS`,
     because which machines exist in the vocabulary and which ones a deployment
     stood up are different questions. Looping the constant would grow a
-    ``standin`` slot on every deployment with no ``live_standin`` block at all —
+    ``standin`` slot on every deployment with no ``standin`` block at all —
     a machine that is not there, described as if it were.
 
     Never raises and never empty: a section that is missing or malformed still
@@ -1419,8 +1419,8 @@ def published_machine_kind(target, *, state_dir=None, hook_input=None, config=No
         return "real"
 
 
-#: Where the deployment states its stand-in's port. Mirrors ``standin.LIVE_STANDIN_PORT_KEY``.
-LIVE_STANDIN_PORT_KEY = ("services", "live_standin", "port")
+#: Where the deployment states its stand-in's port. Mirrors ``standin.STANDIN_PORT_KEY``.
+STANDIN_PORT_KEY = ("services", "standin", "port")
 
 
 def _coerce_port(value):
@@ -1463,9 +1463,9 @@ def target_kind(config, target):
     """The kind of *target* in this deployment, or ``None`` when it does not resolve.
 
     Mirrors ``types.target_kind``: ``standin`` is ``rehearsal`` when every
-    gateway of its ``control_system.connector.live_standin`` block dials
-    loopback at the port ``services.live_standin.port`` states (mirrors
-    ``standin.live_standin_active``), and ``real`` otherwise. Every other
+    gateway of its ``control_system.connector.standin`` block dials
+    loopback at the port ``services.standin.port`` states (mirrors
+    ``standin.standin_active``), and ``real`` otherwise. Every other
     target answers :func:`machine_kind`. *config* is the full config mapping,
     not the ``control_system:`` section: the port is stated under ``services:``.
     Never raises.
@@ -1475,8 +1475,8 @@ def target_kind(config, target):
     if named is None or target != TARGET_STANDIN or not isinstance(section, dict):
         return named
     try:
-        port = _coerce_port(_mapping_at(config, *LIVE_STANDIN_PORT_KEY[:-1]).get("port"))
-        gateways = _mapping_at(section, "connector", LIVE_STANDIN_TYPE, "gateways")
+        port = _coerce_port(_mapping_at(config, *STANDIN_PORT_KEY[:-1]).get("port"))
+        gateways = _mapping_at(section, "connector", STANDIN_TYPE, "gateways")
         rows = [row for row in gateways.values() if isinstance(row, dict) and row]
         if (
             port is not None

@@ -57,7 +57,7 @@ WITH_STANDIN = {
         "connector": {
             "epics": {"prefix": "RING:"},
             "virtual_accelerator": {"prefix": "VA:"},
-            "live_standin": {"prefix": "SI:"},
+            "standin": {"prefix": "SI:"},
         },
     }
 }

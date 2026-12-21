@@ -276,11 +276,11 @@ def test_a_virtual_accelerator_target_reports_each_models_status_channel(
     ("config", "args"),
     [
         (
-            "control_system:\n  type: live_standin\n  connector:\n    live_standin: {}\n",
+            "control_system:\n  type: standin\n  connector:\n    standin: {}\n",
             (),
         ),
         (
-            "control_system:\n  type: epics\n  connector:\n    epics: {}\n    live_standin: {}\n",
+            "control_system:\n  type: epics\n  connector:\n    epics: {}\n    standin: {}\n",
             ("--target", "standin"),
         ),
     ],
@@ -307,7 +307,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
     standin_log.write_text(
         json.dumps(
             {
-                "instance": "live_standin",
+                "instance": "standin",
                 "pid": 321,
                 "model": "SR",
                 "event": OVERLAP_EVENT,
@@ -340,7 +340,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
     assert printed.is_absolute()
     assert printed.samefile(standin_log)
     assert (
-        "SR (log, instance live_standin, pid 321): scenario-overlap on SR:MAG:HCM:01:CURRENT:SP"
+        "SR (log, instance standin, pid 321): scenario-overlap on SR:MAG:HCM:01:CURRENT:SP"
         in result.output.splitlines()
     )
     assert "pid 999" not in result.output
@@ -439,17 +439,17 @@ def test_list_loads_no_scenario_apply_code(deployment: Path) -> None:
 
 # --- the active set of the instance reported on ----------------------------------------
 
-_STANDIN_BASELINE = "control_system:\n  type: live_standin\n  connector:\n    live_standin: {}\n"
+_STANDIN_BASELINE = "control_system:\n  type: standin\n  connector:\n    standin: {}\n"
 
 
 @pytest.mark.parametrize(
     ("services", "line"),
     [
         (
-            ("virtual_accelerator", "live_standin"),
+            ("virtual_accelerator", "standin"),
             "active scenarios on standin: nominal, sr-broken",
         ),
-        (("live_standin",), None),
+        (("standin",), None),
     ],
     ids=["two-instances", "one-instance"],
 )
@@ -557,7 +557,7 @@ def _no_effect_lines(output: str) -> list[str]:
         (_VA_CONTAINER, "va"),
         (_STANDIN_BASELINE, "standin"),
         (
-            _STANDIN_BASELINE + "deployed_services:\n  - virtual_accelerator\n  - live_standin\n",
+            _STANDIN_BASELINE + "deployed_services:\n  - virtual_accelerator\n  - standin\n",
             "standin",
         ),
     ],

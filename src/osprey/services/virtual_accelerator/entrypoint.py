@@ -94,7 +94,7 @@ DEFAULT_DATA_DIR = "/data"
 
 #: The instances a process may serve as; the composite's own list names one
 #: more, ``in_process``, which is never a served instance.
-VA_INSTANCES = ("virtual_accelerator", "live_standin")
+VA_INSTANCES = ("virtual_accelerator", "standin")
 
 #: The directory the model logs are appended in: the mount target of every
 #: virtual accelerator compose block, whose host side is ``var/simulator/`` for
@@ -133,6 +133,11 @@ def _resolve_instance() -> str:
         SystemExit: The variable is unset, empty or names no served instance.
     """
     raw = os.environ.get("VA_INSTANCE", "").strip()
+    if raw == "live_standin":
+        raise SystemExit(
+            "FATAL: VA_INSTANCE=live_standin is now VA_INSTANCE=standin. The compose "
+            "file was rendered before the rename; rebuild it with `osprey build`."
+        )
     if raw not in VA_INSTANCES:
         raise SystemExit(
             f"FATAL: VA_INSTANCE={raw!r} names no instance. Set it to one of "

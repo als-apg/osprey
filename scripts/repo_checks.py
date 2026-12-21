@@ -2481,7 +2481,7 @@ LANES: tuple[Lane, ...] = (
         "test_bluesky_lanes.py",
         "test_target_switch.py",
         "test_bench_ioc_live.py",
-        "test_live_standin.py",
+        "test_standin.py",
         "test_per_target_posture.py",
         "test_model_status_va.py",
         "test_ca_loop_exit.py",

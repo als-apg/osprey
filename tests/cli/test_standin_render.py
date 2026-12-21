@@ -1,14 +1,14 @@
 """What a whole ``osprey build`` renders for the live stand-in, and without it.
 
 Every unit behind the stand-in has its own module — the derived overrides
-(``test_live_standin_overrides.py``), the service injection
+(``test_standin_overrides.py``), the service injection
 (``test_inject_va_gateways.py``), the compose instance loop
 (``tests/deployment/test_va_compose_instances.py``), the recorder's machine
 (``tests/deployment/test_recorder_compose_target.py``), the profile refusals
-(``test_live_standin_validate.py``). What none of them can show is that the
+(``test_standin_validate.py``). What none of them can show is that the
 pieces still agree once a real build has run end to end: the injector writes
-``services.live_standin`` and the override writer points the
-``connector.live_standin`` gateways at a port, and nothing but a full render
+``services.standin`` and the override writer points the
+``connector.standin`` gateways at a port, and nothing but a full render
 proves those two are the SAME port — and that the recorder's Channel Access
 address is NOT that port, because the archive is the virtual accelerator's. A
 deployment where any pair of those disagrees still builds; it just sends the
@@ -17,7 +17,7 @@ operator somewhere they were not told about.
 The stand-in is a **third control target** here, not a rewrite of the first, and
 that is the sharpest thing a whole-build test can pin. ``live`` is the machine
 the facility authored under ``epics:``; the build adds a
-``control_system.connector.live_standin`` block beside it and touches nothing
+``control_system.connector.standin`` block beside it and touches nothing
 else in ``control_system``. So the module builds the exemplar for real, twice —
 once with ``virtual_accelerator.standin`` set and once with the key removed
 — and reads the finished artifacts back the way the things that consume them do:
@@ -31,8 +31,8 @@ state that is not a text grep over ``build/``: the config template documents the
 profile key in its own prose, the staged ``.j2`` sources are copied into
 ``build/services/`` verbatim, and a checkout whose path happens to contain the
 words matches too. All three are hits that mean nothing. What means something
-is the parsed shape — no ``live_standin`` service, no ``live-standin``
-container, no ``connector.live_standin`` block, the facility's own gateways — so
+is the parsed shape — no ``standin`` service, no ``standin``
+container, no ``connector.standin`` block, the facility's own gateways — so
 that is what is asserted, artifact by artifact.
 """
 
@@ -122,7 +122,7 @@ _ruamel = YAML(typ="rt")
 # ── Building the exemplar, with the key and without it ───────────────────────
 
 
-def _set_live_standin(repo: Path, port: int | None) -> None:
+def _set_standin(repo: Path, port: int | None) -> None:
     """Set or clear ``virtual_accelerator.standin`` in the repo's profile.
 
     Written through ruamel rather than by string surgery so this keeps working
@@ -182,7 +182,7 @@ def _exemplar(
     """
     dest.mkdir(parents=True, exist_ok=True)
     repo = build_exemplar_repo(dest / EXEMPLAR_DIRNAME, seed_env=True)
-    _set_live_standin(repo, standin)
+    _set_standin(repo, standin)
     if drop_blocks:
         _drop_profile_blocks(repo, drop_blocks)
     entries = dict(config or {})
@@ -255,34 +255,30 @@ def _rendered_configs(build: Path) -> dict[str, dict[str, Any]]:
 class TestTheRenderedConfigDescribesTheStandIn:
     """``build/config.yml`` after a build that asked for a stand-in."""
 
-    def test_live_standin_render_declares_a_second_instance_of_one_service(
-        self, standin_build
-    ) -> None:
+    def test_standin_render_declares_a_second_instance_of_one_service(self, standin_build) -> None:
         """One template directory, two service blocks, deployed in order.
 
         The shared ``path`` is the whole shape: the stand-in is a second
         INSTANCE of the virtual accelerator's compose template, not a second
-        service, so nothing is staged under ``services/live_standin/`` and the
+        service, so nothing is staged under ``services/standin/`` and the
         two blocks differ only in the port they serve.
         """
         config = _config(standin_build)
 
-        assert config["services"]["live_standin"] == {
+        assert config["services"]["standin"] == {
             "path": "./services/virtual_accelerator",
             "port": STANDIN_PORT,
         }
         assert (
-            config["services"]["live_standin"]["path"]
+            config["services"]["standin"]["path"]
             == (config["services"]["virtual_accelerator"]["path"])
         )
         deployed = config["deployed_services"]
-        assert deployed.count("live_standin") == 1
-        assert deployed.index("live_standin") == deployed.index("virtual_accelerator") + 1
-        assert not (standin_build / "services" / "live_standin").exists()
+        assert deployed.count("standin") == 1
+        assert deployed.index("standin") == deployed.index("virtual_accelerator") + 1
+        assert not (standin_build / "services" / "standin").exists()
 
-    def test_live_standin_render_dials_the_stand_in_from_both_gateway_lanes(
-        self, standin_build
-    ) -> None:
+    def test_standin_render_dials_the_stand_in_from_both_gateway_lanes(self, standin_build) -> None:
         """Loopback, the profile's port, name-server transport, both roles.
 
         Both roles and not just ``read_only``: a write-enabled session moves to
@@ -290,7 +286,7 @@ class TestTheRenderedConfigDescribesTheStandIn:
         would send the write that matters to whatever the template shipped.
         """
         config = _config(standin_build)
-        standin = config["control_system"]["connector"]["live_standin"]
+        standin = config["control_system"]["connector"]["standin"]
 
         assert standin["gateways"] == {
             "read_only": {
@@ -306,23 +302,19 @@ class TestTheRenderedConfigDescribesTheStandIn:
         }
         # The same port the service block names — the agreement no unit test of
         # either writer can make on its own.
-        assert (
-            standin["gateways"]["read_only"]["port"] == config["services"]["live_standin"]["port"]
-        )
+        assert standin["gateways"]["read_only"]["port"] == config["services"]["standin"]["port"]
 
-    def test_live_standin_render_carries_the_probe_channel_across(self, standin_build) -> None:
+    def test_standin_render_carries_the_probe_channel_across(self, standin_build) -> None:
         """A target with no probe channel is never switched to, so it carries one."""
         connectors = _config(standin_build)["control_system"]["connector"]
 
-        assert connectors["live_standin"]["probe_channel"] == VA_PROBE_CHANNEL
+        assert connectors["standin"]["probe_channel"] == VA_PROBE_CHANNEL
         assert (
-            connectors["live_standin"]["probe_channel"]
+            connectors["standin"]["probe_channel"]
             == connectors["virtual_accelerator"]["probe_channel"]
         )
 
-    def test_live_standin_render_leaves_the_live_targets_own_block_alone(
-        self, standin_build
-    ) -> None:
+    def test_standin_render_leaves_the_live_targets_own_block_alone(self, standin_build) -> None:
         """``live`` is the facility's machine on a stand-in deployment too.
 
         The reason the stand-in is a third target rather than a rewrite: the
@@ -335,13 +327,11 @@ class TestTheRenderedConfigDescribesTheStandIn:
         assert epics == SHIPPED_EPICS_BLOCK
         assert "probe_channel" not in epics
 
-    def test_live_standin_render_takes_its_limits_posture_from_the_profile(
-        self, standin_build
-    ) -> None:
+    def test_standin_render_takes_its_limits_posture_from_the_profile(self, standin_build) -> None:
         """The limits mode is stated by the profile, not derived.
 
         The exemplar preset authors the limits pair itself, and that is where
-        the rendered values come from — ``test_live_standin_overrides.py`` makes
+        the rendered values come from — ``test_standin_overrides.py`` makes
         the other half of the claim, that a profile which drops the pair gets
         the template's value back rather than a derived one.
 
@@ -366,9 +356,7 @@ class TestTheRenderedConfigDescribesTheStandIn:
         prose = "\n".join(row for row in reversed(rows[:key]) if row.strip().startswith("#"))
         assert LIMITS_COMMENT in prose, "the comment explaining the key no longer sits above it"
 
-    def test_live_standin_render_publishes_the_stand_in_as_the_rehearsal(
-        self, standin_build
-    ) -> None:
+    def test_standin_render_publishes_the_stand_in_as_the_rehearsal(self, standin_build) -> None:
         """Every rendered config names its own stand-in the rehearsal (C-WORDS).
 
         The label is what the roster, the identity line and a tool error read,
@@ -386,7 +374,7 @@ class TestTheRenderedConfigDescribesTheStandIn:
             assert metadata["va"]["label"] != REHEARSAL_LABEL, name
             assert metadata["va"]["machine_kind"] == "virtual", name
 
-    def test_live_standin_render_derives_no_operator_acknowledgment(self, standin_build) -> None:
+    def test_standin_render_derives_no_operator_acknowledgment(self, standin_build) -> None:
         """``live`` has nothing to acknowledge that the operator did not say.
 
         The acknowledgment is a claim about the real machine, and while the
@@ -409,7 +397,7 @@ class TestTheRenderedConfigDescribesTheStandIn:
 # ── SC-2: what a stand-in costs an epics deployment ──────────────────────────
 
 
-def test_live_standin_render_adds_only_the_standin_block_to_an_epics_deployment(
+def test_standin_render_adds_only_the_standin_block_to_an_epics_deployment(
     tmp_path: Path,
 ) -> None:
     """A facility pointed at its own machine can stand a rehearsal up beside it.
@@ -457,11 +445,11 @@ def test_live_standin_render_adds_only_the_standin_block_to_an_epics_deployment(
     assert rendered.pop("project_root") == str(standin_repo)
     assert baseline.pop("project_root") == str(plain_repo)
 
-    standin_block = rendered["control_system"]["connector"].pop("live_standin")
+    standin_block = rendered["control_system"]["connector"].pop("standin")
     assert set(standin_block) == {"gateways", "probe_channel"}
     assert standin_block["gateways"]["read_only"]["port"] == STANDIN_PORT
-    assert rendered["services"].pop("live_standin")["port"] == STANDIN_PORT
-    rendered["deployed_services"].remove("live_standin")
+    assert rendered["services"].pop("standin")["port"] == STANDIN_PORT
+    rendered["deployed_services"].remove("standin")
 
     assert rendered == baseline
 
@@ -484,12 +472,12 @@ def test_live_standin_render_adds_only_the_standin_block_to_an_epics_deployment(
 class TestTheRenderedComposeStandsTwoMachinesUp:
     """``build/services/*/docker-compose.yml`` after the same build."""
 
-    def test_live_standin_render_describes_a_second_container(self, standin_build) -> None:
+    def test_standin_render_describes_a_second_container(self, standin_build) -> None:
         """Two soft-IOCs out of one template, each named for what it serves."""
         compose = _compose(standin_build, "virtual_accelerator")
 
-        assert list(compose["services"]) == ["virtual-accelerator", "live-standin"]
-        standin = compose["services"]["live-standin"]
+        assert list(compose["services"]) == ["virtual-accelerator", "standin"]
+        standin = compose["services"]["standin"]
         assert standin["ports"] == [f"127.0.0.1:{STANDIN_PORT}:{STANDIN_PORT}/tcp"]
         assert standin["environment"]["EPICS_CA_SERVER_PORT"] == str(STANDIN_PORT)
         assert compose["services"]["virtual-accelerator"]["environment"][
@@ -499,7 +487,7 @@ class TestTheRenderedComposeStandsTwoMachinesUp:
         # their Channel Access stack.
         assert standin["image"] == compose["services"]["virtual-accelerator"]["image"]
 
-    def test_live_standin_render_records_the_sandbox_not_the_stand_in(self, standin_build) -> None:
+    def test_standin_render_records_the_sandbox_not_the_stand_in(self, standin_build) -> None:
         """The archive belongs to the machine it records, and that is the simulator.
 
         The stand-in rehearses the facility's real machine and is shown that
@@ -512,7 +500,7 @@ class TestTheRenderedComposeStandsTwoMachinesUp:
 
         assert recorder["environment"]["EPICS_CA_NAME_SERVERS"] == f"virtual-accelerator:{VA_PORT}"
         assert recorder["depends_on"]["virtual-accelerator"] == {"condition": "service_healthy"}
-        assert "live-standin" not in recorder["depends_on"]
+        assert "standin" not in recorder["depends_on"]
 
 
 # ── FR-7: the row ``osprey health`` grows ────────────────────────────────────
@@ -533,7 +521,7 @@ async def _probe(spec, _ctx):  # test double
     return CheckResult(spec["name"], spec["category"], Status.OK, f"{spec['container']}: running")
 
 
-async def test_live_standin_render_grows_a_container_health_row(
+async def test_standin_render_grows_a_container_health_row(
     standin_build, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``osprey health`` watches the stand-in because the build deployed it.
@@ -559,9 +547,9 @@ async def test_live_standin_render_grows_a_container_health_row(
     rows = await containers(_config(standin_build), probe=_probe)()
 
     names = [row.name for row in rows]
-    assert "container_live_standin" in names
-    assert names.count("container_live_standin") == 1
-    assert names.index("container_live_standin") == names.index("container_virtual_accelerator") + 1
+    assert "container_standin" in names
+    assert names.count("container_standin") == 1
+    assert names.index("container_standin") == names.index("container_virtual_accelerator") + 1
 
 
 # ── FR-1: a build that did not ask for one ───────────────────────────────────
@@ -570,7 +558,7 @@ async def test_live_standin_render_grows_a_container_health_row(
 class TestABuildWithoutTheKeyIsUntouched:
     """The stand-in costs a deployment that does not want one nothing."""
 
-    def test_live_standin_render_off_leaves_no_stand_in_in_any_rendered_config(
+    def test_standin_render_off_leaves_no_stand_in_in_any_rendered_config(
         self, plain_build
     ) -> None:
         """Not the deployment's config, and not any render's either.
@@ -581,12 +569,12 @@ class TestABuildWithoutTheKeyIsUntouched:
         a render's roster when there is not.
         """
         for name, config in _rendered_configs(plain_build).items():
-            assert "live_standin" not in config.get("services", {}), name
-            assert "live_standin" not in (config.get("deployed_services") or []), name
+            assert "standin" not in config.get("services", {}), name
+            assert "standin" not in (config.get("deployed_services") or []), name
             connector = config["control_system"].get("connector") or {}
-            assert "live_standin" not in connector, name
+            assert "standin" not in connector, name
 
-    def test_live_standin_render_off_never_publishes_a_rehearsal(self, plain_build) -> None:
+    def test_standin_render_off_never_publishes_a_rehearsal(self, plain_build) -> None:
         """No stand-in built: no slot, in any rendered config, is a rehearsal.
 
         A ``standin`` target that is not this deployment's stand-in reads as
@@ -603,12 +591,12 @@ class TestABuildWithoutTheKeyIsUntouched:
                     assert NOTHING_MOVES not in meta["label"].lower(), f"{name}/{target}"
             assert metadata["standin"]["machine_kind"] == "real", name
 
-    def test_live_standin_render_off_leaves_no_stand_in_container(self, plain_build) -> None:
+    def test_standin_render_off_leaves_no_stand_in_container(self, plain_build) -> None:
         """No second instance, and nothing waiting on or reading from one."""
         for service, compose in _rendered_composes(plain_build).items():
             for name, block in (compose.get("services") or {}).items():
-                assert name != "live-standin", service
-                assert "live-standin" not in (block.get("depends_on") or {}), f"{service}/{name}"
+                assert name != "standin", service
+                assert "standin" not in (block.get("depends_on") or {}), f"{service}/{name}"
                 environment = block.get("environment") or {}
                 if isinstance(environment, dict):
                     assert "VA_STANDIN_BPM_ERRORS" not in " ".join(
@@ -620,7 +608,7 @@ class TestABuildWithoutTheKeyIsUntouched:
         recorder = _compose(plain_build, "archiver_recorder")["services"]["archiver-recorder"]
         assert recorder["environment"]["EPICS_CA_NAME_SERVERS"] == f"virtual-accelerator:{VA_PORT}"
 
-    def test_live_standin_render_off_keeps_the_facilitys_own_epics_block(self, plain_build) -> None:
+    def test_standin_render_off_keeps_the_facilitys_own_epics_block(self, plain_build) -> None:
         """The shipped block, untouched — no gateways invented, no probe channel copied in."""
         control_system = _config(plain_build)["control_system"]
 
@@ -630,7 +618,7 @@ class TestABuildWithoutTheKeyIsUntouched:
         # the limits posture was never the stand-in's to decide either way.
         assert control_system["limits_checking"]["mode"] == "optional"
 
-    def test_live_standin_render_off_keeps_the_templates_own_examples(self, plain_build) -> None:
+    def test_standin_render_off_keeps_the_templates_own_examples(self, plain_build) -> None:
         """The commented examples are the instructions for going to the machine.
 
         A build that derives nothing must leave them standing — the
@@ -647,7 +635,7 @@ class TestABuildWithoutTheKeyIsUntouched:
         assert GATEWAY_PORT_PROSE in profile
         assert LIMITS_COMMENT in profile
 
-    def test_live_standin_render_off_is_stable_across_a_rebuild(self, tmp_path: Path) -> None:
+    def test_standin_render_off_is_stable_across_a_rebuild(self, tmp_path: Path) -> None:
         """Rebuilding the same repo rewrites the same bytes.
 
         Scoped to the artifacts the stand-in would have changed — the rendered
@@ -689,7 +677,7 @@ class TestTheBuildRefusesAnIncoherentStandIn:
         assert result.exit_code != 0, result.output
         return caplog.text
 
-    def test_live_standin_render_refuses_a_derived_key_spelled_in_the_profile(
+    def test_standin_render_refuses_a_derived_key_spelled_in_the_profile(
         self, tmp_path: Path, caplog
     ) -> None:
         """One fact, two homes, free to disagree — named with the way out.
@@ -702,18 +690,18 @@ class TestTheBuildRefusesAnIncoherentStandIn:
         repo = _exemplar(
             tmp_path,
             standin=STANDIN_PORT,
-            config={"control_system.connector.live_standin.gateways.read_only.port": 5064},
+            config={"control_system.connector.standin.gateways.read_only.port": 5064},
         )
 
         text = self._refuse(repo, caplog)
 
         assert "The stand-in owns that key" in text
-        assert "control_system.connector.live_standin.gateways.read_only.port" in text
+        assert "control_system.connector.standin.gateways.read_only.port" in text
         assert "control_system.connector.epics" in text
         # Refused before anything is published, so the previous build stands.
         assert not (repo / "build" / "config.yml").exists()
 
-    def test_live_standin_render_refuses_a_port_another_service_claims(
+    def test_standin_render_refuses_a_port_another_service_claims(
         self, tmp_path: Path, caplog
     ) -> None:
         """The clash is named by the dotted key its author would edit.

@@ -24,7 +24,7 @@ from osprey.simulation import DEFAULT_SCENARIOS_KEY
 from osprey.utils.config_paths import render_facility_relative, resolve_config_relative_path
 from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS
 from osprey_connectors.simulation.state import STILL_SCENARIO
-from osprey_connectors.types import LIVE_STANDIN, VIRTUAL_ACCELERATOR
+from osprey_connectors.types import STANDIN, VIRTUAL_ACCELERATOR
 from osprey_connectors.workspace import BUILD_DIR_NAME
 from osprey_facility import DEFAULT_ROLE, source_tree
 from osprey_facility.errors import FacilityBuildError, quoted_slots
@@ -89,8 +89,7 @@ BENCHMARK_DATASET_PATH = "data/benchmarks/queries.json"
 #: The probe keys of the connector blocks whose channels the build serves, in
 #: the order they are checked: the stand-in copies the virtual accelerator's.
 SERVED_PROBE_KEYS: tuple[str, ...] = tuple(
-    f"control_system.connector.{block}.probe_channel"
-    for block in (VIRTUAL_ACCELERATOR, LIVE_STANDIN)
+    f"control_system.connector.{block}.probe_channel" for block in (VIRTUAL_ACCELERATOR, STANDIN)
 )
 
 

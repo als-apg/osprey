@@ -91,9 +91,9 @@ from .build_profile_schema import (
     osprey_declares_binding,
 )
 from .build_profile_va_faults import (
-    live_standin_errors,
     pva_port_errors,
     standin_baseline_errors,
+    standin_errors,
 )
 from .derived_keys import derived_key_errors
 from .profile_conventions import library_selection, validate_convention_sources
@@ -2510,7 +2510,7 @@ class BuildProfile:
             # are reported from here, the way the archiver's are.
             if va.standin is not None:
                 errors.extend(
-                    live_standin_errors(
+                    standin_errors(
                         va.standin,
                         va.port,
                         claimed,

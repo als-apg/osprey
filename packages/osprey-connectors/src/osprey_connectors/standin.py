@@ -3,7 +3,7 @@
 ``virtual_accelerator.standin: <port>`` stands a *second* virtual
 accelerator up — its own physics state, its own deterministic readout
 perturbation — and wires it in as the deployment's own ``standin`` control
-target, dialled through its own ``control_system.connector.live_standin``
+target, dialled through its own ``control_system.connector.standin``
 block. It is not a relabelled ``live``: ``live`` always means the facility's
 authored ``epics`` block, and an operator who selects ``standin`` has already
 said which machine they mean. Nothing about the stand-in pretends to be a
@@ -12,7 +12,7 @@ prompt and write refusal an operator meets is the one hardware shows. Its
 target kind is ``rehearsal``
 (:func:`osprey_connectors.types.target_kind`), so ``real_machine`` is false.
 
-One predicate lives here. :func:`live_standin_active` asks about **an
+One predicate lives here. :func:`standin_active` asks about **an
 endpoint, right now** — is the stand-in container actually up where a
 ``standin`` session would dial? It may not be re-derived by a caller. **A
 guard that re-implements what the reader resolves can disagree, and the
@@ -26,7 +26,7 @@ the deployment's own store is the virtual accelerator's — see
 :mod:`osprey_connectors.archive_targets`, which decides whose history an
 ``archiver:`` block holds, and reads no stand-in key to do so.
 
-``live_standin_active`` — the ``standin`` target's deployed-container gate
+``standin_active`` — the ``standin`` target's deployed-container gate
 ----------------------------------------------------------------------------
 
 Since the stand-in is its own target, nothing here has to rename anything: the
@@ -36,7 +36,7 @@ resolves to really is *this deployment's* stand-in container, and not some
 other listener that happens to sit on this host. That is the question this
 predicate answers, and its three conjuncts must all hold:
 
-1. **The deployment built a stand-in.** ``services.live_standin.port`` is set
+1. **The deployment built a stand-in.** ``services.standin.port`` is set
    and names a port. The build writes that block only when a profile asked for
    a stand-in, so its presence is the deployment saying it stood a second
    virtual accelerator up.
@@ -59,7 +59,7 @@ enough.
 
 An SSH tunnel is the case this predicate must *not* claim. Forwarding a real
 gateway to ``localhost:5064`` satisfies loopback and nothing else: either the
-deployment stood no stand-in up (no ``services.live_standin`` block at all), or
+deployment stood no stand-in up (no ``services.standin`` block at all), or
 it stood one up on another port. Conjunct 1 or 2 fails, the endpoint is treated
 as a real machine, and that is the truth — the operator is one hop from
 hardware.
@@ -70,7 +70,7 @@ someone that the machine in front of them is only a stand-in when it is not.
 
 The config is read as nested sections only, because that is how the rendered
 ``config.yml`` is read by everything that acts on it. A top-level
-``services.live_standin.port:`` line in that file configures nothing, and
+``services.standin.port:`` line in that file configures nothing, and
 reading one here would let an inert line vouch for a machine.
 """
 
@@ -83,17 +83,17 @@ from osprey_connectors._config_read import LOOPBACK_HOSTNAME, coerce_port, is_lo
 #: Where a rendered ``config.yml`` states the stand-in's Channel Access port,
 #: dotted as the build's service injector projects it and as this module walks
 #: it. One key, because one key is the whole evidence that a stand-in exists.
-LIVE_STANDIN_PORT_KEY = "services.live_standin.port"
+STANDIN_PORT_KEY = "services.standin.port"
 
 __all__ = [
-    "LIVE_STANDIN_PORT_KEY",
     "LOOPBACK_HOSTNAME",
-    "live_standin_active",
-    "live_standin_port",
+    "STANDIN_PORT_KEY",
+    "standin_active",
+    "standin_port",
 ]
 
 
-def live_standin_port(config: Mapping[str, object]) -> int | None:
+def standin_port(config: Mapping[str, object]) -> int | None:
     """The Channel Access port the deployment's stand-in serves, if it built one.
 
     Args:
@@ -107,10 +107,10 @@ def live_standin_port(config: Mapping[str, object]) -> int | None:
         ``true`` — because a key that cannot be dialled is not a deployment
         saying where its stand-in is.
     """
-    return coerce_port(nested_value(config, LIVE_STANDIN_PORT_KEY))
+    return coerce_port(nested_value(config, STANDIN_PORT_KEY))
 
 
-def live_standin_active(
+def standin_active(
     config: Mapping[str, object], *, endpoint_host: str, endpoint_port: int | None
 ) -> bool:
     """Whether *endpoint* is this deployment's stand-in rather than a real machine.
@@ -133,7 +133,7 @@ def live_standin_active(
     """
     if endpoint_port is None:
         return False
-    port = live_standin_port(config)
+    port = standin_port(config)
     if port is None or port != endpoint_port:
         return False
     return is_loopback(endpoint_host)

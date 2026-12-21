@@ -10,7 +10,7 @@ model's ``<model>: ok``.
 
 Every Channel Access operation happens in another process: the readiness probe
 and each ``sim status`` run are subprocesses, which leave through ``os._exit``
-for the reason ``test_live_standin.py`` gives for its probe. This process never
+for the reason ``test_standin.py`` gives for its probe. This process never
 becomes a CA client.
 
 The whole directory is opt-in behind ``OSPREY_VA_E2E_ENABLE=1``; the skip is
@@ -44,7 +44,7 @@ CONTAINER_STANDIN = "osprey-va-e2e-status-standin"
 
 #: The instance each container serves as.
 SANDBOX_INSTANCE = "virtual_accelerator"
-STANDIN_INSTANCE = "live_standin"
+STANDIN_INSTANCE = "standin"
 
 #: Two containers, and a local run on Apple Silicon is emulated.
 BOOT_TIMEOUT_S = 180.0
@@ -123,14 +123,14 @@ def repo(endpoints: Endpoints, tmp_path_factory: pytest.TempPathFactory) -> Path
             "writes": "never",
             "connector": {
                 "virtual_accelerator": _block(endpoints.sandbox),
-                "live_standin": _block(endpoints.standin),
+                "standin": _block(endpoints.standin),
             },
         },
         "services": {
             "virtual_accelerator": {"port": endpoints.sandbox},
-            "live_standin": {"port": endpoints.standin},
+            "standin": {"port": endpoints.standin},
         },
-        "deployed_services": ["virtual_accelerator", "live_standin"],
+        "deployed_services": ["virtual_accelerator", "standin"],
     }
     rendered = project.project_dir / "build" / "config.yml"
     rendered.write_text(yaml.safe_dump(config), encoding="utf-8")
