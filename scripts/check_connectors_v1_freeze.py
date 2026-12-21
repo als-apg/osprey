@@ -197,6 +197,16 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         # Renamed target kind: a control target is not a machine.
         "osprey_connectors.types.published_target_kind",
         "osprey_connectors.types.target_kind_by_name",
+        # Renamed simulated: a model the render runs is simulated, not served.
+        "osprey_connectors.simulation.records.ModelEntry.simulated",
+        "osprey_connectors.simulation.records.SimulatedModelsDocument",
+        "osprey_connectors.simulation.view.Model.simulated",
+        "osprey_connectors.simulation.view.SIMULATED_MODELS_FILE",
+        "osprey_connectors.simulation.view.SIMULATED_MODELS_SCHEMA",
+        "osprey_connectors.simulation.view.SimulatorView.simulated",
+        # Renamed simulated: the fields of the simulated models file.
+        "osprey_connectors.simulation.records.SimulatedModelsDocument.models",
+        "osprey_connectors.simulation.records.SimulatedModelsDocument.schema",
     }
 )
 
@@ -234,18 +244,26 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         # Renamed target kind: a control target is not a machine.
         "osprey_connectors.types.machine_kind",
         "osprey_connectors.types.published_machine_kind",
+        # Renamed simulated: a model the render runs is simulated, not served.
+        "osprey_connectors.simulation.records.ModelEntry.served",
+        "osprey_connectors.simulation.records.ServedModelsDocument",
+        "osprey_connectors.simulation.view.Model.served",
+        "osprey_connectors.simulation.view.SERVED_MODELS_FILE",
+        "osprey_connectors.simulation.view.SERVED_MODELS_SCHEMA",
+        "osprey_connectors.simulation.view.SimulatorView.served",
     }
 )
 
 #: Changes to what the tag has, accepted into V1 after it: path -> the changes, as
 #: the guard words them.
 ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
-    # The view's schemas name the behaviours file (was seeds.json).
+    # The view's schemas name the behaviours file (was seeds.json) and the
+    # simulated models file (was served_models.json).
     "osprey_connectors.simulation.view.SCHEMAS": (
         "Attribute value was changed: MappingProxyType({SERVED_MODELS_FILE: "
         "SERVED_MODELS_SCHEMA, ADDRESSES_FILE: ADDRESSES_SCHEMA, VARIABLES_FILE: "
         "VARIABLES_SCHEMA, SEEDS_FILE: SEEDS_SCHEMA, SCENARIOS_FILE: SCENARIOS_SCHEMA}) -> "
-        "MappingProxyType({SERVED_MODELS_FILE: SERVED_MODELS_SCHEMA, ADDRESSES_FILE: "
+        "MappingProxyType({SIMULATED_MODELS_FILE: SIMULATED_MODELS_SCHEMA, ADDRESSES_FILE: "
         "ADDRESSES_SCHEMA, VARIABLES_FILE: VARIABLES_SCHEMA, BEHAVIOURS_FILE: "
         "BEHAVIOURS_SCHEMA, SCENARIOS_FILE: SCENARIOS_SCHEMA})",
     ),
@@ -412,6 +430,11 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     # Renamed no_deck: a deckless model's status has one spelling, no_deck.
     "osprey_connectors.simulation.status.STATUS_NO_DECK": (
         "Attribute value was changed: 'no deck' -> 'no_deck'",
+    ),
+    # Renamed simulated: a model the render runs is simulated, not served.
+    "osprey_connectors.simulation.view.Model.__init__": (
+        "Parameter was removed: [positional or keyword] served: bool = None -> None",
+        "Parameter was added as required: None -> [positional or keyword] simulated: bool = None",
     ),
 }
 

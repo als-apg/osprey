@@ -894,7 +894,7 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
     for model in sorted(facts.get("models", []), key=lambda model: str(model["name"])):
         name = str(model["name"])
         record = records.get(name)
-        if not model.get("served") or model.get("engine") != "pyat" or record is None:
+        if not model.get("simulated") or model.get("engine") != "pyat" or record is None:
             continue
         entry: dict[str, Any] = {
             "model": name,

@@ -2,7 +2,7 @@
 
 Written into ``<render>/data/simulator/``::
 
-    served_models.json   {schema: osprey.facility.served_models/1, models: [...]}
+    simulated_models.json   {schema: osprey.facility.simulated_models/1, models: [...]}
     addresses.json       {schema: osprey.facility.addresses/1, channels: [...], status: [...],
                           server_health: [...]}
     decks/<model><suffix>   a byte copy of each deck-bearing model's deck, under its own suffix
@@ -23,7 +23,7 @@ no other view. A deck is copied for every model that names one, served or not,
 so a render's deck set does not depend on ``simulation.models``.
 
 ``variables.json`` lists every model record of the facility file, sorted by
-name, as ``{name, engine, served, settings, deck, wiring, inputs?}``: ``deck`` is the
+name, as ``{name, engine, simulated, settings, deck, wiring, inputs?}``: ``deck`` is the
 copy's path under ``data/simulator/`` or null, ``settings`` are the model's
 settings with every file they name beside the deck named as the view carries
 it (:func:`served_settings`), ``wiring`` is
@@ -119,9 +119,9 @@ from osprey_connectors.simulation.view import (
     SCENARIOS_DIR,
     SCENARIOS_FILE,
     SCENARIOS_SCHEMA,
-    SERVED_MODELS_FILE,
-    SERVED_MODELS_SCHEMA,
     SETPOINT,
+    SIMULATED_MODELS_FILE,
+    SIMULATED_MODELS_SCHEMA,
     VARIABLES_FILE,
     VARIABLES_SCHEMA,
     SimulatorView,
@@ -153,8 +153,8 @@ __all__ = [
     "SCENARIOS_DIR",
     "SCENARIOS_FILE",
     "SCENARIOS_SCHEMA",
-    "SERVED_MODELS_FILE",
-    "SERVED_MODELS_SCHEMA",
+    "SIMULATED_MODELS_FILE",
+    "SIMULATED_MODELS_SCHEMA",
     "VARIABLES_FILE",
     "VARIABLES_SCHEMA",
     "served_deck_path",
@@ -454,7 +454,7 @@ def _model_entry(inputs: ViewInputs, model: Mapping[str, Any]) -> dict[str, Any]
     entry: dict[str, Any] = {
         "name": model["name"],
         "engine": model.get("engine"),
-        "served": model["name"] in inputs.served,
+        "simulated": model["name"] in inputs.served,
         "settings": served_settings(inputs, model)[0],
         "deck": served_deck_path(model),
         "wiring": simulator_wiring(inputs.records, str(model["name"])),
@@ -681,7 +681,7 @@ def write_simulator_view(root: Path, inputs: ViewInputs) -> list[Path]:
     physics = [name for name in inputs.served if name != TEXTURE]
     arrays: dict[str, Path] = {}
     documents = {
-        SERVED_MODELS_FILE: {"schema": SERVED_MODELS_SCHEMA, "models": list(inputs.served)},
+        SIMULATED_MODELS_FILE: {"schema": SIMULATED_MODELS_SCHEMA, "models": list(inputs.served)},
         ADDRESSES_FILE: {
             "schema": ADDRESSES_SCHEMA,
             "channels": sorted(str(channel["id"]) for channel in doc.get("channels", [])),

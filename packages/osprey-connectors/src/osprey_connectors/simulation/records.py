@@ -41,7 +41,7 @@ __all__ = [
     "ScenariosDocument",
     "BehaviourRecord",
     "BehavioursDocument",
-    "ServedModelsDocument",
+    "SimulatedModelsDocument",
     "StreamRecord",
     "TopoffRecord",
     "VariablesDocument",
@@ -220,7 +220,7 @@ class ModelEntry(TypedDict):
 
     name: str
     engine: str | None
-    served: bool
+    simulated: bool
     settings: Mapping[str, object]
     deck: str | None
     wiring: Sequence[WiringRecord]
@@ -340,8 +340,8 @@ class ScenarioRecord(TypedDict, total=False):
     errors: Mapping[str, _ErrorRecord]
 
 
-class ServedModelsDocument(TypedDict):
-    """``served_models.json``: the models the render serves, in serving order."""
+class SimulatedModelsDocument(TypedDict):
+    """``simulated_models.json``: the models the render serves, in serving order."""
 
     schema: str
     models: Sequence[str]

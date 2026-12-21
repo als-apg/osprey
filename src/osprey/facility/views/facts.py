@@ -338,7 +338,7 @@ def _models(records: FacilityRecords, served: list[str]) -> list[dict[str, Any]]
             {
                 "name": str(model["name"]),
                 "engine": engine,
-                "served": model["name"] in served,
+                "simulated": model["name"] in served,
                 "solve": settings.get("solve"),
                 "periodic": model.get("periodic"),
             }
@@ -479,7 +479,7 @@ def zero_source_facts(identity: Mapping[str, Any]) -> dict[str, Any]:
             "signals": {},
         },
         "models": [
-            {"name": TEXTURE, "engine": TEXTURE, "served": True, "solve": None, "periodic": None}
+            {"name": TEXTURE, "engine": TEXTURE, "simulated": True, "solve": None, "periodic": None}
         ],
         "served_quantities": {},
         "measurement_models": {},

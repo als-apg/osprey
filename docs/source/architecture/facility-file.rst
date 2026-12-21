@@ -355,7 +355,7 @@ zero-length and thick elements.
 
 **Simulator.** The view lists every channel address of the facility and each
 served model's status address (``addresses.json``), every model with its wiring (``variables.json``), the
-models this render serves (``served_models.json``), the seeds, the scenarios
+models this render serves (``simulated_models.json``), the seeds, the scenarios
 and a byte copy of each deck and of each file a model's settings name
 beside it, such as a pickup's table. A simulator serves exactly the channels of
 ``addresses.json``; an address outside it does not exist.
@@ -447,7 +447,7 @@ model is still a whole machine to a client.
 **A render chooses what it serves.** ``simulation.models`` names the physics
 models a render serves; absent, it serves every model the facility file holds,
 and ``[]`` serves ``texture`` alone. The choice is written into the simulator
-view's ``served_models.json``. Every model's record and deck are in the view
+view's ``simulated_models.json``. Every model's record and deck are in the view
 whether or not it is served, so the set can change without a different view
 shape.
 

@@ -339,7 +339,7 @@ class TextureModel(LUMEModel):
         }
         models = variables.get("models", [])
         unserved_defaults = self._unserved_wiring_defaults(models)
-        unserved = {str(model["name"]) for model in models if not model.get("served")}
+        unserved = {str(model["name"]) for model in models if not model.get("simulated")}
 
         owned = sorted(
             address
@@ -445,7 +445,7 @@ class TextureModel(LUMEModel):
     def _unserved_wiring_defaults(models: Sequence[ModelEntry]) -> dict[str, object]:
         defaults: dict[str, object] = {}
         for model in models:
-            if model.get("served"):
+            if model.get("simulated"):
                 continue
             for record in model.get("wiring") or []:
                 if "default" in record:

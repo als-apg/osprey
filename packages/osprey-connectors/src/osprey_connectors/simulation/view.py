@@ -66,7 +66,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
         ModelEntry,
         ScenarioRecord,
         ScenariosDocument,
-        ServedModelsDocument,
+        SimulatedModelsDocument,
         VariablesDocument,
         WiringRecord,
     )
@@ -98,8 +98,8 @@ __all__ = [
     "SERVED_SIGNAL_PROPERTY",
     "SERVER_HEALTH_SIGNALS",
     "SCHEMAS",
-    "SERVED_MODELS_FILE",
-    "SERVED_MODELS_SCHEMA",
+    "SIMULATED_MODELS_FILE",
+    "SIMULATED_MODELS_SCHEMA",
     "SETPOINT",
     "STATUS_SIGNAL",
     "UPTIME",
@@ -120,8 +120,8 @@ VIEW_RELPATH = PurePosixPath("data/simulator")
 
 #: The file names are ``Final`` so that :meth:`SimulatorView.document` types
 #: each one's document.
-SERVED_MODELS_FILE: Final = "served_models.json"
-SERVED_MODELS_SCHEMA = "osprey.facility.served_models/1"
+SIMULATED_MODELS_FILE: Final = "simulated_models.json"
+SIMULATED_MODELS_SCHEMA = "osprey.facility.simulated_models/1"
 ADDRESSES_FILE: Final = "addresses.json"
 ADDRESSES_SCHEMA = "osprey.facility.addresses/1"
 VARIABLES_FILE: Final = "variables.json"
@@ -130,6 +130,15 @@ BEHAVIOURS_FILE: Final = "behaviours.json"
 BEHAVIOURS_SCHEMA = "osprey.facility.behaviours/1"
 #: The name ``behaviours.json`` had before; a view holding only it is refused.
 _RETIRED_BEHAVIOURS_FILE = "seeds.json"
+#: The name ``simulated_models.json`` had before; a view holding only it is refused.
+_RETIRED_SIMULATED_MODELS_FILE = "served_models.json"
+#: Each view file whose name changed, and the name it had.
+_RETIRED_FILES: Mapping[str, str] = MappingProxyType(
+    {
+        BEHAVIOURS_FILE: _RETIRED_BEHAVIOURS_FILE,
+        SIMULATED_MODELS_FILE: _RETIRED_SIMULATED_MODELS_FILE,
+    }
+)
 SCENARIOS_FILE: Final = "scenarios.json"
 #: Schema 4 states a scenario's errors under ``errors`` by error target; the
 #: ``faults`` of schema 3 is not read. Schema 5 states a channel that gives no
@@ -150,7 +159,7 @@ ARRAYS_DIR = "arrays"
 #: Each view file and the schema it carries.
 SCHEMAS: Mapping[str, str] = MappingProxyType(
     {
-        SERVED_MODELS_FILE: SERVED_MODELS_SCHEMA,
+        SIMULATED_MODELS_FILE: SIMULATED_MODELS_SCHEMA,
         ADDRESSES_FILE: ADDRESSES_SCHEMA,
         VARIABLES_FILE: VARIABLES_SCHEMA,
         BEHAVIOURS_FILE: BEHAVIOURS_SCHEMA,
@@ -463,7 +472,7 @@ class Model:
     Attributes:
         name: The model's name.
         engine: The engine the model names.
-        served: Whether the render serves the model.
+        simulated: Whether the render simulates the model.
         settings: The model's settings, read-only.
         deck: The path of the view's copy of the model's deck, or ``None``.
         bindings: The model's wiring records, in wiring order; empty for a
@@ -476,7 +485,7 @@ class Model:
 
     name: str
     engine: str | None
-    served: bool
+    simulated: bool
     settings: Mapping[str, object]
     deck: Path | None
     bindings: tuple[Binding, ...]
@@ -601,7 +610,7 @@ class SimulatorView:
     # before it writes ``scenarios.json``, and ``ArchiverEvent`` states what
     # that check guarantees.
     @overload
-    def document(self, name: Literal["served_models.json"]) -> ServedModelsDocument: ...
+    def document(self, name: Literal["simulated_models.json"]) -> SimulatedModelsDocument: ...
     @overload
     def document(self, name: Literal["addresses.json"]) -> AddressesDocument: ...
     @overload
@@ -876,14 +885,15 @@ class SimulatorView:
             with self._reading:
                 if name not in self._raw:
                     path = self.path / name
+                    retired = _RETIRED_FILES.get(name)
                     if (
-                        name == BEHAVIOURS_FILE
+                        retired is not None
                         and not path.is_file()
-                        and (self.path / _RETIRED_BEHAVIOURS_FILE).is_file()
+                        and (self.path / retired).is_file()
                     ):
                         raise ViewSchemaError(
-                            f"{self.path}: the view holds {_RETIRED_BEHAVIOURS_FILE}, which is "
-                            f"now {BEHAVIOURS_FILE}: rebuild with osprey build"
+                            f"{self.path}: the view holds {retired}, which is "
+                            f"now {name}: rebuild with osprey build"
                         )
                     parsed: object = json.loads(path.read_text(encoding="utf-8"))
                     expected = SCHEMAS[name]
@@ -911,13 +921,18 @@ class SimulatorView:
 
     def _model(self, entry: ModelEntry) -> Model:
         name = str(entry["name"])
+        if "served" in entry:
+            raise ViewSchemaError(
+                f"{self.path / VARIABLES_FILE}: model {name!r} states `served`, which is now "
+                "`simulated`: rebuild with osprey build"
+            )
         engine = entry.get("engine")
         deck = entry.get("deck")
         wiring = entry.get("wiring") or ()
         return Model(
             name=name,
             engine=engine,
-            served=bool(entry.get("served")),
+            simulated=bool(entry.get("simulated")),
             settings=MappingProxyType(_copied(entry.get("settings") or {})),
             deck=self.path / deck if deck else None,
             bindings=()
@@ -937,13 +952,15 @@ class SimulatorView:
                 return model
         raise KeyError(f"the simulator view has no model {name!r}")
 
-    def served(self) -> tuple[str, ...]:
-        """The names of the models the render serves, in ``served_models.json`` order."""
-        return tuple(str(name) for name in self.document(SERVED_MODELS_FILE)["models"])
+    def simulated(self) -> tuple[str, ...]:
+        """The names of the models the render simulates, in ``simulated_models.json`` order."""
+        return tuple(str(name) for name in self.document(SIMULATED_MODELS_FILE)["models"])
 
     def physics_models(self) -> tuple[Model, ...]:
         """The served models whose engine is not ``texture``, sorted by name."""
-        return tuple(model for model in self.models() if model.served and model.engine != _TEXTURE)
+        return tuple(
+            model for model in self.models() if model.simulated and model.engine != _TEXTURE
+        )
 
     def channels(self) -> tuple[str, ...]:
         """Every channel address of the facility file, sorted."""
@@ -1054,7 +1071,7 @@ class SimulatorView:
 
     def _all_bindings(self, served_only: bool) -> Iterator[Binding]:
         for model in self.models():
-            if model.engine == _TEXTURE or (served_only and not model.served):
+            if model.engine == _TEXTURE or (served_only and not model.simulated):
                 continue
             yield from model.bindings
 

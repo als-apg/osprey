@@ -41,7 +41,7 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
 
 - **Bind-mount the render's data root `build/data/`** to `/data` in the
   container. The IOC serves the simulator view at `/data/simulator/`
-  (`VA_DATA_DIR` names a different root): `served_models.json`,
+  (`VA_DATA_DIR` names a different root): `simulated_models.json`,
   `addresses.json`, `variables.json`, `behaviours.json`, `scenarios.json` and the
   decks of the lattice-backed models, re-rendered from the project's
   `facility/` on every build. Read-only; the IOC never writes it, and a
@@ -117,7 +117,7 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
 Every channel of the simulator view's `addresses.json`, and one status channel
 per served physics model, on Channel Access and PVAccess; the container has no
 namespace of its own. Which models are served is the view's
-`served_models.json`, from the profile's `simulation.models`.
+`simulated_models.json`, from the profile's `simulation.models`.
 
 ## Image contents and why they're pinned this way
 
@@ -206,7 +206,7 @@ scripts/va/build_and_boot_check.sh [--tag TAG] [DATA_ROOT]
 
 Stages the build context, builds the image and boots a container serving a
 simulator view. `DATA_ROOT` is a render's data root, `<project>/build/data`;
-the script refuses one without `simulator/served_models.json`. With no
+the script refuses one without `simulator/simulated_models.json`. With no
 `DATA_ROOT` it renders the demo view from the packaged example facility,
 `src/osprey/templates/facilities/example`, the way `osprey build` does. Either
 way it serves a copy of the view under the `still` scenario, so a served

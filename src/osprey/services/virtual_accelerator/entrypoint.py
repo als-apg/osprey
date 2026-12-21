@@ -81,7 +81,7 @@ from typing import Any
 
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
-    SERVED_MODELS_FILE,
+    SIMULATED_MODELS_FILE,
     VARIABLES_FILE,
     VIEW_RELPATH,
     NoSimulatorView,
@@ -291,7 +291,7 @@ def _open_view(path: Path) -> SimulatorView:
     current = path / ADDRESSES_FILE
     try:
         view = SimulatorView.open(path)
-        for name in (SERVED_MODELS_FILE, VARIABLES_FILE):
+        for name in (SIMULATED_MODELS_FILE, VARIABLES_FILE):
             current = path / name
             view.document(name)
         view.models()
@@ -358,7 +358,7 @@ def main() -> None:
     model_write_token = _resolve_model_write_token()
     pvaccess = _resolve_pvaccess()
     view = _open_view(view_dir())
-    served_models = view.served()
+    served_models = view.simulated()
     put_record = _open_put_record()
 
     print(f"Instance: {instance}", flush=True)

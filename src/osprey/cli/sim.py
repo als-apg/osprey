@@ -412,7 +412,7 @@ def status_command(repo: Path | None, target: str | None) -> None:
             failed.append(model)
     # The behaviour model is always run, so every model left out is a model the
     # facility declares and this deployment does not simulate.
-    not_run = sorted(model.name for model in view.models() if not model.served)
+    not_run = sorted(model.name for model in view.models() if not model.simulated)
     if not_run:
         output.report(
             f"not run here: {', '.join(not_run)} (their channels stay at their start values)"

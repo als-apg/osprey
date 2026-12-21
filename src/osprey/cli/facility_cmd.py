@@ -571,7 +571,7 @@ def _print_overview(document: dict[str, Any], primary_config: str) -> None:
         [
             (
                 model["name"],
-                f"{model['engine']}, {'served' if model['served'] else 'not served'}, "
+                f"{model['engine']}, {'served' if model['simulated'] else 'not served'}, "
                 f"solve {model['solve'] if model['solve'] is not None else 'unset'}",
             )
             for model in document["models"]
