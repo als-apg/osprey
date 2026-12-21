@@ -238,7 +238,7 @@ FAMILY_ALPHA = 1e-4
 #: The noise container's runner tick, so :data:`SAMPLES` reads take a minute.
 NOISE_TICK_S = 0.25
 #: The session container's runner tick, ``DEFAULT_TICK_S``: it is booted
-#: without ``VA_POLL_INTERVAL_S``.
+#: without ``VA_TICK_S``.
 SESSION_TICK_S = 1.0
 #: How long an apply may take to reach the session container: the composite
 #: sees the new state on the runner pass after the file changes, and a desktop
@@ -781,7 +781,7 @@ def noisy_va() -> Iterator[NoisyVa]:
             f"127.0.0.1:{port}:{e2e_conftest.CONTAINER_CA_PORT}/tcp",
             *e2e_conftest.data_root_run_args(root),
             "-e",
-            f"VA_POLL_INTERVAL_S={NOISE_TICK_S}",
+            f"VA_TICK_S={NOISE_TICK_S}",
             *e2e_conftest.DEMO_NAMESPACE_RUN_ARGS,
             e2e_conftest.IMAGE,
         ]

@@ -442,7 +442,7 @@ def live(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Served]:
             "VA_DATA_DIR": str(root / "data"),
             "VA_STATE_DIR": str(state),
             "VA_INSTANCE": INSTANCE,
-            "VA_POLL_INTERVAL_S": str(TICK_S),
+            "VA_TICK_S": str(TICK_S),
             "EPICS_PVAS_SERVER_PORT": str(pvas_port),
             "EPICS_PVAS_BROADCAST_PORT": str(pvas_broadcast_port),
             "EPICS_PVAS_AUTO_BEACON_ADDR_LIST": "NO",

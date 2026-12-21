@@ -752,13 +752,11 @@ def _injected_render(tmp_path: Path, config: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("var", "config", "rendered"),
     [
-        pytest.param("VA_POLL_INTERVAL_S", {}, "1.0", id="tick-default"),
+        pytest.param("VA_TICK_S", {}, "1.0", id="tick-default"),
+        pytest.param("VA_TICK_S", {"simulation": {"tick_s": 0.5}}, "0.5", id="tick-configured"),
+        pytest.param("VA_FAST_TICK_S", {}, "0.1", id="fast-tick-default"),
         pytest.param(
-            "VA_POLL_INTERVAL_S", {"simulation": {"tick_s": 0.5}}, "0.5", id="tick-configured"
-        ),
-        pytest.param("VA_FAST_INTERVAL_S", {}, "0.1", id="fast-tick-default"),
-        pytest.param(
-            "VA_FAST_INTERVAL_S",
+            "VA_FAST_TICK_S",
             {"simulation": {"fast_tick_s": 0.05}},
             "0.05",
             id="fast-tick-configured",
@@ -768,7 +766,7 @@ def _injected_render(tmp_path: Path, config: dict[str, Any]) -> dict[str, Any]:
 def test_va_compose_period_is_the_configured_simulation_tick(
     tmp_path: Path, var: str, config: dict[str, Any], rendered: str
 ) -> None:
-    """``VA_POLL_INTERVAL_S`` is ``simulation.tick_s`` and ``VA_FAST_INTERVAL_S`` is
+    """``VA_TICK_S`` is ``simulation.tick_s`` and ``VA_FAST_TICK_S`` is
     ``simulation.fast_tick_s``, or the default without one."""
     services = _injected_render(tmp_path, config)["services"]
     for service in services.values():
@@ -778,8 +776,8 @@ def test_va_compose_period_is_the_configured_simulation_tick(
 @pytest.mark.parametrize(
     ("var", "default"),
     [
-        pytest.param("VA_POLL_INTERVAL_S", "1.0", id="tick"),
-        pytest.param("VA_FAST_INTERVAL_S", "0.1", id="fast-tick"),
+        pytest.param("VA_TICK_S", "1.0", id="tick"),
+        pytest.param("VA_FAST_TICK_S", "0.1", id="fast-tick"),
     ],
 )
 def test_va_compose_period_ignores_a_host_env_value(tmp_path: Path, var: str, default: str) -> None:

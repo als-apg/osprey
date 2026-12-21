@@ -248,7 +248,7 @@ def _serving(project: e2e_conftest.VaProject, *, instance: str) -> Iterator[int]
             "-e",
             f"VA_INSTANCE={instance}",
             "-e",
-            f"VA_POLL_INTERVAL_S={TICK_S}",
+            f"VA_TICK_S={TICK_S}",
             "-e",
             "VA_STATE_DIR=/state/simulation",
             *e2e_conftest.data_root_run_args(project.data_dir),

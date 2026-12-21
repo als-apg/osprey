@@ -203,7 +203,7 @@ SMOKE_WRITE_VALUE = 0.5
 #: Boot deadline for the virtual accelerator. Generous on purpose: the image is
 #: pinned ``linux/amd64`` and a local run on Apple Silicon is emulated.
 VA_BOOT_TIMEOUT_S = 180.0
-VA_POLL_INTERVAL_S = 2.0
+VA_TICK_S = 2.0
 
 #: Bounds on the two ``osprey`` verbs. ``build`` renders the whole
 #: demo bundle, including a 2908-channel limits database.
@@ -391,7 +391,7 @@ def _virtual_accelerator(port: int, repo: Path) -> Iterator[str]:
         while time.monotonic() < deadline:
             if _va_answers(port):
                 break
-            time.sleep(VA_POLL_INTERVAL_S)
+            time.sleep(VA_TICK_S)
         else:
             logs = docker("logs", "--tail", "60", name, timeout=60)
             raise RuntimeError(
