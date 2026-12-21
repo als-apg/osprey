@@ -159,7 +159,7 @@ read-only tier.
         - as readwrite
       * - Bluesky arming tools
         - kill-switch deny
-        - ask; refused ``switch_off`` where the lane's machine is off
+        - ask; refused ``switch_off`` where the lane's target is off
         - as readwrite
         - as readwrite
       * - ``mcp__python__execute``
@@ -202,12 +202,12 @@ read-only tier.
         - refused (4403)
         - enabled
         - refused (4403)
-      * - Control-target chip: move a machine to *asked*
+      * - Control-target chip: move a target to *asked*
         - locked (*kept read-only by the deployment*)
         - confirm modal
         - as readwrite
         - confirm modal
-      * - Control-target chip: move a machine to *allowed*
+      * - Control-target chip: move a target to *allowed*
         - locked
         - disabled (*your tier caps writes at asked*)
         - confirm modal, every time
@@ -280,8 +280,8 @@ their lists are the whole selection rather than additions to the
 deployment's. Which applications a card shows is each application's
 ``shown`` line in ``profile.yml``, which names a shared login by its card name
 (:ref:`how-to-apps-logins`); a shown application writes only where the
-login's tier is ``asked`` or ``allowed`` and the operator's switch is on for
-that machine. :doc:`Build Profiles <../../build-profiles>` lists every key a
+login's tier is ``asked`` or ``allowed`` and the operator's write switch is on for
+that target. :doc:`Build Profiles <../../build-profiles>` lists every key a
 login file may carry, and ``osprey init --revalidate`` moves a login an older
 repository keeps under ``apps/`` into ``tiers/``.
 
