@@ -171,6 +171,31 @@ class TestReactBackendPacing:
             ReactBackend(tmp_path, model, 3)
 
 
+class TestReactBackendRequestHeaders:
+    """The loop calls litellm directly, so the backend adds the adapter's headers itself."""
+
+    def test_a_pinned_mag_id_sends_the_vendor_header(self, tmp_path: Path):
+        backend = ReactBackend(tmp_path, "amsc-mag/claude-sonnet-5-5@google", 3)
+        assert backend._call_kwargs_override == {"extra_headers": {"X-AmSC-MAG-Provider": "google"}}
+
+    def test_the_header_joins_the_resolved_endpoint(self, tmp_path: Path):
+        with patch(
+            "osprey.services.channel_finder.benchmarks.backends.react_backend"
+            "._resolve_litellm_endpoint",
+            return_value={"api_base": "https://gw.example/v1", "api_key": "k"},
+        ):
+            backend = ReactBackend(tmp_path, "amsc-mag/claude-sonnet-5-5@google", 3)
+        assert backend._call_kwargs_override == {
+            "api_base": "https://gw.example/v1",
+            "api_key": "k",
+            "extra_headers": {"X-AmSC-MAG-Provider": "google"},
+        }
+
+    @pytest.mark.parametrize("model", ["amsc-mag/claude-sonnet-5-5", "gw/m-1"])
+    def test_no_header_leaves_the_override_alone(self, tmp_path: Path, model: str):
+        assert ReactBackend(tmp_path, model, 3)._call_kwargs_override is None
+
+
 def _graph_project(tmp_path: Path) -> Path:
     """A project directory configured for the graph paradigm."""
     (tmp_path / "config.yml").write_text("channel_finder:\n  pipeline_mode: graph\n")
