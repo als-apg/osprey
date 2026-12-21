@@ -1069,6 +1069,28 @@ class ModelRunner(Runner):
             self._timed_pending = True
         self._enqueue({}, jobs=[partial(self._timed_pass, fast_due)])
 
+    def _queue_due_passes(self, passes: PassScheduler, now: float) -> float:
+        """Queue the passes ``passes`` has due at ``now``; the instant the next falls due.
+
+        One round of the pass thread: a periodic pass unless one is queued or
+        under way, and a timed pass unless one is waiting. The passes run on
+        the run loop, in the order they were queued.
+        """
+        deadline = self._deadline
+        with self._tick_lock:
+            due = passes.due(now, deadline)
+        if due.periodic and self._start_periodic():
+            with self._tick_lock:
+                passes.periodic_started()
+        with self._timed_lock:
+            pending = self._timed_pending
+        if due.timed and not pending:
+            self._queue_timed_pass(due.fast)
+            passes.timed_ran(now, fast=due.fast)
+            pending = True
+        with self._tick_lock:
+            return passes.wake(now, deadline, timed=not pending)
+
     def _start_ticker(self) -> None:
         """Start the pass thread, the one thread that queues every periodic and timed pass.
 
@@ -1110,20 +1132,7 @@ class ModelRunner(Runner):
                 if stop.is_set():
                     return
                 now = time.time()
-                deadline = self._deadline
-                with self._tick_lock:
-                    due = passes.due(now, deadline)
-                if due.periodic and self._start_periodic():
-                    with self._tick_lock:
-                        passes.periodic_started()
-                with self._timed_lock:
-                    pending = self._timed_pending
-                if due.timed and not pending:
-                    self._queue_timed_pass(due.fast)
-                    passes.timed_ran(now, fast=due.fast)
-                    pending = True
-                with self._tick_lock:
-                    wake = passes.wake(now, deadline, timed=not pending)
+                wake = self._queue_due_passes(passes, now)
                 rearm.wait(min(wake - now, _PASS_POLL_S))
 
         scheduler = threading.Thread(target=schedule, name=SCHEDULER_THREAD, daemon=True)
