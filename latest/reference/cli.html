@@ -657,8 +657,9 @@ Your deployment’s own selections — the roster, the shared logins, the defaul
 tier, role tiers, the landing groups — are left for you and named in the
 output. Retired write keys are rewritten to the tier key
 <code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code> in every layer (<a class="reference internal" href="contracts/connectors.html#write-safety-upgrade"><span class="std std-ref">Upgrading from a deployment-wide write flag</span></a>), and
-retired per-tool policies for switch-governed tools are removed. Prints
-a diff to review and commit.</p>
+retired per-tool policies for switch-governed tools are removed. The retired
+scaffold gallery write switch is deleted from every file, and the output names
+each file. Prints a diff to review and commit.</p>
 <p>A repository at a retired layout is moved to the current one (<code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">mv</span></code> where
 tracked), and the lines that name a moved path are rewritten. What stays with
 you is printed under “Left for you to do by hand”; that includes the commands

@@ -244,10 +244,12 @@ the same list. Name one with its directory's name under ``agent/`` as a prefix:
 
 ``profile.yml``'s lists select for the deployment and every login, a login adds
 to them, and a ``lists: own`` login's lists are its whole selection. A bare entry always means
-OSPREY's artifact. A file named like one (``agent/skills/diagnose/``) replaces it
-only where its path, ``skills/diagnose``, is named: there it counts as that
+OSPREY's artifact. A file named like one (``agent/skills/session-report/``) replaces it
+only where its path, ``skills/session-report``, is named: there it counts as that
 artifact for wiring, checks and the brief, and supplies only the content.
-Listing both in one render is a build error. A path naming no file fails the build; a file no list names
+Listing both in one render is a build error. A skill an always-read rule names
+(``diagnose``, ``control-system-connections``) cannot be replaced; the build
+asks for another name. A path naming no file fails the build; a file no list names
 reaches no render, and the build warns. On a profile whose lists name nothing by path
 yet, ``osprey init --revalidate`` turns a bare entry into the path wherever the
 repo ships the file, and names every other unnamed one in ``profile.yml`` and
