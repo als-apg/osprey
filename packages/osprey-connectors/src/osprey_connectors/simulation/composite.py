@@ -322,6 +322,45 @@ def _for_variable(variable: Variable, value: object) -> object:
     return value
 
 
+def _band_refusal(value: object, band: Sequence[float | None]) -> str | None:
+    """Why ``value`` lies outside ``band`` (``[low, high]``, a null side unbounded), else ``None``.
+
+    A number is outside when it is NaN or past a side. A waveform, a nested
+    list or an array of numbers, is outside when any element is; the reason
+    names the first such element by its row-major index. A label, a string or
+    a boolean is never measured against a band.
+    """
+    low, high = band
+    if isinstance(value, bool | np.bool_ | str):
+        return None
+    if isinstance(value, int | float | np.integer | np.floating):
+        number = float(value)
+        shown = value if isinstance(value, int | float) else number
+        if (
+            math.isnan(number)
+            or (low is not None and number < low)
+            or (high is not None and number > high)
+        ):
+            return f"{shown!r} is outside [{low}, {high}]"
+        return None
+    if not isinstance(value, list | tuple | np.ndarray):
+        return None
+    try:
+        elements = np.asarray(value, dtype=np.float64).ravel()
+    except (TypeError, ValueError):
+        return None
+    outside = np.isnan(elements)
+    if low is not None:
+        outside |= elements < low
+    if high is not None:
+        outside |= elements > high
+    hits = np.flatnonzero(outside)
+    if not hits.size:
+        return None
+    index = int(hits[0])
+    return f"element {index}: {float(elements[index])!r} is outside [{low}, {high}]"
+
+
 def _server_health_variable(address: str, signal: str) -> Variable:
     """The read-only variable of one server health address.
 
@@ -1641,21 +1680,16 @@ class Composite(LUMEModel):
         return self._record_of.get(name, name), stored
 
     def _require_in_band(self, name: str, stored: values.StoredValue) -> None:
-        """Refuse a number outside the channel's ``value_range``; a null side is unbounded.
+        """Refuse a value outside the channel's ``value_range`` (:func:`_band_refusal`).
 
         Raises:
-            WriteRefusedError: ``stored`` is a number outside the band.
+            WriteRefusedError: ``stored`` is a number, or a waveform with an
+                element, outside the band.
         """
         band: Sequence[float | None] | None = self._channels[name].get("value_range")
-        if not band or isinstance(stored, bool) or not isinstance(stored, int | float):
-            return
-        low, high = band
-        if (
-            math.isnan(stored)
-            or (low is not None and stored < low)
-            or (high is not None and stored > high)
-        ):
-            raise WriteRefusedError(f"{stored!r} is outside [{low}, {high}]", address=name)
+        reason = _band_refusal(stored, band) if band else None
+        if reason is not None:
+            raise WriteRefusedError(reason, address=name)
 
     def _write(self, values_by_name: Mapping[str, object], *, client: bool) -> float:
         """Write channels at one reading of the clock; returns that reading.

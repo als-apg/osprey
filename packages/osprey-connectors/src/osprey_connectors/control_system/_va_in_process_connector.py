@@ -670,16 +670,14 @@ class VAInProcessConnector(ControlSystemConnector):
             # side is unbounded, as the simulator's texture reads the band.
             band: Sequence[float | None] | None = record.get("value_range")
             if band:
-                low, high = band
-                number = value if isinstance(value, int | float) else None
-                if (
-                    number is None
-                    or isinstance(number, bool)
-                    or math.isnan(number)
-                    or (low is not None and number < low)
-                    or (high is not None and number > high)
-                ):
+                if isinstance(value, bool | str) or value is None:
+                    low, high = band
                     return address, f"{value!r} is outside [{low}, {high}]"
+                from osprey_connectors.simulation.composite import _band_refusal
+
+                reason = _band_refusal(value, band)
+                if reason is not None:
+                    return address, reason
         return None
 
     def _append(self, entries: Sequence[tuple[str, object, float]]) -> None:

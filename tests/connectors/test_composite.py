@@ -547,11 +547,11 @@ def test_reset_returns_every_child_to_its_start(tmp_path: Path) -> None:
 
 
 def _banded(tmp_path: Path) -> Composite:
-    """The composite with ``T:SP`` and ``M:SP`` each given a ``value_range``."""
+    """The composite with ``T:SP``, ``M:SP`` and ``T:TRACE`` each given a ``value_range``."""
     view = _view(tmp_path)
     path = view / "variables.json"
     document = json.loads(path.read_text(encoding="utf-8"))
-    bands = {"T:SP": [0.0, 10.0], "M:SP": [None, 4.0]}
+    bands = {"T:SP": [0.0, 10.0], "M:SP": [None, 4.0], "T:TRACE": [-1.0, 5.0]}
     for channel in document["channels"]:
         if channel["address"] in bands:
             channel["value_range"] = bands[channel["address"]]
@@ -571,6 +571,36 @@ def test_a_client_write_outside_the_band_is_refused_and_not_clamped(
 
     assert refused.value.address == address
     assert composite.held([address]) == before
+
+
+@pytest.mark.parametrize(
+    ("value", "refusal"),
+    [
+        ([[1.0, 2.0], [3.0, 9.0]], "element 3: 9.0 is outside [-1.0, 5.0]"),
+        ([[-2.0, 2.0], [3.0, 4.0]], "element 0: -2.0 is outside [-1.0, 5.0]"),
+        (np.array([[1.0, 6.0], [3.0, 4.0]]), "element 1: 6.0 is outside [-1.0, 5.0]"),
+    ],
+)
+def test_a_waveform_write_with_an_element_outside_the_band_is_refused(
+    tmp_path: Path, value: Any, refusal: str
+) -> None:
+    composite = _banded(tmp_path)
+    before = composite.held(["T:TRACE"])
+
+    with pytest.raises(WriteRefusedError) as refused:
+        composite.set({"T:TRACE": value})
+
+    assert str(refused.value) == refusal
+    assert refused.value.address == "T:TRACE"
+    assert composite.held(["T:TRACE"]) == before
+
+
+def test_a_waveform_write_inside_the_band_is_taken(tmp_path: Path) -> None:
+    composite = _banded(tmp_path)
+
+    composite.set({"T:TRACE": [[-1.0, 0.0], [2.5, 5.0]]})
+
+    assert composite.held(["T:TRACE"]) == {"T:TRACE": [-1.0, 0.0, 2.5, 5.0]}
 
 
 def test_a_restore_puts_back_a_value_outside_the_band(tmp_path: Path) -> None:

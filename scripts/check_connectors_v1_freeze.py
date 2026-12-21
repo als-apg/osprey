@@ -386,12 +386,12 @@ ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
         "reset each model in place and kept the channel-fault snapshot"
     ),
     "osprey_connectors.simulation.composite.Composite.set": (
-        "raises WriteRefusedError for a client value outside the channel's value_range, "
-        "where the tag took it"
+        "raises WriteRefusedError for a client value, or a waveform element, outside the "
+        "channel's value_range, where the tag took it"
     ),
     "osprey_connectors.simulation.composite.Composite.write": (
-        "raises WriteRefusedError for a client value outside the channel's value_range, "
-        "where the tag took it"
+        "raises WriteRefusedError for a client value, or a waveform element, outside the "
+        "channel's value_range, where the tag took it"
     ),
 }
 
