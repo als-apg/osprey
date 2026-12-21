@@ -78,11 +78,12 @@ def test_the_deploy_gate_excludes_a_second_deploy(
     "module",
     [
         "tests/e2e/test_plan_stack_agentic.py",
+        "tests/e2e/test_target_switch_agentic.py",
         "tests/e2e/tier2/test_chart_value_reading.py",
         "tests/e2e/tier2/test_channel_directory_agentic.py",
     ],
 )
-def test_every_benchmark_stack_lane_deploys_and_tears_down_behind_the_gate(module: str) -> None:
+def test_every_benchmark_stack_lane_starts_its_containers_behind_the_gate(module: str) -> None:
     """The lanes run side by side on a benchmark host, each with its own stack lock."""
     source = (Path(__file__).resolve().parent.parent / module).read_text(encoding="utf-8")
     assert source.count("with host_deploy_gate():") == 2, module
