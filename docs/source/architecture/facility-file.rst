@@ -441,8 +441,7 @@ is under :ref:`extending-lume-model`.
 served by the behaviour model (stored name ``texture``), from the channel's
 behaviour: a setpoint holds the value written to it and echoes it into its
 paired readback. Motion, the noise and drift a behaviour states, is a stage of
-the simulator applied to the steady value of every reading, wired or not; it is
-not part of the behaviour model.
+the simulator, applied to the steady value of every reading, wired or not.
 The behaviour model is always served, so a facility with a channel list and no
 physics model still answers every channel.
 

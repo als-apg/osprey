@@ -42,7 +42,7 @@ The tree
        decks/                  the decks those models name
        behaviours.yaml         how a channel no model wires behaves when simulated
        measurement/<model>.yaml  the measurements a model allows
-       scenarios/<name>.yaml   ways the simulated facility departs from its start state
+       scenarios/<name>.yaml   ways the simulated facility departs from the base scenario
      limits.yaml               the write limits
      imported/<layer>/         records an importer wrote
      knowledge/                the facility knowledge pages
@@ -1393,7 +1393,7 @@ Scenarios
 =========
 
 Each file under ``simulation/scenarios/`` is one way the simulated facility departs from
-its start state: value overrides, errors, channel faults, its own motion
+the base scenario: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
 simulator activates the scenarios the profile lists under
 ``simulation.default_scenarios`` when it first comes up. A scenario file that

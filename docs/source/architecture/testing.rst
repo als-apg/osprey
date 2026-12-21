@@ -118,7 +118,7 @@ shared lane.
 under ``tests/interfaces/`` (``-m browser``) in the ``visual-theming`` lanes.
 
 **The board** is ``scripts/benchmark/``: the agentic tests run against a matrix of
-models and behaviours. It measures and never gates; see `Benchmarks`_.
+models and seeds. It measures and never gates; see `Benchmarks`_.
 
 **In deployment**, a facility keeps testing itself. ``osprey health`` runs
 diagnostics over configuration, the Python environment, containers and the
@@ -200,7 +200,7 @@ training sessions on the :doc:`Virtual Accelerator <virtual-accelerator>`.
 
 **The scenario file.** A scenario is one YAML file,
 ``facility/simulation/scenarios/<name>.yaml``, and says how the simulated facility departs from
-its start state: ``overrides`` set live values, ``errors`` state what is
+the base scenario: ``overrides`` set live values, ``errors`` state what is
 physically wrong where it sits, ``channel_faults`` make a channel stuck, frozen, disconnected or unreachable,
 ``archiver`` events shape a channel's history, ``drivers`` and ``couple`` give
 several channels one slow shared cause, and ``logbook`` entries narrate it, dated

@@ -716,8 +716,7 @@ The control-target picker
 The control-target block in the sidebar names the control target this
 terminal's login is on and opens the popover that switches it. The default is
 ``true``. Set it to ``false`` only for a terminal that reaches no control
-system: no control-system tool
-server and no JUPYTER panel. The bundled shared logins ``logbook``,
+system: no control-system tool server and no JUPYTER panel. The bundled shared logins ``logbook``,
 ``knowledge`` and ``channel-finder`` do.
 
 The setting changes what the page shows, not what the agent may do. With it

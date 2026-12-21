@@ -159,7 +159,7 @@ read-only tier.
         - as readwrite
       * - Bluesky arming tools
         - kill-switch deny
-        - ask; refused ``switch_off`` where the lane's target is off
+        - ask; refused ``switch_off`` where the write switch for the lane's target is off
         - as readwrite
         - as readwrite
       * - ``mcp__python__execute``

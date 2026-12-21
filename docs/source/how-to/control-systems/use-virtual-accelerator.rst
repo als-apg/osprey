@@ -384,7 +384,7 @@ than zero, rather than being clamped. A typo therefore shows up in
 Scenarios
 =========
 
-A scenario is one way the simulated facility departs from its base scenario. It can
+A scenario is one way the simulated facility departs from the base scenario. It can
 set values in the facility's models, state its errors, shape
 the history the archive shows, and add logbook entries that narrate it.
 
@@ -499,12 +499,12 @@ commands in order:
    the active set states that has no effect.
 
 Several scenarios apply together only when no two of them write the same
-target: a channel, or one field of an error on a channel or an element. Two
+channel or the same field of an error on a channel or an element. Two
 scenarios that state different fields of one error compose, such as a
 ``polarity`` and an ``offset`` on one reading, and so do an override, a
 ``noise`` or a ``couple`` beside an error on one channel. A set that breaks this rule is refused
-before anything is written, and the refusal names the target. Archive events
-are not a target: events of several scenarios on one channel combine, so
+before anything is written, and the refusal names the channel or element. Archive
+events never conflict: events of several scenarios on one channel combine, so
 ``[vacuum-burst, rf-thermal]`` composes.
 
 What a switch does to the running simulator

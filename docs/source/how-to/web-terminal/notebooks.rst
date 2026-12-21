@@ -104,7 +104,7 @@ Inside the web terminal, the chip in the sidebar is the only place to do that;
 the JUPYTER tab carries no chip of its own. A notebook in a window of its own
 has no sidebar beside it, so that window shows the same chip in its top-right
 corner. It is the same chip either way: a change made from
-either place lands deployment-wide.
+either place reaches every window of your login.
 
 A cell already running is not re-routed, but taking writes away still reaches
 it:

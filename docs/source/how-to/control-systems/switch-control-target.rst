@@ -4,9 +4,8 @@
 Switch the Control Target at Run Time
 =====================================
 
-This page shows you how to move your login between the control targets a
-running deployment describes, without rebuilding the project or restarting
-anything. You can:
+This page shows you how to move your login between the control targets a running
+deployment describes, without rebuilding the project or restarting anything. You can:
 
 - rehearse a piece of work on the **virtual accelerator**;
 - run it on the **live machine**;
@@ -271,7 +270,7 @@ Three things still refuse, coming home as much as going out:
   ``reachability_unknown``: the target-switch gate's reachability rung is
   direction-blind and has nothing to read.
 
-The target switch cannot prove it came home to any of the three.
+In each of the three, the target switch has nothing to prove the return with.
 
 Coming home
 -----------
@@ -507,11 +506,10 @@ answered.
        than presented as current.
    * - ``writes_permitted``, ``target_kind``, ``probe_channel``
      - Whether writes are permitted on **this target**, its target kind
-       (``real``, ``rehearsal`` or ``virtual``), and the channel a target switch would
-       prove it with. Two rows
-       of the same deployment can disagree about the first one: the write
-       switch is per target, so the simulator may be armed beside a real machine
-       that is off.
+       (``real``, ``rehearsal`` or ``virtual``), and the channel a target switch
+       would prove it with. Two rows of the same deployment can disagree about the
+       first one: the write switch is per target, so the simulator may be armed
+       beside a real machine that is off.
    * - ``limits_strict``
      - Whether **this target** runs exclusive limits: limits checking on and
        ``mode: exclusive``, so only channels in the limits file can be written.
@@ -564,8 +562,7 @@ usable right now".
    * - **This run is read-only**
      - The deployment was started in read-only mode, which is a claim about the
        whole run. A target switch changes control-system state, so a read-only run
-       stays on the deployment's default target. Re-run without read-only
-       mode.
+       stays on the deployment's default target. Re-run without read-only mode.
    * - **An execution is in flight**
      - A python execution or a notebook cell is running, and it was launched
        against the target it started on. Wait for it to finish or stop it, then
@@ -834,10 +831,10 @@ stand-in carries a real machine's posture (the same limits, the same approval
 prompts) because it is operated as one, not because a write reaches the
 facility. What the stand-in rehearses is the procedure, not the risk.
 
-**Two simulators, one view.** The virtual accelerator and the stand-in run one
-image over one simulator view, each in its own simulator. A write on ``va``
-does not show on the stand-in, and each holds its own active scenario set (see
-below).
+**Two simulators, one view.** The virtual accelerator and the stand-in are
+each answered by a simulator of their own, from one image and one simulator
+view. A write on ``va`` does not show on the stand-in, and each holds its own
+active scenario set (see below).
 
 **The archive belongs to the machine.** The stand-in rehearses your real
 machine, so the past it is shown is the real machine's:

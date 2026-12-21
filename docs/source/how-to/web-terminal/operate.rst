@@ -734,8 +734,7 @@ The control-target chip
 
 The chip shows which control target the agent writes to and whether it may.
 It sits in the sidebar and answers, at a glance, the question every write
-depends on: *if the agent writes now, which target does it land on, and may
-it?*
+depends on: *if the agent writes now, which target does it land on, and may it?*
 
 It is one row: an icon for the target, the target's name, the write state
 with the target's dot before it, and an arrow. It reads like this::
@@ -768,8 +767,7 @@ server's own technical label.
 The second part is **your login's** write switch for that target, and what
 the next write would get:
 
-- **writes asked** --- every control-system write asks you first, in the
-  approval card.
+- **writes asked** --- every control-system write asks you first, in the approval card.
 - **writes allowed** --- the same writes run without a prompt.
 - **writes off** --- writes are refused. Reads are untouched: the agent keeps
   its full view of the control system and of the project, and can still run
@@ -972,8 +970,7 @@ stand-in.)*:
    * - *this target's writes belong to another login*
      - Only that login.
    * - *the control target this connector writes to is not known*, *the write
-       switch cannot be read*, *the write gateway has not yet followed the
-       switch*
+       switch cannot be read*, *the write gateway has not yet followed the switch*
      - Retry, then the deployment admin.
    * - *this run was started with writes held off*
      - Run it again without the pin.
@@ -1044,8 +1041,7 @@ a write switch you can only see from the page you happen to be on is not a safet
 Both are recorded together on disk. They are written as soon as you click and
 read back when a server starts. Restarting the container therefore never
 quietly widens a write switch or moves a login off the target somebody put it
-on. Coming back to the deployment's default target is a target switch like any
-other.
+on. Coming back to the deployment's default target is a target switch like any other.
 
 That record sits in a directory named for whoever the terminal is acting as:
 ``var/agent_data/control_target/<name>/control_context.json``. On a multi-user
