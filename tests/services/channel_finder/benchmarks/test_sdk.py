@@ -21,6 +21,7 @@ from claude_agent_sdk import (
 )
 
 from osprey.agent_record.contract import RECORD_OFF_ENV, RECORD_OFF_VALUE, SPOOL_DIR_ENV
+from osprey.agent_runner.primitives import SDK_MESSAGE_MAX_BYTES
 from osprey.services.channel_finder.benchmarks.sdk import (
     SDKWorkflowResult,
     ToolTrace,
@@ -367,6 +368,7 @@ class TestRunSdkQueryOnTheRunner:
             disallowed_tools=[],
             strict_mcp_config=True,
             cli_path=STUB_AGENT_CLI,
+            max_buffer_size=SDK_MESSAGE_MAX_BYTES,
             extra_args={"thinking-display": "summarized"},
         )
         harness.sdk_env.assert_called_once_with(project, provider="p")

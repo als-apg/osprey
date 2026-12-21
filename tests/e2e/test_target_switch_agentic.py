@@ -83,7 +83,7 @@ import yaml
 
 from osprey.agent_runner import await_mcp_ready, expected_mcp_servers, sdk_env
 from osprey.agent_runner.launcher import project_agent_cli_path
-from osprey.agent_runner.primitives import _ingest_tool_result
+from osprey.agent_runner.primitives import SDK_MESSAGE_MAX_BYTES, _ingest_tool_result
 from osprey.mcp_server.control_system.connector_host_manager import default_target
 from osprey.mcp_server.control_system.target_state import (
     INFLIGHT_FILE_GLOB,
@@ -1357,6 +1357,7 @@ async def run_switch_conversation(
         model=model if model is not None else resolve_default_model(render),
         cwd=str(render),
         cli_path=project_agent_cli_path(render),
+        max_buffer_size=SDK_MESSAGE_MAX_BYTES,
         permission_mode="default",
         max_turns=max_turns,
         max_budget_usd=e2e_budget_cap(max_budget_usd),
