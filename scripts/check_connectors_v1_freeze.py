@@ -251,6 +251,13 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.simulation.view.SERVED_MODELS_FILE",
         "osprey_connectors.simulation.view.SERVED_MODELS_SCHEMA",
         "osprey_connectors.simulation.view.SimulatorView.served",
+        # Renamed server health: the aliases of SERVER_HEALTH_SIGNALS,
+        # PERIODIC_SERVER_HEALTH and server_health_by_model, and the view key
+        # ioc_health, which is refused naming server_health.
+        "osprey_connectors.simulation.records.AddressesDocument.ioc_health",
+        "osprey_connectors.simulation.view.IOC_HEALTH_SIGNALS",
+        "osprey_connectors.simulation.view.PERIODIC_IOC_HEALTH",
+        "osprey_connectors.simulation.view.SimulatorView.ioc_health_by_model",
     }
 )
 

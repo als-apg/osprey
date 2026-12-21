@@ -82,12 +82,10 @@ __all__ = [
     "ENGINEER",
     "ENGINE_ROLES",
     "HEARTBEAT",
-    "IOC_HEALTH_SIGNALS",
     "MARKS",
     "MONITOR",
     "OUTPUT",
     "PERIODIC",
-    "PERIODIC_IOC_HEALTH",
     "PERIODIC_SERVER_HEALTH",
     "PLANES",
     "READBACK",
@@ -209,10 +207,6 @@ ENGINEER = "ENGINEER"
 SERVER_HEALTH_SIGNALS = (HEARTBEAT, UPTIME, ENGINEER)
 #: The server health signals each periodic pass publishes.
 PERIODIC_SERVER_HEALTH = (HEARTBEAT, UPTIME)
-#: The name :data:`SERVER_HEALTH_SIGNALS` was first released under.
-IOC_HEALTH_SIGNALS = SERVER_HEALTH_SIGNALS
-#: The name :data:`PERIODIC_SERVER_HEALTH` was first released under.
-PERIODIC_IOC_HEALTH = PERIODIC_SERVER_HEALTH
 #: The directory property the simulator sets on each status and server health row,
 #: valued with that row's signal; channel rows carry none.
 SERVED_SIGNAL_PROPERTY = "signal"
@@ -982,18 +976,21 @@ class SimulatorView:
 
         An address is ``<code>:SIM:<model>:<signal>`` with ``<signal>`` one of
         :data:`SERVER_HEALTH_SIGNALS`; each model's signals keep the list's order.
-        The list is read from ``server_health``, or from ``ioc_health``, the key
-        it was first written under, when the document has no ``server_health``.
-        Both are optional under :data:`ADDRESSES_SCHEMA`: a view from a build
-        that wrote neither yields an empty mapping. Unlike the status
-        addresses, it lists the ``texture`` model too.
+        The list is ``server_health``, optional under :data:`ADDRESSES_SCHEMA`:
+        a view from a build that wrote none yields an empty mapping. Unlike the
+        status addresses, it lists the ``texture`` model too.
 
         Raises:
-            ViewSchemaError: a listed entry is not such an address.
+            ViewSchemaError: a listed entry is not such an address, or the
+                document lists ``ioc_health``, the key's retired name.
         """
         document = self.document(ADDRESSES_FILE)
-        key = "server_health" if "server_health" in document else "ioc_health"
-        listed = document.get("server_health", document.get("ioc_health", ()))
+        if "ioc_health" in document:
+            raise ViewSchemaError(
+                f"{self.path / ADDRESSES_FILE} lists `ioc_health`, which is now "
+                "`server_health`: rebuild with osprey build"
+            )
+        listed = document.get("server_health", ())
         if not listed:
             return MappingProxyType({})
         prefix = f"{self.code}:SIM:"
@@ -1006,7 +1003,7 @@ class SimulatorView:
                 or signal not in SERVER_HEALTH_SIGNALS
             ):
                 raise ViewSchemaError(
-                    f"{self.path / ADDRESSES_FILE} lists {address!r} under {key}, "
+                    f"{self.path / ADDRESSES_FILE} lists {address!r} under server_health, "
                     f"which is not {prefix}<model>:<signal> with <signal> one of "
                     f"{', '.join(SERVER_HEALTH_SIGNALS)}: rebuild with osprey build"
                 )
@@ -1014,10 +1011,6 @@ class SimulatorView:
         return MappingProxyType(
             {model: MappingProxyType(signals) for model, signals in by_model.items()}
         )
-
-    def ioc_health_by_model(self) -> Mapping[str, Mapping[str, str]]:
-        """:meth:`server_health_by_model`, under the name it was first released with."""
-        return self.server_health_by_model()
 
     def _channels(self) -> Mapping[str, Channel]:
         if self._channel_records is None:
