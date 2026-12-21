@@ -29,6 +29,7 @@ from osprey.interfaces.web_terminal.routes.settings_changes import _source_fact
 from osprey.settings_changes.model import UNCHECKED, Line
 from tests.interfaces.change_proposals.fakes import FakeForge
 from tests.interfaces.change_proposals.test_service import (
+    PROFILE,
     _nothing_opened,
     _preview,
     _propose,
@@ -175,12 +176,28 @@ def test_apply_writes_the_shared_base_and_a_persons_text(tmp_path: Path) -> None
     assert preparation._bounded_checks(tree, changed) == []
 
 
-def test_the_bounded_checks_refuse_person_text_without_a_person_file(tmp_path: Path) -> None:
+def test_the_bounded_checks_take_a_roster_persons_text_without_a_person_file(
+    tmp_path: Path,
+) -> None:
     tree = _tree(tmp_path)
     own = _located(_text("person-text:bob", new="Bob's notes.\n", old=None), sender="bob")
     changed = preparation._apply([own], tree)
+    assert list(changed) == ["agent/context/bob/extra.md"]
+    assert not (tree.root / "users" / "bob.yml").exists()
+    assert preparation._bounded_checks(tree, changed) == []
+
+
+def test_the_bounded_checks_refuse_person_text_for_a_shared_login(tmp_path: Path) -> None:
+    shared = PROFILE.replace(
+        "{name: bob, index: 1, tier: readonly}",
+        "{name: bob, index: 1, tier: readonly, access: any}",
+    )
+    assert shared != PROFILE
+    tree = _tree(tmp_path, **{"profile.yml": shared})
+    own = _located(_text("person-text:bob", new="Bob's notes.\n", old=None), sender="bob")
+    changed = preparation._apply([own], tree)
     [problem] = preparation._bounded_checks(tree, changed)
-    assert "users/bob.yml" in problem
+    assert "shared login" in problem and "agent/context/base.md" in problem
 
 
 def test_the_bounded_checks_refuse_a_piece_the_build_would_refuse(tmp_path: Path) -> None:

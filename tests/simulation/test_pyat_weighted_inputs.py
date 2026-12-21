@@ -251,6 +251,24 @@ class TestReads:
             assert held == pytest.approx(0.0, abs=BAND * scale)
 
 
+class TestSupplyFaults:
+    def test_a_supply_fault_written_alone_on_a_strength_acts_at_once(self, model):
+        currents = np.array([0.3, 0.0, 0.0, 0.0, 0.0])
+        model.set(dict(zip(SUPPLIES, currents.tolist(), strict=True)))
+        before = _held(model)
+
+        # The strength is no channel and holds no input of its own: the fault
+        # converts the sum of the supplies it holds.
+        model.set({"SH1A-C04-H/cal_factor": 2.0})
+
+        after = _held(model)
+        assert after[0] != before[0]
+        assert after[1:] == pytest.approx(before[1:], rel=BAND)
+        sums = model.get(NAMES)
+        for row, name in enumerate(NAMES):
+            assert sums[name] == pytest.approx(float(MATRIX[row] @ currents), rel=BAND)
+
+
 class TestNotWrittenByName:
     @pytest.mark.parametrize("name", NAMES)
     def test_a_write_of_a_strength_by_its_name_is_refused(self, model, name):

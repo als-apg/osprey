@@ -171,6 +171,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         # A scenario's channel faults on channels the deployment does not
         # simulate, listed apart with why they have no effect.
         "osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults",
+        # The reset of a simulator target: its readers rebuild, nothing is written.
+        "osprey_connectors.simulation.state.signal_reset",
     }
 )
 
@@ -378,6 +380,18 @@ ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
     ),
     "osprey_connectors.posture_store.WriteVerdict.kind": (
         "is 'virtual' where the tag has 'simulator'"
+    ),
+    "osprey_connectors.simulation.composite.Composite.reset": (
+        "rebuilds every model at the active scenarios, as an apply does, where the tag "
+        "reset each model in place and kept the channel-fault snapshot"
+    ),
+    "osprey_connectors.simulation.composite.Composite.set": (
+        "raises WriteRefusedError for a client value, or a waveform element, outside the "
+        "channel's value_range, where the tag took it"
+    ),
+    "osprey_connectors.simulation.composite.Composite.write": (
+        "raises WriteRefusedError for a client value, or a waveform element, outside the "
+        "channel's value_range, where the tag took it"
     ),
 }
 

@@ -662,3 +662,86 @@ def test_main_names_the_detached_agent_pane(monkeypatch, capsys, temp_snapshot_d
     snapshot = json.loads((temp_snapshot_dir / "osprey-workspace-sess-1.json").read_text())
     assert snapshot["tiles"] == []
     assert snapshot["popouts"] == ["terminal"]
+
+
+# ---------------------------------------------------------------------------
+# The signed-in person — OSPREY_TERMINAL_PERSON beside OSPREY_TERMINAL_USER
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def no_person(monkeypatch):
+    """Run outside any web terminal's identity, whatever shell runs the suite."""
+    monkeypatch.delenv("OSPREY_TERMINAL_PERSON", raising=False)
+    monkeypatch.delenv("OSPREY_TERMINAL_USER", raising=False)
+
+
+@pytest.mark.usefixtures("no_person")
+@pytest.mark.parametrize(
+    ("login", "person", "line"),
+    [
+        pytest.param("alovelace", "Ada Lovelace", "User: Ada Lovelace (alovelace).", id="named"),
+        pytest.param("bob", "bob", "User: bob.", id="no-display-name"),
+        pytest.param(None, "Ada Lovelace", "User: Ada Lovelace.", id="no-login"),
+        pytest.param(
+            "ada", "  Grace\n Hopper\t", "User: Grace Hopper (ada).", id="whitespace-folded"
+        ),
+    ],
+)
+def test_user_line_names_the_person_and_the_login(monkeypatch, login, person, line):
+    if login is not None:
+        monkeypatch.setenv("OSPREY_TERMINAL_USER", login)
+    monkeypatch.setenv("OSPREY_TERMINAL_PERSON", person)
+
+    assert panels._build_user_line(panels.os.environ) == line
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        pytest.param({}, id="no-roster"),
+        pytest.param({"OSPREY_TERMINAL_USER": "ops-review"}, id="shared-card"),
+        pytest.param({"OSPREY_TERMINAL_USER": "alice", "OSPREY_TERMINAL_PERSON": "  "}, id="blank"),
+    ],
+)
+def test_no_person_means_no_user_line(env):
+    assert panels._build_user_line(env) is None
+
+
+@pytest.mark.usefixtures("no_person")
+def test_main_tells_two_logins_of_one_image_apart(monkeypatch, capsys):
+    """The same hook bytes in the same image name whoever's container runs them."""
+    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+    seen = []
+    for login, person in (("alovelace", "Ada Lovelace"), ("bob", "bob")):
+        monkeypatch.setenv("OSPREY_TERMINAL_USER", login)
+        monkeypatch.setenv("OSPREY_TERMINAL_PERSON", person)
+        _stub_stdin(monkeypatch, {"session_id": "sess-1"})
+        assert panels.main() == 0
+        seen.append(json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"])
+
+    assert seen == ["User: Ada Lovelace (alovelace).", "User: bob."]
+
+
+@pytest.mark.usefixtures("no_person")
+def test_main_puts_the_user_line_first(monkeypatch, capsys):
+    monkeypatch.setenv("OSPREY_TERMINAL_USER", "alovelace")
+    monkeypatch.setenv("OSPREY_TERMINAL_PERSON", "Ada Lovelace")
+    monkeypatch.setenv("OSPREY_WEB_UX", "terminal")
+    _stub_urlopen(monkeypatch, payload=_TILED_PAYLOAD)
+    _stub_stdin(monkeypatch, {"session_id": "sess-1"})
+
+    assert panels.main() == 0
+
+    context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    assert context.startswith("User: Ada Lovelace (alovelace). This session serves")
+
+
+@pytest.mark.usefixtures("no_person")
+def test_main_shared_card_session_gets_no_user_line(monkeypatch, capsys):
+    """A shared card is not a person: its container carries no person, so no line."""
+    monkeypatch.setenv("OSPREY_TERMINAL_USER", "ops-review")
+    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+
+    assert panels.main() == 0
+    assert capsys.readouterr().out == ""

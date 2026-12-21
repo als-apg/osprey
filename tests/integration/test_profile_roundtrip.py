@@ -59,6 +59,7 @@ from click.testing import CliRunner, Result
 from osprey.cli.build_cmd import build
 from osprey.cli.build_persistence import read_pieces_record
 from osprey.cli.init_cmd import init
+from osprey.cli.templates.person_text import PERSON_TEXT_IMPORT, person_text_file
 from osprey.models.provider_registry import PROVIDER_API_KEYS
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.dotenv import parse_dotenv_file
@@ -167,6 +168,22 @@ def _composed(project_dir: Path, name: str) -> str:
     assert body.strip(), name
     assert body.strip() in (project_dir / "CLAUDE.md").read_text(encoding="utf-8"), name
     return body
+
+
+def _own_text(project_dir: Path, login: str) -> str:
+    """*login*'s own text as the render holds it: in its own file, which ``CLAUDE.md`` imports.
+
+    The pieces record names the piece and keeps none of its text; every login
+    of the render reads the record.
+    """
+    row = _pieces(project_dir)[f"person-{login}"]
+    assert not row["body"].strip() and row["source"] is None, login
+    text = person_text_file(project_dir, login).read_text(encoding="utf-8")
+    assert text.strip(), login
+    claude_md = (project_dir / "CLAUDE.md").read_text(encoding="utf-8")
+    assert PERSON_TEXT_IMPORT in claude_md.splitlines(), login
+    assert text.strip() not in claude_md, login
+    return text
 
 
 def _person_render(trip: Roundtrip) -> Path:
@@ -477,7 +494,7 @@ class TestEveryEditReachesTheProject:
         has no render that could contest it — so all three arrive without
         entering the ownership system.
         """
-        assert _composed(_person_render(roundtrip), f"person-{ROSTER_USER}").strip() == (
+        assert _own_text(_person_render(roundtrip), ROSTER_USER).strip() == (
             PERSON_TEXT_BODY.strip()
         )
         for path in (
@@ -586,7 +603,7 @@ class TestNoUnregenerableFacilityState:
             assert rebuilt.read_text(encoding="utf-8") == body
         for source_rel, body in PIECE_EDITS:
             assert _composed(workspace.project_dir, Path(source_rel).stem).strip() == body.strip()
-        person = _composed(_person_render(workspace), f"person-{ROSTER_USER}")
+        person = _own_text(_person_render(workspace), ROSTER_USER)
         assert person.strip() == PERSON_TEXT_BODY.strip()
         assert (workspace.project_dir / "triggers.yml").is_file()
 
@@ -678,11 +695,13 @@ class TestRenderStack:
         """A person's text is built into that person's render alone: the tier
         render the person runs on and the root render carry none of it."""
         piece = f"person-{ROSTER_USER}"
-        _composed(_person_render(roundtrip), piece)
+        _own_text(_person_render(roundtrip), ROSTER_USER)
         for project in (roundtrip.project_dir, render_project):
             assert piece not in _pieces(project), project.name
             claude_md = (project / "CLAUDE.md").read_text(encoding="utf-8")
             assert PERSON_TEXT_BODY.strip() not in claude_md, project.name
+            assert PERSON_TEXT_IMPORT not in claude_md.splitlines(), project.name
+            assert not person_text_file(project, ROSTER_USER).exists(), project.name
 
     @pytest.mark.usefixtures("workspace")
     def test_a_root_edit_moves_the_repos_one_drift_verdict(self, tmp_path: Path) -> None:

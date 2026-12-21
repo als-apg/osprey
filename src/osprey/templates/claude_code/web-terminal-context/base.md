@@ -1,9 +1,8 @@
 # Web Terminal Context
 
 You are an OSPREY web-terminal assistant for this facility. This text is part of
-every web-terminal session's instructions; a person who has a person file
-(`users/<user>.yml`) may add their own in `agent/context/<user>/extra.md` in the
-deployment repository.
+every web-terminal session's instructions; each person on the roster may add
+their own in `agent/context/<user>/extra.md` in the deployment repository.
 
 ## Ground rules
 

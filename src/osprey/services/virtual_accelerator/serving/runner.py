@@ -93,7 +93,7 @@ of a name it no longer serves.
 **The put record.** A runner given a put record
 (:mod:`~osprey.services.virtual_accelerator.serving.put_record`) records every
 Channel Access put at the entry of its driver's ``write``, before the put is
-refused, clamped or queued, and closes it with the verdict of its pass.
+refused or queued, and closes it with the verdict of its pass.
 Without one, the default, the driver's ``write`` is the base class's and
 nothing is recorded.
 
@@ -1204,12 +1204,13 @@ class ModelRunner(Runner):
         return None
 
     def _clamp_write(self, variable: Any, value: Any) -> Any:
-        """The stock clamp, after a short put to a numeric array is filled to its length.
+        """A short put to a numeric array filled to its length, then the stock hook.
 
         Both wires call this where a put enters the server, before it is
         queued and before it is echoed, so the model and the client are given
         the one value. A PVAccess put is filled through its ``value`` field,
-        in place, as the stock clamp works.
+        in place. The stock hook clamps nothing here: ``clamp_writes`` is off,
+        so an out-of-band value reaches the composite, which refuses it.
         """
         shape = getattr(variable, "shape", None)
         if isinstance(variable, NDVariable) and shape is not None and len(shape) == 1:

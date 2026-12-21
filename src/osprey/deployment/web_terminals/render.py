@@ -1398,6 +1398,18 @@ def render_web_terminals(
                 # svc.display_name %}` guard false, so no env line is emitted and
                 # the app falls back to config web.app_name.
                 "display_name": entry.get("display_name"),
+                # The person this terminal runs for -> OSPREY_TERMINAL_PERSON,
+                # which the panels-context hook names to the agent at session
+                # start. A run-time fact, because several logins of one tier
+                # share one image. The roster `display_name`, else the login
+                # name. None for a card that is not one person's — a shared
+                # app, or an entry whose `access` admits others — so its
+                # sessions are told of no user.
+                "person": (
+                    None
+                    if is_app_entry(entry) or entry_is_shared(entry)
+                    else entry.get("display_name") or entry["name"]
+                ),
                 # Optional per-user default theme -> OSPREY_WEB_THEME. Same
                 # shape as display_name above: absent (the common case) leaves
                 # the template's `{% if svc.theme %}` guard false, so no env

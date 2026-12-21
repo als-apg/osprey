@@ -212,9 +212,9 @@ def _recipes():
 
 #: How far a write moves a device from its nominal, as a fraction of the
 #: nominal. Small on purpose: the point of every write lane is what the served
-#: machine does with a value, and a large excursion invites the drive-limit
-#: clamp -- which would make the readback assertions pass against a number the
-#: test never chose. The band is not the only thing that can stop a write: a
+#: machine does with a value, and a large excursion invites a refusal at the
+#: drive limits -- which would leave nothing for the readback assertions to
+#: read. The band is not the only thing that can stop a write: a
 #: value inside it is still refused when the ring loses its closed orbit, and
 #: the one lane whose step of this size reaches that has a fraction of its
 #: own below.
@@ -382,8 +382,8 @@ class BuiltTree:
         """A hardware value inside ``device``'s band and away from ``booted``.
 
         Derived from the view's own band and the value the device serves
-        rather than chosen here, because a value outside the band is clamped:
-        the readback would then be about the limit and not about the write.
+        rather than chosen here, because a value outside the band is refused:
+        the readback would then be about the refusal and not about the write.
         The step is taken in whichever direction the band has room for, and
         it is the RF fraction for a cavity, whose step the lattice bounds more
         tightly than the band does (see ``RF_WRITE_FRACTION``).
@@ -397,7 +397,7 @@ class BuiltTree:
         raise AssertionError(
             f"{device.setpoint}: neither {booted + step} nor {booted - step} "
             f"fits inside its band [{low}, {high}], so no write can be made that the "
-            f"drive limits would not clamp"
+            f"drive limits would not refuse"
         )
 
 

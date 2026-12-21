@@ -24,9 +24,8 @@ and every cycle reproduces the first.
 
 Sweep currents are fractions of the band ``limits.yaml`` gives this corrector
 (``conftest.LANE.band``), so they stay inside it on any facility: the view carries it as the setpoint's
-``value_range`` and the runner clamps an out-of-band write into it, so a write
-above the band would read back as its upper end and corrupt the linearity
-measurement rather than fail loudly.
+``value_range`` and the runner refuses an out-of-band write, so a write above
+the band would leave the corrector where it was and break the sweep.
 """
 
 from __future__ import annotations
@@ -98,7 +97,7 @@ async def _measure_one_cycle(connector) -> dict[str, float]:
     readings, (steered plane, other plane).
 
     All amplitudes are inside the corrector's committed band -- see the module
-    docstring for why exceeding it silently clamps instead of failing.
+    docstring for why a write beyond it is refused.
     """
     readings: dict[str, tuple[float, float]] = {}
     for label, current in SWEEP:

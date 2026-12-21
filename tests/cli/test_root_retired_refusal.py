@@ -276,6 +276,7 @@ EXEMPT: dict[str, str] = {
     "agent-record health": "reads the running agent record",
     "sim apply": "drives the running simulator",
     "sim list": "lists the running simulator's scenarios",
+    "sim reset": "returns the running simulator to its start state",
     "sim status": "reports the running simulator",
     "web sessions clear": "clears the running web terminal's sessions",
     "web stop": "stops a running web terminal",

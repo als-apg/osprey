@@ -322,6 +322,45 @@ def _for_variable(variable: Variable, value: object) -> object:
     return value
 
 
+def _band_refusal(value: object, band: Sequence[float | None]) -> str | None:
+    """Why ``value`` lies outside ``band`` (``[low, high]``, a null side unbounded), else ``None``.
+
+    A number is outside when it is NaN or past a side. A waveform, a nested
+    list or an array of numbers, is outside when any element is; the reason
+    names the first such element by its row-major index. A label, a string or
+    a boolean is never measured against a band.
+    """
+    low, high = band
+    if isinstance(value, bool | np.bool_ | str):
+        return None
+    if isinstance(value, int | float | np.integer | np.floating):
+        number = float(value)
+        shown = value if isinstance(value, int | float) else number
+        if (
+            math.isnan(number)
+            or (low is not None and number < low)
+            or (high is not None and number > high)
+        ):
+            return f"{shown!r} is outside [{low}, {high}]"
+        return None
+    if not isinstance(value, list | tuple | np.ndarray):
+        return None
+    try:
+        elements = np.asarray(value, dtype=np.float64).ravel()
+    except (TypeError, ValueError):
+        return None
+    outside = np.isnan(elements)
+    if low is not None:
+        outside |= elements < low
+    if high is not None:
+        outside |= elements > high
+    hits = np.flatnonzero(outside)
+    if not hits.size:
+        return None
+    index = int(hits[0])
+    return f"element {index}: {float(elements[index])!r} is outside [{low}, {high}]"
+
+
 def _server_health_variable(address: str, signal: str) -> Variable:
     """The read-only variable of one server health address.
 
@@ -562,7 +601,7 @@ class Composite(LUMEModel):
         for address, signal in self._server_health.items():
             self._variables[address] = _server_health_variable(address, signal)
 
-        self._signature: tuple[str, int] | None | bool = False
+        self._signature: tuple[int, int, int] | None | bool = False
         self._refresh()
 
     # -- construction --------------------------------------------------------
@@ -909,13 +948,30 @@ class Composite(LUMEModel):
 
     # -- the active scenarios ------------------------------------------------
 
-    def _state_signature(self) -> tuple[str, int] | None:
+    def _state_signature(self) -> tuple[int, int, int] | None:
+        """The ``active_scenarios`` file's inode, modification time and size; ``None`` when absent.
+
+        An apply replaces the file by a new one, so its inode differs from the
+        file it replaced even in the second a reset moved the old one's time to;
+        a reset (:func:`~osprey_connectors.simulation.state.signal_reset`) moves
+        the time a whole second on.
+        """
         if self._state_path is None:
             return None
         try:
-            return (str(self._state_path), self._state_path.stat().st_mtime_ns)
+            stat = self._state_path.stat()
         except FileNotFoundError:
             return None
+        return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+    def _state_epoch(self) -> tuple[list[str], tuple[int, int, int] | None]:
+        """The active set and the :meth:`_state_signature` it was built from, as last looked at.
+
+        The file is not looked at again: this is the state a write just taken
+        landed on.
+        """
+        signature = self._signature
+        return list(self._active), None if isinstance(signature, bool) else signature
 
     def _refresh(self) -> None:
         """Rebuild when the ``active_scenarios`` file changed since the last look."""
@@ -1536,7 +1592,8 @@ class Composite(LUMEModel):
 
         Raises:
             WriteRefusedError: (a ``ValueError``) A name is not a channel of the
-                view, a value is refused for its channel, or a child refuses the
+                view, a value is refused for its channel (a number outside the
+                channel's ``value_range`` among them), or a child refuses the
                 write; every earlier child has its previous inputs back.
                 ``address`` names the channel when one channel was refused.
             ReadOnlyError: A name is not a settable channel.
@@ -1622,11 +1679,24 @@ class Composite(LUMEModel):
             raise WriteRefusedError(str(exc), address=name) from exc
         return self._record_of.get(name, name), stored
 
+    def _require_in_band(self, name: str, stored: values.StoredValue) -> None:
+        """Refuse a value outside the channel's ``value_range`` (:func:`_band_refusal`).
+
+        Raises:
+            WriteRefusedError: ``stored`` is a number, or a waveform with an
+                element, outside the band.
+        """
+        band: Sequence[float | None] | None = self._channels[name].get("value_range")
+        reason = _band_refusal(stored, band) if band else None
+        if reason is not None:
+            raise WriteRefusedError(reason, address=name)
+
     def _write(self, values_by_name: Mapping[str, object], *, client: bool) -> float:
         """Write channels at one reading of the clock; returns that reading.
 
         A client write is told to the texture at the reading, a restore with
-        no instant.
+        no instant. A client write outside a channel's ``value_range`` is
+        refused, never brought into the band; a restore puts back what was.
         """
         self._refresh()
         t_s = float(self._clock())
@@ -1635,6 +1705,8 @@ class Composite(LUMEModel):
         coerced: dict[str, values.StoredValue] = {}
         for name, value in values_by_name.items():
             own, coerced[own] = self._coerced(name, value)
+            if client:
+                self._require_in_band(name, coerced[own])
         self._apply(coerced, t_s, client=client, at=t_s if client else None)
         return t_s
 
@@ -1766,13 +1838,24 @@ class Composite(LUMEModel):
 
     @override
     def reset(self) -> None:
-        """Return every child to its start state; a failed child is rebuilt.
+        """Put the composite into its start state: every child is rebuilt.
 
-        Setpoints return to their active writes or defaults, the texture to its
-        nominals and active writes; session writes are dropped, the ones a
-        channel fault holds among them. A faulted reading keeps the value it
-        served when its fault became active. An evolving composite advances
-        each child to the clock right after, which anchors its time anew.
+        The same rebuild an apply of the active scenarios makes: every child
+        is built again at the active set, the texture returns to its nominals
+        and active writes, session writes are dropped, the ones a channel
+        fault holds among them, and a faulted reading serves the value it
+        reads at the reset. An evolving composite anchors its time anew.
+        """
+        self._refresh()
+        self._rebuild(self._active)
+
+    def _restart(self) -> None:
+        """Return every child to its start values without building it again.
+
+        What a replay of another connector's writes starts from: setpoints
+        return to their active writes or defaults and the texture to its
+        nominals; a failed child is rebuilt. A faulted reading keeps the value
+        it served when its fault became active.
         """
         self._refresh()
         for child in self._children.values():
