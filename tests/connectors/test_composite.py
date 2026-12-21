@@ -546,6 +546,54 @@ def test_reset_returns_every_child_to_its_start(tmp_path: Path) -> None:
     assert composite.held(["M:SP", "T:SP"]) == {"M:SP": 2.0, "T:SP": 5.0}
 
 
+def _banded(tmp_path: Path) -> Composite:
+    """The composite with ``T:SP`` and ``M:SP`` each given a ``value_range``."""
+    view = _view(tmp_path)
+    path = view / "variables.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    bands = {"T:SP": [0.0, 10.0], "M:SP": [None, 4.0]}
+    for channel in document["channels"]:
+        if channel["address"] in bands:
+            channel["value_range"] = bands[channel["address"]]
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return Composite(view, state_dir=tmp_path / "state", clock=lambda: T0)
+
+
+@pytest.mark.parametrize(("address", "value"), [("T:SP", 30.0), ("T:SP", -1.0), ("M:SP", 8.0)])
+def test_a_client_write_outside_the_band_is_refused_and_not_clamped(
+    tmp_path: Path, address: str, value: float
+) -> None:
+    composite = _banded(tmp_path)
+    before = composite.held([address])
+
+    with pytest.raises(WriteRefusedError, match="is outside") as refused:
+        composite.set({address: value})
+
+    assert refused.value.address == address
+    assert composite.held([address]) == before
+
+
+def test_a_restore_puts_back_a_value_outside_the_band(tmp_path: Path) -> None:
+    composite = _banded(tmp_path)
+
+    composite.restore({"T:SP": 30.0})
+
+    assert composite.held(["T:SP"]) == {"T:SP": 30.0}
+
+
+def test_reset_rebuilds_every_child_as_an_apply_does(tmp_path: Path) -> None:
+    composite = _composite(tmp_path)
+    built = composite._children["M"].model
+    composite.set({"M:SP": 8.0})
+
+    composite.reset()
+
+    rebuilt = composite._children["M"].model
+    assert rebuilt is not None
+    assert rebuilt is not built
+    assert rebuilt.inputs["M:SP"] == 2.0
+
+
 # -- a failed child ------------------------------------------------------------
 
 
@@ -1037,13 +1085,14 @@ def test_held_shows_the_unfaulted_value_of_a_frozen_reading(tmp_path: Path) -> N
     assert composite.held(["M:RB"]) == {"M:RB": 4.0}
 
 
-def test_a_reset_drops_the_texture_demand_and_keeps_the_snapshot(tmp_path: Path) -> None:
+def test_a_reset_drops_the_texture_demand_and_freezes_anew(tmp_path: Path) -> None:
     composite, clock = _faulted(tmp_path, {"T:SP": "stuck", "T:NOISY": "frozen"})
-    frozen = composite.get("T:NOISY")
     composite.set({"T:SP": 7.0})
 
     clock[0] = T0 + 30.0
     composite.reset()
+    frozen = composite.get("T:NOISY")
+    clock[0] = T0 + 90.0
 
     assert composite.get(["T:SP", "T:NOISY"]) == {"T:SP": 5.0, "T:NOISY": frozen}
 

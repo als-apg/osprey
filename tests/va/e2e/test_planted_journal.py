@@ -123,7 +123,11 @@ def _writable_setpoint(channel: Channel) -> bool:
 def _plant_journal(state_dir: Path, planted: dict[str, float]) -> Path:
     """Write the journal the mock connector would have written; return its path."""
     from osprey_connectors.control_system._va_in_process_connector import active_set_sha256
-    from osprey_connectors.simulation.state import read_active_state, resolve_active_scenarios
+    from osprey_connectors.simulation.state import (
+        ACTIVE_SCENARIOS_FILENAME,
+        read_active_state,
+        resolve_active_scenarios,
+    )
 
     active = resolve_active_scenarios(read_active_state(state_dir)[0])
     path = state_dir.joinpath(*JOURNAL)
@@ -131,6 +135,7 @@ def _plant_journal(state_dir: Path, planted: dict[str, float]) -> Path:
     writes = [[seq, address, value] for seq, (address, value) in enumerate(planted.items(), 1)]
     document = {
         "active_set_sha256": active_set_sha256(active),
+        "state_mtime_ns": (state_dir / ACTIVE_SCENARIOS_FILENAME).stat().st_mtime_ns,
         "seq": len(writes),
         "writes": writes,
     }

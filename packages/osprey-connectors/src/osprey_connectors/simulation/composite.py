@@ -1536,7 +1536,8 @@ class Composite(LUMEModel):
 
         Raises:
             WriteRefusedError: (a ``ValueError``) A name is not a channel of the
-                view, a value is refused for its channel, or a child refuses the
+                view, a value is refused for its channel (a number outside the
+                channel's ``value_range`` among them), or a child refuses the
                 write; every earlier child has its previous inputs back.
                 ``address`` names the channel when one channel was refused.
             ReadOnlyError: A name is not a settable channel.
@@ -1622,11 +1623,29 @@ class Composite(LUMEModel):
             raise WriteRefusedError(str(exc), address=name) from exc
         return self._record_of.get(name, name), stored
 
+    def _require_in_band(self, name: str, stored: values.StoredValue) -> None:
+        """Refuse a number outside the channel's ``value_range``; a null side is unbounded.
+
+        Raises:
+            WriteRefusedError: ``stored`` is a number outside the band.
+        """
+        band: Sequence[float | None] | None = self._channels[name].get("value_range")
+        if not band or isinstance(stored, bool) or not isinstance(stored, int | float):
+            return
+        low, high = band
+        if (
+            math.isnan(stored)
+            or (low is not None and stored < low)
+            or (high is not None and stored > high)
+        ):
+            raise WriteRefusedError(f"{stored!r} is outside [{low}, {high}]", address=name)
+
     def _write(self, values_by_name: Mapping[str, object], *, client: bool) -> float:
         """Write channels at one reading of the clock; returns that reading.
 
         A client write is told to the texture at the reading, a restore with
-        no instant.
+        no instant. A client write outside a channel's ``value_range`` is
+        refused, never brought into the band; a restore puts back what was.
         """
         self._refresh()
         t_s = float(self._clock())
@@ -1635,6 +1654,8 @@ class Composite(LUMEModel):
         coerced: dict[str, values.StoredValue] = {}
         for name, value in values_by_name.items():
             own, coerced[own] = self._coerced(name, value)
+            if client:
+                self._require_in_band(name, coerced[own])
         self._apply(coerced, t_s, client=client, at=t_s if client else None)
         return t_s
 
@@ -1766,13 +1787,24 @@ class Composite(LUMEModel):
 
     @override
     def reset(self) -> None:
-        """Return every child to its start state; a failed child is rebuilt.
+        """Put the composite into its start state: every child is rebuilt.
 
-        Setpoints return to their active writes or defaults, the texture to its
-        nominals and active writes; session writes are dropped, the ones a
-        channel fault holds among them. A faulted reading keeps the value it
-        served when its fault became active. An evolving composite advances
-        each child to the clock right after, which anchors its time anew.
+        The same rebuild an apply of the active scenarios makes: every child
+        is built again at the active set, the texture returns to its nominals
+        and active writes, session writes are dropped, the ones a channel
+        fault holds among them, and a faulted reading serves the value it
+        reads at the reset. An evolving composite anchors its time anew.
+        """
+        self._refresh()
+        self._rebuild(self._active)
+
+    def _restart(self) -> None:
+        """Return every child to its start values without building it again.
+
+        What a replay of another connector's writes starts from: setpoints
+        return to their active writes or defaults and the texture to its
+        nominals; a failed child is rebuilt. A faulted reading keeps the value
+        it served when its fault became active.
         """
         self._refresh()
         for child in self._children.values():

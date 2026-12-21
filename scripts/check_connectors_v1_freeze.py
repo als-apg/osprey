@@ -379,6 +379,18 @@ ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
     "osprey_connectors.posture_store.WriteVerdict.kind": (
         "is 'virtual' where the tag has 'simulator'"
     ),
+    "osprey_connectors.simulation.composite.Composite.reset": (
+        "rebuilds every model at the active scenarios, as an apply does, where the tag "
+        "reset each model in place and kept the channel-fault snapshot"
+    ),
+    "osprey_connectors.simulation.composite.Composite.set": (
+        "raises WriteRefusedError for a client value outside the channel's value_range, "
+        "where the tag took it"
+    ),
+    "osprey_connectors.simulation.composite.Composite.write": (
+        "raises WriteRefusedError for a client value outside the channel's value_range, "
+        "where the tag took it"
+    ),
 }
 
 

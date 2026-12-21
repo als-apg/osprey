@@ -39,7 +39,7 @@ the limits validator and a successful put it appends ``[seq, address, value,
 t_s]``, ``t_s`` the instant the composite wrote it at
 (:meth:`~osprey_connectors.simulation.composite.Composite.write`), to
 ``<simulation state dir>/in_process/writes.json``, a document
-``{active_set_sha256, seq, writes}`` updated under ``flock`` on
+``{active_set_sha256, state_mtime_ns, seq, writes}`` updated under ``flock`` on
 ``writes.json.lock`` and replaced atomically; an entry ``[seq, address,
 value]`` reads as a write with no time. Every operation reads the active
 scenario set first, then the journal: when ``seq`` moved, the composite is
@@ -47,11 +47,13 @@ reset and the journal replayed in ``seq`` order
 (:meth:`~osprey_connectors.simulation.composite.Composite.replay`), each
 command's responses timed from its entry's ``t_s``, provided every entry is a setpoint
 of the view, writable, inside its band, and was written under the current
-active set; otherwise nothing from it is applied, one line
+active set and since its last apply (the ``active_scenarios`` file's
+``state_mtime_ns``); otherwise nothing from it is applied, one line
 ``writes journal rejected: <address>: <reason>`` is logged, a
 ``journal-rejected`` record is appended to every physics model's log, and the
-journal is emptied, so the writes that follow are journalled afresh. A reset or a
-change of the active set empties the journal. The journal is this connector's alone:
+journal is emptied, so the writes that follow are journalled afresh. A reset, an
+apply (of the same set too) and ``osprey sim reset`` empty the journal: each
+puts the simulator into its start state, without any client write. The journal is this connector's alone:
 no hardware path reads it.
 
 ``lume`` and the simulation package are imported when used, never at module import.
@@ -277,6 +279,7 @@ class _JournalDocument(TypedDict):
     """A session-writes journal: what :func:`_is_journal` admits."""
 
     active_set_sha256: NotRequired[object]
+    state_mtime_ns: NotRequired[object]
     seq: int
     writes: list[object]
 
@@ -540,25 +543,21 @@ class VAInProcessConnector(ControlSystemConnector):
         # rewrite between the two looks shows here on the next operation.
         state_mark = self._state_stamp()
         sha = active_set_sha256(self._composite.active)
-        rebuilt = state_mark != self._state_mark and self._active_sha is not None
-        self._state_mark = state_mark
-        if sha != self._active_sha:
-            changed = self._active_sha is not None
+        if sha != self._active_sha or state_mark != self._state_mark:
+            first = self._active_sha is None
             self._active_sha = sha
-            # The first connector to see a new active set empties the journal; one
-            # that sees it later replays what was written under that set.
-            if changed:
-                self._holds_writes = False
-                self._journal_mark = None
-                self._journal_seen = None
-                if self._truncate(unless_current=True):
-                    return
-        if rebuilt:
-            # The composite rebuilt from a rewrite of the same set and dropped
-            # the session writes; the journal still holds them.
+            self._state_mark = state_mark
+            # Any rewrite of the state file -- a new set, the same set applied
+            # again, a reset -- rebuilt the composite at its start state, so
+            # the writes it held are gone. The first connector to see the
+            # rewrite empties the journal; one that sees it later replays what
+            # was written since. A connector's first look empties a journal
+            # left from before the last rewrite of the same set.
             self._holds_writes = False
             self._journal_mark = None
             self._journal_seen = None
+            if (not first or self._earlier_journal()) and self._truncate(unless_current=True):
+                return
         stamp = self._journal.stamp()
         # Every write replaces the journal file, so an unchanged stamp is an
         # unchanged journal.
@@ -571,6 +570,28 @@ class VAInProcessConnector(ControlSystemConnector):
             return
         self._journal_mark = mark
         self._replay(document if _is_journal(document) else None, text)
+
+    def _epoch(self) -> dict[str, object]:
+        """What a journal records of the state it was written under."""
+        return {"active_set_sha256": self._active_sha, "state_mtime_ns": self._state_mark}
+
+    def _current(self, document: object) -> TypeGuard[_JournalDocument]:
+        """Whether ``document`` is a journal written since the last rewrite of the state."""
+        return (
+            _is_journal(document)
+            and document.get("active_set_sha256") == self._active_sha
+            and document.get("state_mtime_ns") == self._state_mark
+        )
+
+    def _earlier_journal(self) -> bool:
+        """Whether the journal was written under this set before the state was last rewritten."""
+        assert self._journal is not None
+        document, _text = self._journal.read()
+        return (
+            _is_journal(document)
+            and document.get("active_set_sha256") == self._active_sha
+            and not self._current(document)
+        )
 
     def _state_stamp(self) -> int | None:
         """The ``active_scenarios`` file's mtime, ``None`` when there is none."""
@@ -589,7 +610,7 @@ class VAInProcessConnector(ControlSystemConnector):
         """
         assert self._composite is not None
         if self._holds_writes:
-            self._composite.reset()
+            self._composite._restart()
             self._holds_writes = False
         if document is None:
             if text:
@@ -612,7 +633,7 @@ class VAInProcessConnector(ControlSystemConnector):
                 ]
             )
         except Exception as exc:
-            self._composite.reset()
+            self._composite._restart()
             self._reject(getattr(exc, "address", None) or JOURNAL_FILE, str(exc))
             return
         self._holds_writes = True
@@ -635,6 +656,8 @@ class VAInProcessConnector(ControlSystemConnector):
             entries.append(parsed)
         if document.get("active_set_sha256") != self._active_sha:
             return entries[0][1], "written under another active scenario set"
+        if document.get("state_mtime_ns") != self._state_mark:
+            return entries[0][1], "written before the last apply or reset"
         for _seq_no, address, value, _t_s in entries:
             record = self._records.get(address)
             if record is None or address not in self._channels:
@@ -669,15 +692,13 @@ class VAInProcessConnector(ControlSystemConnector):
             seq = _seq(document)
             synced = seq == self._journal_mark or (seq is None and self._journal_mark == 0)
             writes: list[object] = []
-            if _is_journal(document) and document.get("active_set_sha256") == self._active_sha:
+            if self._current(document):
                 writes = list(document["writes"])
             seq = seq or 0
             for address, value, t_s in entries:
                 seq += 1
                 writes.append([seq, address, value, t_s])
-            self._journal.write(
-                {"active_set_sha256": self._active_sha, "seq": seq, "writes": writes}
-            )
+            self._journal.write({**self._epoch(), "seq": seq, "writes": writes})
         self._holds_writes = True
         # A journal another process moved since the last look is replayed on
         # the next operation, these writes with it.
@@ -685,23 +706,19 @@ class VAInProcessConnector(ControlSystemConnector):
         self._journal_seen = None
 
     def _truncate(self, *, unless_current: bool = False, unless_moved: bool = False) -> bool:
-        """Empty the journal under its lock, recording the current active set; with
-        ``unless_current`` a journal already written under that set is kept, with
+        """Empty the journal under its lock, recording the current active set and state;
+        with ``unless_current`` a journal already written under both is kept, with
         ``unless_moved`` a journal that changed since the last look is kept.
         Returns whether the journal was emptied."""
         assert self._journal is not None
         with self._journal.locked():
             document, text = self._journal.read()
-            if (
-                unless_current
-                and _is_journal(document)
-                and document.get("active_set_sha256") == self._active_sha
-            ):
+            if unless_current and self._current(document):
                 return False
             if unless_moved and _mark(document, text) != self._journal_mark:
                 return False
             seq = (_seq(document) or 0) + 1
-            self._journal.write({"active_set_sha256": self._active_sha, "seq": seq, "writes": []})
+            self._journal.write({**self._epoch(), "seq": seq, "writes": []})
         self._journal_mark = seq
         self._journal_seen = None
         return True

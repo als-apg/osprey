@@ -428,12 +428,14 @@ def test_a_writes_journal_planted_before_a_rewrite_changes_no_sample(store) -> N
     _apply(root, ["burst"])
     clean = _stored(collection)
     _reseed(root, collection)
-    journal = resolve_simulation_state_dir(config, root) / JOURNAL_DIR / JOURNAL_FILE
+    state = resolve_simulation_state_dir(config, root)
+    journal = state / JOURNAL_DIR / JOURNAL_FILE
     journal.parent.mkdir(parents=True, exist_ok=True)
     journal.write_text(
         json.dumps(
             {
                 "active_set_sha256": active_set_sha256(["nominal", "burst"]),
+                "state_mtime_ns": (state / "active_scenarios").stat().st_mtime_ns,
                 "seq": 1,
                 "writes": [[1, SETPOINT, 1.0]],
             }
