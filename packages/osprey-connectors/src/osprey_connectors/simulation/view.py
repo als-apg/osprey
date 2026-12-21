@@ -804,12 +804,13 @@ class SimulatorView:
                         f"but {refusal}: rebuild with osprey build"
                     )
 
-    def seed_array(self, address: str) -> Path | None:
-        """The NumPy array file the seed of the channel at ``address`` starts from.
+    def start_array_file(self, address: str) -> Path | None:
+        """The NumPy array file the channel at ``address`` starts from.
 
         Returns:
             The file, under the view's :data:`ARRAYS_DIR`, or ``None`` when
-            the channel has no seed or its seed states no ``start_array``.
+            the channel has no behaviour or its behaviour states no
+            ``start_array``.
         """
         named = (self.behaviour(address) or {}).get("start_array")
         return None if named is None else self.path / named

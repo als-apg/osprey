@@ -91,7 +91,7 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.view.Channel.element_type",
         # The view directory holding the array files behaviours name.
         "osprey_connectors.simulation.view.ARRAYS_DIR",
-        "osprey_connectors.simulation.view.SimulatorView.seed_array",
+        "osprey_connectors.simulation.view.SimulatorView.start_array_file",
         # The archive's size rule for waveforms: the two knobs, what the rule
         # answers for a channel, and how a reduced trace states its reduction.
         "osprey_connectors.simulation.archive.REDUCTION_FIELD",
