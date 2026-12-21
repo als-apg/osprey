@@ -658,9 +658,20 @@ element or channel does not take, and lists the ones it does.</p>
 <p>An error on a model the deployment does not simulate is accepted and has no
 effect; one that names nothing on the facility stops the build.</p>
 <p>A scenario reaches each channel or element once: a device error and an error
-on one of the device’s elements stop the build. Two scenarios that reach the
-same one conflict, and so do an override and a supply error on one setpoint.
-A monitor’s readout error and its roll do not conflict.</p>
+on one of the device’s elements stop the build.</p>
+<p>Two scenarios of one active set conflict when they state the same field on
+the same channel or element: both set <code class="docutils literal notranslate"><span class="pre">offset</span></code> on one reading, or a device
+error and an error on one of its elements both set <code class="docutils literal notranslate"><span class="pre">dx</span></code>. Different fields
+compose, and both are applied: one scenario’s <code class="docutils literal notranslate"><span class="pre">polarity</span></code> and another’s
+<code class="docutils literal notranslate"><span class="pre">gain</span></code> or <code class="docutils literal notranslate"><span class="pre">offset</span></code> on one reading, or a <code class="docutils literal notranslate"><span class="pre">polarity</span></code> and a <code class="docutils literal notranslate"><span class="pre">cal_factor</span></code>
+on one setpoint. A monitor’s readout error and its roll do not conflict.</p>
+<p>An override and an error on the same channel compose too: the override sets
+the value, and the error acts on what the supply or the readout does with it.
+A <code class="docutils literal notranslate"><span class="pre">noise</span></code> or a <code class="docutils literal notranslate"><span class="pre">couple</span></code> on a reading composes with a readout error on it
+as well: the motion is added to the reading, and the readout error acts on the
+moved reading. The <code class="docutils literal notranslate"><span class="pre">noise</span></code> block and the error field <code class="docutils literal notranslate"><span class="pre">noise</span></code> are two
+quantities. A channel fault holds its channel whole, so a set with a channel
+fault and an error on that channel is refused.</p>
 </section>
 <section id="select-readings-to-still">
 <h2>Select readings to still<a class="headerlink" href="#select-readings-to-still" title="Link to this heading">#</a></h2>
@@ -830,9 +841,10 @@ field error, a wrong polarity.</p></td>
 <td><p>the scenario <code class="docutils literal notranslate"><span class="pre">nominal</span></code>, baseline scenario, clean model</p></td>
 </tr>
 <tr class="row-odd"><td><p>conflict</p></td>
-<td><p>Two scenarios of one active set change the same thing: one channel, or
-one variable of one model. Such a set is refused. A conflict names the
-channel, or the variable and its model.</p></td>
+<td><p>Two scenarios of one active set change the same thing: the value or
+the behaviour of one channel, or one error field of one channel or
+element of one model. Such a set is refused. A conflict names the
+channel, or the channel or element and the field.</p></td>
 <td><p>overlap, collision, “does not compose”, “touch”, <code class="docutils literal notranslate"><span class="pre">Overlap</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p>target</p></td>

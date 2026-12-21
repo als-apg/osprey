@@ -858,9 +858,11 @@ simulator view under <code class="docutils literal notranslate"><span class="pre
 <a class="reference internal" href="../reference/configuration/scenario-files.html#reference-scenario-files"><span class="std std-ref">Scenario files</span></a>.</p>
 <p><strong>Composition and one clock.</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">&lt;names&gt;</span></code> makes the names the
 active set; <code class="docutils literal notranslate"><span class="pre">nominal</span></code> is always in it. Two scenarios compose only when no two
-of them write the same target, a channel or an element’s error, and a set that
-breaks the rule is refused before anything is written. An error target is a
-target of its model: two models that each hold an element of one name are two
+of them write the same target, a channel or one field of a channel’s or an
+element’s error, and a set that breaks the rule is refused before anything is
+written. Two fields of one error target compose, and so do an override and an
+error on one channel. An error target is a target of its model: two models
+that each hold an element of one name are two
 machines, and a scenario of each composes with the other. Archive events are not a
 target, so <code class="docutils literal notranslate"><span class="pre">vacuum-burst</span></code> and <code class="docutils literal notranslate"><span class="pre">rf-thermal</span></code>, which both script the beam
 current, compose. Apply fixes one anchor time and resolves everything against

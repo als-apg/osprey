@@ -210,9 +210,11 @@ simulator view under ``build/data/simulator/``. Every key is in
 
 **Composition and one clock.** ``osprey sim apply <names>`` makes the names the
 active set; ``nominal`` is always in it. Two scenarios compose only when no two
-of them write the same target, a channel or an element's error, and a set that
-breaks the rule is refused before anything is written. An error target is a
-target of its model: two models that each hold an element of one name are two
+of them write the same target, a channel or one field of a channel's or an
+element's error, and a set that breaks the rule is refused before anything is
+written. Two fields of one error target compose, and so do an override and an
+error on one channel. An error target is a target of its model: two models
+that each hold an element of one name are two
 machines, and a scenario of each composes with the other. Archive events are not a
 target, so ``vacuum-burst`` and ``rf-thermal``, which both script the beam
 current, compose. Apply fixes one anchor time and resolves everything against

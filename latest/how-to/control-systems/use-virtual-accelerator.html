@@ -1044,7 +1044,10 @@ simulated model’s status and the log it writes, and names the models the
 facility declares that this deployment does not run.</p></li>
 </ol>
 <p>Several scenarios apply together only when no two of them write the same
-target, a channel or an element’s error. A set that breaks this rule is refused
+target: a channel, or one field of an error on a channel or an element. Two
+scenarios that state different fields of one error compose, such as a
+<code class="docutils literal notranslate"><span class="pre">polarity</span></code> and an <code class="docutils literal notranslate"><span class="pre">offset</span></code> on one reading, and so do an override, a
+<code class="docutils literal notranslate"><span class="pre">noise</span></code> or a <code class="docutils literal notranslate"><span class="pre">couple</span></code> beside an error on one channel. A set that breaks this rule is refused
 before anything is written, and the refusal names the target. Archive events
 are not a target: events of several scenarios on one channel combine, so
 <code class="docutils literal notranslate"><span class="pre">[vacuum-burst,</span> <span class="pre">rf-thermal]</span></code> composes.</p>
