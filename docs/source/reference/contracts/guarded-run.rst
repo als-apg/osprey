@@ -6,7 +6,7 @@ Guarded Run Contract
 
 A guarded run is the lock a read-write ``execute`` or ``execute_file`` run, a
 ``pyaml_measure`` or ``pyaml_apply`` run and a Bluesky plan that writes hold on their control
-target, so two runs never drive one machine at once. A run, which owns its
+target, so two runs never drive one target at once. A run, which owns its
 target for a stretch of many writes, takes the lock; a single write does not.
 A channel write, a panel write, a notebook cell and an optimizer run take no
 part. The command write fires only under a held lock.

@@ -574,8 +574,7 @@ def test_the_starter_notebook_is_written_into_an_empty_notebooks_dir(
     assert [(cell.cell_type, cell.source) for cell in notebook.cells] == [
         (
             "markdown",
-            "Cells read and write through the deployment's current control target "
-            "and write posture.",
+            "Cells read and write through your login's current control target and write posture.",
         ),
         ("code", "from osprey.runtime import read_channel, write_channel"),
     ]

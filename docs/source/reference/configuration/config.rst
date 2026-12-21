@@ -713,9 +713,10 @@ The control-target picker
    web:
      control_target_picker: true
 
-The control-target block in the sidebar names the machine this terminal stands on
-and opens the popover that switches it. The default is ``true``. Set it to
-``false`` only for a terminal that reaches no machine: no control-system tool
+The control-target block in the sidebar names the control target this
+terminal's login is on and opens the popover that switches it. The default is
+``true``. Set it to ``false`` only for a terminal that reaches no control
+system: no control-system tool
 server and no JUPYTER panel. The bundled shared logins ``logbook``,
 ``knowledge`` and ``channel-finder`` do.
 

@@ -286,12 +286,12 @@ It is spelled in ``tiers/*.yml`` and, for the root or single-user render, in
 the deployment root; a shared login is always ``never``. A tier
 overrides the root. Only ``asked`` and ``allowed`` arm; any other value, and no
 key at all, reads ``never``. The tier is a ceiling, not a selection: an armed
-tier may write to every machine the deployment configures, and the switch picks
-which and how. Connector blocks carry transport facts only. On a ``never``
+tier may write to every control target the deployment configures, and the
+write switch picks which and how. Connector blocks carry transport facts only. On a ``never``
 render the build denies the write tools outright, so they are refused before
 any per-call check.
 
-**The switch** is one login's, per machine, set from :ref:`the control-target
+**The write switch** is one login's, per target, set from :ref:`the control-target
 chip <web-terminal-session-posture>` to *off* (writes refused, the default),
 *asked* (every governed write prompts a person) or *allowed* (governed writes
 run unprompted). It is read on every write, so a move reaches a session already
@@ -504,7 +504,7 @@ grant ends once its owner's switch leaves ``allowed``.
      - the grant names another owner, or another holder than the writing
        process's acting identity.
    * - ``auth_channel``
-     - the grant covers another machine, the write names no channel, or a
+     - the grant covers another control target, the write names no channel, or a
        channel the grant does not list.
    * - ``auth_revoked``
      - the grant is marked revoked, the record's epoch has moved past it, or a
@@ -535,15 +535,15 @@ Earlier releases armed writes per connector type, with
 
 - **Run** ``osprey init --revalidate``. It rewrites every layer to the tier
   key in place: a layer with a literal ``true`` in its flat or any per-type key
-  becomes ``writes: allowed`` --- for every machine, not only the type it
+  becomes ``writes: allowed`` --- for every control target, not only the type it
   named; any other value becomes ``never``. A shared login always becomes
   ``never``.
 - **Until you do**, ``osprey build`` and ``osprey validate`` refuse the profile,
   naming the retired key and the command that rewrites it.
 - **A render built before this release** is not reread with the old rule: at
   run time it has no tier key and reads ``never`` until it is rebuilt.
-- **Every machine starts at off.** After the rebuild, nothing writes until a
-  login moves a machine's switch from the chip. A scheduled dispatch job or a
+- **Every target starts at off.** After the rebuild, nothing writes until a
+  login moves a target's write switch from the chip. A scheduled dispatch job or a
   queue item with no owner no longer writes at all.
 - **A shell on a write tier is refused at build.** On an armed render, a
   ``claude_code.permissions.remove_deny`` that lifts ``Bash`` or ``Monitor``

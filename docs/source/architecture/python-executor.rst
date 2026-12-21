@@ -704,7 +704,7 @@ honoured by the connector inside the sandbox at the moment of the write.
 A run is also refused outright while a control-target switch has not yet
 reached every control-system server. The sandbox is stamped with the target and
 the switch generation it was launched for. A run that could be routed to
-either of two machines is not launched at all. The refusal names the servers
+either of two targets is not launched at all. The refusal names the servers
 still working, and the run is worth retrying once the chip settles.
 
 When a write is refused

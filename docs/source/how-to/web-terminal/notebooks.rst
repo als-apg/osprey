@@ -61,8 +61,8 @@ trash to bring it back from.
 
 When the terminal starts the sidecar and ``notebooks/`` holds no notebook at
 all, it writes ``getting-started.ipynb``, a two-cell notebook holding one note
-and one code cell. The note reads *Cells read and write through the
-deployment's current control target and write posture.* Any existing ``.ipynb``
+and one code cell. The note reads *Cells read and write through your
+login's current control target and write posture.* Any existing ``.ipynb``
 suppresses it, and it is never rewritten once written, so it is yours to edit
 or delete.
 
@@ -75,18 +75,18 @@ names neither — the ``hello-world`` preset serves the simulator in process and
 declares no channel — gets the import line alone, because a cell naming a
 channel nothing serves would fail on its first run.
 
-Which machine a kernel writes to
---------------------------------
+Which control target a kernel writes to
+---------------------------------------
 
 A kernel has no control-system identity of its own, and it follows no chat
-session. Cells read and write through the deployment's current control target
+session. Cells read and write through your login's current control target
 and write posture, the same ones the control-target chip in the sidebar shows
 and the agent uses. The *write posture* is the position of the write switch on
 that chip, for example writes asked, allowed or off (see
 :ref:`web-terminal-session-posture` for every state the chip shows).
 
-The kernel re-reads that before **every cell**, so a switch made anywhere, by
-anyone, reaches the next cell you run. A cell can read back what it was routed
+The kernel re-reads that before **every cell**, so a switch made anywhere
+under your login reaches the next cell you run. A cell can read back what it was routed
 with:
 
 .. code-block:: python

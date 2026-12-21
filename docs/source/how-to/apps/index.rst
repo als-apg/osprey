@@ -67,7 +67,7 @@ instead, ``osprey app add <name>`` copies it into your deployment.
 
    **Prerequisites:** a deployment repository (``osprey init``) and the
    terms from :doc:`/how-to/web-terminal/multi-user/tiers`: a **login** opens
-   a terminal with a **tier**, and the operator's **write switch** per machine
+   a terminal with a **tier**, and the operator's **write switch** per control target
    decides whether a write is refused, asked or allowed.
 
 What the operator sees

@@ -112,9 +112,9 @@ of the stack. ``osprey health`` lists it beside the other services.
 Open a terminal and look at the sidebar: under **Apps** there is a
 **Scaffold** row — the label is ``panel.label`` in ``app.yml``, which
 ``osprey app new`` leaves for you to change to *Corrector trim*. Click it: the
-panel shows the channel's name, its readback and the machine the readback came
-from — the one on your :ref:`control-target chip
-<web-terminal-session-posture>`. Switch the chip to another machine and the
+panel shows the channel's name, its readback and the control target the
+readback came from — the one on your :ref:`control-target chip
+<web-terminal-session-posture>`. Switch the chip to another target and the
 panel follows at its next refresh.
 
 Then ask the agent: *what is corrector HCM01 set to?* It calls
@@ -209,13 +209,13 @@ because your own routes will do the same:
 
 **It answers for the login that asked.** The terminal passes the login's name
 to the backend; ``owner_from_header`` reads it and ``owner_target`` turns it
-into that login's control target, the machine its chip points at. The backend
-never chooses a machine itself, and the same route answers two operators from
-two machines when their chips differ. Two Channel Access machines are the
+into that login's control target, the one its chip points at. The backend
+never chooses a target itself, and the same route answers two operators from
+two targets when their chips differ. Two Channel Access targets are the
 exception: a process has one Channel Access context, so ``build_connector``
 refuses a second until the backend restarts. A backend that must serve both at
 once takes its connectors from a ``ConnectorHostPool``, which runs each
-machine's connector in a process of its own.
+target's connector in a process of its own.
 
 **It writes through the connector, under that login.** ``build_connector``
 asks OSPREY for a connector to the target; ``bind_owner`` names whose write it

@@ -15,10 +15,10 @@ How it is put together is :doc:`/architecture/virtual-accelerator`.
    :icon: book
 
    - What the Virtual Accelerator is (and is not)
-   - What ``control_system.type`` selects, and which machine each value names
+   - What ``control_system.type`` selects, and which control target each value names
    - Which channels the simulator serves, and what the build will not invent
    - Pointing a project at the Virtual Accelerator the stack already deploys
-   - Moving a running deployment between the machines it describes
+   - Moving between the control targets a running deployment describes
    - The simulator's two venues, and why plans go browse-only in process
    - Applying, stilling and writing simulator scenarios
    - Write limits
@@ -167,23 +167,22 @@ makes its history up as it is asked for it. On such a deployment the build
 Switching a running deployment
 ==============================
 
-Those three commands set which control system the deployment **starts** on. A
-deployment that describes more than one machine can also be moved between them
-while it runs. You can rehearse a script against the simulator, then run it on
+Those three commands set which control target the deployment **starts** on.
+On a deployment that describes more than one control target, a login can also
+move between them while it runs. You can rehearse a script against the simulator, then run it on
 the machine. The move takes one approval-gated tool call, with no rebuild, no
 redeploy and no restart.
 
-There is one control target per deployment, so a switch applies everywhere at
-once. The switch is recorded: it outlives the conversation that made it, and a
+There is one control target per login, so a target switch applies to every
+session of that login at once. The switch is recorded: it outlives the conversation that made it, and a
 restart adopts it rather than resetting it. See :doc:`switch-control-target`
 for the whole workflow:
 
 - the two tools;
-- the reachability proof that keeps a failed switch from stranding the
-  deployment;
+- the reachability proof that keeps a failed switch from stranding a login;
 - the posture a move toward the live machine requires;
 - what the switch refuses;
-- how Bluesky plans behave while the deployment is switched.
+- how Bluesky plans behave while a login is on another target.
 
 Rehearsing against a live target
 ================================
@@ -191,14 +190,14 @@ Rehearsing against a live target
 A deployment usually has nothing to rehearse the real-machine procedure on: the
 ``epics`` connector points at a facility gateway that may not exist yet, or not
 from this laptop. Setting ``virtual_accelerator.standin: true`` in the build
-profile gives it a machine to rehearse on — a **second** simulator container,
+profile gives it a target to rehearse on — a **second** simulator container,
 deployed as a control target of its own, ``standin``. The ``demo``
-preset ships it on; delete the line to run one machine again.
+preset ships it on; delete the line to run without it again.
 
-The stand-in is a third machine, not a rewrite of ``live``. It has its own
+The stand-in is a third control target, not a rewrite of ``live``. It has its own
 connector block, and ``control_system.connector.epics`` stays whatever your
 facility wrote there — so ``live`` still names your machine while the rehearsal
-runs beside it. ``control_target_set standin`` moves the deployment onto the stand-in;
+runs beside it. ``control_target_set standin`` moves your login onto the stand-in;
 ``control_target_set live`` from there walks the real go-live path, gates and
 all.
 
@@ -1765,7 +1764,7 @@ itself too, one made with limits checking off or from a Channel Access client.
 Write to the simulator without arming the machine
 -------------------------------------------------
 
-Writes are decided per login and per machine, and this is the page where that
+Writes are decided per login and per control target, and this is the page where that
 matters most. The tier key says how far a login may write:
 
 .. code-block:: yaml
@@ -1773,9 +1772,9 @@ matters most. The tier key says how far a login may write:
    control_system:
      writes: asked         # never | asked | allowed; silence is never
 
-The tier is target-blind. Which machine a write reaches is the person's own
-switch, set per machine from the
-:ref:`control-target chip <web-terminal-session-posture>`, and every machine
+The tier is target-blind. Which target a write reaches is the person's own
+write switch, set per target from the
+:ref:`control-target chip <web-terminal-session-posture>`, and every target
 starts off. Arm the simulator and leave the real machine off. The same write
 tool that moves the simulator is then refused on the machine after a switch
 (:doc:`switch-control-target`). That takes no config edit and no rebuild. The
@@ -2150,10 +2149,10 @@ it has.
 The honesty rule
 ================
 
-There is one configuration this stack refuses: a machine the deployment stands
-up for itself and serves over the network, paired with the **mock archiver**.
-Such a machine is the ``virtual_accelerator`` control system served from its
-container, or the ``standin`` one. No archiver set at all resolves to the
+There is one configuration this stack refuses: a control target the deployment
+stands up for itself and serves over the network, paired with the **mock
+archiver**. Such a target is the virtual accelerator served from its
+container, or the stand-in. No archiver set at all resolves to the
 same thing as the mock archiver, so it is refused the same way.
 
 The reason is what the two do differently. The Virtual Accelerator serves

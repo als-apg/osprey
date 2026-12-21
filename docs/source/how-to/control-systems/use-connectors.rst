@@ -93,7 +93,7 @@ channel in its third state gives:
    metadata.enum_label  = 'ACQUIRING'
    metadata.enum_labels = ['OFFLINE', 'STANDBY', 'ACQUIRING', 'FAULT']
 
-Everything below is configuration only — which machine sits behind that API.
+Everything below is configuration only — which control system sits behind that API.
 
 .. note::
 

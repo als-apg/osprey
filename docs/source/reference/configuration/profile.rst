@@ -1520,7 +1520,7 @@ run one image over the same simulator view, and each holds an active scenario
 set of its own (``osprey sim apply --target``). A
 write on ``va`` does not show on the stand-in.
 
-The stand-in is a machine of its own, **not** a rewrite of ``live``. The build
+The stand-in is a control target of its own, **not** a rewrite of ``live``. The build
 never writes a key under ``control_system.connector.epics``, so ``live`` means
 the gateways the facility authored on a stand-in deployment exactly as on one
 without: a facility already pointed at its own control system can stand a

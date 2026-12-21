@@ -9,7 +9,7 @@
 #
 # `control_system.writes` is this tier's write ceiling, one of `never`, `asked`
 # and `allowed`; it ships at `asked`, so each write prompts. A session may write
-# to every machine the deployment configures; whether the next write goes
+# to every control target the deployment configures; whether the next write goes
 # through is each login's own write switch, so the build arms nothing by itself.
 #
 # Armed does NOT mean unguarded: every channel write under this ceiling passes

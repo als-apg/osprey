@@ -1205,7 +1205,7 @@ _PHRASES = {
         "Writes are paused: this session has an unanswered hold the operator must answer."
     ),
     "target_unknown": (
-        "Writes are refused because the machine this connector writes to is not known; "
+        "Writes are refused because the control target this connector writes to is not known; "
         "retry, then ask the deployment admin."
     ),
     "owner_unknown": (
@@ -1216,7 +1216,7 @@ _PHRASES = {
         "so no switch covers it; ask the deployment admin."
     ),
     "owner_foreign": (
-        "Writes are refused because this machine's writes belong to another login; "
+        "Writes are refused because this target's writes belong to another login; "
         "only that login can write here."
     ),
     "record_unavailable": (

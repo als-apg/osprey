@@ -4,8 +4,9 @@
 Switch the Control Target at Run Time
 =====================================
 
-This page shows you how to move a running deployment between the machines it
-describes, without rebuilding the project or restarting anything. You can:
+This page shows you how to move your login between the control targets a
+running deployment describes, without rebuilding the project or restarting
+anything. You can:
 
 - rehearse a piece of work on the **virtual accelerator**;
 - run it on the **live machine**;
@@ -15,16 +16,16 @@ describes, without rebuilding the project or restarting anything. You can:
    :color: primary
    :icon: book
 
-   - The three control targets, and which machine each one names
+   - The three control targets, and what each one is
    - The rehearse-then-run workflow, and the two tools it uses
    - What a deployment needs before a target can be selected
    - How to read the target roster, including what its reachability rows can
      and cannot prove
    - What the switch refuses, and what each refusal is asking you to do
-   - How you can tell, at every step, which machine a call is about
-   - What happens to Bluesky plans while the deployment is switched
+   - How you can tell, at every step, which target a call is about
+   - What happens to Bluesky plans while you are on another target
 
-   **Prerequisites:** a deployment that describes more than one machine (see
+   **Prerequisites:** a deployment that describes more than one control target (see
    `What a deployment needs first`_), and :doc:`use-virtual-accelerator` for the
    simulator itself.
 
@@ -103,15 +104,15 @@ Three more terms run through this page:
 Two tools move between them:
 
 ``control_target``
-   Reports where the deployment is pointed and where else it could go, with one
+   Reports which target your login is on and where else it could go, with one
    row per target this deployment configures. It is read-only: it opens no
    connections and changes nothing. You can ask it at any moment, including
    before anything has ever been switched.
 
 ``control_target_set(target)``
-   Moves the deployment. ``target`` is ``va``, ``live`` or ``standin``, spelled
+   Moves your login. ``target`` is ``va``, ``live`` or ``standin``, spelled
    exactly. Where the deployment gates it on approval, as the shipped presets
-   do, the prompt names the machine you would be moving to.
+   do, the prompt names the target you would be moving to.
 
 Ask the OSPREY agent for these in plain language: *"what am I pointed at?"*,
 *"switch to the virtual accelerator"*. Working on the simulator looks like
@@ -121,30 +122,30 @@ all follow the switch.
 There is **one control target per login**, not one per conversation. A
 switch made anywhere moves everything: every chat and terminal window, every
 notebook kernel on its next cell, and the agent's own tools. That is
-deliberate. A machine that one window can write to while another window shows
+deliberate. A target that one window can write to while another window shows
 something else is not a safety control.
 
-In the Web Terminal you can also move the deployment yourself, without asking
+In the Web Terminal you can also move your login yourself, without asking
 the agent. The :ref:`control-target chip <web-terminal-session-posture>` in the
-header opens a popover with a **Switch to** button per machine. It asks for the
+header opens a popover with a **Switch to** button per target. It asks for the
 same switch, with the same gate, the same checks and the same refusal reasons.
 For a target the gate would refuse, the popover shows why in place of the
 button. See `From the Web Terminal`_.
 
 Whether writes may run follows the target too. Your write switch is per
-machine and starts off on each. So a setpoint the simulator took is refused on
+target and starts off on each. So a setpoint the simulator took is refused on
 the real machine until you arm that machine from the chip
-(:ref:`write-safety-config`). Moving the deployment never arms a switch. To
+(:ref:`write-safety-config`). A target switch never arms a write switch. To
 check before you move, ask ``control_target``: every row carries its own
 ``writes_permitted``.
 
 The archive does not follow the switch. Archive reads:
 
 - keep the deployment's one configured archiver;
-- answer only for the machines whose past it holds (see
-  `Rehearse on a stand-in live machine`_);
+- answer only for the targets whose past it holds (see
+  `Rehearse on the live stand-in`_);
 - are stamped with the control target and the archiver that served them, so
-  which machine a set of history is about is never ambiguous.
+  which target a set of history is about is never ambiguous.
 
 Rehearse on the virtual accelerator
 -----------------------------------
@@ -156,12 +157,12 @@ Start by asking where you are, then move to the simulator::
 
 The switch starts the new connection **before** it retires the old one. It
 proves the new connection by reading one channel through it: the target's
-``probe_channel``. Only when that read answers does the deployment move. A
+``probe_channel``. Only when that read answers does your login move. A
 switch that cannot prove the destination leaves you exactly where you were,
 still working, with the reason reported.
 
 Now do the work: run the script, make the writes, look at the results. Nothing
-about the tools changes; only the machine behind them does.
+about the tools changes; only the target behind them does.
 
 Go live
 -------
@@ -225,7 +226,7 @@ block.
 
 **A probe channel** (``probe_channel_missing``).
 ``control_system.connector.epics.probe_channel`` names the channel the switch
-reads to prove the machine answered, before the deployment moves onto it. It
+reads to prove the machine answered, before your login moves onto it. It
 ships commented out. A facility's channel names cannot be guessed, and a
 placeholder would make the live target look ready while naming a channel
 nothing answers. Set it to a channel your facility actually serves.
@@ -244,19 +245,19 @@ gateway table, which every login shares, so it is set in ``profile.yml`` and
 The archive is not a gate. The deployment's own store is the virtual
 accelerator's: the recorder samples the simulator and nothing else. The live
 machine and its stand-in share the facility's archiver appliance. So no switch
-can put one machine's readings into another machine's past. See
-`Rehearse on a stand-in live machine`_ for whose history each target is shown.
+can put one target's readings into another target's past. See
+`Rehearse on the live stand-in`_ for whose history each target is shown.
 
-There is one exemption. A deployment can always come **home** to its own
+There is one exemption. A login can always come **home** to the deployment's
 default target, whichever of the three that is, with none of the gates above
 applied. That covers the acknowledgment and the gateway and probe-channel
 checks.
 
-Stranding a deployment away from the machine it was built for is the less
-safe outcome of the two. Without the exemption, a half-authored default target would
-be a machine that a session can leave and never come back to. Half-authored
-means no gateways yet, the probe channel still commented out, or a machine
-reached over something other than Channel Access. Where the default target names a
+Stranding a login away from the target the deployment was built for is the
+less safe outcome of the two. Without the exemption, a half-authored default
+target would be a target that a login can leave and never come back to.
+Half-authored means no gateways yet, the probe channel still commented out, or
+a control system reached over something other than Channel Access. Where the default target names a
 probe channel, the return is proven with it like any other switch. Where it
 does not, the return is made unprobed and the controls server's log says so.
 
@@ -270,7 +271,7 @@ Three things still refuse, coming home as much as going out:
   ``reachability_unknown``: the switch gate's reachability rung is
   direction-blind and has nothing to read.
 
-None of the three is a machine the switch can prove it came home to.
+None of the three is a target the switch can prove it came home to.
 
 Coming home
 -----------
@@ -278,12 +279,12 @@ Coming home
 Ask for the default target and the switch runs like any other, under the exemption
 above.
 
-Nothing else brings a deployment home. The control target and each login's
-write switches are recorded on the deployment's durable volume. They outlive
+Nothing else brings a login home. Each login's control target and write
+switches are recorded on the deployment's durable volume. They outlive
 the conversation that set them, a controls server restarting, and
 ``osprey down && osprey up``. A fresh server adopts the recorded target rather
-than resetting it. A deployment somebody left on the real machine yesterday is
-still on the real machine today, so read the chip before you start work.
+than resetting it. A login left on the real machine yesterday is still on the
+real machine today, so read the chip before you start work.
 
 .. _switch-login-start:
 
@@ -324,9 +325,9 @@ From the Web Terminal
 ---------------------
 
 You can also do everything above by hand, without a prompt. Click the
-control-target chip at the top of the sidebar. The popover lists every machine
-this deployment configures: the one the agent stands on as a card, and every
-other one as a row.
+control-target chip at the top of the sidebar. The popover lists every control
+target this deployment configures: the one your login is on as a card, and
+every other one as a row.
 
 .. grid:: 1 1 2 2
    :gutter: 2
@@ -347,20 +348,20 @@ The popover on the tutorial deployment, whose default target is the virtual acce
 *Virtual* card, *Live* still ``not set up``, and *Rehearsal* a **Switch to**
 away. Captured with OSPREY |captured_control_target_popover|.
 
-Each machine carries:
+Each target carries:
 
-- **A writes switch.** One widget shows your login's switch for that machine
-  and changes it: *off*, *asked* or *allowed*. Narrowing applies as you click,
+- **A writes switch.** One widget shows your login's write switch for that
+  target and changes it: *off*, *asked* or *allowed*. Narrowing applies as you click,
   and nothing refuses it. Widening asks first. A position your tier or a lock
   forbids is disabled, with the reason on hover.
 - **A small ⓘ after the name.** On hover or keyboard focus it shows what
-  writing to this machine means (*Writes move hardware*, or one of the
+  writing to this target means (*Writes move hardware*, or one of the
   *nothing moves* lines). It also shows the endpoint and the controls server's
   own technical label.
 - **Switch to.** A confirmation names where every control read and write goes
-  next, and the write state the deployment arrives in. The row reads
+  next, and the write state your login arrives in. The row reads
   ``switching…`` until every one of the deployment's control-system servers
-  has moved onto the new machine. Then the outcome lands on the row:
+  has moved onto the new target. Then the outcome lands on the row:
   ``✓ switched``, or ``✗`` with an operator phrase for the same refusal code
   the agent is given. The gate's own sentence is on the tooltip. A server that
   could not make the move is named, so you know which one to look at. The
@@ -368,12 +369,12 @@ Each machine carries:
 
 **Turn all writes off**, at the foot of the popover, turns every switch of your
 login off in one click. It stops your login's writes only; other logins keep
-theirs. A switch belongs to one login: two logins on one machine never change
-each other's writes. :doc:`../web-terminal/operate` walks the whole surface,
+theirs. A write switch belongs to one login: two logins on one target never
+change each other's writes. :doc:`../web-terminal/operate` walks the whole surface,
 including what the chip cannot lift and who can.
 
-One process holds the deployment's control context at a time, and only that
-process moves the deployment. A second web terminal of the same login moves
+One process holds a login's control context at a time, and only that process
+moves its target. A second web terminal of the same login moves
 write switches as the first does. In place of its **Switch to** buttons, it
 shows a phrase naming the holder.
 
@@ -383,7 +384,7 @@ What a deployment needs first
 A deployment can only be moved to a target its config describes. Each target
 reads its settings from a connector block of its own. A target with no block is
 not offered at all. It has no roster row, rather than a row saying that a
-machine nobody deployed is unavailable.
+target nobody deployed is unavailable.
 
 .. list-table::
    :header-rows: 1
@@ -400,8 +401,8 @@ machine nobody deployed is unavailable.
        deploys.
    * - ``standin``
      - ``control_system.connector.standin``: derived, and only when the
-       build profile asks for a stand-in. See `Rehearse on a stand-in live
-       machine`_.
+       build profile asks for a stand-in. See `Rehearse on the live
+       stand-in`_.
 
 A deployment serving the simulator in process is switchable like any simulator
 deployment. With a ``live`` or ``standin`` block in its config, it moves
@@ -431,7 +432,7 @@ channel the switch reads to prove that target is reachable.
 
 A target with no ``probe_channel`` is never switched to, and the roster says
 so by name. The one exception is the deployment's own default target: the
-deployment comes home to it unprobed rather than making it unreachable. So
+login comes home to it unprobed rather than making it unreachable. So
 naming the live machine's probe channel is a deliberate act by whoever knows
 the facility. It is the same posture as the acknowledgment key above.
 
@@ -466,14 +467,13 @@ itself:
    starts on before anything has ever switched it, and the one it comes home
    to. The agent's own setup guidance carries the same rule in its hot/cold
    settings table. Target changes go through ``control_target_set``. Nobody
-   should be sent to ``osprey build`` to change which machine a deployment is
-   talking to.
+   should be sent to ``osprey build`` to change which target a login is on.
 
 Reading the roster
 ==================
 
 ``control_target`` answers with one row per target. The row says what the
-target *is*, and whether the deployment may move there **right now**. Where
+target *is*, and whether your login may move there **right now**. Where
 something has actually measured it, the row also says whether its gateway
 answered.
 
@@ -484,14 +484,14 @@ answered.
    * - What the row carries
      - What it means
    * - ``available_now`` and ``reason``
-     - Whether the deployment may switch there at this moment, and if not, why
+     - Whether your login may switch there at this moment, and if not, why
        not. The reason is the same word the switch itself would refuse with, so
        the two can never tell you different stories.
    * - ``eligible_from_baseline``
-     - The same question, asked as if the deployment sat on its own default target.
-       This is the static view, unaffected by where the deployment happens to
-       be. Take a deployment whose default target is ``live`` with no acknowledgment set,
-       currently on the simulator. This field reads ``false`` for ``live``
+     - The same question, asked as if your login sat on the deployment's default
+       target. This is the static view, unaffected by where your login happens
+       to be. Take a login on the simulator, on a deployment whose default target
+       is ``live`` with no acknowledgment set. This field reads ``false`` for ``live``
        while ``available_now`` reads ``true``. That is the coming-home
        exemption made visible, not a contradiction.
    * - ``endpoints``
@@ -499,7 +499,7 @@ answered.
        and ``pva`` where it exists), with the host, port and routing mode
        derived from config. Also ``selected_role``: the gateway this
        deployment would actually use. It follows the write verdict, so it is
-       the read-only gateway while writes are refused, where the machine has
+       the read-only gateway while writes are refused, where the target has
        one.
    * - ``endpoint_tcp`` and ``probed_at``
      - The background check's last observation of that gateway, and when it made
@@ -507,10 +507,11 @@ answered.
        than presented as current.
    * - ``writes_permitted``, ``target_kind``, ``probe_channel``
      - Whether writes are permitted on **this target**, its target kind
-       (``real``, ``rehearsal`` or ``virtual``), and the channel a switch would
+       (``real``, ``rehearsal`` or ``virtual``), and the channel a target switch would
        prove it with. Two rows
-       of the same deployment can disagree about the first one: the switch is
-       per machine, so the simulator may be armed beside a real machine that is off.
+       of the same deployment can disagree about the first one: the write
+       switch is per target, so the simulator may be armed beside a real machine
+       that is off.
    * - ``limits_strict``
      - Whether **this target** runs exclusive limits: limits checking on and
        ``mode: exclusive``, so only channels in the limits file can be written.
@@ -562,8 +563,9 @@ usable right now".
      - What it means
    * - **This run is read-only**
      - The deployment was started in read-only mode, which is a claim about the
-       whole run. A switch changes control-system state, so a read-only
-       deployment stays on its default target. Re-run without read-only mode.
+       whole run. A switch changes control-system state, so a read-only run
+       stays on the deployment's default target. Re-run without read-only
+       mode.
    * - **An execution is in flight**
      - A python execution or a notebook cell is running, and it was launched
        against the target it started on. Wait for it to finish or stop it, then
@@ -582,7 +584,7 @@ usable right now".
        not one of them. It has nothing to move off, so it holds up nobody
        else.
    * - **Already there**
-     - The deployment is on that target already. The active target always
+     - Your login is on that target already. The active target always
        answers this, whatever else would also be true of it.
    * - **Switching not supported**
      - The target's connector type is not reached over Channel Access, and the
@@ -604,9 +606,9 @@ usable right now".
        machine in its own right. It must not sit behind a soft label. Use
        ``live`` for the machine your facility runs.
    * - **A simulated present with an invented past**
-     - The switch refuses to move to a machine that this deployment stands up
+     - The switch refuses to move to a target that this deployment stands up
        for itself and serves over the network, while the deployment's archiver
-       is the mock one. Those machines are the virtual accelerator from its
+       is the mock one. Those targets are the virtual accelerator from its
        container, and the stand-in. The mock archiver makes history up at read
        time. The pairing would put a made-up past next to a modelled present,
        with nothing linking them. See "The honesty rule" in
@@ -615,7 +617,7 @@ usable right now".
      - The operator acknowledgment, the live machine's alone. See `Go live`_.
 
 Two more refusals arrive *after* a switch rather than instead of one. Both
-exist for the same reason: something was approved for one machine, and it
+exist for the same reason: something was approved for one target, and it
 must not quietly land on another.
 
 - **A write approved before the switch.** Every write carries the target and
@@ -624,13 +626,13 @@ must not quietly land on another.
   approvals. The write refuses if either one moved before it executed. Nothing
   is written. Ask for the write again on the target you actually mean.
 - **A python execution that outlived the switch.** A running script keeps the
-  target it was launched with. Once the deployment moves past that point, the
+  target it was launched with. Once your login moves past that point, the
   script's writes refuse rather than being redirected. A notebook cell refuses
   the same way and says to re-run the cell, because a kernel re-reads the
   target before every cell (:doc:`../web-terminal/notebooks`).
 
 Finally, two surfaces stay deliberately pinned to the deployment's default target while
-the deployment is switched. They say so rather than following along:
+a login is on another target. They say so rather than following along:
 
 - Driving a Phoebus widget is refused.
 - ``osprey health`` keeps reporting against the default target, with an added line
@@ -639,13 +641,13 @@ the deployment is switched. They say so rather than following along:
 Both talk to the deployment's own configured stack, which a switch does not
 move.
 
-Failures name the machine they happened on
-==========================================
+Failures name the target they happened on
+=========================================
 
 On a deployment with more than one target, "the read of ``SR:...:RB`` timed
 out" means something very different on the live machine than on the
 simulator. So every control-system failure envelope names the target the
-deployment was pointed at when it failed. That covers a connect failure, a
+login was on when it failed. That covers a connect failure, a
 timeout, a limits refusal, and a write the control system itself denied. The
 envelope carries:
 
@@ -655,13 +657,13 @@ envelope carries:
   its label, and the endpoint where the configuration knows one.
 
 The agent narrating a failure, and any script asserting on one, can attribute
-it to the right machine from the payload alone. Neither has to reconstruct the
+it to the right target from the payload alone. Neither has to reconstruct the
 answer from memory.
 
-Knowing which machine you are on
-================================
+Knowing which target you are on
+===============================
 
-OSPREY tells you which machine you are on at every step:
+OSPREY tells you which control target you are on at every step:
 
 - **Every approval prompt names the target**, not only the write prompts. A
   queue start, a patch or an execution all carry the line too, so you never
@@ -673,7 +675,7 @@ OSPREY tells you which machine you are on at every step:
   - the virtual accelerator as ``Virtual — nothing moves``.
 
   If the target cannot be read at all, the line says so explicitly instead of
-  disappearing. The web terminal names the same machines by what they are
+  disappearing. The web terminal names the same targets by what they are
   (*Live*, *Rehearsal*, *Virtual*, or the deployment's own configured names)
   and keeps these technical labels on its tooltips.
 - **Results and artifacts are stamped.** Archive reads carry the control
@@ -681,18 +683,18 @@ OSPREY tells you which machine you are on at every step:
   is about a week later.
 - **The target is visible in the Web Terminal.** It shows in the activity
   stream as work happens. It also shows on the :ref:`control-target chip
-  <web-terminal-session-posture>` in the header, which names the machine the
-  deployment stands on and the write state on *that* machine:
+  <web-terminal-session-posture>` in the header, which names the target your
+  login is on and the write state on *that* target:
   ``● Virtual · writes allowed``, ``● Live · writes locked``. The write
-  state is per machine, so a deployment can arm its simulator and leave the
-  live machine read-only. The chip is where that shows.
+  state is per target, so a login can arm the simulator and leave the live
+  machine read-only. The chip is where that shows.
 
   The terminal tells the chip when the record moves. So the chip repaints as
   soon as a switch lands, whoever made it and in whichever window. It falls
   back to the deployment's default target when none can be resolved.
 - **The choice outlives the conversation, so read it before you work.** The
   target is recorded on the deployment's durable volume, and a restart adopts
-  it rather than resetting it. A deployment can be sitting on the real machine
+  it rather than resetting it. Your login can be sitting on the real machine
   when you open it. Check the chip, and remember that coming home is a switch
   like any other.
 
@@ -714,12 +716,12 @@ from the machine its wiring reaches:
   ``services.bluesky.target`` (:ref:`profile-bluesky`).
 
 ``queue_status`` reports the lane's target. Queueing or starting a plan is
-**refused** while the deployment is pointed somewhere the lane does not serve,
+**refused** while your login is on a target the lane does not serve,
 and the refusal names the lane's target. Adding a second lane is a deployment
 change rather than something to retry.
 
 Setting ``bluesky.second_lane: true`` in the build profile renders a second
-complete lane. Which machine each lane serves is **derived**, never authored:
+complete lane. Which target each lane serves is **derived**, never authored:
 
 - The first lane serves the deployment's default target.
 - The second lane covers the other control target of interest. A ``live`` or
@@ -733,10 +735,10 @@ let that lane come up searching for channels at nowhere.
 
 With two lanes, the switch stops being a refusal and becomes an address:
 
-- A plan is routed to the lane serving the deployment's target.
+- A plan is routed to the lane serving your login's target.
 - ``queue_add`` reports the lane it bound the plan to.
 - ``queue_start`` must name that lane. So a plan composed for the simulator
-  cannot be started on the machine because the deployment moved in between.
+  cannot be started on the real machine because your login moved in between.
 
 On either deployment, the ``lane`` argument of ``queue_add``, ``queue_start``
 and ``queue_remove`` takes only the lane ids the deployment renders, and each
@@ -748,14 +750,14 @@ containers. See :doc:`../bluesky/index` for the plan stack itself.
 
 The **BLUESKY panel** follows the same two-lane deployment with a picker of its
 own. It does not follow the control target: you choose which lane the panel
-shows, in the panel. The lane picker in the panel's toolbar shows which machine
-it is pointed at, labelled by target. Switching lanes there reloads the panel
+shows, in the panel. The lane picker in the panel's toolbar shows which target
+it is pointed at. Switching lanes there reloads the panel
 onto the other lane's bridge. Its plans, shared draft, queue and results all
 move together, and starting the queue uses that lane's own launch token. A
 single-lane deployment shows no picker, and nothing about its panel changes.
 
-Rehearse on a stand-in live machine
-===================================
+Rehearse on the live stand-in
+=============================
 
 A generated project describes a simulator and a facility gateway. But the
 gateway may not exist yet, or not be reachable from this laptop, so you cannot
@@ -789,15 +791,15 @@ replaces the pair above for that type alone. It must state both settings, or
 ``osprey build`` and ``osprey validate`` refuse it.
 
 **Three rows on the roster.** Ask where the deployment could go and you get one
-row per configured machine::
+row per configured target::
 
    > what control target are we on, and where else could we go?
    > switch to the stand-in
 
-``control_target_set standin`` moves the deployment the same way every other
+``control_target_set standin`` moves your login the same way every other
 switch does: the probe, the approval prompt, and the write posture that follows
 the target. From there, ``control_target_set live`` walks the real go-live
-path (`Go live`_) against a machine that cannot move a magnet.
+path (`Go live`_) against a target that cannot move a magnet.
 
 **Start there rather than switch there.** ``osprey set connector=standin``
 writes ``control_system.type: standin`` into the profile. From the next
@@ -821,7 +823,7 @@ others and their archivers.
 
 ``osprey init`` does not offer the stand-in. The build refuses
 ``control_system.type: standin`` on a profile that asks for no
-``virtual_accelerator.standin``. Both would name a machine the deployment
+``virtual_accelerator.standin``. Both would name a target the deployment
 does not run.
 
 **The label stays honest.** Nothing calls the stand-in the live machine. The
@@ -851,12 +853,12 @@ the first deploy is the simulator's own. So a trend read on the stand-in and
 one read on the live machine come from one archive, the way a rehearsal
 should.
 
-**Each machine has its own scenarios.** The simulator and the stand-in each
+**Each simulator target has its own scenarios.** The simulator and the stand-in each
 hold an active scenario set, so the stand-in can run a set of errors while the
 simulator runs the clean model. ``osprey sim apply --target standin <names>``
 replaces the stand-in's set and ``--target va`` the simulator's; without
-``--target`` it acts on the deployment's own target when that is ``va`` or
-``standin``, else on ``va``. The logbook and
+``--target`` it acts on the deployment's default target when that is ``va``
+or ``standin``, else on ``va``. The logbook and
 the stored archive follow the simulator's set, so a set applied to the
 stand-in changes its telemetry and nothing stored.
 

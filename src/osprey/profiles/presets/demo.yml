@@ -144,7 +144,7 @@ virtual_accelerator:
   # running a stand-in exactly as on one that is not — the build writes no key
   # in that block — so pointing this deployment at your facility is that one
   # edit and nothing here.
-  # Each machine has an active scenario set of its own: `osprey sim apply
+  # Each simulator target has an active scenario set of its own: `osprey sim apply
   # --target standin` moves the stand-in, `--target va` the simulator. The
   # stand-in is never recorded: it reads the facility's archive, and the store
   # holds the simulator's past.
@@ -270,7 +270,7 @@ config:
   # consulted, `asked` lets a login's write switch reach the position that
   # prompts, and `allowed` also the position that does not. This preset ships
   # `asked`; the read-only tier pins `never`, the admin tier `allowed`. Each
-  # login's own switch for each machine decides, so a ceiling arms nothing.
+  # login's own write switch for each target decides, so a ceiling arms nothing.
   control_system.writes: asked
   # Operator-facing names for the control targets on the web terminal's
   # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".

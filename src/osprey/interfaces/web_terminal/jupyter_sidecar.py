@@ -140,7 +140,7 @@ _NEVER_CHECK_FOR_UPDATE = "jupyterlab.handlers.announcements.NeverCheckForUpdate
 #: The notebook written into an empty ``notebooks/``, and its two cells.
 STARTER_NOTEBOOK_NAME = "getting-started.ipynb"
 _STARTER_MARKDOWN = (
-    "Cells read and write through the deployment's current control target and write posture."
+    "Cells read and write through your login's current control target and write posture."
 )
 _STARTER_CODE = "from osprey.runtime import read_channel, write_channel"
 

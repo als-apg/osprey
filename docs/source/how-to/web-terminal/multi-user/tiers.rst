@@ -36,9 +36,9 @@ A tier is the answer to two independent questions.
 ``control_system.writes: never | asked | allowed`` (:ref:`write-safety-config`),
 the furthest position the login's switch may take. On ``never`` every write
 surface refuses — channel writes, read-write Python execution, plan arming, all
-of it. Otherwise the login may write to any machine the deployment configures,
-but only where its own switch is armed: every machine starts at off, and the
-person moves one from the chip. A write still passes the writes-check hook and
+of it. Otherwise the login may write to any control target the deployment
+configures, but only where its own write switch is armed: every target starts at
+off, and the person moves one from the chip. A write still passes the writes-check hook and
 the per-channel limits, and at *asked* a human approval prompt.
 
 **May this session change the deployment it runs in?** That is a different
@@ -63,10 +63,10 @@ Put the two side by side and the tiers name themselves:
    * - **Writes never**
      - **readonly**
      - —
-   * - **Writes asked** (switch per machine, every write prompts)
+   * - **Writes asked** (write switch per target, every write prompts)
      - **readwrite**
      - —
-   * - **Writes allowed** (switch per machine, may run unprompted)
+   * - **Writes allowed** (write switch per target, may run unprompted)
      - —
      - **admin**
 

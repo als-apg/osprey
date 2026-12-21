@@ -2,7 +2,7 @@
 
 | Change | Type | Effect |
 |--------|------|--------|
-| `control_system.writes` | Cold | The tier's write ceiling, `never`, `asked` or `allowed`, for every machine this deployment has: the furthest switch position (off, asked or allowed) a login may pick. Hooks re-read on each call, but the connector caches it at launch and `permissions.deny` is not regenerated — needs `osprey build` + restart |
+| `control_system.writes` | Cold | The tier's write ceiling, `never`, `asked` or `allowed`, for every control target this deployment has: the furthest switch position (off, asked or allowed) a login may pick. Hooks re-read on each call, but the connector caches it at launch and `permissions.deny` is not regenerated — needs `osprey build` + restart |
 | `control_system.limits_checking.enabled` | Hot | Hooks re-read on each call |
 | `control_system.limits_checking.mode` | Hot | Hooks re-read on each call |
 | `control_system.connector.<type>.limits_checking.*` | Hot | Per-connector-type limits-checking posture, which answers instead of the keys above for that type — hooks re-read on each call |
