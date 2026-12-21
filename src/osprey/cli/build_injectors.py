@@ -1682,23 +1682,23 @@ def _inject_bluesky(
             if addressing is not None:
                 lane_config["ca_name_servers"] = addressing()
         lanes.append((_SECOND_LANE_SERVICE_KEY[second], second_config))
+    elif bluesky.external is not None:
+        # The worker is a facility-run RE Manager outside this compose file,
+        # so no address written here says which machine it runs plans on,
+        # whatever the deployment's own wiring (a stand-in included) names.
+        svc_config["target"] = _required_lane_target(
+            declared.get(LANE_ONE), "is bluesky.external, a worker outside this deployment"
+        )
     elif _rendered_control_system_type(config) == connector_types.STANDIN:
-        # The one single-lane deploy that DOES declare its target. A lane with no
-        # `target` is addressed by the compose template's fallback, and that
-        # fallback is the co-deployed virtual accelerator — the right machine on
-        # every baseline that has served a single lane so far, and the wrong one
-        # here: a stand-in deployment runs TWO soft IOCs, and its single lane
+        # The one single lane that needs a dial as well as a target. Without a
+        # dial the compose template addresses a lane at the co-deployed virtual
+        # accelerator, which is the wrong machine here: a stand-in deployment
+        # runs TWO soft IOCs, and its single lane
         # would quietly queue plans against the simulator while the bridge
         # reported the stand-in. Writing the target and the dial is what points
         # the lane at the machine the baseline names.
         svc_config["target"] = connector_types.TARGET_STANDIN
         svc_config["ca_name_servers"] = lane_addressing[connector_types.TARGET_STANDIN]()
-    elif bluesky.external is not None:
-        # The worker is a facility-run RE Manager outside this compose file,
-        # so no address written here says which machine it runs plans on.
-        svc_config["target"] = _required_lane_target(
-            declared.get(LANE_ONE), "is bluesky.external, a worker outside this deployment"
-        )
     else:
         # Every other single lane serves the machine its compose wiring
         # reaches: the co-deployed simulator whatever the baseline names, the

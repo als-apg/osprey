@@ -317,6 +317,46 @@ def test_an_external_worker_serves_the_target_it_declares(
     assert _read_config(project)["services"]["bluesky"]["target"] == "live"
 
 
+#: Deployments whose own wiring would name a machine for a lane in compose:
+#: an external worker is judged by none of them.
+_EXTERNAL_BESIDE = [
+    pytest.param("live_standin", VAConfig(standin=default_port("va_standin")), id="stand-in"),
+    pytest.param(IN_PROCESS, None, id="in-process"),
+    pytest.param("epics", VAConfig(), id="simulator"),
+]
+
+
+@pytest.mark.parametrize(("cs_type", "va"), _EXTERNAL_BESIDE)
+def test_an_external_worker_on_any_deployment_must_declare_its_target(
+    tmp_path: Path, cs_type: str, va: VAConfig | None
+) -> None:
+    project = tmp_path / "project"
+    _write_config(project, cs_type=cs_type)
+
+    message = _refusal(project, BlueskyConfig(external=EXTERNAL), va)
+
+    assert "bluesky.external" in message
+    _names_key_and_targets(message)
+
+
+@pytest.mark.parametrize(("cs_type", "va"), _EXTERNAL_BESIDE)
+@pytest.mark.parametrize("declared", ["live", "va", "standin"])
+def test_an_external_worker_on_any_deployment_serves_what_it_declares(
+    tmp_path: Path, cs_type: str, va: VAConfig | None, declared: str
+) -> None:
+    """No declaration contradicts the deployment's wiring, because none of it
+    reaches the external worker; and the lane gets no dial of the build's."""
+    project = tmp_path / "project"
+    _write_config(project, cs_type=cs_type)
+    _declare_lane_target(project, "bluesky", declared)
+
+    _inject_bluesky(BlueskyConfig(external=EXTERNAL), project, va)
+
+    lane = _read_config(project)["services"]["bluesky"]
+    assert lane["target"] == declared
+    assert "ca_name_servers" not in lane
+
+
 @pytest.mark.parametrize(
     ("cs_type", "va", "wired", "declared"),
     [
