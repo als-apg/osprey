@@ -120,8 +120,8 @@ def test_the_facts_are_the_facility_files(built_demo: BuiltProject) -> None:
         "description": facility["identity"]["description"],
     }
     assert facts["identity"]["description"]
-    assert facts["place_levels"] == ["building", "machine", "row", "sector", "girder", "rack"]
-    assert facts["hierarchy_levels"] == ["machine", "sector"]
+    assert facts["place_levels"] == ["building", "system", "row", "sector", "girder", "rack"]
+    assert facts["hierarchy_levels"] == ["system", "sector"]
     assert facts["channel_count"] == len(facility["channels"])
     assert list(facts["measurement_models"]) == ["BR", "BTS", "LTB", "SR"]
     for model, record in facts["measurement_models"].items():

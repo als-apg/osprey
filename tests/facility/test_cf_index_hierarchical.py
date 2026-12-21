@@ -634,7 +634,7 @@ def test_the_demo_index_holds_every_channel_at_one_depth(
     document, database = _written(tmp_path, facility)
     levels = [level["name"] for level in document["hierarchy"]["levels"]]
 
-    assert levels == ["machine", "sector", "class", "device", "leaf"]
+    assert levels == ["system", "sector", "class", "device", "leaf"]
     assert document["count"] == len(facility["channels"])
     assert sorted(database.channel_map) == sorted(c["id"] for c in facility["channels"])
     _assert_every_channel_is_its_address(database, len(levels))
