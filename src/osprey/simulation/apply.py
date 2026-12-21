@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, SupportsFloat, SupportsIndex, TypeVar
 
 from osprey.port_layout import default_port, resolve_port_base
 from osprey.simulation import DEFAULT_SCENARIOS_KEY
+from osprey.simulation.no_effect import NoEffect, without_effect
 from osprey.simulation.targets import (
     HISTORY_TARGET,
     SIMULATOR_TARGETS,
@@ -129,9 +130,9 @@ class ApplyResult:
     ingested_entries: int = 0
     """Entries from a facility logbook the logbook held; when non-zero the
     logbook was neither purged nor seeded."""
-    no_effect: tuple[str, ...] = ()
-    """One line per active scenario whose channel faults include some that have
-    no effect on this deployment, naming how many and why."""
+    no_effect: tuple[NoEffect, ...] = ()
+    """What the active scenarios state that has no effect on this deployment,
+    and why (see :func:`~osprey.simulation.no_effect.without_effect`)."""
 
 
 @dataclass
@@ -389,29 +390,8 @@ def apply_scenarios(
         telemetry_only=telemetry_only,
         ingested_entries=ingested,
         session_seeds=tuple(session_seeds),
-        no_effect=_faults_without_effect(scenarios, active),
+        no_effect=without_effect(scenarios, active),
     )
-
-
-def _faults_without_effect(
-    scenarios: Mapping[str, Mapping[str, Any]], active: Sequence[str]
-) -> tuple[str, ...]:
-    """A line per active scenario naming how many of its channel faults have no effect, and why.
-
-    The view lists a fault on a channel the deployment does not simulate under
-    the scenario's ``inactive_channel_faults``; the scenario applies without it.
-    """
-    lines: list[str] = []
-    for name in active:
-        inactive = (scenarios.get(name) or {}).get("inactive_channel_faults") or {}
-        reasons: dict[str, int] = {}
-        for record in inactive.values():
-            reason = str(record.get("inactive"))
-            reasons[reason] = reasons.get(reason, 0) + 1
-        for reason, count in sorted(reasons.items()):
-            faults = "channel fault has" if count == 1 else "channel faults have"
-            lines.append(f"{name}: {count} {faults} no effect ({reason})")
-    return tuple(lines)
 
 
 class ApplyIncompleteError(RuntimeError):
