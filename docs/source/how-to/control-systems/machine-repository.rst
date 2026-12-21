@@ -27,11 +27,12 @@ What goes where
      facility/
        knowledge/  ariel/  benchmarks/
 
-The machine repository holds every machine fact, including its start set: the
-scenarios marked ``start: true`` or ``start_on``, which the simulator
-activates when it first comes up. The deployment keeps only what it writes about its own use of the
-machine: ``knowledge/``, ``ariel/`` and ``benchmarks/``
-(:doc:`/how-to/describe-your-facility`).
+The machine repository holds every machine fact, scenarios included. The
+deployment keeps only what it writes about its own use of the machine:
+``knowledge/``, ``ariel/`` and ``benchmarks/``
+(:doc:`/how-to/describe-your-facility`), and its profile states which
+scenarios the simulator activates when it first comes up, under
+``simulation.default_scenarios``, as the machine's own profile does.
 
 The machine's own profile
 =========================
@@ -137,10 +138,8 @@ fix, on:
    ``ariel/`` and ``benchmarks/``. Edit the fact in the machine repository and
    remove the deployment's copy.
 ``profile-invalid``
-   ``machine:`` and ``facility/`` overlap; a login file states ``machine:``; or the
-   profile states ``simulation.default_scenarios`` beside ``start: true`` or
-   ``start_on`` marks or a mounted machine. ``simulation.default_scenarios: null`` cancels a
-   preset's value.
+   ``machine:`` and ``facility/`` overlap; a login file states ``machine:``; or
+   ``simulation.default_scenarios`` names a scenario the machine does not hold.
 
 .. _machine-repository-upgrade:
 

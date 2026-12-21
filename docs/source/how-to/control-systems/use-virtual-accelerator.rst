@@ -224,12 +224,10 @@ correct with on one side, the machine that disagrees with it on the other.
   that runs no stand-in is refused, with ``--target va`` as the fix.
 - ``osprey sim list --target standin`` marks the stand-in's active set, and
   ``osprey sim status`` prints the active set of the target it reports on.
-- A scenario file states where it starts: ``start: true`` on every instance,
-  ``start_on: [standin]`` on the stand-in alone
-  (:ref:`reference-scenario-files`).
 - A profile states the start sets with ``simulation.default_scenarios``: a
   list is every instance's start set, and ``{va: [...], standin: [...]}``
-  gives each instance its own (:doc:`/reference/configuration/config`).
+  gives each instance its own, so ``{standin: [<scenario>]}`` starts a
+  scenario on the stand-in alone (:doc:`/reference/configuration/config`).
 - The logbook, the stored archive and the example sessions follow the ``va``
   set. A set applied to the stand-in changes its telemetry and nothing stored.
   On a deployment whose own target is the stand-in, that is what a plain

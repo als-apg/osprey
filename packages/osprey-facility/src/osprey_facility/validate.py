@@ -88,7 +88,6 @@ from osprey_facility.retired import refuse_retired
 from osprey_facility.scenario_channels import channel_fault_stops, selection_refusal
 from osprey_facility.scenario_errors import BLOCKS as ERROR_BLOCKS
 from osprey_facility.sources import Sources, group_families, load_sources
-from osprey_facility.start import START_SPELLINGS, start_error
 
 if TYPE_CHECKING:
     from osprey_connectors.simulation.engine_runtime import EngineRoute
@@ -603,6 +602,7 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
                     "`channel_faults.unreachable` replaced",
                 )
             )
+        errors.extend(_start_mark_errors(scenario, index, rel))
         by_address = _address_keyed_faults(scenario.get("channel_faults"))
         if by_address:
             address, word = by_address[0]
@@ -849,6 +849,43 @@ def _path_files(document: Mapping[str, Any], sources: Sources, loc: tuple[Any, .
     ):
         return [source_tree.path("behaviours")]
     return stating_files(record, str(rest[0]) if rest else None)
+
+
+#: The profile key that states a deployment's start set, which a scenario's
+#: retired ``start`` and ``start_on`` marks moved to.
+_START_SET_KEY = "simulation.default_scenarios"
+
+
+def _start_mark_errors(
+    scenario: Mapping[str, Any], index: int, rel: str
+) -> list[FacilityBuildError]:
+    """Refuse a scenario's ``start`` and ``start_on``: the start set is the deployment's.
+
+    ``start_on`` naming simulator targets points at each target's list of the
+    per-target ``simulation.default_scenarios`` mapping.
+    """
+    name = str(scenario.get("name"))
+    errors = []
+    for key in ("start", "start_on"):
+        if key not in scenario:
+            continue
+        targets = scenario[key] if key == "start_on" else None
+        if isinstance(targets, list) and targets and all(isinstance(t, str) for t in targets):
+            where = " and ".join(f"`{_START_SET_KEY}.{target}`" for target in targets)
+        else:
+            where = f"`{_START_SET_KEY}`"
+        errors.append(
+            FacilityBuildError(
+                "source-invalid",
+                f"scenarios.{index}.{key}",
+                [rel],
+                f"remove `{key}` from {rel} and list `{name}` under {where} "
+                "in the deployment's profile",
+                record_kind="path",
+                detail=f"`{key}` is no scenario key: the start set is `{_START_SET_KEY}`",
+            )
+        )
+    return errors
 
 
 def _scenario_file(scenario: Mapping[str, Any]) -> str:
@@ -3812,10 +3849,6 @@ class _Records:
                     files,
                     "`writes_per_step` is stated without `clock: passes`, so no clock counts by it",
                     "write `clock: passes` beside it, or remove `writes_per_step`",
-                )
-            if problem := start_error(scenario):
-                yield self._error(
-                    "value-invalid", "scenario", name, files, problem, f"write {START_SPELLINGS}"
                 )
 
     def _archiver_events(

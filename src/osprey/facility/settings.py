@@ -31,7 +31,6 @@ from osprey_facility.errors import FacilityBuildError, quoted_slots
 from osprey_facility.records import FacilityRecords
 from osprey_facility.scenario_channels import channel_faults
 from osprey_facility.served import SIMULATION_MODELS_KEY, resolve_served, served_scope
-from osprey_facility.start import start_targets
 
 if TYPE_CHECKING:
     from osprey.cli.build_profile_archiver import VAArchiverConfig
@@ -117,7 +116,6 @@ class _Inputs:
         self.records = records
         self.facility_dir = facility_dir
         self.content_dir = content_dir if content_dir is not None else facility_dir
-        self.mounted = self.content_dir != facility_dir
         self.project_root = project_root
         self.rendered_config = rendered_config
         self.profile_config = profile_config
@@ -327,62 +325,11 @@ def _derive_freshness(inputs: _Inputs) -> Any:
     return freshness_check_override(derived)[FRESHNESS_CONFIG_KEY]
 
 
-def _start_marks(inputs: _Inputs) -> tuple[dict[str, list[str]], bool]:
-    """Each simulator target's marked scenarios, sorted, and whether a mark names targets.
-
-    ``start: true`` marks a scenario for every simulator instance, ``start_on``
-    for the targets it lists. Marks the facility validator refuses are no mark
-    here.
-    """
-    from osprey.simulation.targets import SIMULATOR_TARGETS
-
-    marks: dict[str, list[str]] = {target: [] for target in SIMULATOR_TARGETS}
-    per_target = False
-    for scenario in inputs.records.document.get("scenarios", []):
-        targets = start_targets(scenario)
-        if not targets:
-            continue
-        per_target = per_target or scenario.get("start") is not True
-        for target in targets:
-            marks[target].append(str(scenario["name"]))
-    return {target: sorted(names) for target, names in marks.items()}, per_target
-
-
-def _marked_scenarios(inputs: _Inputs) -> list[str]:
-    """The names of the facility's scenarios marked to start on any instance, sorted."""
-    marks, _ = _start_marks(inputs)
-    return sorted({name for names in marks.values() for name in names})
-
-
-def _derive_start_set(inputs: _Inputs) -> Any:
-    # Marks that are all `true` derive the plain list, the start set of every
-    # instance; one mark that names targets derives the set of each.
-    marks, per_target = _start_marks(inputs)
-    if per_target:
-        return marks
-    return _marked_scenarios(inputs) or None
-
-
 def _check_start_set(inputs: _Inputs) -> None:
+    # The profile states the start set, mounted or not; the build derives none.
     stated = inputs.stated(DEFAULT_SCENARIOS_KEY)
     if stated is None:
         return
-    marked = _marked_scenarios(inputs)
-    if marked or inputs.mounted:
-        # Mounted, the machine's marks are the only producer of the start set,
-        # so a machine without marks starts no scenario rather than a preset's.
-        found = (
-            f"the facility marks its start set ({quoted_slots(marked)}) with `start: true` or `start_on`"
-            if marked
-            else "the profile mounts a machine root, whose `start: true` and `start_on` marks are the "
-            "only start set"
-        )
-        raise _refusal(
-            DEFAULT_SCENARIOS_KEY,
-            f"{found}, and the profile states one too",
-            f"remove `{DEFAULT_SCENARIOS_KEY}` from the profile; to cancel a value a preset "
-            f"gives, state the dotted key `{DEFAULT_SCENARIOS_KEY}: null`",
-        )
     # A list is every instance's start set, a mapping each target's own; the
     # profile loader has already refused any other shape.
     if isinstance(stated, Mapping):
@@ -499,9 +446,7 @@ def _facility_settings() -> tuple[FacilitySetting, ...]:
         FacilitySetting(
             FRESHNESS_CONFIG_KEY, FRESHNESS_CHANNEL_KEY, _derive_freshness, _check_freshness
         ),
-        FacilitySetting(
-            DEFAULT_SCENARIOS_KEY, DEFAULT_SCENARIOS_KEY, _derive_start_set, _check_start_set
-        ),
+        FacilitySetting(DEFAULT_SCENARIOS_KEY, DEFAULT_SCENARIOS_KEY, None, _check_start_set),
         FacilitySetting(
             VOCABULARY_ENABLED_KEY,
             VOCABULARY_ENABLED_KEY,
@@ -555,8 +500,7 @@ def fill_facility_settings(
             printed again and one printed is added. ``None`` prints it.
         content_dir: The content root, where ARIEL's vocabulary and the
             benchmark query sources are read; ``None`` means ``facility_dir``.
-            Given and different from ``facility_dir``, the roots are mounted
-            and a stated start set is refused.
+            Given and different from ``facility_dir``, the roots are mounted.
 
     Returns:
         The dotted keys to write, each row's derived value under its key.
