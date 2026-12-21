@@ -478,7 +478,7 @@ def test_a_deckless_model_is_archived_without_it_and_does_not_stop_the_archive(
     archived = build(view, []).series("M:RB", times)
     served = Composite(view, clock=lambda: float(T0))
 
-    assert served.status("D") == "no deck"
+    assert served.status("D") == "no_deck"
     assert served.status("M") == "ok"
     assert archived == [Composite(view, clock=lambda t=t: float(t)).get("M:RB") for t in times]
 

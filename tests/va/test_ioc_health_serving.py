@@ -206,7 +206,7 @@ def test_get_on_a_view_without_the_field_refuses_a_health_address(tmp_path: Path
     view = _view(tmp_path, health=False)
     surface = _surface(view, _composite(tmp_path, view, _Clock()))
 
-    assert surface.get([STATUS]) == {STATUS: "no deck"}
+    assert surface.get([STATUS]) == {STATUS: "no_deck"}
     with pytest.raises(ModelRpcError):
         surface.get([HEARTBEAT])
 

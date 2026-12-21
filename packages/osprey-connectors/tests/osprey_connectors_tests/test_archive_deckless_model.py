@@ -64,5 +64,5 @@ def test_a_deckless_model_does_not_stop_the_archive_of_the_other_channels(
     with build(view, []) as archive:
         archived = archive.series("T:RB", times)
 
-    assert Composite(view, model_log=False).status("D") == "no deck"
+    assert Composite(view, model_log=False).status("D") == "no_deck"
     assert archived == [5.0] * len(times)

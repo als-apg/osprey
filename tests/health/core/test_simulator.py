@@ -78,7 +78,7 @@ def _run(config: dict[str, Any] | None, repo: Path) -> list[Any]:
 def test_a_failed_model_is_an_error_row_naming_it_and_its_error(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _serve(monkeypatch, {"va": {"RING2": RING2_ERROR, "BR": "no deck", "SR": "ok"}})
+    _serve(monkeypatch, {"va": {"RING2": RING2_ERROR, "BR": "no_deck", "SR": "ok"}})
 
     rows = {row.name: row for row in _run(VA_CONTAINER, repo)}
 
@@ -91,7 +91,7 @@ def test_a_failed_model_is_an_error_row_naming_it_and_its_error(
 def test_a_model_with_no_deck_is_ok_and_said_to_be_not_built(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _serve(monkeypatch, {"va": {"RING2": "ok", "BR": "no deck", "SR": "ok"}})
+    _serve(monkeypatch, {"va": {"RING2": "ok", "BR": "no_deck", "SR": "ok"}})
 
     rows = {row.name: row for row in _run(VA_CONTAINER, repo)}
 
@@ -101,7 +101,7 @@ def test_a_model_with_no_deck_is_ok_and_said_to_be_not_built(
 
 
 def test_every_served_simulator_target_is_read(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    healthy = {"RING2": "ok", "BR": "no deck", "SR": "ok"}
+    healthy = {"RING2": "ok", "BR": "no_deck", "SR": "ok"}
     asked = _serve(monkeypatch, {"va": {**healthy, "RING2": RING2_ERROR}, "standin": healthy})
 
     rows = {row.name: row for row in _run(VA_AND_STANDIN, repo)}
