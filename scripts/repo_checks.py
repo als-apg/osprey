@@ -1860,6 +1860,13 @@ CHECKS: tuple[Check, ...] = (
     # Implemented in Python: git lists what is both tracked and ignored.
     Check("tracked-ignored", "invariant", BOTH, (), builtin=_check_tracked_ignored),
     Check(
+        "ledger",
+        "invariant",
+        BOTH,
+        (*UV_RUN, "python", "scripts/check_ledger.py", "check"),
+        needs=("uv",),
+    ),
+    Check(
         "gitleaks",
         "invariant",
         BOTH,

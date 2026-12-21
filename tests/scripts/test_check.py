@@ -180,6 +180,7 @@ def test_the_check_ids_are_the_public_names() -> None:
         "changelog",
         "plugin-version",
         "tracked-ignored",
+        "ledger",
         "gitleaks",
         "invariant-tests",
         "mypy",

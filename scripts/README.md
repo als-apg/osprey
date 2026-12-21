@@ -12,6 +12,7 @@ This directory contains testing and validation scripts for the Osprey Framework 
 | `check_config_keys.py` | Config-key resurrection guard | 2-5s | After touching a `config.yml.j2`, a preset, or config-reading code |
 | `changelog_fragments.py` | Changelog-fragment gate and release fold | < 1s | After touching a gated directory; when cutting a release |
 | `plugin_version.py` | Show, bump and check the plugin version | < 1s | After touching the plugin tree |
+| `check_ledger.py` | Check every entry folder of the facility and deployment ledgers against the entry format | < 1s | After adding or editing a ledger entry folder |
 | `cli_tool_inventory.py` | CLI tool inventory of the pinned build | ~2 s plus an npm download | After bumping `_DEFAULT_CLAUDE_CLI_VERSION` |
 | `transcript_resume_probe.py` | Prove the pinned build resumes a transcript OSPREY authored | ~5 s plus an npm download | After bumping `_DEFAULT_CLAUDE_CLI_VERSION` or changing `transcript_author.py` |
 | `bpm_polarity_picture.py` | Redraw the example facility's bpm-polarity logbook picture from its model and scenario | ~5 s | After changing the example's SR deck or wiring, the bpm-polarity scenario, or the BPM noise seeds |
