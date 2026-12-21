@@ -1570,7 +1570,7 @@ the current directory is used.
 
 ``osprey sim status [--target <live|va|standin>] [--repo DIRECTORY]``
    Print one ``<model>: <status>`` line per served physics model, sorted by
-   name, where the status is ``ok``, ``no deck`` for a model that names no deck
+   name, where the status is ``ok``, ``no_deck`` for a model that names no deck
    and wires no channel (it is not built, by design, and its channels are the
    texture's), or ``FAILED:`` followed by the model's error text. The command
    exits 1 when any model failed, after printing every line. A line

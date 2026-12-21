@@ -1165,7 +1165,7 @@ def build(
     Raises:
         RuntimeError: A physics model fails to build or read at the start
             state; the message names it and its engine's error. A model without
-            a deck is unbuilt by design (``no deck``) and does not raise.
+            a deck is unbuilt by design (``no_deck``) and does not raise.
         ValueError: A ``pulse`` seed names a channel the view does not hold.
         NoSimulatorView: The directory holds no simulator view.
         ViewSchemaError: A view file is not the schema this OSPREY reads.

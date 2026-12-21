@@ -409,6 +409,10 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     "osprey_connectors.types.STANDIN_TYPES": (
         "Attribute value was changed: (LIVE_STANDIN,) -> (STANDIN,)",
     ),
+    # Renamed no_deck: a deckless model's status has one spelling, no_deck.
+    "osprey_connectors.simulation.status.STATUS_NO_DECK": (
+        "Attribute value was changed: 'no deck' -> 'no_deck'",
+    ),
 }
 
 #: Changes accepted into V1 after the tag that the guard does not report: a value

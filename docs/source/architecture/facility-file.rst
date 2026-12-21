@@ -465,7 +465,7 @@ targets) and reports a failed model as an ``error`` row of its ``simulator``
 category, since the container itself keeps serving and stays healthy.
 
 A model that names no deck and wires no channel is not a failure: nothing is
-built for it, its status is ``no deck``, and every channel of that machine is
+built for it, its status is ``no_deck``, and every channel of that machine is
 the texture's.
 
 Every served model, ``texture`` included, also has read-only health channels
