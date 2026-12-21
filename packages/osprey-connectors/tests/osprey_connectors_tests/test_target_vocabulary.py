@@ -21,9 +21,9 @@ from osprey_connectors.types import (
     TARGET_STANDIN,
     TARGET_VA,
     VIRTUAL_ACCELERATOR,
-    machine_kind,
-    published_machine_kind,
+    published_target_kind,
     resolve_serving,
+    target_kind_by_name,
 )
 
 KINDS = {"real", "rehearsal", "virtual"}
@@ -67,8 +67,8 @@ def test_the_in_process_journal_and_log_records_say_in_process() -> None:
 
 
 def test_va_is_virtual_by_its_name() -> None:
-    assert machine_kind({"type": VIRTUAL_ACCELERATOR}, TARGET_VA) == "virtual"
-    assert published_machine_kind(TARGET_VA, state_dir=None) == "virtual"
+    assert target_kind_by_name({"type": VIRTUAL_ACCELERATOR}, TARGET_VA) == "virtual"
+    assert published_target_kind(TARGET_VA, state_dir=None) == "virtual"
 
 
 def test_every_kind_has_a_banner_and_refusal_words() -> None:

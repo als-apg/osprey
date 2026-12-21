@@ -563,7 +563,7 @@ def _approval_surface(monkeypatch) -> list[str]:
                 "endpoint": "gw:5064",
                 "probe_channel": "SR:PROBE",
             },
-            published_machine_kind=lambda target, hook_input=None, k=kind: k,
+            published_target_kind=lambda target, hook_input=None, k=kind: k,
         )
         monkeypatch.setattr(approval, "_target_state", fake)
         record = {"target": "live"}

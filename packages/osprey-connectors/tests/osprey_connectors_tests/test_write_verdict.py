@@ -123,7 +123,7 @@ REHEARSAL_WORDS = ("rehearsal", "nothing moves")
 
 def _report(root: Path, kind: str | None, *, pid: int | None = None) -> None:
     """A controls server's report publishing *kind* for ``standin`` (C-KIND)."""
-    meta = {} if kind is None else {"machine_kind": kind}
+    meta = {} if kind is None else {"target_kind": kind}
     write_server_report(root, os.getpid() if pid is None else pid, targets={"standin": meta})
 
 

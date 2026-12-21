@@ -142,7 +142,7 @@ NAMES = {
 
 #: The per-target display block a live controls server publishes to make the
 #: stand-in the rehearsal (C-KIND). Planted by ``chip_hub(rehearsal=True)``.
-REHEARSAL_STANDIN = {POSTURE_TARGET: {"machine_kind": "rehearsal"}}
+REHEARSAL_STANDIN = {POSTURE_TARGET: {"target_kind": "rehearsal"}}
 
 #: The three positions of a machine's write switch, lowest first. The order is
 #: the switch's own: a move up is a widening (it confirms), a move down a

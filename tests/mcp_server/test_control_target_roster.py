@@ -339,8 +339,8 @@ class TestCorrectBeforeAnySwitch:
         rows = extract_response_dict(await ROSTER())["access_details"]["targets"]
 
         assert rows["va"]["probe_channel"] == VA_PROBE
-        assert rows["va"]["real_machine"] == display["va"]["real_machine"] is False
-        assert rows["live"]["real_machine"] == display["live"]["real_machine"]
+        assert rows["va"]["target_kind"] == display["va"]["target_kind"] == "virtual"
+        assert rows["live"]["target_kind"] == display["live"]["target_kind"]
         assert rows["live"]["label"] == display["live"]["label"]
         assert rows["live"]["connector_type"].endswith("VAInProcessConnector")
 
@@ -708,18 +708,18 @@ class TestThreeTargetRoster:
         assert rows["standin"]["reason"] == REASON_ALREADY_ACTIVE
         assert rows["standin"]["eligible"] is True
         assert rows["standin"]["label"] == REHEARSAL_LABEL
-        assert rows["standin"]["real_machine"] is False
+        assert rows["standin"]["target_kind"] == "rehearsal"
         assert rows["standin"]["connector_type"] == "standin"
         assert rows["standin"]["probe_channel"] == STANDIN_PROBE
 
         # ``live`` is the facility's own machine, reached through its own block.
         assert rows["live"]["active"] is False
         assert rows["live"]["label"] == REAL_LABEL
-        assert rows["live"]["real_machine"] is True
+        assert rows["live"]["target_kind"] == "real"
         assert rows["live"]["connector_type"] == "epics"
         assert rows["live"]["endpoints"]["read_only"]["host"] == REAL_GATEWAY_HOST
 
-        assert rows["va"]["real_machine"] is False
+        assert rows["va"]["target_kind"] == "virtual"
         assert rows["va"]["available_now"] is True
 
     @pytest.mark.usefixtures("no_prober")
@@ -873,9 +873,8 @@ class TestStandinLabel:
     the real machine it would be dialling (the eligibility gate is what refuses
     that target, not the label).
 
-    ``real_machine`` is asserted beside the label precisely because it does
-    *not* move: the stand-in keeps the real machine's whole ritual, and only
-    the name an operator is shown changes. The ``va`` row is asserted for the
+    ``target_kind`` is asserted beside the label because the two are one
+    fact: the label is the kind's banner. The ``va`` row is asserted for the
     same reason — the simulator is described by its own branch, which the
     stand-in must not disturb.
     """
@@ -891,7 +890,7 @@ class TestStandinLabel:
         metadata = target_display_metadata(standin_config())
 
         assert metadata["standin"]["label"] == REHEARSAL_LABEL
-        assert metadata["standin"]["real_machine"] is False
+        assert metadata["standin"]["target_kind"] == "rehearsal"
         assert metadata["standin"]["endpoint"] == f"localhost:{STANDIN_PORT}"
         assert metadata["standin"]["probe_channel"] == STANDIN_PROBE
 
@@ -900,7 +899,7 @@ class TestStandinLabel:
         metadata = target_display_metadata(standin_config())
 
         assert metadata["live"]["label"] == REAL_LABEL
-        assert metadata["live"]["real_machine"] is True
+        assert metadata["live"]["target_kind"] == "real"
         assert metadata["live"]["endpoint"] == f"{REAL_GATEWAY_HOST}:{TUNNELLED_PORT}"
 
     def test_a_facility_gateway_on_the_standins_port_is_still_the_live_machine(self):
@@ -917,7 +916,7 @@ class TestStandinLabel:
         )
 
         assert metadata["live"]["label"] == REAL_LABEL
-        assert metadata["live"]["real_machine"] is True
+        assert metadata["live"]["target_kind"] == "real"
         assert metadata["standin"]["label"] == REHEARSAL_LABEL
 
     def test_a_deployment_that_stood_no_standin_up_does_not_name_one(self):
@@ -930,7 +929,7 @@ class TestStandinLabel:
         metadata = target_display_metadata(standin_config(standin_port=None))
 
         assert metadata["standin"]["label"] == REAL_LABEL
-        assert metadata["standin"]["real_machine"] is True
+        assert metadata["standin"]["target_kind"] == "real"
         assert metadata["live"]["label"] == REAL_LABEL
 
     def test_a_leftover_standin_block_does_not_rename_a_moved_endpoint(self):
@@ -938,7 +937,7 @@ class TestStandinLabel:
         metadata = target_display_metadata(standin_config(gateway_port=TUNNELLED_PORT))
 
         assert metadata["standin"]["label"] == REAL_LABEL
-        assert metadata["standin"]["real_machine"] is True
+        assert metadata["standin"]["target_kind"] == "real"
 
     def test_an_ssh_tunnel_to_loopback_is_still_the_live_machine(self):
         """Loopback alone proves nothing: the operator is one hop from hardware."""
@@ -970,7 +969,7 @@ class TestStandinLabel:
         metadata = target_display_metadata(raw)
 
         assert metadata["standin"]["label"] == REHEARSAL_LABEL
-        assert metadata["standin"]["real_machine"] is False
+        assert metadata["standin"]["target_kind"] == "rehearsal"
 
     def test_an_armed_deployment_names_the_standin_through_its_write_gateway(
         self, monkeypatch, state_root
@@ -989,7 +988,7 @@ class TestStandinLabel:
         metadata = target_display_metadata(split_gateway_config())
 
         assert metadata["standin"]["label"] == REAL_LABEL
-        assert metadata["standin"]["real_machine"] is True
+        assert metadata["standin"]["target_kind"] == "real"
         assert metadata["standin"]["endpoint"] == f"localhost:{STANDIN_WRITE_PORT}"
         assert metadata["standin"]["selected_role"] == "write_access"
 
@@ -1026,11 +1025,11 @@ class TestStandinLabel:
         if is_rehearsal:
             assert label == REHEARSAL_LABEL
             assert REAL_LABEL not in label
-            assert metadata["standin"]["machine_kind"] == "rehearsal"
+            assert metadata["standin"]["target_kind"] == "rehearsal"
         else:
             assert label == REAL_LABEL
             assert NOTHING_MOVES not in label.lower()
-            assert metadata["standin"]["machine_kind"] == "real"
+            assert metadata["standin"]["target_kind"] == "real"
         # Neither the facility's machine nor the simulator is ever the rehearsal,
         # and the facility's machine never says nothing moves.
         assert NOTHING_MOVES not in metadata["live"]["label"].lower()
@@ -1046,20 +1045,20 @@ class TestStandinLabel:
             metadata = target_display_metadata(raw)
 
             assert metadata["va"]["label"] == SIM_LABEL
-            assert metadata["va"]["real_machine"] is False
+            assert metadata["va"]["target_kind"] == "virtual"
             assert metadata["va"]["probe_channel"] == VA_PROBE
 
-    def test_real_machine_follows_the_target_kind(self):
-        """``real_machine`` is the target kind read once: the deployment's own stand-in is not real.
+    def test_the_published_kind_is_the_target_kind(self):
+        """``target_kind`` is the target kind read once: the deployment's own stand-in is not real.
 
         No write rule reads it: limits and approval prompts are one set for
         every target, so the stand-in still meets the ritual hardware gets.
         """
         metadata = target_display_metadata(standin_config())
 
-        assert metadata["live"]["real_machine"] is True
-        assert metadata["standin"]["real_machine"] is False
-        assert metadata["va"]["real_machine"] is False
+        assert metadata["live"]["target_kind"] == "real"
+        assert metadata["standin"]["target_kind"] == "rehearsal"
+        assert metadata["va"]["target_kind"] == "virtual"
 
 
 class TestDisplayName:
@@ -1129,7 +1128,7 @@ class TestDisplayName:
 
         assert metadata["standin"]["display_name"] == "Shadow ring"
         assert metadata["standin"]["label"] == REHEARSAL_LABEL
-        assert metadata["standin"]["real_machine"] is False
+        assert metadata["standin"]["target_kind"] == "rehearsal"
 
 
 # ------------------------------------------------- display: the endpoint
@@ -1145,7 +1144,7 @@ class TestEndpointFollowsThePosture:
     write gateway, which is the one endpoint their session can no longer reach.
 
     Identity is the half that must *not* move. The label, the display name,
-    the ``real_machine`` flag and the ``(stand-in)`` parenthesis all come from
+    the ``target_kind`` and the ``(stand-in)`` parenthesis all come from
     the deployment ceiling, so narrowing a session never renames the machine
     in front of the operator. Every case here runs on a split-port stand-in,
     where the two halves are told apart by the port in the string.
@@ -1169,7 +1168,7 @@ class TestEndpointFollowsThePosture:
 
         assert metadata["standin"]["label"] == REAL_LABEL
         assert metadata["standin"]["display_name"] == "Live"
-        assert metadata["standin"]["real_machine"] is True
+        assert metadata["standin"]["target_kind"] == "real"
         assert metadata["standin"]["probe_channel"] == STANDIN_PROBE
 
     def test_a_switch_off_reaches_only_the_target_it_names(self, posture_root):

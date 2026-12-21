@@ -1136,8 +1136,8 @@ def test_the_roster_makes_va_the_baseline_and_live_reachable(
 
     assert rows["va"]["is_baseline"] is True
     assert rows["live"]["is_baseline"] is False
-    assert rows["va"]["real_machine"] is False
-    assert rows["live"]["real_machine"] is True, (
+    assert rows["va"]["target_kind"] != "real"
+    assert rows["live"]["target_kind"] == "real", (
         "the live target does not claim to be a real machine, so the approval prompt would "
         f"not carry the {LIVE_MACHINE_PHRASE!r} wording every scenario asserts on"
     )

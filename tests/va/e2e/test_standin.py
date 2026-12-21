@@ -12,7 +12,7 @@ Three claims make the feature worth having, and this module is the acceptance
 gate for all three (SC-10):
 
 * the ``standin`` slot is a *rehearsal*: its endpoint is the deployment's own
-  stand-in, so its kind is ``rehearsal`` and ``real_machine`` is false, and
+  stand-in, so its kind is ``rehearsal``, and
   standing it up never invents a ``live`` row on a deployment that never named
   its facility's machine;
 * the machine behind that label is genuinely a different one from the sandbox,
@@ -708,14 +708,14 @@ class TestTheRosterNamesTheStandIn:
     def test_the_own_stand_in_is_a_rehearsal_not_the_real_machine(self, deployment) -> None:
         """Its endpoint is the deployment's own stand-in, so its kind is ``rehearsal``.
 
-        Every reader takes the one kind, and ``real_machine`` follows it. The
+        Every reader takes the one kind. The
         write rules do not: limits, approval prompts and the deny list are one
         set for every target, which the exclusive-limits test below holds.
         """
         rows = target_rows(deployment, control_target=TARGET_VA, baseline=TARGET_VA)
 
-        assert rows[TARGET_STANDIN]["real_machine"] is False
-        assert rows[TARGET_VA]["real_machine"] is False
+        assert rows[TARGET_STANDIN]["target_kind"] != "real"
+        assert rows[TARGET_VA]["target_kind"] != "real"
 
     def test_standing_a_stand_in_up_invents_no_live_machine(self, deployment) -> None:
         """The third target is a third target, not a renamed ``live``.
@@ -735,7 +735,7 @@ class TestTheRosterNamesTheStandIn:
         metadata = target_display_metadata(deployment)
         assert metadata[TARGET_LIVE]["label"] == f"{KIND_BANNERS['real']} (not configured)"
         assert metadata[TARGET_LIVE]["endpoint"] == ""
-        assert metadata[TARGET_LIVE]["real_machine"] is False
+        assert metadata[TARGET_LIVE]["target_kind"] == "real"
 
     def test_the_standin_row_names_the_stand_ins_endpoint(self, deployment, endpoints) -> None:
         metadata = target_display_metadata(deployment)
@@ -818,7 +818,7 @@ class TestTheRosterNamesTheStandIn:
         rows = target_rows(plain, control_target=TARGET_VA, baseline=TARGET_VA)
 
         assert rows[TARGET_STANDIN]["label"] == KIND_BANNERS["real"]
-        assert rows[TARGET_STANDIN]["real_machine"] is True
+        assert rows[TARGET_STANDIN]["target_kind"] == "real"
         assert rows[TARGET_STANDIN]["available_now"] is False
         assert rows[TARGET_STANDIN]["reason"] == REASON_STANDIN_NOT_DEPLOYED
 

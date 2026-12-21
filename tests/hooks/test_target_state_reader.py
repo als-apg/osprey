@@ -77,11 +77,15 @@ def write_report(directory, server_pid, **overrides):
         "applied_target": "va",
         "applied_generation": 3,
         "targets": {
-            "live": {"label": "Example storage ring", "endpoint": "epics://", "real_machine": True},
+            "live": {
+                "label": "Example storage ring",
+                "endpoint": "epics://",
+                "target_kind": "real",
+            },
             "va": {
                 "label": "Virtual accelerator",
                 "endpoint": "pva://vasrv",
-                "real_machine": False,
+                "target_kind": "virtual",
             },
         },
     }
@@ -267,9 +271,9 @@ def test_view_folds_the_live_servers_metadata_onto_the_record(state_dir):
     assert reader.target_metadata(view, "va") == {
         "label": "Virtual accelerator",
         "endpoint": "pva://vasrv",
-        "real_machine": False,
+        "target_kind": "virtual",
     }
-    assert reader.target_metadata(view, "live")["real_machine"] is True
+    assert reader.target_metadata(view, "live")["target_kind"] == "real"
 
 
 @pytest.mark.usefixtures("alive_everything")
@@ -356,8 +360,8 @@ def test_a_dead_servers_report_is_never_deleted(state_dir, monkeypatch):
 
 def test_a_live_report_answers_past_a_dead_one(state_dir, monkeypatch):
     write_record(state_dir)
-    write_report(state_dir, 100, targets={"va": {"label": "dead", "real_machine": False}})
-    write_report(state_dir, 200, targets={"va": {"label": "live", "real_machine": False}})
+    write_report(state_dir, 100, targets={"va": {"label": "dead"}})
+    write_report(state_dir, 200, targets={"va": {"label": "live"}})
     monkeypatch.setattr(reader, "_is_process_alive", lambda pid: int(pid) == 200)
 
     view = reader.read_target_view()

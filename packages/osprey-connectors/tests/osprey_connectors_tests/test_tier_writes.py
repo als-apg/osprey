@@ -9,9 +9,9 @@ tier is ``never``: the retired arming leaves are not read at run time, so a
 render built before the tier key existed (an unrebuilt render) writes nowhere
 until the build's normalizer rewrites it. A section nobody can read is ``never``.
 
-``machine_kind`` names what a target is by its name, for the words a refusal
+``target_kind_by_name`` names what a target is by its name, for the words a refusal
 uses: ``live`` and ``standin`` are the real machine, ``va`` the simulator, and
-a target that does not resolve has no kind. Only ``published_machine_kind``,
+a target that does not resolve has no kind. Only ``published_target_kind``,
 which reads the controls server's report (C-KIND), calls a stand-in the
 rehearsal machine.
 """
@@ -34,8 +34,8 @@ from osprey_connectors.types import (
     TARGET_VA,
     VIRTUAL_ACCELERATOR,
     WRITES_KEY,
-    machine_kind,
-    published_machine_kind,
+    published_target_kind,
+    target_kind_by_name,
     tier_allows,
     tier_writes,
 )
@@ -58,7 +58,7 @@ def test_writes_key_is_the_dotted_control_system_writes_key() -> None:
 
 
 def test_new_names_are_exported() -> None:
-    for name in ("WRITES_KEY", "tier_writes", "tier_allows", "machine_kind"):
+    for name in ("WRITES_KEY", "tier_writes", "tier_allows", "target_kind_by_name"):
         assert name in types.__all__
 
 
@@ -208,44 +208,44 @@ def test_tier_reading_never_mutates_the_section() -> None:
     assert repr(section) == snapshot
 
 
-# -- machine_kind -----------------------------------------------------------------
+# -- target_kind_by_name -----------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("target", "kind"),
     [(TARGET_LIVE, "real"), (TARGET_STANDIN, "real"), (TARGET_VA, "virtual")],
 )
-def test_machine_kind_per_target(target: str, kind: str) -> None:
-    assert machine_kind(_section(), target) == kind
+def test_target_kind_by_name_per_target(target: str, kind: str) -> None:
+    assert target_kind_by_name(_section(), target) == kind
 
 
 @pytest.mark.parametrize("target", [None, "", "LIVE", "Live", " live", "sim", "epics", 0, True])
-def test_machine_kind_of_an_unknown_target_is_none(target: Any) -> None:
-    assert machine_kind(_section(), target) is None
+def test_target_kind_by_name_of_an_unknown_target_is_none(target: Any) -> None:
+    assert target_kind_by_name(_section(), target) is None
 
 
-def test_machine_kind_of_live_with_no_real_machine_is_none() -> None:
+def test_target_kind_by_name_of_live_with_no_real_machine_is_none() -> None:
     """Baselined on the simulator with no real block: ``live`` does not resolve."""
     section = {"type": VIRTUAL_ACCELERATOR}
-    assert machine_kind(section, TARGET_LIVE) is None
-    assert machine_kind(section, TARGET_VA) == "virtual"
-    assert machine_kind(section, TARGET_STANDIN) == "real"
+    assert target_kind_by_name(section, TARGET_LIVE) is None
+    assert target_kind_by_name(section, TARGET_VA) == "virtual"
+    assert target_kind_by_name(section, TARGET_STANDIN) == "real"
 
 
-def test_machine_kind_of_live_derived_from_the_connector_table_is_real() -> None:
+def test_target_kind_by_name_of_live_derived_from_the_connector_table_is_real() -> None:
     section = {"type": VIRTUAL_ACCELERATOR, "connector": {EPICS: {}}}
-    assert machine_kind(section, TARGET_LIVE) == "real"
+    assert target_kind_by_name(section, TARGET_LIVE) == "real"
 
 
 @pytest.mark.parametrize("section", [None, "epics", 3])
-def test_machine_kind_on_a_section_that_is_not_a_mapping_never_raises(section: Any) -> None:
-    assert machine_kind(section, TARGET_VA) == "virtual"
-    assert machine_kind(section, "nope") is None
+def test_target_kind_by_name_on_a_section_that_is_not_a_mapping_never_raises(section: Any) -> None:
+    assert target_kind_by_name(section, TARGET_VA) == "virtual"
+    assert target_kind_by_name(section, "nope") is None
     # live on an unreadable section either resolves or is None; it never raises.
-    assert machine_kind(section, TARGET_LIVE) in ("real", None)
+    assert target_kind_by_name(section, TARGET_LIVE) in ("real", None)
 
 
-# -- published_machine_kind -------------------------------------------------------
+# -- published_target_kind -------------------------------------------------------
 
 _DEAD_PID = 2_147_483_646
 
@@ -257,17 +257,17 @@ def _report(directory: Path, pid: int, targets: Any) -> None:
 
 
 def test_published_kind_of_a_standin_is_rehearsal(tmp_path: Path) -> None:
-    _report(tmp_path, os.getpid(), {"standin": {"machine_kind": "rehearsal"}})
-    assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path) == "rehearsal"
+    _report(tmp_path, os.getpid(), {"standin": {"target_kind": "rehearsal"}})
+    assert published_target_kind(TARGET_STANDIN, state_dir=tmp_path) == "rehearsal"
 
 
 @pytest.mark.parametrize(
     "meta",
-    [{"machine_kind": "real"}, {}, {"machine_kind": "REHEARSAL"}, {"machine_kind": True}, "x"],
+    [{"target_kind": "real"}, {}, {"target_kind": "REHEARSAL"}, {"target_kind": True}, "x"],
 )
 def test_published_kind_of_a_standin_not_vouched_for_is_real(tmp_path: Path, meta: Any) -> None:
-    _report(tmp_path, os.getpid(), {"standin": meta, "live": {"machine_kind": "real"}})
-    assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path) == "real"
+    _report(tmp_path, os.getpid(), {"standin": meta, "live": {"target_kind": "real"}})
+    assert published_target_kind(TARGET_STANDIN, state_dir=tmp_path) == "real"
 
 
 def _anchored_config(tmp_path: Path, *, standin_port: int | None):
@@ -296,8 +296,8 @@ def test_published_kind_with_no_report_is_real(tmp_path: Path) -> None:
     reports = tmp_path / "reports"
     reports.mkdir()
     with _anchored_config(tmp_path, standin_port=None):
-        assert published_machine_kind(TARGET_STANDIN, state_dir=reports) == "real"
-        assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path / "missing") == "real"
+        assert published_target_kind(TARGET_STANDIN, state_dir=reports) == "real"
+        assert published_target_kind(TARGET_STANDIN, state_dir=tmp_path / "missing") == "real"
 
 
 def test_published_kind_with_no_report_reads_the_configured_kind(tmp_path: Path) -> None:
@@ -306,28 +306,28 @@ def test_published_kind_with_no_report_reads_the_configured_kind(tmp_path: Path)
     reports = tmp_path / "reports"
     reports.mkdir()
     with _anchored_config(tmp_path, standin_port=5094):
-        assert published_machine_kind(TARGET_STANDIN, state_dir=reports) == "rehearsal"
-        assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path / "missing") == "rehearsal"
+        assert published_target_kind(TARGET_STANDIN, state_dir=reports) == "rehearsal"
+        assert published_target_kind(TARGET_STANDIN, state_dir=tmp_path / "missing") == "rehearsal"
 
 
 def test_published_kind_prefers_a_live_report_over_the_configuration(tmp_path: Path) -> None:
-    _report(tmp_path, os.getpid(), {"standin": {"machine_kind": "real"}})
+    _report(tmp_path, os.getpid(), {"standin": {"target_kind": "real"}})
     with _anchored_config(tmp_path, standin_port=5094):
-        assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path) == "real"
+        assert published_target_kind(TARGET_STANDIN, state_dir=tmp_path) == "real"
 
 
 def test_published_kind_ignores_a_dead_servers_report(tmp_path: Path) -> None:
-    _report(tmp_path, _DEAD_PID, {"standin": {"machine_kind": "rehearsal"}})
-    assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path) == "real"
+    _report(tmp_path, _DEAD_PID, {"standin": {"target_kind": "rehearsal"}})
+    assert published_target_kind(TARGET_STANDIN, state_dir=tmp_path) == "real"
 
 
 def test_published_kind_reads_the_first_live_report_with_targets(tmp_path: Path) -> None:
     """Name order, a dead or target-less report skipped, the first live one wins."""
     _report(tmp_path, 1, {})  # PID 1 is alive and states nothing: skipped
-    _report(tmp_path, _DEAD_PID, {"standin": {"machine_kind": "real"}})
+    _report(tmp_path, _DEAD_PID, {"standin": {"target_kind": "real"}})
     (tmp_path / "server_2.json").write_text("{not json", encoding="utf-8")
-    _report(tmp_path, os.getpid(), {"standin": {"machine_kind": "rehearsal"}})
-    assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path) == "rehearsal"
+    _report(tmp_path, os.getpid(), {"standin": {"target_kind": "rehearsal"}})
+    assert published_target_kind(TARGET_STANDIN, state_dir=tmp_path) == "rehearsal"
 
 
 @pytest.mark.parametrize(
@@ -338,16 +338,16 @@ def test_published_kind_of_other_targets_is_the_name_table(
     tmp_path: Path, target: Any, kind: str
 ) -> None:
     """A report can never make ``live`` (or anything but ``standin``) a rehearsal."""
-    _report(tmp_path, os.getpid(), {"live": {"machine_kind": "rehearsal"}})
-    assert published_machine_kind(target, state_dir=tmp_path) == kind
+    _report(tmp_path, os.getpid(), {"live": {"target_kind": "rehearsal"}})
+    assert published_target_kind(target, state_dir=tmp_path) == kind
 
 
 def test_published_kind_reads_the_state_dir_by_default(tmp_path: Path, monkeypatch) -> None:
     from osprey_connectors import posture_store
 
     monkeypatch.setenv(posture_store.CONTROL_CONTEXT_DIR_ENV_VAR, str(tmp_path))
-    _report(tmp_path, os.getpid(), {"standin": {"machine_kind": "rehearsal"}})
-    assert published_machine_kind(TARGET_STANDIN) == "rehearsal"
+    _report(tmp_path, os.getpid(), {"standin": {"target_kind": "rehearsal"}})
+    assert published_target_kind(TARGET_STANDIN) == "rehearsal"
 
 
 def test_tier_word_is_the_tier_words_as_a_type():

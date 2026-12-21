@@ -155,7 +155,7 @@ def test_the_standin_slot_is_labelled_a_stand_in(standin_repo, render: str) -> N
     """The roster says stand-in on the ``standin`` slot, from the render's
     own reduced config.
 
-    ``real_machine`` follows the target kind: the stand-in this deployment
+    ``target_kind`` is the target kind: the stand-in this deployment
     runs for itself is ``rehearsal``, so it is not the real machine. Limits
     and approval prompts do not read it; they are one set for every target.
     """
@@ -163,8 +163,8 @@ def test_the_standin_slot_is_labelled_a_stand_in(standin_repo, render: str) -> N
 
     assert metadata["label"] == STANDIN_LABEL
     assert LIVE_LABEL not in metadata["label"]
-    assert metadata["machine_kind"] == "rehearsal"
-    assert metadata["real_machine"] is False
+    assert metadata["target_kind"] == "rehearsal"
+    assert metadata["target_kind"] != "real"
     assert metadata["endpoint"] == f"localhost:{STANDIN_PORT}"
 
 
@@ -183,7 +183,7 @@ def test_the_live_slot_is_never_renamed_a_stand_in(standin_repo, render: str) ->
 
     assert metadata["label"] == LIVE_LABEL
     assert NOTHING_MOVES not in metadata["label"].lower()
-    assert metadata["real_machine"] is True
+    assert metadata["target_kind"] == "real"
     host, _, port = metadata["endpoint"].rpartition(":")
     assert host not in ("localhost", "127.0.0.1"), metadata["endpoint"]
     assert port != str(STANDIN_PORT), metadata["endpoint"]
@@ -276,10 +276,10 @@ def test_a_render_of_a_deployment_with_no_stand_in_is_told_of_none(plain_repo, r
 
     metadata = target_display_metadata(config)
     assert metadata["live"]["label"] == LIVE_LABEL
-    assert metadata["live"]["real_machine"] is True
+    assert metadata["live"]["target_kind"] == "real"
     assert metadata["standin"]["label"] != STANDIN_LABEL
     assert NOTHING_MOVES not in metadata["standin"]["label"].lower()
-    assert metadata["standin"]["machine_kind"] == "real"
+    assert metadata["standin"]["target_kind"] == "real"
     assert metadata["standin"]["endpoint"] == ""
 
 
@@ -300,7 +300,7 @@ _NOW = datetime(2026, 10, 26, 12, 0, tzinfo=UTC)
 def _write_report(state_dir: Path, pid: int, *, kind: str | None, age_s: float) -> None:
     """A controls server's report naming *standin*'s *kind*, written *age_s* before now."""
     state_dir.mkdir(parents=True, exist_ok=True)
-    targets = {} if kind is None else {"standin": {"machine_kind": kind}}
+    targets = {} if kind is None else {"standin": {"target_kind": kind}}
     payload = {
         "server_pid": pid,
         "targets": targets,

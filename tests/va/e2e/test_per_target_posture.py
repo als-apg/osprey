@@ -1160,7 +1160,7 @@ class TestTheGatewayRealignsOnceNothingIsRunning:
 
         assert sorted(rows) == sorted([TARGET_LIVE, TARGET_VA, TARGET_STANDIN])
         assert rows[TARGET_LIVE]["writes_permitted"] is False
-        assert rows[TARGET_LIVE]["real_machine"] is True
+        assert rows[TARGET_LIVE]["target_kind"] == "real"
 
     def test_a_switch_to_the_narrowed_target_still_verifies(self, session) -> None:
         """Read-only is a posture, not an unreachable machine.

@@ -103,12 +103,12 @@ def _record(repo_root, target, generation, posture=None, switch=None):
     )
 
 
-def _publish_standin(repo_root, machine_kind):
+def _publish_standin(repo_root, target_kind):
     """A live controls server (this process) publishing the stand-in's kind."""
     write_server_report(
         _agent_data(repo_root),
         os.getpid(),
-        targets={"standin": {"machine_kind": machine_kind}},
+        targets={"standin": {"target_kind": target_kind}},
     )
 
 
