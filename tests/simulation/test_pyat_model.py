@@ -227,10 +227,36 @@ class TestErrorRoster:
         with pytest.raises(ValidationError):
             build(faults={name: value})
 
-    def test_a_fault_write_leaves_the_orbit_alone(self, model):
+    def test_a_readout_fault_write_leaves_the_orbit_alone(self, model):
+        model.set({"HCOR:01:SP": 5.0})
+        kick = model.simulator.element(_named("HCOR", 1)).KickAngle[0]
+        model.set({"BPM:03:X/offset": 1.0})
+        assert model.simulator.element(_named("HCOR", 1)).KickAngle[0] == kick
+
+    @pytest.mark.parametrize(
+        ("fault", "value", "delivered"),
+        [
+            ("HCOR:01:SP/cal_factor", 2.0, 2.0 * 5.0e-5),
+            ("HCOR:01:SP/cal_offset", 1.0, (5.0 + 1.0) * 1.0e-5),
+            ("HCOR:01:SP/polarity", -1.0, -5.0e-5),
+        ],
+    )
+    def test_a_supply_fault_acts_at_once_on_the_held_setpoint(self, model, fault, value, delivered):
+        model.set({"HCOR:01:SP": 5.0})
         before = model.get(["BPM:03:X"])["BPM:03:X"]
-        model.set({"BPM:03:X/offset": 1.0, "HCOR:01:SP/cal_factor": 2.0})
-        assert model.get(["BPM:03:X"])["BPM:03:X"] == before
+
+        model.set({fault: value})
+
+        kick = model.simulator.element(_named("HCOR", 1)).KickAngle
+        assert kick[0] == pytest.approx(delivered, rel=1e-12)
+        assert model.get(["HCOR:01:SP"])["HCOR:01:SP"] == 5.0
+        assert model.get(["BPM:03:X"])["BPM:03:X"] != before
+
+    def test_a_supply_fault_written_with_its_setpoint_converts_the_new_value(self, model):
+        model.set({"HCOR:01:SP": 5.0})
+        model.set({"HCOR:01:SP": 3.0, "HCOR:01:SP/cal_factor": 2.0})
+        kick = model.simulator.element(_named("HCOR", 1)).KickAngle
+        assert kick[0] == pytest.approx(2.0 * 3.0e-5, rel=1e-12)
 
     def test_each_setpoint_on_a_shared_element_carries_its_own_calibration(self):
         twin = dict(_quad(1), address="QF:01:TRIM", unit="T/m")
@@ -296,7 +322,7 @@ class TestErrorRoster:
             1.05 * 1.01, rel=1e-12
         )
         assert model.simulator.element(_named("QF", 2)).PolynomB[1] == pytest.approx(
-            1.02, rel=1e-12
+            1.5 * 1.02, rel=1e-12
         )
 
     def test_a_derived_name_already_a_channel_is_refused(self):
