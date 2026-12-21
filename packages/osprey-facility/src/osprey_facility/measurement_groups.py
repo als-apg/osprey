@@ -19,7 +19,6 @@ from osprey_facility.sources import group_families
 
 __all__ = [
     "GROUP_ROLES",
-    "MAGNET_ROLES",
     "ROLE_PLANES",
     "measurement_groups",
     "tune_references",
@@ -32,7 +31,7 @@ GROUP_ROLES: tuple[str, ...] = tuple(
 )
 
 #: The group roles that stand for magnets: a member is a setpoint that sets one.
-MAGNET_ROLES: tuple[str, ...] = tuple(
+_MAGNET_ROLES: tuple[str, ...] = tuple(
     role for role, sort in SHIPPED_SORTS.items() if sort == "setpoints"
 )
 
@@ -84,7 +83,7 @@ def measurement_groups(
     """The addresses each group role of a model's measurement file stands for.
 
     ``bpm`` is the readbacks the model wires as monitors, in both planes.
-    ``hcor``, ``vcor``, ``quad`` and ``sext`` (:data:`MAGNET_ROLES`) are the
+    ``hcor``, ``vcor``, ``quad`` and ``sext``, the magnet roles, are the
     setpoints that set a magnet: those the model wires to a lattice element, by
     ``element`` or by ``slices``; ``hcor`` of them those whose plane the engine
     describes as ``x``, ``vcor`` those it describes as ``y``. A written input
@@ -125,7 +124,7 @@ def measurement_groups(
             continue
         wanted = "monitor" if known[role] == "monitors" else "setpoint"
         plane = ROLE_PLANES.get(role)
-        sets_a_magnet = role in MAGNET_ROLES
+        sets_a_magnet = role in _MAGNET_ROLES
         members = [
             member
             for group_id in group_families(groups_named.get(role))
