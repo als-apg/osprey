@@ -437,10 +437,9 @@ What the container keeps the same for every engine:
   entrypoint describes them. Channel Access is served on
   ``EPICS_CAS_SERVER_PORT``, which the image's command exports from
   ``EPICS_CA_SERVER_PORT``.
-- **Clamping.** The runner clamps every written setpoint into the
-  ``value_range`` the view's limits records give it before anything else
-  happens to the value. The connector's own ``limits_checking`` is separate
-  and unchanged.
+- **The band.** A written setpoint outside the ``value_range`` the view's
+  limits records give it is refused, never clamped, as in process. The
+  connector's own ``limits_checking`` is separate and unchanged.
 - **The ready line.** Once the first publishing pass has published, the
   entrypoint prints one line starting with
   ``osprey.services.virtual_accelerator.entrypoint.READY_MARKER``
