@@ -309,11 +309,13 @@ class _InactiveChannelFault(TypedDict):
     """A scenario's channel fault that has no effect, and why.
 
     ``fault`` is the fault word; ``inactive`` says why it has no effect, as on
-    a channel of a model the deployment does not simulate.
+    a channel of a model the deployment does not simulate; ``model`` names
+    that model.
     """
 
     fault: str
     inactive: str
+    model: str
 
 
 class ScenarioRecord(TypedDict, total=False):

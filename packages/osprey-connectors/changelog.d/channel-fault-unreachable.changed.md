@@ -4,4 +4,4 @@
 `simulation.servers.server_addresses` are gone, and `ChannelFault.answers`
 says whether a fault still answers. A fault on a channel the deployment does
 not simulate is listed apart, under `ScenarioRecord.inactive_channel_faults`
-with why it has no effect. Rebuild the view with `osprey build`.
+with its model and why it has no effect. Rebuild the view with `osprey build`.
