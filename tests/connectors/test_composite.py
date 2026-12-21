@@ -883,6 +883,54 @@ def test_moving_follows_active_scenarios(tmp_path: Path) -> None:
     assert composite.moving() == seeded
 
 
+#: A whole second, as a file system that keeps modification times to the second records it.
+WHOLE_SECOND_NS = 1_760_000_000 * 1_000_000_000
+
+
+def _applied_as_apply_does(state: Path, text: str, mtime_ns: int) -> None:
+    """Write the active set as an apply does: a new file renamed over the old, at ``mtime_ns``."""
+    state.mkdir(parents=True, exist_ok=True)
+    fresh = state / "active_scenarios.new"
+    fresh.write_text(text, encoding="utf-8")
+    os.utime(fresh, ns=(mtime_ns, mtime_ns))
+    os.replace(fresh, state / "active_scenarios")
+
+
+SAME_LENGTH_SETS = [{"name": "warm"}, {"name": "cold"}]
+
+
+def test_an_apply_at_the_same_whole_second_and_size_as_the_last_is_still_loaded(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "state"
+    _applied_as_apply_does(state, "warm\n", WHOLE_SECOND_NS)
+    composite = _composite(tmp_path, scenarios=SAME_LENGTH_SETS)
+    assert composite.active == ["nominal", "warm"]
+
+    _applied_as_apply_does(state, "cold\n", WHOLE_SECOND_NS)
+
+    assert composite.active == ["nominal", "cold"]
+
+
+def test_a_reset_signal_in_the_second_of_the_apply_rebuilds_and_a_later_apply_still_loads(
+    tmp_path: Path,
+) -> None:
+    from osprey_connectors.simulation.state import signal_reset
+
+    state = tmp_path / "state"
+    _applied_as_apply_does(state, "warm\n", WHOLE_SECOND_NS)
+    composite = _composite(tmp_path, scenarios=SAME_LENGTH_SETS)
+    composite.set({"T:SP": 7.0})
+
+    signal_reset(state / "active_scenarios")
+
+    assert composite.held(["T:SP"]) == {"T:SP": 5.0}
+    # The next apply lands in the second the reset moved the file to.
+    moved = (state / "active_scenarios").stat().st_mtime_ns
+    _applied_as_apply_does(state, "cold\n", moved)
+    assert composite.active == ["nominal", "cold"]
+
+
 # -- still ---------------------------------------------------------------------
 
 

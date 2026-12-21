@@ -709,13 +709,14 @@ class NoActiveSetError(RuntimeError):
 def reset_target(config: Mapping[str, Any], project_dir: Path | str, target: str) -> list[str]:
     """Put a simulator target into its start state, as an apply of its set does.
 
-    The target's ``active_scenarios`` file is written again with the bytes it
-    holds, so the set and its anchor stay and only the file's modification
-    time moves. Every simulator instance that reads the file -- the
-    container's runner and every in-process connector -- rebuilds each model
-    at the active set on its next look, as after an apply, and drops every
-    client write; the in-process connectors empty their journal. Nothing
-    stored is touched.
+    Nothing is written into the target's ``active_scenarios`` file: its
+    modification time moves on
+    (:func:`~osprey_connectors.simulation.state.signal_reset`), so the set and
+    its anchor stay and an apply that lands meanwhile is never overwritten.
+    Every simulator instance that reads the file -- the container's runner and
+    every in-process connector -- rebuilds each model at the active set on its
+    next look, as after an apply, and drops every client write; the in-process
+    connectors empty their journal. Nothing stored is touched.
 
     Args:
         config: The project's loaded ``config.yml``.
@@ -727,27 +728,18 @@ def reset_target(config: Mapping[str, Any], project_dir: Path | str, target: str
 
     Raises:
         NoActiveSetError: No set was ever applied to the target, so there is
-            no state file to write again.
+            no state file to signal.
     """
-    import os
-
-    from osprey_connectors.safety_file import atomic_replace
-    from osprey_connectors.simulation.state import parse_active_state
+    from osprey_connectors.simulation.state import parse_active_state, signal_reset
 
     target = require_simulator_target(target)
     path = target_state_dir(config, Path(project_dir), target) / ACTIVE_SCENARIOS_FILENAME
     try:
-        data = path.read_bytes()
-        before = path.stat().st_mtime_ns
+        text = path.read_text(encoding="utf-8")
+        signal_reset(path)
     except FileNotFoundError:
         raise NoActiveSetError(f"no scenario set was ever applied to {target}") from None
-    atomic_replace(path, data, mode=0o644, sync="best_effort")
-    # A reader sees the rewrite by the modification time alone, so it must move
-    # even on a file system that keeps it to the second.
-    stat = path.stat()
-    if stat.st_mtime_ns <= before:
-        os.utime(path, ns=(stat.st_atime_ns, before + 1_000_000_000))
-    return resolve_active_scenarios(parse_active_state(data.decode("utf-8"))[0])
+    return resolve_active_scenarios(parse_active_state(text)[0])
 
 
 def default_set_draws_plots(config: Mapping[str, Any], project_dir: Path | str) -> bool:

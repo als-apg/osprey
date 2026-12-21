@@ -1,9 +1,10 @@
 """``osprey sim reset`` puts a simulator target into its start state.
 
-The command writes the target's ``active_scenarios`` file again with the bytes
-it holds: the set and its anchor stay, and the file's modification time moves.
-Every simulator instance that reads the file rebuilds each model at the active
-set on its next look and drops every client write, as after an apply. It takes
+The command moves the modification time of the target's ``active_scenarios``
+file and writes nothing into it: the set and its anchor stay, and an apply that
+lands meanwhile is never overwritten. Every simulator instance that reads the
+file rebuilds each model at the active set on its next look and drops every
+client write, as after an apply. It takes
 ``--target`` and resolves it as ``osprey sim apply`` does.
 """
 
@@ -52,10 +53,10 @@ def _applied(config: dict, repo: Path, target: str, *names: str) -> Path:
     return state
 
 
-def test_reset_writes_the_same_set_again_and_moves_its_mtime(lifecycle_repo: Path) -> None:
+def test_reset_moves_the_mtime_and_writes_nothing_into_the_file(lifecycle_repo: Path) -> None:
     config = _deployment(lifecycle_repo, ONE_INSTANCE)
     state = _applied(config, lifecycle_repo, "va", "warm")
-    text, mark = state.read_text(), state.stat().st_mtime_ns
+    text, mark, inode = state.read_text(), state.stat().st_mtime_ns, state.stat().st_ino
 
     result = _sim(lifecycle_repo, "reset")
 
@@ -68,6 +69,9 @@ def test_reset_writes_the_same_set_again_and_moves_its_mtime(lifecycle_repo: Pat
     assert state.read_text() == text
     assert text.startswith("anchor=")
     assert state.stat().st_mtime_ns > mark
+    # The same file, not a copy renamed over it: an apply landing during the
+    # reset is never replaced by the set the reset read.
+    assert state.stat().st_ino == inode
 
 
 def test_reset_names_the_instance_and_leaves_the_other_alone(lifecycle_repo: Path) -> None:

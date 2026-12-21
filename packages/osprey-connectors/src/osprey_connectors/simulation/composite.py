@@ -562,7 +562,7 @@ class Composite(LUMEModel):
         for address, signal in self._server_health.items():
             self._variables[address] = _server_health_variable(address, signal)
 
-        self._signature: tuple[str, int] | None | bool = False
+        self._signature: tuple[int, int, int] | None | bool = False
         self._refresh()
 
     # -- construction --------------------------------------------------------
@@ -909,13 +909,30 @@ class Composite(LUMEModel):
 
     # -- the active scenarios ------------------------------------------------
 
-    def _state_signature(self) -> tuple[str, int] | None:
+    def _state_signature(self) -> tuple[int, int, int] | None:
+        """The ``active_scenarios`` file's inode, modification time and size; ``None`` when absent.
+
+        An apply replaces the file by a new one, so its inode differs from the
+        file it replaced even in the second a reset moved the old one's time to;
+        a reset (:func:`~osprey_connectors.simulation.state.signal_reset`) moves
+        the time a whole second on.
+        """
         if self._state_path is None:
             return None
         try:
-            return (str(self._state_path), self._state_path.stat().st_mtime_ns)
+            stat = self._state_path.stat()
         except FileNotFoundError:
             return None
+        return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+    def _state_epoch(self) -> tuple[list[str], tuple[int, int, int] | None]:
+        """The active set and the :meth:`_state_signature` it was built from, as last looked at.
+
+        The file is not looked at again: this is the state a write just taken
+        landed on.
+        """
+        signature = self._signature
+        return list(self._active), None if isinstance(signature, bool) else signature
 
     def _refresh(self) -> None:
         """Rebuild when the ``active_scenarios`` file changed since the last look."""

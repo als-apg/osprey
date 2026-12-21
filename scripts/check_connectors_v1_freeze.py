@@ -171,6 +171,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         # A scenario's channel faults on channels the deployment does not
         # simulate, listed apart with why they have no effect.
         "osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults",
+        # The reset of a simulator target: its readers rebuild, nothing is written.
+        "osprey_connectors.simulation.state.signal_reset",
     }
 )
 
