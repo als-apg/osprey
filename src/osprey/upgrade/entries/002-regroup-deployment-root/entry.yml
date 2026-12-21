@@ -1,0 +1,6 @@
+row: deployment
+format: 2
+kind: guided
+refuse_from: "2026.12"
+files: ["rules/**", "skills/**", "agents/**", "commands/**", "output-styles/**", "hooks/**", "web-terminal-context/**", "watchdogs/**", "mcp_servers/**", "services/**", "project/**", "scripts/**", "osprey.service", "ci-extra.yml", "data/**", "agent/**", "ops/**", "facility/**", "web/**", "profile.yml", ".gitlab-ci.yml", ".dockerignore"]
+note: The deployment root is regrouped under `agent/`, `ops/`, `facility/` and `web/`, the `data/` directory and the `data:` profile key are retired, and the channel-finder benchmark queries move to `facility/benchmarks/channel_finder/`; `osprey init --revalidate` moves the files.

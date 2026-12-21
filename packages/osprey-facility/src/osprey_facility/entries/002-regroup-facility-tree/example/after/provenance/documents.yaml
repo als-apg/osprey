@@ -1,0 +1,4 @@
+- id: PS-LIST
+  title: Magnet power supply list
+  kind: equipment-list
+  system: document-store
