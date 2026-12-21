@@ -160,9 +160,9 @@ Setting Up API Keys
    the gateway. To pin one, list the id with a vendor suffix in your
    ``providers.yml``: ``claude-sonnet-5-5@google``, ``claude-sonnet-5-5@amazon``,
    ``gpt-6-luna@openai`` or ``gpt-6-luna@microsoft``. Models hosted at LBL
-   use ``@cborg`` (for example ``gpt-oss-20b@cborg``). Osprey sends the matching
-   ``X-AmSC-MAG-Provider`` header with every request for a pinned id. Access
-   and API keys are described in the `AmSC Model Access Gateway documentation
+   use ``@cborg``. Osprey sends the matching ``X-AmSC-MAG-Provider`` header
+   with every request for a pinned id. Access and API keys are described in
+   the `AmSC Model Access Gateway documentation
    <https://docs.amsc.energy.gov/model-access-gateway>`_.
 
 Set the API key as an environment variable before running Osprey:
