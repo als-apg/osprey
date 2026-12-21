@@ -20,7 +20,7 @@ Build & deploy
       Build a facility-specific assistant from a profile you own — convention
       directories, taking ownership of framework artifacts, tiers, apps, and secrets.
 
-   .. grid-item-card:: Deploy a Facility
+   .. grid-item-card:: Build a Deployment
       :link: deploy-a-facility
       :link-type: doc
 
