@@ -242,7 +242,7 @@ queue or refuses, and every refusal carries a code you branch on (see below).
 
 `queue_start` follows the write switch position of the lane's target: at asked a
 person approves it and that approval starts the queue; at allowed the login's
-switch position approves it and the queue starts without a prompt. There is no
+write switch position approves it and the queue starts without a prompt. There is no
 second confirmation anywhere. If the start is
 refused with `launch_token_invalid` or `launch_token_required`, that is not a
 step you can complete —
