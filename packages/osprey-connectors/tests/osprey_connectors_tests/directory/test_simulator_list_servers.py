@@ -13,9 +13,9 @@ from osprey_connectors.simulation.servers import TEXTURE_SERVER
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
     ADDRESSES_SCHEMA,
-    IOC_HEALTH_SIGNALS,
     SCENARIOS_FILE,
     SCENARIOS_SCHEMA,
+    SERVER_HEALTH_SIGNALS,
     SIMULATED_MODELS_FILE,
     SIMULATED_MODELS_SCHEMA,
     VARIABLES_FILE,
@@ -25,7 +25,7 @@ from osprey_connectors.simulation.view import (
 
 DEADLINE = 6.0
 HOST = "virtual-accelerator"
-HEALTH = len(IOC_HEALTH_SIGNALS)
+HEALTH = len(SERVER_HEALTH_SIGNALS)
 
 
 def _channel(address: str, owner: str) -> dict[str, Any]:
@@ -44,7 +44,7 @@ def _channel(address: str, owner: str) -> dict[str, Any]:
 
 
 def _health(model: str) -> list[str]:
-    return [f"T:SIM:{model}:{signal}" for signal in IOC_HEALTH_SIGNALS]
+    return [f"T:SIM:{model}:{signal}" for signal in SERVER_HEALTH_SIGNALS]
 
 
 _CHANNELS = [
@@ -60,7 +60,7 @@ def _write_view(
     project: Path,
     *,
     channels: list[dict[str, Any]],
-    ioc_health: list[str] | None = None,
+    server_health: list[str] | None = None,
     unreachable: list[str] | None = None,
 ) -> None:
     """A view serving physics models ``SR`` and ``BARE`` (no deck) and the texture.
@@ -72,8 +72,8 @@ def _write_view(
         "channels": sorted(entry["address"] for entry in channels),
         "status": ["T:SIM:BARE:STATUS", "T:SIM:SR:STATUS"],
     }
-    if ioc_health is not None:
-        addresses["ioc_health"] = ioc_health
+    if server_health is not None:
+        addresses["server_health"] = server_health
     documents: dict[str, Any] = {
         ADDRESSES_FILE: addresses,
         SIMULATED_MODELS_FILE: {
@@ -115,7 +115,7 @@ async def test_every_simulated_server_is_one_row_with_its_channel_count(tmp_path
     _write_view(
         tmp_path,
         channels=_CHANNELS,
-        ioc_health=_health("BARE") + _health("SR") + _health("texture"),
+        server_health=_health("BARE") + _health("SR") + _health("texture"),
     )
 
     servers = await _directory(tmp_path).list_servers(DEADLINE)
@@ -128,7 +128,7 @@ async def test_every_simulated_server_is_one_row_with_its_channel_count(tmp_path
 
 
 async def test_the_counts_agree_with_the_directorys_own_search(tmp_path: Path) -> None:
-    _write_view(tmp_path, channels=_CHANNELS, ioc_health=_health("SR") + _health("texture"))
+    _write_view(tmp_path, channels=_CHANNELS, server_health=_health("SR") + _health("texture"))
     directory = _directory(tmp_path)
 
     servers = await directory.list_servers(DEADLINE)
@@ -172,7 +172,7 @@ async def test_a_server_whose_channels_a_scenario_makes_unreachable_is_still_lis
 
 
 async def test_rows_are_unique_and_sorted_by_name(tmp_path: Path) -> None:
-    _write_view(tmp_path, channels=_CHANNELS, ioc_health=_health("SR"))
+    _write_view(tmp_path, channels=_CHANNELS, server_health=_health("SR"))
 
     servers = await _directory(tmp_path).list_servers(DEADLINE)
 

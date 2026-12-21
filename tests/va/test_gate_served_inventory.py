@@ -70,7 +70,7 @@ def _view(path: Path, *, health: bool = True) -> SimulatorView:
     return SimulatorView.open(directory)
 
 
-def test_the_served_addresses_are_the_channels_then_status_then_ioc_health(
+def test_the_served_addresses_are_the_channels_then_status_then_server_health(
     tmp_path: Path,
 ) -> None:
     assert served_addresses(_view(tmp_path)) == [SETPOINT, STATUS, *HEALTH]

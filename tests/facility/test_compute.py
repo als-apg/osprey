@@ -650,13 +650,13 @@ class TestModelConflicts:
 
     @pytest.mark.parametrize("model", ["SR", "texture"])
     @pytest.mark.parametrize("signal", ["HEARTBEAT", "UPTIME", "ENGINEER"])
-    def test_a_channel_on_an_ioc_health_address(self, tmp_path, model, signal):
+    def test_a_channel_on_a_server_health_address(self, tmp_path, model, signal):
         address = f"p:SIM:{model}:{signal}"
         files = _tree()
         files["records/channels.yaml"].append({"id": address})
         assert _stops(tmp_path, files) == [("model-conflict", "channel", address)]
 
-    def test_every_ioc_health_address_is_guarded(self, tmp_path):
+    def test_every_server_health_address_is_guarded(self, tmp_path):
         files = _tree()
         files["records/channels.yaml"].extend(
             {"id": address} for address in server_health_addresses("p", "SR")
