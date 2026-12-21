@@ -338,7 +338,7 @@ class TestCurrentValueFirst:
         )
 
         assert events == [True, pytest.approx(NOMINAL)]
-        await connector._notify()
+        await connector._periodic_pass()
         assert events == [True, pytest.approx(NOMINAL)], "an unchanged value is sent once"
         await connector.disconnect()
 
