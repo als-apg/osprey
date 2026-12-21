@@ -5,10 +5,10 @@ view takes longer than a client should wait for its put, so the runner reads
 and posts it a slice at a time, each slice a queue item of its own: whatever
 was queued during a slice is served before the next one. A put is therefore
 completed by its own write pass after at most one slice, the pass is recorded
-once, by its last slice, and the ticker starts the next pass one tick after
-the last one ended.
+once, by its last slice, and the pass thread starts the next pass one tick
+after the last one ended.
 
-Nothing here is timed. The tests assert the order the model was called in and
+Nothing here is timed but the pass thread's start. The tests assert the order the model was called in and
 how many passes were recorded, on a hand-made model with the base class's
 publishing step recorded, so they need the serving package but no transport.
 """
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -318,49 +319,42 @@ def test_no_second_periodic_pass_starts_while_one_is_under_way(module: Any) -> N
     assert runner._start_periodic() is True
 
 
-def test_the_ticker_is_held_until_the_pass_it_started_has_ended(module: Any) -> None:
+def test_the_end_of_a_pass_tells_the_scheduler_and_wakes_the_pass_thread(module: Any) -> None:
     runner = _runner(module, _Model())
-    runner._ticker_stop = threading.Event()
-    returned = threading.Event()
+    runner._rearm = threading.Event()
+    runner._passes = module.PassScheduler(60.0, 0.1, timed=False, now=0.0)
+    runner._passes.periodic_started()
 
-    def tick() -> None:
-        runner._tick()
-        returned.set()
-
-    ticker = threading.Thread(target=tick, daemon=True)
-    ticker.start()
-    for _ in SLICES[:-1]:
-        runner._run_cycle(runner.queue.get(timeout=30))
-        assert not returned.is_set()
-    runner._run_cycle(runner.queue.get(timeout=30))
-
-    assert returned.wait(30)
-    ticker.join(30)
-    assert runner._surface.recorded == [None]
-
-
-def test_a_stopping_ticker_is_let_go_of_a_pass_that_will_not_end(
-    module: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(module, "_STOP_POLL_S", 0.01)
-    runner = _runner(module, _Model())
-    runner._ticker_stop = threading.Event()
-    ticker = threading.Thread(target=runner._tick, daemon=True)
-    ticker.start()
-    runner.queue.get(timeout=30)
-
-    runner._ticker_stop.set()
-    ticker.join(30)
-
-    assert not ticker.is_alive()
-    assert runner._periodic_under_way is True
-
-
-def test_a_tick_while_a_pass_is_under_way_returns_at_once(module: Any) -> None:
-    runner = _runner(module, _Model())
-    runner._ticker_stop = threading.Event()
     runner._start_periodic()
+    _serve_queue(runner)
 
-    runner._tick()
+    # The next pass counts its tick from the end of this one, not from the start.
+    assert runner._passes.due(1.0).periodic is False
+    assert runner._passes.wake(1.0) > 60.0
+    assert runner._rearm.is_set()
 
-    assert runner.queue.qsize() == 1
+
+def test_the_pass_thread_queues_a_periodic_pass_a_tick_after_the_start(module: Any) -> None:
+    runner = _runner(module, _Model())
+    runner._tick_interval_s = 0.05
+    runner._fast_interval_s = 0.1
+    runner._rearm = threading.Event()
+    runner._timed_lock = threading.Lock()
+    runner._timed_pending = False
+    runner._deadline = None
+    runner._scheduler = None
+    runner._scheduler_stop = None
+
+    runner._start_ticker()
+    try:
+        item = runner.queue.get(timeout=30)
+        time.sleep(0.2)
+        queued_while_under_way = runner.queue.qsize()
+    finally:
+        runner._stop_ticker()
+
+    (job,) = item["jobs"]
+    assert job == runner._periodic_slice
+    # No second pass is queued while the first is under way.
+    assert queued_while_under_way == 0
+    assert runner._scheduler is None

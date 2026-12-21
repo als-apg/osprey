@@ -32,11 +32,11 @@ from osprey.services.virtual_accelerator.serving.model_surface import (
     WRITES_DISABLED,
     ModelSurface,
 )
-from osprey.services.virtual_accelerator.serving.runner_config import periodic_addresses
 from osprey_connectors.simulation import DEFAULT_TICK_S, archive
 from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.engines import wired_channels
+from osprey_connectors.simulation.passes import PassRoster
 from osprey_connectors.simulation.view import SCHEMAS, SimulatorView
 from tests._builds import BuiltProject
 from tests._simulator_view import view_channel, view_record
@@ -46,6 +46,10 @@ STATUS = "T:SIM:M:STATUS"
 CHANNELS = ("M:BPM:X", "M:SP", "T:RB", "T:SP")
 MODEL_VARIABLES = ("M/knob", "M/gain")
 T0 = 1_760_000_000.0
+
+
+def periodic_addresses(view: SimulatorView) -> frozenset[str]:
+    return PassRoster.of(view).periodic
 
 
 class StubModel(LUMEModel):

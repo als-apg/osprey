@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -27,11 +28,9 @@ from lume.exceptions import ReadOnlyError
 from osprey.apps.sdk.testing import model
 from osprey.facility.views.outputs import render_facility_outputs
 from osprey.facility.views.simulator import write_simulator_view
-from osprey.services.virtual_accelerator.serving.runner_config import (
-    pass_readback,
-    setting_records,
-)
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.passes import PassRoster
+from osprey_connectors.simulation.passes import readback as pass_readback
 from osprey_connectors.simulation.view import SCENARIOS_FILE, SimulatorView
 from osprey_facility.build import build_facility
 from tests._builds import FRAMEWORK_CHECKS
@@ -73,6 +72,10 @@ def _entry(wiring: list[dict[str, Any]], address: str) -> dict[str, Any]:
         if entry["address"] == address
     ]
     return found
+
+
+def setting_records(view: SimulatorView) -> Mapping[str, frozenset[str]]:
+    return PassRoster.of(view).writes
 
 
 def _tree(*, also: bool = True) -> dict[str, Any]:

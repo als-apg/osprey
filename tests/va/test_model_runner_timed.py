@@ -105,6 +105,7 @@ def _runner(
     runner.queue = queue.Queue()
     runner._udf = frozenset()
     runner._tick_interval_s = None
+    runner._tick_lock = threading.Lock()
     runner._cycle_requested_names = ()
     runner._fast_interval_s = fast_interval_s
     runner._fast = frozenset(fast)
