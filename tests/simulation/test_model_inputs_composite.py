@@ -270,7 +270,10 @@ def test_a_reset_is_delivered_as_a_baseline(tmp_path: Path) -> None:
     clock.t_s = T0 + 2.0
     composite.advance()
 
-    assert _names()[:3] == [("advance", PRODUCER), ("take_inputs", CONSUMER), ("advance", CONSUMER)]
+    assert _names()[:5] == [
+        ("build", PRODUCER), ("advance", PRODUCER),
+        ("build", CONSUMER), ("take_inputs", CONSUMER), ("advance", CONSUMER),
+    ]  # fmt: skip
     assert _takes() == [([_pair(1.0)], T0 + 1.0, True), ([_pair(2.0)], T0 + 2.0, False)]
 
 
@@ -291,5 +294,6 @@ def test_a_facility_without_inputs_keeps_name_order_and_makes_no_delivery(
         ("build", CONSUMER), ("advance", CONSUMER),
         ("build", PRODUCER), ("advance", PRODUCER),
         ("advance", CONSUMER), ("advance", PRODUCER),
-        ("advance", CONSUMER), ("advance", PRODUCER),
+        ("build", CONSUMER), ("advance", CONSUMER),
+        ("build", PRODUCER), ("advance", PRODUCER),
     ]  # fmt: skip
