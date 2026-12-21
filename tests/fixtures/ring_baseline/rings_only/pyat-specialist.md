@@ -217,7 +217,8 @@ reply to the parent is exactly this:
 **Results** (artifact_id: <id>)
 <the headline, a few sentences at most: the answer itself, and anything the
 parent must know before acting on it — a list that came back truncated, an
-ambiguity you resolved, a scope you narrowed>
+ambiguity you resolved, a scope you narrowed, a source you found but did not
+open>
 <the definitive identifiers, one per line, when the question asked for them —
 the same identifiers you filed with the artifact>
 
