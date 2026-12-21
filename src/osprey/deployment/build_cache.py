@@ -50,6 +50,7 @@ from pathlib import Path
 import yaml
 
 from osprey.deployment.errors import CapturedProcessError
+from osprey.deployment.image_pull import run_pulling
 
 logger = logging.getLogger(__name__)
 
@@ -274,9 +275,13 @@ def run_image_build(cmd: Sequence[str], run: Callable[[list[str]], object]) -> N
     failed for any other reason, or that read no source, fails as it did. The
     rebuild builds the layers the source would have given, so it is slower,
     and its own failure is the one raised.
+
+    Either build runs again when a registry failed it in passing
+    (:func:`osprey.deployment.image_pull.run_pulling`): a build pulls its base
+    image, and reads its cache source, from one.
     """
     try:
-        run(list(cmd))
+        run_pulling(cmd, run)
     except CapturedProcessError as error:
         # The output first: rewriting a compose override is a file written for a
         # retry that a broken recipe never earns.
@@ -288,4 +293,4 @@ def run_image_build(cmd: Sequence[str], run: Callable[[list[str]], object]) -> N
             "building again without it. The failed attempt's output: %s",
             error.spool_path,
         )
-        run(fallback)
+        run_pulling(fallback, run)
