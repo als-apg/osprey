@@ -33,7 +33,7 @@ class NoEffect:
     Attributes:
         scenario: The scenario that states it.
         kind: ``errors`` or ``channel_faults``, the scenario block it is stated under.
-        model: The model it belongs to; ``None`` when the view does not say.
+        model: The model it belongs to.
         reason: Why it has no effect, as the view states it (``model not simulated``).
         stated: Where it was stated, sorted: for errors each location as
             ``<block>.<id>`` (``elements.<place>.<element>``), for channel faults
@@ -43,7 +43,7 @@ class NoEffect:
 
     scenario: str
     kind: Literal["errors", "channel_faults"]
-    model: str | None
+    model: str
     reason: str
     stated: tuple[str, ...]
     fault: str | None = None
@@ -57,7 +57,7 @@ class NoEffect:
             noun = "channel fault has" if count == 1 else "channel faults have"
             subject = f"{count} {self.fault} {noun}"
         why = self.reason
-        if self.reason == INACTIVE_NOT_SIMULATED and self.model:
+        if self.reason == INACTIVE_NOT_SIMULATED:
             why = f"model {self.model} not simulated"
         line = f"{self.scenario}: {subject} no effect ({why})"
         if count <= LISTED_AT_MOST:
@@ -94,14 +94,14 @@ def without_effect(
                 )
         grouped: dict[tuple[str, str, str], list[str]] = {}
         for address, record in (scenario.get("inactive_channel_faults") or {}).items():
-            key = (str(record.get("model") or ""), str(record["fault"]), str(record["inactive"]))
+            key = (str(record["model"]), str(record["fault"]), str(record["inactive"]))
             grouped.setdefault(key, []).append(str(address))
         for (model, word, reason), addresses in sorted(grouped.items()):
             items.append(
                 NoEffect(
                     scenario=str(name),
                     kind="channel_faults",
-                    model=model or None,
+                    model=model,
                     reason=reason,
                     stated=tuple(sorted(addresses)),
                     fault=word,

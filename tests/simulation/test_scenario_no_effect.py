@@ -20,11 +20,8 @@ from osprey.simulation.no_effect import NoEffect, without_effect
 NOT_SIMULATED = "model not simulated"
 
 
-def _fault(word: str, model: str | None = "LTB") -> dict[str, str]:
-    record = {"fault": word, "inactive": NOT_SIMULATED}
-    if model is not None:
-        record["model"] = model
-    return record
+def _fault(word: str, model: str = "LTB") -> dict[str, str]:
+    return {"fault": word, "inactive": NOT_SIMULATED, "model": model}
 
 
 SCENARIOS = {
@@ -128,17 +125,6 @@ def test_many_locations_are_counted_not_listed() -> None:
         "line-gone: errors at 4 locations have no effect (model LTB not simulated)",
         "line-gone: 4 unreachable channel faults have no effect (model LTB not simulated)",
     ]
-
-
-def test_a_fault_the_view_names_no_model_for_still_says_why() -> None:
-    """A view written before faults named their model still reads: the reason stands alone."""
-    scenarios = {"line-gone": {"inactive_channel_faults": {"LTB:Q1:SP": _fault("stuck", None)}}}
-
-    (item,) = without_effect(scenarios, ["line-gone"])
-
-    assert item.line() == (
-        "line-gone: 1 stuck channel fault has no effect (model not simulated): LTB:Q1:SP"
-    )
 
 
 @pytest.mark.parametrize("frozen", [False, True], ids=["plain", "read-only"])
