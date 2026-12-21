@@ -147,7 +147,7 @@ def test_two_models_with_an_element_of_one_name_compose() -> None:
     )
 
 
-def test_one_target_of_one_model_stated_twice_overlaps_whatever_the_fields() -> None:
+def test_one_field_of_one_target_of_one_model_stated_twice_overlaps() -> None:
     view = _targets(
         first=_errors("ring_a", QD_1={"dB1": 1e-3}, QF_1={"dB1": 1e-3}),
         other=_errors("ring_b", QD_1={"dB1": 1e-3}),
@@ -156,11 +156,9 @@ def test_one_target_of_one_model_stated_twice_overlaps_whatever_the_fields() -> 
     )
 
     assert validate_composition(view, ["first", "other", "second"]) == [
-        Overlap(target="QD_1", first="first", second="second")
+        Overlap(target="QD_1/dB1", first="first", second="second")
     ]
-    assert validate_composition(view, ["first", "skewed"]) == [
-        Overlap(target="QD_1", first="first", second="skewed")
-    ]
+    assert validate_composition(view, ["first", "skewed"]) == []
 
 
 def test_a_scenario_stating_one_name_in_two_models_composes_with_itself() -> None:
@@ -174,12 +172,26 @@ def test_a_scenario_stating_one_name_in_two_models_composes_with_itself() -> Non
 
     assert validate_composition(view, ["both"]) == []
     assert validate_composition(view, ["both", "third"]) == [
-        Overlap(target="X", first="both", second="third")
+        Overlap(target="X/dx", first="both", second="third")
     ]
 
 
 @pytest.mark.parametrize("order", [("offset", "pinned"), ("pinned", "offset")])
-def test_an_error_target_and_an_address_of_one_name_still_overlap(
+def test_an_error_and_a_channel_fault_on_an_address_of_one_name_still_overlap(
+    order: tuple[str, str],
+) -> None:
+    view = _targets(
+        offset=_errors("ring_a", **{"SR:BPM1:X": {"offset": 1e-4}}),
+        pinned={"channel_faults": {"SR:BPM1:X": "frozen"}},
+    )
+
+    assert validate_composition(view, list(order)) == [
+        Overlap(target="SR:BPM1:X", first=order[0], second=order[1])
+    ]
+
+
+@pytest.mark.parametrize("order", [("offset", "pinned"), ("pinned", "offset")])
+def test_an_error_and_an_override_on_an_address_of_one_name_compose(
     order: tuple[str, str],
 ) -> None:
     view = _targets(
@@ -187,9 +199,7 @@ def test_an_error_target_and_an_address_of_one_name_still_overlap(
         pinned={"overrides": {"SR:BPM1:X": 1.0}},
     )
 
-    assert validate_composition(view, list(order)) == [
-        Overlap(target="SR:BPM1:X", first=order[0], second=order[1])
-    ]
+    assert validate_composition(view, list(order)) == []
 
 
 def test_two_stills_on_one_reading_compose() -> None:

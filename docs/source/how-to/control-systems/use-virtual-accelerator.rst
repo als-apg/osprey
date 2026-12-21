@@ -500,7 +500,10 @@ commands in order:
    facility declares that this deployment does not run.
 
 Several scenarios apply together only when no two of them write the same
-target, a channel or an element's error. A set that breaks this rule is refused
+target: a channel, or one field of an error on a channel or an element. Two
+scenarios that state different fields of one error compose, such as a
+``polarity`` and an ``offset`` on one reading, and so do an override, a
+``noise`` or a ``couple`` beside an error on one channel. A set that breaks this rule is refused
 before anything is written, and the refusal names the target. Archive events
 are not a target: events of several scenarios on one channel combine, so
 ``[vacuum-burst, rf-thermal]`` composes.

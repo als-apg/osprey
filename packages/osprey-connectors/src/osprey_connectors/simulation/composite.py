@@ -947,7 +947,7 @@ class Composite(LUMEModel):
         self._active = list(active)
 
         overrides: dict[str, object] = {}
-        errors: dict[str, dict[str, Mapping[str, float]]] = {}
+        errors: dict[str, dict[str, dict[str, float]]] = {}
         drivers: dict[str, DriveRecord] = {}
         couple: dict[str, list[CouplingTerm]] = {}
         noise: dict[str, NoiseRecord] = {}
@@ -964,7 +964,11 @@ class Composite(LUMEModel):
             overridden_by[str(name)] = {str(a) for a in scenario.get("overrides") or {}}
             for model, error in (scenario.get("errors") or {}).items():
                 if not error.get("inactive"):
-                    errors.setdefault(str(model), {}).update(error.get("targets") or {})
+                    # Field by field: two scenarios that each state a field of one
+                    # target are both applied.
+                    of_model = errors.setdefault(str(model), {})
+                    for target, fields in (error.get("targets") or {}).items():
+                        of_model.setdefault(str(target), {}).update(fields)
                     faulted_by.setdefault(str(model), set()).add(str(name))
             drivers.update(scenario.get("drivers") or {})
             for address, terms in (scenario.get("couple") or {}).items():

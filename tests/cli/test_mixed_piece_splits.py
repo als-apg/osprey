@@ -374,6 +374,9 @@ def test_the_helper_roster_is_prose_then_a_generated_list() -> None:
     text = _text(["helper-roster", "helper-roster-list"], ctx)
     assert text.endswith(
         "cannot tell you when it finds the answer to the question itself.\n\n"
+        "When an agent reports a source it found but did not open (an attachment, a\n"
+        "file, a plot) and the answer may sit in it, send the agent back to open it\n"
+        "before you ask the operator.\n\n"
         "- **channel-finder** — finds things\n  for channel-finder\n"
     )
     assert "logbook-search" not in text
