@@ -151,7 +151,7 @@ element or channel does not take, and lists the ones it does.
 An error on a model the deployment does not simulate is accepted and has no
 effect; one that names nothing on the facility stops the build. ``osprey sim
 apply``, ``sim status`` and ``sim list`` name such errors of the active
-scenarios by where they are stated, and the model:
+scenarios by count and model, listing up to three by where they are stated:
 
 .. code-block:: text
 
