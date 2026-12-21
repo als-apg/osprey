@@ -176,6 +176,7 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
 )
 from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 from osprey_connectors.simulation.passes import (
+    Due,
     PassRoster,
     PassScheduler,
     changed_outputs,
@@ -1078,7 +1079,7 @@ class ModelRunner(Runner):
         """
         deadline = self._deadline
         with self._tick_lock:
-            due = passes.due(now, deadline)
+            due: Due = passes.due(now, deadline)
         if due.periodic and self._start_periodic():
             with self._tick_lock:
                 passes.periodic_started()

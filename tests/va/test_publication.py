@@ -1,9 +1,8 @@
 """What a write pass of the served composite posts, decided in process.
 
-:func:`~osprey_connectors.simulation.passes.same_value`
-says whether two values would reach a client as the same bytes, and
 :func:`~osprey_connectors.simulation.passes.changed_outputs`
-narrows a pass's values to those a client has not received yet. The identity
+narrows a pass's values to those a client has not received yet: a value is
+left out only when it would reach a client as the same bytes as the last one. The identity
 case runs the built demo composite and proves that posting only
 the changes leaves every client holding what a full post would have given it.
 """
@@ -23,11 +22,16 @@ from osprey_connectors.simulation.passes import (
     PassRoster,
     changed_outputs,
     forced_names,
-    same_value,
     timed_pass_names,
     untimed_outputs,
 )
 from tests._builds import BuiltProject
+
+
+def same_value(a: Any, b: Any) -> bool:
+    """Whether a pass leaves out ``a`` because ``b`` was the last value posted."""
+    return changed_outputs({"X": a}, {"X": b}, (), (), ()) == {}
+
 
 # -- same_value ----------------------------------------------------------------
 

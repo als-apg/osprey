@@ -107,6 +107,7 @@ from osprey_connectors.logger import get_logger
 from osprey_connectors.safety_file import atomic_replace
 from osprey_connectors.simulation import LABELLED_TYPES
 from osprey_connectors.simulation.passes import (
+    Due,
     PassRoster,
     PassScheduler,
     changed_outputs,
@@ -1482,7 +1483,7 @@ class VAInProcessConnector(ControlSystemConnector):
             return
         self._sync()
         now = self._composite.now()
-        due = self._passes.due(now, self._composite.next_deadline())
+        due: Due = self._passes.due(now, self._composite.next_deadline())
         if due.periodic:
             self._passes.periodic_started()
             try:

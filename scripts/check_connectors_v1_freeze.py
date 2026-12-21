@@ -78,7 +78,6 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.passes.changed_outputs",
         "osprey_connectors.simulation.passes.forced_names",
         "osprey_connectors.simulation.passes.readback",
-        "osprey_connectors.simulation.passes.same_value",
         "osprey_connectors.simulation.passes.timed_pass_names",
         "osprey_connectors.simulation.passes.untimed_outputs",
         "osprey_connectors.simulation.passes.Due.__init__",

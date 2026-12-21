@@ -51,7 +51,6 @@ __all__ = [
     "changed_outputs",
     "forced_names",
     "readback",
-    "same_value",
     "timed_pass_names",
     "untimed_outputs",
 ]
@@ -348,7 +347,7 @@ def _setting_records(view: SimulatorView) -> dict[str, frozenset[str]]:
     return records
 
 
-def same_value(a: object, b: object) -> bool:
+def _same_value(a: object, b: object) -> bool:
     """Whether ``a`` and ``b`` would be published as the same bytes.
 
     The two must be of one type, so ``True`` is not ``1`` and ``1`` is not
@@ -405,7 +404,7 @@ def changed_outputs(
         if value is None
         or name in written
         or name not in served
-        or not same_value(value, served[name])
+        or not _same_value(value, served[name])
         or (name in udf_now) != (name in udf_served)
     }
 
