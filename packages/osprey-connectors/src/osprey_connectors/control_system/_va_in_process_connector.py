@@ -541,6 +541,10 @@ class VAInProcessConnector(ControlSystemConnector):
         self._journal_seen = None
         self._holds_writes = False
         self._sync()
+        # What the models emitted as they were built is the start-up state,
+        # which a subscription is told as its first value; the container's
+        # start-up pass drains it the same way, so no later pass repeats it.
+        self._composite.emitted()
         self._connected = True
         self._posted = {}
         self._udf_posted = frozenset()
