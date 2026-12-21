@@ -651,7 +651,13 @@ under a place that holds every channel the lattice’s model wires.</p></li>
 <p>The fields a model takes are its engine’s. The build stops on a field the
 element or channel does not take, and lists the ones it does.</p>
 <p>An error on a model the deployment does not simulate is accepted and has no
-effect; one that names nothing on the facility stops the build.</p>
+effect; one that names nothing on the facility stops the build. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span>
+<span class="pre">apply</span></code>, <code class="docutils literal notranslate"><span class="pre">sim</span> <span class="pre">status</span></code> and <code class="docutils literal notranslate"><span class="pre">sim</span> <span class="pre">list</span></code> name such errors of the active
+scenarios by count and model, listing up to three by where they are stated:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>(line-gone: errors at 1 location have no effect (model LTB not simulated): devices.LTB/Q1)
+</pre></div>
+</div>
+<p>Such an error still conflicts as any other does.</p>
 <p>A scenario reaches each channel or element once: a device error and an error
 on one of the device’s elements stop the build.</p>
 <p>Two scenarios of one active set conflict when they state the same field on
@@ -799,8 +805,13 @@ matches no channel, a channel of a role its word does not fault, a channel two
 words reach (through its own address or another address of its wiring record),
 the form <code class="docutils literal notranslate"><span class="pre">{&lt;address&gt;:</span> <span class="pre">&lt;word&gt;}</span></code> and <code class="docutils literal notranslate"><span class="pre">stopped_servers</span></code>.</p>
 <p>A fault on a channel of a model the deployment does not simulate is accepted
-and has no effect. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> names how many of a scenario’s faults
-have no effect, and why.</p>
+and has no effect. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code>, <code class="docutils literal notranslate"><span class="pre">sim</span> <span class="pre">status</span></code> and <code class="docutils literal notranslate"><span class="pre">sim</span> <span class="pre">list</span></code> name
+such faults of the active scenarios by word and count, and the model; three
+or fewer are listed by address:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>(line-gone: 2 unreachable channel faults have no effect (model LTB not simulated): LTB:Q1:SP, LTB:Q2:SP)
+</pre></div>
+</div>
+<p>Such a fault still holds its channel whole when sets are checked for conflicts.</p>
 <p>On an injection chain (<a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-injection-chain"><span class="std std-ref">An injection chain</span></a>) a <code class="docutils literal notranslate"><span class="pre">stuck</span></code> or
 <code class="docutils literal notranslate"><span class="pre">disconnected</span></code> request starts no shot, and a <code class="docutils literal notranslate"><span class="pre">frozen</span></code> reading raises no
 monitor event while the fault is active. Applying a scenario mid-shot
