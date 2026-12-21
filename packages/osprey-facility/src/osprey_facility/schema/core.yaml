@@ -1391,11 +1391,6 @@ classes:
           `{<device>: {<field>: <value>}}`, `elements`
           `{<place>: {<element>: {<field>: <value>}}}` and `places`
           `{<place>: {<field>: <value>}}`. The build resolves each to a model.
-      faults:
-        range: Any
-        description: >-
-          Retired: the build refuses it and names `errors`, which replaced it.
-          Kept in the schema so a reader of version 4 keeps its key set.
       channel_faults:
         range: Any
         description: >-
@@ -1406,14 +1401,6 @@ classes:
           value it served when the scenario became active; `disconnected`
           reads not-a-number with an undefined alarm and holds writes;
           `unreachable` gives no answer to a read or a write.
-      stopped_servers:
-        range: string
-        multivalued: true
-        list_elements_ordered: true
-        description: >-
-          Retired: the build refuses it and names `channel_faults.unreachable`,
-          which replaced it. Kept in the schema because the version 5 floor
-          states it, and current only adds to its floor.
       archiver:
         range: Any
         multivalued: true
@@ -1483,22 +1470,6 @@ classes:
         description: >-
           `{<address>: {absolute: <sigma>} | {relative: <fraction>}}`, the
           channel's noise while the scenario is active, in place of its seed's.
-      start:
-        range: boolean
-        description: >-
-          Retired: the build refuses it and names `simulation.default_scenarios`,
-          the deployment's start set, which replaced it. Kept in the schema
-          because the version 5 floor states it, and current only adds to its
-          floor.
-      start_on:
-        range: string
-        multivalued: true
-        list_elements_ordered: true
-        description: >-
-          Retired: the build refuses it and names `simulation.default_scenarios`,
-          the deployment's start set, which replaced it. Kept in the schema
-          because the version 5 floor states it, and current only adds to its
-          floor.
       still:
         range: Any
         description: >-

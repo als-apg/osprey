@@ -87,7 +87,7 @@ from osprey_facility.relations import shape_problems
 from osprey_facility.retired import refuse_retired
 from osprey_facility.scenario_channels import channel_fault_stops, selection_refusal
 from osprey_facility.scenario_errors import BLOCKS as ERROR_BLOCKS
-from osprey_facility.sources import Sources, group_families, load_sources
+from osprey_facility.sources import REFUSED_KEYS, Sources, group_families, load_sources
 
 if TYPE_CHECKING:
     from osprey_connectors.simulation.engine_runtime import EngineRoute
@@ -559,6 +559,8 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
     """
     failures: dict[tuple[Any, ...], Mapping[str, Any]] = {}
     for loc, item in _model_failures(document):
+        if _refused_scenario_key(loc):
+            continue
         failures.setdefault(_path(loc), item)
     errors = [_schema_error(document, sources, loc, item) for loc, item in failures.items()]
     for index, scenario in enumerate(document.get("scenarios") or []):
@@ -773,6 +775,11 @@ def _errors_shape(value: Any) -> bool:
 
 #: The tags pydantic appends to a location for each member of a union.
 _UNION_TAGS = frozenset({"str", "float", "int", "bool", "LinearTerm"})
+
+
+def _refused_scenario_key(loc: Sequence[Any]) -> bool:
+    """Whether *loc* is a scenario key the scenario check refuses with its remedy."""
+    return len(loc) == 3 and loc[0] == "scenarios" and loc[2] in REFUSED_KEYS["Scenario"]
 
 
 def _path(loc: Sequence[Any]) -> tuple[Any, ...]:

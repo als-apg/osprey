@@ -60,6 +60,7 @@ __all__ = [
     "KIND_CLASS",
     "LAYER_OWN_FILES",
     "RECORD_FILES",
+    "REFUSED_KEYS",
     "RELATIONS_MARK",
     "SET_VALUED_SLOTS",
     "LoadResult",
@@ -451,6 +452,13 @@ def group_families(value: Any) -> tuple[str, ...]:
 #: the name that replaced it. A source stating one is refused, naming the new one.
 _RETIRED_SLOTS: Mapping[str, Mapping[str, str]] = {
     "Behaviour": {"nominal": "start", "nominal_file": "start_file"},
+}
+
+#: Keys a class no longer has whose refusal is not a rename: ``validate.py``
+#: refuses each and names what replaced it, so neither the key check nor the
+#: schema check reports them.
+REFUSED_KEYS: Mapping[str, frozenset[str]] = {
+    "Scenario": frozenset({"faults", "stopped_servers", "start", "start_on"}),
 }
 
 
@@ -1091,9 +1099,10 @@ class _Reader:
     ) -> None:
         allowed = slot_names(class_name)
         retired = _RETIRED_SLOTS.get(class_name, {})
+        refused = REFUSED_KEYS.get(class_name, frozenset())
         self._check_retired(row, class_name, record_kind, record_id, rel)
         for key in row:
-            if key in retired:
+            if key in retired or key in refused:
                 continue
             if key in computed:
                 self._error(

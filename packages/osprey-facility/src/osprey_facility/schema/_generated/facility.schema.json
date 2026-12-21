@@ -3089,17 +3089,6 @@
           "description": "What is physically wrong in the simulated facility, by where it sits: `channels` `{<address>: {<field>: <value>}}`, `devices` `{<device>: {<field>: <value>}}`, `elements` `{<place>: {<element>: {<field>: <value>}}}` and `places` `{<place>: {<field>: <value>}}`. The build resolves each to a model.",
           "title": "Errors"
         },
-        "faults": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Retired: the build refuses it and names `errors`, which replaced it. Kept in the schema so a reader of version 4 keeps its key set.",
-          "title": "Faults"
-        },
         "logbook": {
           "anyOf": [
             {
@@ -3168,35 +3157,6 @@
           "description": "`[{slug, title, when, parts: [{title, turns: [{prompt, at_offset_s, channels, logbook_ids, steps, artifacts?}]}]}]`, past conversations with the agent. A step is `{tool: {server, name}, input, result, approved?}` or `{answer}`. `channels` lists every channel a turn names, `logbook_ids` every logbook entry it cites, from `nominal` or this scenario.",
           "title": "Sessions"
         },
-        "start": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Retired: the build refuses it and names `simulation.default_scenarios`, the deployment's start set, which replaced it. Kept in the schema because the version 5 floor states it, and current only adds to its floor.",
-          "title": "Start"
-        },
-        "start_on": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Retired: the build refuses it and names `simulation.default_scenarios`, the deployment's start set, which replaced it. Kept in the schema because the version 5 floor states it, and current only adds to its floor.",
-          "title": "Start On"
-        },
         "still": {
           "anyOf": [
             {},
@@ -3207,22 +3167,6 @@
           "default": null,
           "description": "`all`, or a list of addresses and selections: while the scenario is active, those readings serve without drift, couplings or noise. A selection is `{place, group, signal, engine_role, plane}`, names a place or a group, and never a model.",
           "title": "Still"
-        },
-        "stopped_servers": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Retired: the build refuses it and names `channel_faults.unreachable`, which replaced it. Kept in the schema because the version 5 floor states it, and current only adds to its floor.",
-          "title": "Stopped Servers"
         },
         "writes_per_step": {
           "anyOf": [
