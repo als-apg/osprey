@@ -2420,6 +2420,9 @@ keys:
       of the two target_switch keys a login file may set, with
       control_system.target_switch.targets; the rest of the block is the
       deployment's.
+    default: derived
+    default_note: >-
+      unset means the login starts on the deployment default, control_system.type
   control_system.target_switch.targets:
     type: list
     label: May be on
@@ -2435,7 +2438,7 @@ keys:
       may be on every configured target. Refused in profile.yml.
     default: derived
     default_note: >-
-      unset means the login starts on the deployment default, control_system.type
+      unset means the login may be on every target the deployment configures
 
   # ── Archiver ────────────────────────────────────────────────────────
   archiver: {evidence: 'get_config_value\("archiver", \{\}\)', default: {}}

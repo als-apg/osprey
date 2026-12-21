@@ -470,7 +470,12 @@ def _refuse_without_a_target() -> None:
     )
     from osprey_connectors.types import default_target
 
-    section = _control_system_section()
+    try:
+        section = _control_system_section()
+    except Exception:
+        # No readable config is not this check's to report: the connector
+        # build below reads the same config and fails in its own words.
+        return
     config = {"control_system": section}
     if login_targets(config) is None:
         return
