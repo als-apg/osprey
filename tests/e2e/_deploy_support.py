@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -43,6 +44,9 @@ if RUNTIME not in _SUPPORTED_RUNTIMES:
 #: commented out, as a real ``.env`` starts.
 STAND_IN_PROVIDER_KEY = "ANTHROPIC_API_KEY=e2e-stand-in-not-a-key\n"
 
+#: The host-wide gate of :func:`host_deploy_gate`.
+DEPLOY_GATE = Path(tempfile.gettempdir()) / "osprey-e2e-deploy.gate"
+
 
 @contextmanager
 def host_stack_lock(path: Path) -> Iterator[None]:
@@ -60,6 +64,22 @@ def host_stack_lock(path: Path) -> Iterator[None]:
             yield
         finally:
             fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+@contextmanager
+def host_deploy_gate() -> Iterator[None]:
+    """Let one stack deploy or tear down at a time on this host.
+
+    ``osprey up --dev`` builds the project image, and the container runtime
+    holds its storage lock while it commits one. A second lane's ``ps`` or
+    ``logs`` call then waits for that lock, past the bound of whoever asked:
+    the deploy's own start check, or a fixture's readiness poll. Lanes with
+    different stacks hold different stack locks, so this gate is what keeps
+    two of them from building at the same moment. It is held for the deploy or
+    the teardown only, never while a stack lock is being waited for.
+    """
+    with host_stack_lock(DEPLOY_GATE):
+        yield
 
 
 def checkout_revision() -> str | None:
