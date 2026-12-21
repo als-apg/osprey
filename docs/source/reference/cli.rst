@@ -1624,8 +1624,9 @@ the current directory is used.
    Put a simulator instance into its start state: every model is rebuilt at
    the active scenarios and every client write is dropped, in the container
    and in process alike. The active set and its apply time stay, and nothing
-   stored is touched. The command prints a ``✓ Reset`` line naming the set and
-   a note saying so. ``--target`` resolves as for ``osprey sim apply``. An instance
+   stored is touched. The command prints ``✓ Reset: <names>``, or
+   ``✓ Reset on <target>: <names>`` when ``--target`` is given or the
+   deployment runs both instances, and a note saying so. ``--target`` resolves as for ``osprey sim apply``. An instance
    no set was ever applied to exits 1 naming the ``osprey sim apply`` command
    that gives it one.
 
