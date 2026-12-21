@@ -213,7 +213,7 @@ def test_a_pyat_line_brief_keeps_its_questions_from_the_specialist(
     tmp_path: Path, pyat_line: tuple[dict[str, Any], dict[str, Any]]
 ) -> None:
     document, facts = pyat_line
-    (line,) = [m["name"] for m in facts["models"] if m["served"] and m["periodic"] is False]
+    (line,) = [m["name"] for m in facts["models"] if m["simulated"] and m["periodic"] is False]
     root = _render_root(tmp_path, facts, document)
     text, ctx = _brief(root)
 
@@ -239,7 +239,7 @@ def test_a_pyat_line_brief_keeps_its_questions_from_the_specialist(
 def test_a_ring_render_carries_neither_the_table_nor_the_section(tmp_path: Path) -> None:
     facts = zero_source_facts({"code": "demo", "name": "demo", "description": None})
     facts["models"] = [
-        {"name": "SR", "engine": "pyat", "served": True, "solve": None, "periodic": True}
+        {"name": "SR", "engine": "pyat", "simulated": True, "solve": None, "periodic": True}
     ]
     root = _render_root(tmp_path, facts, {})
     text, _ = _brief(root)

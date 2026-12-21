@@ -112,7 +112,7 @@ def _view(
         view_channel("T:FLAG", value_type="bool"),
     ]
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": ["T:SIM:M:STATUS"],
@@ -123,7 +123,7 @@ def _view(
                 {
                     "name": "M",
                     "engine": "stub",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [
@@ -467,8 +467,11 @@ def test_a_deckless_model_is_archived_without_it_and_does_not_stop_the_archive(
 ) -> None:
     del engine
     view = _view(tmp_path)
-    deckless = {"name": "D", "engine": "stub", "served": True, "settings": {}, "deck": None}
-    for name, entry in (("variables.json", deckless | {"wiring": []}), ("served_models.json", "D")):
+    deckless = {"name": "D", "engine": "stub", "simulated": True, "settings": {}, "deck": None}
+    for name, entry in (
+        ("variables.json", deckless | {"wiring": []}),
+        ("simulated_models.json", "D"),
+    ):
         document = json.loads((view / name).read_text(encoding="utf-8"))
         document["models"].append(entry)
         (view / name).write_text(json.dumps(document), encoding="utf-8")

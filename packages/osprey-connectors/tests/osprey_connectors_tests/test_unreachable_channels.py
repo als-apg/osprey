@@ -52,7 +52,7 @@ def _channel(address: str, role: str, pair: str | None) -> dict[str, Any]:
 def _view(path: Path) -> Path:
     """A texture setpoint, its readback and a drifting readback, with scenarios faulting each."""
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {
             "channels": [MOVING, READBACK, SETPOINT],
             "status": [],
@@ -64,7 +64,7 @@ def _view(path: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

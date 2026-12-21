@@ -61,7 +61,7 @@ def _facts(**models: str | None) -> dict[str, Any]:
             for name in models
         },
         "models": [
-            {"name": name, "engine": "pyat", "served": True, "solve": solve}
+            {"name": name, "engine": "pyat", "simulated": True, "solve": solve}
             for name, solve in models.items()
         ],
     }

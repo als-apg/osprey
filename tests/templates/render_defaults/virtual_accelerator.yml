@@ -75,7 +75,7 @@ services:
     #
     # The simulator view comes from the OUTPUT zone, `build/data`, and not from
     # the source zone: `osprey build` writes `simulator/addresses.json`
-    # and `simulator/served_models.json` into the render, and the entrypoint
+    # and `simulator/simulated_models.json` into the render, and the entrypoint
     # reads them under VA_DATA_DIR (default `/data`). Read-only: the IOC never
     # writes the view.
     #

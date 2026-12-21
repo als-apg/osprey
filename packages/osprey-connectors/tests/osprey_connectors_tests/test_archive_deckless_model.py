@@ -27,7 +27,7 @@ def _view(path: Path) -> Path:
         "on": None,
     }
     documents = {
-        "served_models.json": {"models": ["D", "texture"]},
+        "simulated_models.json": {"models": ["D", "texture"]},
         "addresses.json": {"channels": ["T:RB"], "status": ["T:SIM:D:STATUS"]},
         "variables.json": {
             "code": "T",
@@ -35,7 +35,7 @@ def _view(path: Path) -> Path:
                 {
                     "name": "D",
                     "engine": "unregistered",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

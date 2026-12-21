@@ -54,7 +54,7 @@ VIEW: dict[str, Any] = {
         {
             "name": "M",
             "engine": "pyat",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
@@ -128,7 +128,7 @@ VIEW: dict[str, Any] = {
         {
             "name": "texture",
             "engine": "texture",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],

@@ -138,7 +138,7 @@ def _write_view(data_dir: Path, names: dict[str, str]) -> Path:
     ]
     code = names["setpoint"].split(":")[0]
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [],
@@ -149,7 +149,7 @@ def _write_view(data_dir: Path, names: dict[str, str]) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "deck": None,
                     "settings": {},
                     "wiring": [],

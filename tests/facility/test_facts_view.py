@@ -54,7 +54,7 @@ PAGE = f"data/{FACTS_PAGE}"
 NO_CHANNELS = "The facility file holds no channels yet."
 
 ZERO_MODELS = [
-    {"name": TEXTURE, "engine": TEXTURE, "served": True, "solve": None, "periodic": None}
+    {"name": TEXTURE, "engine": TEXTURE, "simulated": True, "solve": None, "periodic": None}
 ]
 
 
@@ -128,23 +128,23 @@ def test_the_facts_are_the_facility_files(built_demo: BuiltProject) -> None:
         assert record["path"] == f"data/pyaml/{model}/configuration.yaml"
     assert facts["snapshot"] is None
     assert facts["models"] == [
-        {"name": "BR", "engine": "pyat", "served": True, "solve": "periodic", "periodic": True},
+        {"name": "BR", "engine": "pyat", "simulated": True, "solve": "periodic", "periodic": True},
         {
             "name": "BTS",
             "engine": "pyat",
-            "served": True,
+            "simulated": True,
             "solve": "single_pass",
             "periodic": False,
         },
         {
             "name": "LTB",
             "engine": "pyat",
-            "served": True,
+            "simulated": True,
             "solve": "single_pass",
             "periodic": False,
         },
-        {"name": "SR", "engine": "pyat", "served": True, "solve": "periodic", "periodic": True},
-        {"name": TEXTURE, "engine": TEXTURE, "served": True, "solve": None, "periodic": None},
+        {"name": "SR", "engine": "pyat", "simulated": True, "solve": "periodic", "periodic": True},
+        {"name": TEXTURE, "engine": TEXTURE, "simulated": True, "solve": None, "periodic": None},
     ]
     assert sorted(facts["served_quantities"]) == ["BTS", "LTB"]
     devices = {device["id"]: device for device in facility["devices"]}
@@ -198,8 +198,8 @@ def _page_models(facts: dict[str, Any]) -> str:
 
 def test_the_page_shows_the_path_only_when_a_served_model_is_single_pass() -> None:
     facts = zero_source_facts({"code": "lab", "name": "lab", "description": None})
-    ring = {"engine": "pyat", "served": True, "solve": None, "periodic": True}
-    line = {"engine": "pyat", "served": True, "solve": "single_pass", "periodic": False}
+    ring = {"engine": "pyat", "simulated": True, "solve": None, "periodic": True}
+    line = {"engine": "pyat", "simulated": True, "solve": "single_pass", "periodic": False}
 
     facts["models"] = [{"name": "SR", **ring}, *ZERO_MODELS]
     ring_only = _page_models(facts)
@@ -212,7 +212,7 @@ def test_the_page_shows_the_path_only_when_a_served_model_is_single_pass() -> No
         "\n"
     )
 
-    facts["models"] = [{"name": "SR", **ring}, {"name": "LINE", **line, "served": False}]
+    facts["models"] = [{"name": "SR", **ring}, {"name": "LINE", **line, "simulated": False}]
     assert _page_models(facts) == (
         "## Models\n\n"
         "| Model | Engine | Served | Solve |\n"
@@ -444,7 +444,7 @@ def test_two_renders_differing_in_served_models_write_different_facts(
             built_demo.facility_dir,
         )
         facts = json.loads((render_dir / FACTS).read_bytes())
-        served[name] = {model["name"]: model["served"] for model in facts["models"]}
+        served[name] = {model["name"]: model["simulated"] for model in facts["models"]}
 
     assert served == {
         "all": {"BR": True, "BTS": True, "LTB": True, "SR": True, TEXTURE: True},

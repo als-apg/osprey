@@ -123,7 +123,7 @@ def _view(path: Path, models: Mapping[str, Sequence[tuple[str, Mapping[str, Any]
         entry: dict[str, Any] = {
             "name": name,
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
@@ -142,7 +142,7 @@ def _view(path: Path, models: Mapping[str, Sequence[tuple[str, Mapping[str, Any]
         {
             "name": "texture",
             "engine": "texture",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
@@ -150,7 +150,7 @@ def _view(path: Path, models: Mapping[str, Sequence[tuple[str, Mapping[str, Any]
     )
     channels.append(view_channel("T:SP", role="setpoint", writable=True))
     documents = {
-        "served_models.json": {"models": [*sorted(models), "texture"]},
+        "simulated_models.json": {"models": [*sorted(models), "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [f"T:SIM:{name}:STATUS" for name in sorted(models)],

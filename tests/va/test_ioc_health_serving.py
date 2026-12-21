@@ -54,7 +54,7 @@ def _view(path: Path, *, health: bool = True) -> SimulatorView:
     if health:
         addresses["server_health"] = list(HEALTH)
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": addresses,
         "variables.json": {
             "code": "T",
@@ -62,7 +62,7 @@ def _view(path: Path, *, health: bool = True) -> SimulatorView:
                 {
                     "name": name,
                     "engine": engine,
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

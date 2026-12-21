@@ -62,7 +62,7 @@ def _deck(path: Path) -> None:
 
 
 def _facts_model(name: str, engine_name: str, served: bool, solve: str | None) -> dict[str, Any]:
-    return {"name": name, "engine": engine_name, "served": served, "solve": solve}
+    return {"name": name, "engine": engine_name, "simulated": served, "solve": solve}
 
 
 def _ring_render(root: Path) -> Path:
@@ -104,7 +104,7 @@ def _ring_render(root: Path) -> Path:
             "channels": sorted(channel["address"] for channel in channels),
             "status": [],
         },
-        "served_models.json": {"schema": "osprey.facility.served_models/1", "models": [RING]},
+        "simulated_models.json": {"schema": "osprey.facility.simulated_models/1", "models": [RING]},
         "variables.json": {
             "schema": "osprey.facility.simulator/3",
             "code": "TEST",
@@ -112,7 +112,7 @@ def _ring_render(root: Path) -> Path:
                 {
                     "name": RING,
                     "engine": "pyat",
-                    "served": True,
+                    "simulated": True,
                     "settings": {"pyat": {}},
                     "deck": f"decks/{RING}.json",
                     "wiring": wiring,

@@ -50,7 +50,13 @@ SHORT_TWISS = {
 
 
 def _model(name: str, engine: str, served: bool, periodic: bool | None = True) -> dict:
-    return {"name": name, "engine": engine, "served": served, "solve": None, "periodic": periodic}
+    return {
+        "name": name,
+        "engine": engine,
+        "simulated": served,
+        "solve": None,
+        "periodic": periodic,
+    }
 
 
 def _write_render(root: Path, models: list[dict], facility_models: list[dict]) -> None:
@@ -407,7 +413,7 @@ def test_a_texture_only_render_lists_the_deck_model_as_not_served(
     texture_only_render: Path,
 ) -> None:
     facts = json.loads((texture_only_render / "data" / FACTS_FILE).read_text(encoding="utf-8"))
-    served = {model["name"]: model["served"] for model in facts["models"]}
+    served = {model["name"]: model["simulated"] for model in facts["models"]}
     assert served == {"BR": False, "BTS": False, "LTB": False, "SR": False, TEXTURE: True}
 
 

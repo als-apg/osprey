@@ -879,7 +879,7 @@ def test_every_model_the_mapping_names_is_in_the_facility_file(installed: Instal
 
 @needs_lane
 def test_every_model_in_the_facility_file_is_served_and_wired(installed: Install) -> None:
-    path = installed.repo / "build" / "data" / "simulator" / "served_models.json"
+    path = installed.repo / "build" / "data" / "simulator" / "simulated_models.json"
     served = json.loads(path.read_text(encoding="utf-8"))["models"]
     models = installed.models()
     assert models, f"{installed.lane.label}: the facility file holds no model"

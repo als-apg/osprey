@@ -110,7 +110,7 @@ def _view(path: Path, settings: Mapping[str, Any] | None = None) -> Path:
     ]
     addresses = {"channels": sorted(c["address"] for c in channels), "status": [STATUS]}
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": addresses,
         "variables.json": {
             "code": "T",
@@ -118,7 +118,7 @@ def _view(path: Path, settings: Mapping[str, Any] | None = None) -> Path:
                 {
                     "name": "M",
                     "engine": "stub",
-                    "served": True,
+                    "simulated": True,
                     "settings": dict(settings or {}),
                     "deck": None,
                     "wiring": [
@@ -131,7 +131,7 @@ def _view(path: Path, settings: Mapping[str, Any] | None = None) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -567,7 +567,7 @@ def _gate_view(path: Path, *, paddle: str = "FALSE") -> Path:
     ]
     inputs = {GATE_RB: "TRUE"}
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": sorted(c["address"] for c in channels), "status": []},
         "variables.json": {
             "code": "G",
@@ -575,7 +575,7 @@ def _gate_view(path: Path, *, paddle: str = "FALSE") -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

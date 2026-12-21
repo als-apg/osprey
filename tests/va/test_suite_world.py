@@ -145,7 +145,7 @@ def test_the_scenario_world_names_the_kinds_it_claims(limits: dict[str, Any]) ->
 def test_the_second_model_is_a_served_line_without_dispersion() -> None:
     second = e2e_conftest.SECOND_MODEL
 
-    assert second in VIEW.served()
+    assert second in VIEW.simulated()
     assert second != e2e_conftest.LANE_MODEL
     assert "orm" in _kinds(second) and "dispersion" not in _kinds(second)
     assert second_models(VIEW, e2e_conftest.PRESET_DOCUMENT)[0] == second

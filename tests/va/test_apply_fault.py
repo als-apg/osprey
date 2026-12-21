@@ -218,7 +218,7 @@ def _write_view(data_dir: Path) -> Path:
         for index, address in enumerate(sorted(PAIRS))
     ]
     documents = {
-        "served_models.json": {"models": [MODEL, "texture"]},
+        "simulated_models.json": {"models": [MODEL, "texture"]},
         "addresses.json": {
             "channels": [channel["address"] for channel in channels],
             "status": [f"{CODE}:SIM:{MODEL}:STATUS"],
@@ -229,7 +229,7 @@ def _write_view(data_dir: Path) -> Path:
                 {
                     "name": MODEL,
                     "engine": STUB_ENGINE,
-                    "served": True,
+                    "simulated": True,
                     "deck": None,
                     "settings": {},
                     "wiring": wiring,
@@ -237,7 +237,7 @@ def _write_view(data_dir: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "deck": None,
                     "settings": {},
                     "wiring": [],

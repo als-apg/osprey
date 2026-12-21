@@ -88,7 +88,7 @@ def _write(view_dir: Path, *, code: str = "FAC", settled: bool = True) -> Path:
     model = {
         "name": "RING",
         "engine": "pyat",
-        "served": True,
+        "simulated": True,
         "settings": {"harmonics": [1, 2]},
         "wiring": [wiring],
     }

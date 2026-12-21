@@ -485,11 +485,11 @@ def _leave_out(view: Path, *names: str) -> None:
     variables = json.loads((view / "variables.json").read_text(encoding="utf-8"))
     for model in variables["models"]:
         if model["name"] in names:
-            model["served"] = False
+            model["simulated"] = False
     (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
-    served = json.loads((view / "served_models.json").read_text(encoding="utf-8"))
+    served = json.loads((view / "simulated_models.json").read_text(encoding="utf-8"))
     served["models"] = [name for name in served["models"] if name not in names]
-    (view / "served_models.json").write_text(json.dumps(served), encoding="utf-8")
+    (view / "simulated_models.json").write_text(json.dumps(served), encoding="utf-8")
 
 
 def test_status_lists_the_models_this_deployment_does_not_run(deployment: Path) -> None:

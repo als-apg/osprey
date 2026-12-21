@@ -1356,7 +1356,7 @@ def test_p6_model_rpc_refuses_untokened_write_then_takes_the_other(
         assert faults, (
             "the deployed models declare no writable '<model>/<monitor>/offset' variable, so "
             "there is no fault to write: the reading errors exist only on a model whose "
-            "engine reads monitors, and served_models.json names the models the view serves"
+            "engine reads monitors, and simulated_models.json names the models the view serves"
         )
         fault = faults[0]["name"]
 

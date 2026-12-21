@@ -1,6 +1,6 @@
 """The simulator view: what every render carries under ``data/simulator/``.
 
-``render_facility_outputs`` writes ``served_models.json`` (the models the
+``render_facility_outputs`` writes ``simulated_models.json`` (the models the
 render's ``simulation.models`` serves, texture last), ``addresses.json`` (every
 channel address of the facility file, one status address per served physics
 model and the IOC health addresses of every served model, texture included), ``decks/<model><suffix>`` (a byte copy of each deck-bearing model's
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.slow]
 
-SERVED = "data/simulator/served_models.json"
+SERVED = "data/simulator/simulated_models.json"
 ADDRESSES = "data/simulator/addresses.json"
 DECK = "data/simulator/decks/SR.json"
 #: The booster's deck and the single-pass transfer lines'.
@@ -200,7 +200,7 @@ def test_the_demo_serves_its_deck_models_then_texture(
     served = json.loads((built_demo.build_dir / SERVED).read_bytes())
 
     assert served == {
-        "schema": "osprey.facility.served_models/1",
+        "schema": "osprey.facility.simulated_models/1",
         "models": ["BR", "BTS", "LTB", "SR", TEXTURE],
     }
 
@@ -323,7 +323,7 @@ def test_validate_names_an_unknown_served_model(tmp_path: Path) -> None:
     assert "`NOPE`" in stop
 
 
-MODEL_KEYS = {"name", "engine", "served", "settings", "deck", "wiring"}
+MODEL_KEYS = {"name", "engine", "simulated", "settings", "deck", "wiring"}
 CHANNEL_KEYS = {
     "address",
     "role",
@@ -432,7 +432,7 @@ def test_the_demo_wiring_is_simulator_wiring_serialised(
     assert models["SR"] | {"wiring": None} == {
         "name": "SR",
         "engine": "pyat",
-        "served": True,
+        "simulated": True,
         "settings": {"pyat": {"solve": "periodic"}},
         "deck": "decks/SR.json",
         "wiring": None,
@@ -474,7 +474,7 @@ def test_a_model_without_wiring_records_has_empty_wiring(
 
     assert texture["wiring"] == []
     assert texture["deck"] is None
-    assert texture["served"] is True
+    assert texture["simulated"] is True
 
 
 def test_an_unserved_model_is_listed_as_not_served(
@@ -483,9 +483,9 @@ def test_an_unserved_model_is_listed_as_not_served(
     render_dir = _render(tmp_path, built_demo, {"simulation": {"models": [TEXTURE]}})
     models = {m["name"]: m for m in _view(render_dir, VARIABLES)["models"]}
 
-    assert models["SR"]["served"] is False
+    assert models["SR"]["simulated"] is False
     assert models["SR"]["deck"] == "decks/SR.json"
-    assert models[TEXTURE]["served"] is True
+    assert models[TEXTURE]["simulated"] is True
 
 
 def test_a_deck_keeps_its_suffix(tmp_path: Path, built_demo: BuiltProject) -> None:
@@ -1133,7 +1133,9 @@ def test_a_still_selection_of_an_unserved_models_place_still_resolves(
     )
 
     view = SimulatorView.open(tmp_path / "render" / "data" / "simulator")
-    assert [model.name for model in view.models() if model.served and model.name == unserved] == []
+    assert [
+        model.name for model in view.models() if model.simulated and model.name == unserved
+    ] == []
     assert _still_of(scenarios, "quiet") == monitors[unserved]
 
 

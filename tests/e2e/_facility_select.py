@@ -250,7 +250,7 @@ def second_models(view: SimulatorView, document: dict[str, Any]) -> tuple[str, .
     a lane that needs its solved lattice alone serves it still.
     """
     lane = lane_model(view)
-    served = set(view.served())
+    served = set(view.simulated())
     found = []
     for entry in document["models"]:
         name = str(entry["name"])

@@ -22,9 +22,9 @@ from osprey_connectors.simulation.view import (
     IOC_HEALTH_SIGNALS,
     PERIODIC_IOC_HEALTH,
     PERIODIC_SERVER_HEALTH,
-    SERVED_MODELS_FILE,
-    SERVED_MODELS_SCHEMA,
     SERVER_HEALTH_SIGNALS,
+    SIMULATED_MODELS_FILE,
+    SIMULATED_MODELS_SCHEMA,
     STATUS_SIGNAL,
     UPTIME,
     VARIABLES_FILE,
@@ -42,13 +42,13 @@ def _view(tmp_path: Path, addresses: dict[str, Any], schema: str = ADDRESSES_SCH
     """Write a view serving the physics model ``SR`` and the texture model."""
     documents = {
         ADDRESSES_FILE: {"schema": schema, "channels": [], **addresses},
-        SERVED_MODELS_FILE: {"schema": SERVED_MODELS_SCHEMA, "models": ["SR", "texture"]},
+        SIMULATED_MODELS_FILE: {"schema": SIMULATED_MODELS_SCHEMA, "models": ["SR", "texture"]},
         VARIABLES_FILE: {
             "schema": VARIABLES_SCHEMA,
             "code": "T",
             "models": [
-                {"name": "SR", "engine": "pyat", "served": True},
-                {"name": "texture", "engine": "texture", "served": True},
+                {"name": "SR", "engine": "pyat", "simulated": True},
+                {"name": "texture", "engine": "texture", "simulated": True},
             ],
             "channels": [],
         },

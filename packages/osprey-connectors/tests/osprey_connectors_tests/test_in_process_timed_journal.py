@@ -71,7 +71,7 @@ def render(root: Path, *, for_s: float = FOR_S, tick_s: float | None = None) -> 
         _channel(HEAT_SP, role="setpoint"),
     ]
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": sorted(c["address"] for c in channels), "status": []},
         "variables.json": {
             "code": "T",
@@ -79,7 +79,7 @@ def render(root: Path, *, for_s: float = FOR_S, tick_s: float | None = None) -> 
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

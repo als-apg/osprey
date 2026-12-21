@@ -156,7 +156,7 @@ def _read_simulator_view(render_root: Path) -> str:
     _require(bool(view.code), "the view states no facility code")
     models = view.models()
     _require(bool(models), "the view lists no model")
-    for name in view.served():
+    for name in view.simulated():
         view.model(name)
     physics = view.physics_models()
     channels = view.channels()

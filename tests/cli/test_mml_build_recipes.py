@@ -83,7 +83,7 @@ LIMITS_FILE = "channel_limits.json"
 #: relative to the repo, and the two files of it these recipes read.
 SIMULATOR_VIEW = "build/data/simulator"
 ADDRESSES_FILE = "addresses.json"
-SERVED_MODELS_FILE = "served_models.json"
+SIMULATED_MODELS_FILE = "simulated_models.json"
 
 
 #: The facility description of a deployment, and the limits file an import
@@ -323,7 +323,7 @@ def simulator_view(repo: Path) -> dict[str, dict]:
     view = repo / SIMULATOR_VIEW
     return {
         name: json.loads((view / name).read_text(encoding="utf-8"))
-        for name in (ADDRESSES_FILE, SERVED_MODELS_FILE)
+        for name in (ADDRESSES_FILE, SIMULATED_MODELS_FILE)
     }
 
 
@@ -534,7 +534,7 @@ class TestServedFromATwoZeroExport:
         view = served_repo["first_view"]
 
         assert view[ADDRESSES_FILE]["channels"]
-        assert [name for name in view[SERVED_MODELS_FILE]["models"] if name != "texture"]
+        assert [name for name in view[SIMULATED_MODELS_FILE]["models"] if name != "texture"]
 
     def test_a_second_build_changes_no_published_byte(self, served_repo: dict) -> None:
         """The served tree is a function of the import, not of the run.

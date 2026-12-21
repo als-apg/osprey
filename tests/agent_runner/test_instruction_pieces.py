@@ -440,7 +440,7 @@ def test_rule_conditions_follow_todays_guards():
     assert holds("workflows", LOGBOOK)
     assert not holds("context-management", KNOWLEDGE)
     assert holds("context-management", CONTROL)
-    served = {"facility_facts": {"models": [{"name": "LTB", "served": True, "periodic": False}]}}
+    served = {"facility_facts": {"models": [{"name": "LTB", "simulated": True, "periodic": False}]}}
     assert holds("single-pass-models", {**CONTROL, **served})
     assert not holds("single-pass-models", CONTROL)
     assert not holds("single-pass-models", {**CHANNEL_FINDER, **served})

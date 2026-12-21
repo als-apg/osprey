@@ -16,8 +16,8 @@ from osprey_connectors.simulation.view import (
     IOC_HEALTH_SIGNALS,
     SCENARIOS_FILE,
     SCENARIOS_SCHEMA,
-    SERVED_MODELS_FILE,
-    SERVED_MODELS_SCHEMA,
+    SIMULATED_MODELS_FILE,
+    SIMULATED_MODELS_SCHEMA,
     VARIABLES_FILE,
     VARIABLES_SCHEMA,
     VIEW_RELPATH,
@@ -76,15 +76,18 @@ def _write_view(
         addresses["ioc_health"] = ioc_health
     documents: dict[str, Any] = {
         ADDRESSES_FILE: addresses,
-        SERVED_MODELS_FILE: {"schema": SERVED_MODELS_SCHEMA, "models": ["BARE", "SR", "texture"]},
+        SIMULATED_MODELS_FILE: {
+            "schema": SIMULATED_MODELS_SCHEMA,
+            "models": ["BARE", "SR", "texture"],
+        },
         VARIABLES_FILE: {
             "schema": VARIABLES_SCHEMA,
             "code": "T",
             "models": [
-                {"name": "BARE", "engine": "pyat", "served": True},
-                {"name": "LN", "engine": "pyat", "served": False},
-                {"name": "SR", "engine": "pyat", "served": True},
-                {"name": "texture", "engine": "texture", "served": True},
+                {"name": "BARE", "engine": "pyat", "simulated": True},
+                {"name": "LN", "engine": "pyat", "simulated": False},
+                {"name": "SR", "engine": "pyat", "simulated": True},
+                {"name": "texture", "engine": "texture", "simulated": True},
             ],
             "channels": channels,
         },

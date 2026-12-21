@@ -73,7 +73,7 @@ def _camera(
 
 def _write_view(view: Path, channels: list[dict[str, Any]], seeds: dict[str, Any]) -> Path:
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": [c["address"] for c in channels], "status": []},
         "variables.json": {"code": "T", "models": [], "channels": channels},
         "behaviours.json": {"behaviours": seeds},

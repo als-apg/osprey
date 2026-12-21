@@ -135,7 +135,7 @@ def fleet(built_demo: BuiltProject, tmp_path_factory: pytest.TempPathFactory) ->
     repo = copy_build(built_demo.repo, root, ignore=_render_dirs)
     config_path = repo / "build" / "config.yml"
     view_dir = repo / "build" / "data" / "simulator"
-    models = json.loads((view_dir / "served_models.json").read_text(encoding="utf-8"))["models"]
+    models = json.loads((view_dir / "simulated_models.json").read_text(encoding="utf-8"))["models"]
     va_state = root / "va-state"
     va_state.mkdir()
     fleet_state = root / "fleet-state"
