@@ -160,9 +160,9 @@ Setting Up API Keys
    the gateway. To pin one, list the id with a vendor suffix in your
    ``providers.yml``: ``claude-sonnet-5-5@amazon``, ``claude-sonnet-5-5@google``,
    ``gpt-6-luna@openai`` or ``gpt-6-luna@microsoft``. Models hosted at LBL
-   use ``@cborg``. MAG reads the cloud from the suffix. It bills each cloud
-   separately, so pin only a cloud your project holds an allocation for; any
-   other answers 403. Access and API keys are described in
+   use ``@cborg``. MAG bills each cloud separately, so pin only a cloud your
+   project holds an allocation for; pinning any other gets a 403 error.
+   Access and API keys are described in
    the `AmSC Model Access Gateway documentation
    <https://docs.amsc.energy.gov/model-access-gateway>`_.
 

@@ -72,9 +72,12 @@ class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
 
     @classmethod
     def accepts_temperature(cls, model_id: str) -> bool:
-        """Never: MAG serves reasoning models (GPT-6, Claude 5.5) that reject a
-        non-default temperature, and can add models this adapter does not know.
-        Leaving temperature out is always safe."""
+        """Return False for every model, so no request sets a temperature.
+
+        MAG serves reasoning models (GPT-6, Claude 5.5) that reject a
+        non-default temperature, and it can add models this adapter does not
+        know. Leaving temperature out is always safe.
+        """
         return False
 
     # execute_completion / check_health and the text-embedding pair are inherited

@@ -1172,8 +1172,9 @@ class ClaudeCodeModelResolver:
             Resolved spec, or ``None`` when no provider is configured.
 
         Raises:
-            ValueError: If the provider is retired, if it serves no chat, if the provider name
-                is not in CLAUDE_CODE_PROVIDERS and not in api_providers, if a provider that declares
+            ValueError: If the provider is retired, if it serves no chat, if
+                the provider name is not in CLAUDE_CODE_PROVIDERS and not in
+                api_providers, if a provider that declares
                 ``requires_base_url`` resolves no endpoint, if no main model can
                 be named, or if a configured model is a bare alias word.
         """
