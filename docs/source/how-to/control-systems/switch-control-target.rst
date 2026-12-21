@@ -670,7 +670,7 @@ OSPREY tells you which machine you are on at every step:
   - the live machine as ``Live — writes move hardware``, with the gateway the
     deployment actually holds;
   - the stand-in as ``Rehearsal — nothing moves``;
-  - the simulator as ``virtual accelerator (simulation)``.
+  - the virtual accelerator as ``Virtual — nothing moves``.
 
   If the target cannot be read at all, the line says so explicitly instead of
   disappearing. The web terminal names the same machines by what they are
@@ -832,13 +832,10 @@ stand-in carries a real machine's posture (the same limits, the same approval
 prompts) because it is operated as one, not because a write reaches the
 facility. What the stand-in rehearses is the procedure, not the risk.
 
-**Telling the two machines apart.** Both run one image over one simulator view,
-and the stand-in carries no errors of its own. You can tell them apart in two
-ways:
-
-- A write to the sandbox does not show on the stand-in.
-- The model RPC status names its instance (``virtual_accelerator`` or
-  ``standin``).
+**Two simulators, one view.** The virtual accelerator and the stand-in run one
+image over one simulator view, each in its own simulator. A write on ``va``
+does not show on the stand-in, and each holds its own active scenario set (see
+below).
 
 **The archive belongs to the machine.** The stand-in rehearses your real
 machine, so the past it is shown is the real machine's:

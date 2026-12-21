@@ -1517,9 +1517,8 @@ The live stand-in
 port and gives the deployment a third control target, ``standin``, dialled
 through its own ``control_system.connector.standin`` block. Both containers
 run one image over the same simulator view, and each holds an active scenario
-set of its own (``osprey sim apply --target``). The
-two machines are told apart by a write to the sandbox not showing on the
-stand-in and by the model RPC status naming its instance.
+set of its own (``osprey sim apply --target``). A
+write on ``va`` does not show on the stand-in.
 
 The stand-in is a machine of its own, **not** a rewrite of ``live``. The build
 never writes a key under ``control_system.connector.epics``, so ``live`` means

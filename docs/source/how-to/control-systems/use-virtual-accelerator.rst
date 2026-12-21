@@ -202,11 +202,10 @@ runs beside it. ``control_target_set standin`` moves the deployment onto the sta
 ``control_target_set live`` from there walks the real go-live path, gates and
 all.
 
-The two simulated machines run one image over one simulator view, so both
-serve the same channels and the same models. Each holds an active scenario set
-of its own. The two machines are told apart by a write to
-the sandbox not showing on the stand-in and by the model RPC status naming its
-instance (``virtual_accelerator`` or ``standin``). The label stays honest:
+The two simulator targets run one image over one simulator view, so both
+serve the same channels and the same models. Each has its own simulator and
+holds an active scenario set of its own, so a write on ``va`` does not show on
+the stand-in. The label stays honest:
 the banner reads ``Rehearsal — nothing moves`` and the Web Terminal's header
 chip reads *Rehearsal*.
 :doc:`switch-control-target` has the ritual itself.
