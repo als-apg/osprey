@@ -17,8 +17,8 @@ standing in for a plan that is not.
 
 ## Starting a Bluesky Queue
 
-Starting a queue moves accelerator hardware. `queue_start` follows the switch
-position of the lane's machine: at asked a person approves it and that approval
+Starting a queue moves accelerator hardware. `queue_start` follows the write
+switch position of the lane's target: at asked a person approves it and that approval
 starts the queue; at allowed the login's write switch position approves it and the
 queue starts without a prompt. There is no second confirmation step anywhere
 else. The `operating-bluesky-plans` skill owns the rest of this path: staging a
