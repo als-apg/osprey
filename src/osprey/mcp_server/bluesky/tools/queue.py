@@ -1741,13 +1741,19 @@ async def queue_start(lane: LaneKey | None = None) -> str:
     # outright; on a two-lane one the named lane must still be the lane the
     # deployment is on, so an item queued before a switch cannot be started after
     # it. The terms of the posture gate that name no machine (a read-only run,
-    # a tier that allows nothing, a held session) come first: they refuse
-    # whatever the lane, so a lane on another or an unknown target must not
-    # mask them. The rest of the gate is per target and waits for the lane.
+    # a tier that allows nothing, a held session) refuse whatever the lane, so
+    # a lane on another or an unknown target must not mask them: when one
+    # holds and the lane cannot be bound, the start is refused for it. A lane
+    # that binds is refused below with its machine named.
+    action = "Starting the Bluesky plan queue"
     unbound = _lane_verdict(None)
     if unbound.reason in _MACHINE_FREE_REFUSALS:
-        return _refuse_writes_disabled("queue_start", unbound)
-    bound = _bind_lane("Starting the Bluesky plan queue", requested=lane, require=True)
+        try:
+            bound = _bind_lane(action, requested=lane, require=True)
+        except ToolError:
+            return _refuse_writes_disabled("queue_start", unbound)
+    else:
+        bound = _bind_lane(action, requested=lane, require=True)
 
     verdict = _lane_verdict(bound.target)
     if not verdict.allowed:
