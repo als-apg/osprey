@@ -3943,25 +3943,37 @@ def _render_projects(
     # the same list again.
     already_warned = unknown_root_entries(shared.repo_root)
 
+    from .build_profile_start import login_start_errors, login_start_where
+
     rendered: list[Path] = []
     for group, person, layer, project, resolved in renders:
         logger.debug("  Rendering %r (tier %r) → %s/", person or group, layer.stem, project)
         if selections_out is not None:
             selections_out.update(render_convention_selections(resolved.profile))
-        rendered.append(
-            _render_project(
-                shared,
-                resolved,
-                profile_path=layer,
-                project_name=project,
-                output_dir=zones.stage,
-                deployment=False,
-                progress=logger.debug,
-                extra_known=already_warned,
-                render=group,
-                person=person,
-            )
+        render_dir = _render_project(
+            shared,
+            resolved,
+            profile_path=layer,
+            project_name=project,
+            output_dir=zones.stage,
+            deployment=False,
+            progress=logger.debug,
+            extra_known=already_warned,
+            render=group,
+            person=person,
         )
+        # A login's start must be a target its render configures; the connector
+        # table is the deployment's, so the render is what can answer.
+        try:
+            layer_rel = layer.relative_to(shared.repo_root).as_posix()
+        except ValueError:
+            layer_rel = str(layer)
+        start_errors = login_start_errors(
+            _rendered_config(render_dir), login_start_where(layer, layer_rel)
+        )
+        if start_errors:
+            raise BuildProfileError(start_errors[0])
+        rendered.append(render_dir)
     return rendered
 
 

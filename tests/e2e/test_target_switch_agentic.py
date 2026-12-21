@@ -83,7 +83,7 @@ import yaml
 
 from osprey.agent_runner import await_mcp_ready, expected_mcp_servers, sdk_env
 from osprey.agent_runner.launcher import project_agent_cli_path
-from osprey.agent_runner.primitives import _ingest_tool_result
+from osprey.agent_runner.primitives import SDK_MESSAGE_MAX_BYTES, _ingest_tool_result
 from osprey.mcp_server.control_system.connector_host_manager import default_target
 from osprey.mcp_server.control_system.target_state import (
     INFLIGHT_FILE_GLOB,
@@ -106,6 +106,7 @@ from osprey_connectors.identity import acting_identity
 from osprey_connectors.types import TARGET_LIVE, TARGET_VA
 from osprey_connectors_tests._harness._ports import reserved_port
 from tests.e2e import refusals
+from tests.e2e._deploy_support import host_deploy_gate
 from tests.e2e._facility_select import repo_view
 from tests.e2e.judge import LLMJudge
 from tests.e2e.profile_edits import set_pairs
@@ -646,27 +647,30 @@ def switch_deployment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Swit
     slow: a missing image should cost a sentence, not a three-minute build
     followed by a boot timeout.
     """
-    require_bench_image()
-    _require_va_image()
-
     workspace = tmp_path_factory.mktemp("target_switch_agentic")
     # The VA's port is rendered into the deployment before the container binds
     # it, so it is a reservation held for the deployment's life.
-    with (
-        reserved_port() as va_port,
-        bench_ioc(prefix="osprey-target-switch-agentic-bench") as bench,
-    ):
+    #
+    # Both containers start behind the host's deploy gate: while another lane
+    # builds its project image the runtime answers nothing for a minute at a
+    # time, which is longer than either boot waits for one answer.
+    with reserved_port() as va_port, contextlib.ExitStack() as containers:
+        with host_deploy_gate():
+            require_bench_image()
+            _require_va_image()
+            bench = containers.enter_context(bench_ioc(prefix="osprey-target-switch-agentic-bench"))
         corrector_start = caget(bench.port, CORRECTOR_SP)
         repo = _init_and_build(workspace, bench_port=bench.port, va_port=va_port)
         _assert_the_render_bounds_the_corrector(repo)
-        with _virtual_accelerator(va_port, repo) as va_name:
-            yield SwitchDeployment(
-                repo=repo,
-                bench=bench,
-                va_port=va_port,
-                va_container=va_name,
-                corrector_start=corrector_start,
-            )
+        with host_deploy_gate():
+            va_name = containers.enter_context(_virtual_accelerator(va_port, repo))
+        yield SwitchDeployment(
+            repo=repo,
+            bench=bench,
+            va_port=va_port,
+            va_container=va_name,
+            corrector_start=corrector_start,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1357,6 +1361,7 @@ async def run_switch_conversation(
         model=model if model is not None else resolve_default_model(render),
         cwd=str(render),
         cli_path=project_agent_cli_path(render),
+        max_buffer_size=SDK_MESSAGE_MAX_BYTES,
         permission_mode="default",
         max_turns=max_turns,
         max_budget_usd=e2e_budget_cap(max_budget_usd),

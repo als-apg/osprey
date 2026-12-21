@@ -1057,6 +1057,58 @@ def _rewrite_write_keys(document: Any, rel: str, steps: list[str], *, shared: bo
     return True
 
 
+def _move_tier_type(document: Any, rel: str, steps: list[str]) -> bool:
+    """Move a tier's ``control_system.type`` to its start, in place.
+
+    The type is the deployment's; a tier that set one to start its logins on
+    another machine now names that machine as the start, which the login asks
+    for at its first open through the gated switch. Only the flat spelling a
+    tier file carries under ``config:`` is moved, keeping its line and comment.
+    A type that names no single target, a nested spelling and a file that
+    already names its start are left and printed in *steps*; the build refuses
+    the type until they are resolved.
+
+    Returns:
+        Whether the document was changed.
+    """
+    from .build_profile_start import TYPE_KEY, TYPE_TO_START
+
+    config = document.get("config") if isinstance(document, dict) else None
+    if not isinstance(config, dict):
+        return False
+    start_key = "control_system.target_switch.start"
+    if TYPE_KEY not in config:
+        nested = config.get("control_system")
+        if isinstance(nested, dict) and "type" in nested:
+            steps.append(
+                f"{rel} sets `control_system.type`, which is the deployment's; remove it, "
+                f"or set `{start_key}` to `live`, `va` or `standin`"
+            )
+        return False
+    connector = config[TYPE_KEY]
+    if start_key in config:
+        steps.append(
+            f"{rel} sets both `{TYPE_KEY}: {connector}` and "
+            f"`{start_key}: {config[start_key]}`; delete the type line"
+        )
+        return False
+    target = TYPE_TO_START.get(str(connector))
+    if target is None:
+        steps.append(
+            f"{rel} sets `{TYPE_KEY}: {connector}`, which is the deployment's and names no "
+            f"start target; remove it, or set `{start_key}` to `live`, `va` or `standin`"
+        )
+        return False
+    _rename_key(config, TYPE_KEY, "target_switch.start")
+    config[start_key] = target
+    steps.append(
+        f"{rel} set `{TYPE_KEY}: {connector}`, which is the deployment's; it now reads "
+        f"`{start_key}: {target}`, which its logins ask for at their first open "
+        f"through the target switch"
+    )
+    return True
+
+
 def _drop_governed_policies(document: Any, rel: str, report: list[str]) -> bool:
     """Remove ``approval.tools.<tool>`` for every governed tool of one document, in place.
 
@@ -4220,8 +4272,12 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             continue
         dropped = _drop_governed_policies(layer_doc, rel, result.retired_policies)
         rewrote = _rewrite_write_keys(layer_doc, rel, steps, shared=rel in shared_files)
+        moved_type = _move_tier_type(layer_doc, rel, steps)
         rewritten = _rewrite_write_prose(
-            _dump_text(layer_doc) if rewrote or dropped else text, rel, steps, rewrote=rewrote
+            _dump_text(layer_doc) if rewrote or dropped or moved_type else text,
+            rel,
+            steps,
+            rewrote=rewrote,
         )
         if rewritten != text:
             writes[rel] = rewritten

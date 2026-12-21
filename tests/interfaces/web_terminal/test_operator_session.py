@@ -40,6 +40,7 @@ from osprey.agent_runner import (
     ToolUseEvent,
 )
 from osprey.agent_runner.clean_env import build_clean_env
+from osprey.agent_runner.primitives import SDK_MESSAGE_MAX_BYTES
 from osprey.agent_runner.write_tools import read_only_disallowed_tools
 from osprey.interfaces.web_terminal.chat_session_pool import (
     UNREAD_IDLE_FACTOR,
@@ -2504,6 +2505,7 @@ class TestOperatorChatLaunchParity:
             mcp_servers="/tmp/.mcp.json",
             strict_mcp_config=True,
             cli_path=STUB_AGENT_CLI,
+            max_buffer_size=SDK_MESSAGE_MAX_BYTES,
             include_partial_messages=True,
             can_use_tool=session._can_use_tool,
             stderr=session._record_stderr,

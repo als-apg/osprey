@@ -60,6 +60,7 @@ from tests.e2e import _orm_stack
 from tests.e2e._deploy_diagnostics import dead_container_logs
 from tests.e2e._deploy_support import (
     checkout_revision,
+    host_deploy_gate,
     host_stack_lock,
     images_built_for,
     record_images_built,
@@ -303,9 +304,10 @@ def deployed_repo(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
         osprey_bin = _orm_stack.find_osprey_console_script()
         try:
             try:
-                up = run_command(
-                    [str(osprey_bin), "up", "-d", "--dev"], repo, DEPLOY_UP_TIMEOUT_SEC
-                )
+                with host_deploy_gate():
+                    up = run_command(
+                        [str(osprey_bin), "up", "-d", "--dev"], repo, DEPLOY_UP_TIMEOUT_SEC
+                    )
             except subprocess.TimeoutExpired as exc:
                 pytest.fail(
                     f"osprey up -d --dev timed out after {DEPLOY_UP_TIMEOUT_SEC}s:\n"
@@ -322,7 +324,8 @@ def deployed_repo(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
             yield repo
         finally:
             try:
-                down = run_command([str(osprey_bin), "down"], repo, DOWN_TIMEOUT_SEC)
+                with host_deploy_gate():
+                    down = run_command([str(osprey_bin), "down"], repo, DOWN_TIMEOUT_SEC)
                 if down.returncode != 0:
                     print(f"osprey down rc={down.returncode}\n{down.stdout}\n{down.stderr}")
             except (OSError, subprocess.SubprocessError) as exc:
