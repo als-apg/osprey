@@ -520,10 +520,44 @@ class ControlSystemContext:
         call that finds the child dead is refused here with the restart named
         (see :meth:`ConnectorHostManager.serving_proxy`).
 
+        A login outside its own targets (``control_system.target_switch.targets``)
+        has no control target, and every call is refused here with the start's
+        reason rather than served from the machine the record still names.
+
         Raises:
             NoConnectorHostError: No child was live to serve this call.
+            ToolError: The login has no control target.
         """
+        self._refuse_without_a_target()
         return await self._handle("control_system")
+
+    def _refuse_without_a_target(self) -> None:
+        """Refuse the call while this login's record sits outside its own targets."""
+        from osprey.mcp_server.control_system.login_start import (
+            REASON_NO_CONTROL_TARGET,
+            login_targets,
+            no_control_target,
+        )
+
+        config = self.config.raw
+        if login_targets(config) is None:
+            return
+        no_target = no_control_target(config, control_context.read_record())
+        if no_target is None:
+            return
+        from osprey.mcp_server.errors import make_error
+
+        make_error(
+            REASON_NO_CONTROL_TARGET,
+            no_target.sentence,
+            [
+                "Do not read or write this channel on another target: this login is "
+                "kept off every target its login file does not list.",
+                "Ask control_target for the start's state, or switch to one of this "
+                "login's targets once it answers.",
+            ],
+            details=no_target.as_dict(),
+        )
 
     async def archiver(self) -> _SupervisedConnector:
         """The supervised handle on the cached archiver connector.

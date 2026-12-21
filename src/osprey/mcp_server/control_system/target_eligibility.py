@@ -431,6 +431,9 @@ def evaluate_eligibility(
     Checks run in order and the first failure is the reported reason, so the
     answer names the nearest thing to fix rather than the whole list:
 
+    0. the target is one the login's own ``control_system.target_switch.targets``
+       lists, when its login file names any
+       (``not_login_target``); no direction is exempt;
     1. the target resolves to a connector type at all;
     2. ``control_system.connector.<type>`` exists, and carries no env-var
        placeholder its resolution left unsubstituted
@@ -505,6 +508,24 @@ def evaluate_eligibility(
     Returns:
         The verdict, its machine-readable reason, and a sentence naming the fix.
     """
+    # (0) The login's own targets come before everything the config says about
+    # the machine, and before the return exemption: a login that may be on
+    # ``live`` only has no home on the stand-in to come back to.
+    from osprey.mcp_server.control_system.login_start import (
+        REASON_NOT_LOGIN_TARGET,
+        TARGETS_KEY,
+        login_targets,
+    )
+
+    own = login_targets(config)
+    if own is not None and target not in own:
+        words = ", ".join(f"`{name}`" for name in own) or "no target"
+        return Eligibility(
+            False,
+            REASON_NOT_LOGIN_TARGET,
+            f"This login may be on {words} only ({TARGETS_KEY}); `{target}` is not one of them.",
+        )
+
     try:
         derivation = derive_endpoints(
             config,

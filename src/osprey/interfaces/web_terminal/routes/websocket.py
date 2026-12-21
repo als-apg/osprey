@@ -2956,7 +2956,15 @@ def _posture_view(
     baseline = _default_target(section)
     control_target = record.target if record is not None else baseline
 
-    configured = list(_configured_target_names(section))
+    # A login with its own targets is offered only those, and a login whose
+    # record sits outside them has no control target: the chip says so instead
+    # of naming the machine the record still holds.
+    from osprey.mcp_server.control_system.login_start import login_permits, no_control_target
+
+    configured = [
+        target for target in _configured_target_names(section) if login_permits(config, target)
+    ]
+    no_target = no_control_target(config, record)
     programs, requests_waiting = _programs(record)
     # Resolved BEFORE the render, and exactly once. The display metadata names
     # one gateway per target, and WHICH gateway depends on the same verdict the
@@ -3048,6 +3056,7 @@ def _posture_view(
         "held": _session_held(app, session_id),
         "last_switch": _aged(None if record is None else record.last_switch),
         "last_posture_realign": _fleet_realign(reports),
+        "no_target": None if no_target is None else no_target.as_dict(),
         "targets": rows,
     }
 

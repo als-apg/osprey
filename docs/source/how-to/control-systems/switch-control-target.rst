@@ -272,6 +272,10 @@ Three things still refuse, coming home as much as going out:
 
 None of the three is a machine the switch can prove it came home to.
 
+One more refusal applies to a single login rather than to the deployment. A
+login whose own targets leave the default out may not come home to it; see
+`A login's own targets`_.
+
 Coming home
 -----------
 
@@ -319,6 +323,58 @@ as for any switch:
 - A read-only run is refused the start, like any switch.
 - Home is still the default target, and ``osprey health``, Phoebus and the
   first plan lane stay pinned to it.
+
+.. _switch-login-targets:
+
+A login's own targets
+---------------------
+
+A start alone fails open. When the start is refused, for example because the
+gateway is down, the login stays on the default target. For a login that
+exists only to answer questions about the real machine, landing on the
+simulator means its answers quietly describe the wrong machine.
+
+To prevent that, name the targets the login may be on at all:
+
+.. code-block:: yaml
+
+   # tiers/ops.yml
+   config:
+     control_system.target_switch.targets: [live]
+
+The login is then never on any other target:
+
+- The chip and the ``control_target`` tool offer only your listed targets, and
+  a switch to any other is refused as ``not_login_target``. That includes the
+  way home, if the default is not on your list.
+- A list of one target that leaves the default out is also the login's start,
+  so you do not need to set ``start`` beside it.
+- If the start is refused, or has not been answered yet, the login has **no
+  control target**. Channel reads and writes are refused as
+  ``no_control_target``, and the message names the start's own refusal. Scripts
+  and notebooks raise ``NoControlTargetError`` with the same words. Tools that
+  stay pinned to the default target, such as Phoebus, health and the plan
+  lanes, refuse in the same words. The chip reads *No control target*, and the
+  agent's control-context block reads ``target: none`` with the start's line
+  under it. Nothing falls back to another target, and the start is asked again
+  the next time the login opens.
+
+You can list more than one target, for example ``[live, standin]`` for a login
+that may also rehearse. If your list leaves the default out, set ``start`` as
+well, because the build cannot guess which of your targets the login starts
+on.
+
+``osprey build`` refuses a list that is empty, that repeats a target, that
+names something other than ``va``, ``live`` or ``standin``, or that names a
+target this deployment does not configure. It also refuses a start that is not
+on your list, and the key in ``profile.yml``. Each refusal names the file and
+line. A login with no list may be on every target the deployment configures,
+as before.
+
+``osprey init --revalidate`` still moves a login file's ``control_system.type:
+epics`` to ``start: live`` and does not add a list. The old type let the login
+switch to the other targets too, so whether a login should be kept to the live
+machine is your decision for each login file.
 
 From the Web Terminal
 ---------------------
@@ -583,6 +639,12 @@ usable right now".
    * - **Already there**
      - The deployment is on that target already. The active target always
        answers this, whatever else would also be true of it.
+   * - **Not one of this login's targets** (``not_login_target``)
+     - The login file lists the targets this login may be on, and this is not
+       one of them. Coming home to the default target is refused the same way
+       when the list leaves the default out. Edit
+       ``control_system.target_switch.targets`` in the login file if the login
+       should reach it. See `A login's own targets`_.
    * - **Switching not supported**
      - The target's connector type is not reached over Channel Access, and the
        switch has no way to dial it. Nothing is missing from the config, and the

@@ -2414,9 +2414,25 @@ keys:
       A login file's own start: the target its sessions are switched to when
       the login's record opens and nobody has switched it yet. Reached by one
       ordinary switch request, so the switch's gates apply; a refused start
-      leaves the login on the default target. Refused in profile.yml, where
-      control_system.type is the deployment's start. The only target_switch
-      key a login file may set; the rest of the block is the deployment's.
+      leaves the login on the default target, unless the login's own targets
+      leave the default out, in which case it has no control target. Refused
+      in profile.yml, where control_system.type is the deployment's start. One
+      of the two target_switch keys a login file may set, with
+      control_system.target_switch.targets; the rest of the block is the
+      deployment's.
+  control_system.target_switch.targets:
+    type: list
+    label: May be on
+    rendered: false
+    evidence: 'TARGETS_KEY = "control_system\.target_switch\.targets"'
+    note: >-
+      The control targets a login may be on at all, each a configured target.
+      The switch refuses any other, the chip offers only these, and while the
+      login's record sits outside them (its start refused or not yet answered)
+      the login has no control target: channel reads and writes are refused
+      with the start's reason and nothing falls back. A one-entry list that
+      leaves the default out is the login's start as well. Unset, the login
+      may be on every configured target. Refused in profile.yml.
     default: derived
     default_note: >-
       unset means the login starts on the deployment default, control_system.type
@@ -7035,6 +7051,7 @@ setting_families:
       - control_system.limits_checking.*
       - control_system.write_tools
       - control_system.target_switch.start
+      - control_system.target_switch.targets
   approval:
     label: Approval
     meaning: >-

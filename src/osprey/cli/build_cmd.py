@@ -3962,7 +3962,7 @@ def _render_projects(
             render=group,
             person=person,
         )
-        # A login's start must be a target its render configures; the connector
+        # A login's start and own targets must be targets its render configures; the connector
         # table is the deployment's, so the render is what can answer.
         try:
             layer_rel = layer.relative_to(shared.repo_root).as_posix()

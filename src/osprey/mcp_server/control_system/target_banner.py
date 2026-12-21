@@ -68,6 +68,11 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+from osprey.mcp_server.control_system.login_start import (
+    NoControlTarget,
+    login_targets,
+    no_control_target_at,
+)
 from osprey.mcp_server.control_system.target_state import TARGET_LIVE
 from osprey_connectors import control_context
 from osprey_connectors import types as connector_types
@@ -104,15 +109,22 @@ class TargetSituation:
     Attributes:
         control_target: The target the deployment is on (``live`` / ``va``).
         default_target: The target the deployment config declares.
+        no_target: Set while this login's record sits outside the targets its
+            login file lists (:func:`~osprey.mcp_server.control_system.login_start.no_control_target`).
     """
 
     control_target: str
     default_target: str
+    no_target: NoControlTarget | None = None
 
     @property
     def switched(self) -> bool:
-        """Whether the deployment has moved off its baseline."""
-        return self.control_target != self.default_target
+        """Whether the deployment has moved off its baseline, or this login has no target.
+
+        A login outside its own targets is treated as switched by every
+        baseline-pinned holder: the default target is not a machine it may use.
+        """
+        return self.no_target is not None or self.control_target != self.default_target
 
 
 # -- resolution ------------------------------------------------------------
@@ -158,7 +170,32 @@ def resolve_target_situation() -> TargetSituation:
         logger.debug("Could not resolve the deployment's target; assuming baseline", exc_info=True)
         control_target = baseline
 
-    return TargetSituation(control_target=control_target, default_target=baseline)
+    return TargetSituation(
+        control_target=control_target,
+        default_target=baseline,
+        no_target=_no_target(control_target),
+    )
+
+
+def _no_target(control_target: str) -> NoControlTarget | None:
+    """This login's no-target state, read from its config and record. Never raises.
+
+    Unlike the rest of this module, an unreadable config or record does not
+    collapse to "nothing to say" here: a login whose file lists its own targets
+    and whose state cannot be read is judged as standing on *control_target*.
+    """
+    try:
+        config = load_osprey_config()
+        if login_targets(config) is None:
+            return None
+        try:
+            record = control_context.read_record()
+        except Exception:
+            record = None
+        return no_control_target_at(config, control_target, record)
+    except Exception:
+        logger.debug("Could not read this login's own targets", exc_info=True)
+        return None
 
 
 # -- rendering -------------------------------------------------------------
@@ -177,6 +214,8 @@ def baseline_pinned_line(subject: str, situation: TargetSituation | None = None)
     situation = resolve_target_situation() if situation is None else situation
     if not situation.switched:
         return None
+    if situation.no_target is not None:
+        return f"{subject} is not available to this login. {situation.no_target.sentence}"
     return (
         f"{subject} is pinned to the deployment baseline "
         f"({situation.default_target}); the deployment is on the "
@@ -208,6 +247,14 @@ def baseline_refusal(
     line = baseline_pinned_line(subject, situation)
     if line is None:
         return None
+    if situation.no_target is not None:
+        return (
+            f"{action} is refused. {line}",
+            [
+                "Do not act on the deployment's default target instead: this login may not use it.",
+                "Ask control_target for the start's state.",
+            ],
+        )
     message = (
         f"{line}. {action} would act on the '{situation.default_target}' target, "
         f"not the '{situation.control_target}' one."

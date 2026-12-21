@@ -602,3 +602,45 @@ def test_a_refused_start_under_the_session_is_marked(tmp_path, run):
         "target: va  gen: 0",
         "start: live  refused:operator_ack_missing",
     ]
+
+
+# -- a login with its own targets -----------------------------------------------
+
+#: The same deployment, whose login may be on the live machine only.
+ONLY_LIVE = {
+    "control_system": {
+        **ARMED_BOTH["control_system"],
+        "type": "virtual_accelerator",
+        "target_switch": {"targets": ["live"]},
+    }
+}
+
+
+def test_a_login_outside_its_own_targets_has_none_and_names_the_refusal(tmp_path, run):
+    _refused_start(tmp_path, generation=3)
+
+    lines = run("SessionStart", config=ONLY_LIVE).splitlines()
+
+    assert lines[1:4] == [
+        "target: none  gen: 3",
+        "start: live  refused:operator_ack_missing",
+        "targets: live",
+    ]
+    assert lines[4] == "writes: live=off"
+    assert "va=" not in lines[-1]
+
+
+def test_an_unanswered_start_of_a_login_without_a_target_reads_asked(tmp_path, run):
+    _record(tmp_path, "va", 0)
+
+    lines = run("SessionStart", config=ONLY_LIVE).splitlines()
+
+    assert lines[1:3] == ["target: none  gen: 0", "start: live  asked"]
+
+
+def test_a_login_on_its_own_target_names_it(tmp_path, run):
+    _record(tmp_path, "live", 1)
+
+    lines = run("SessionStart", config=ONLY_LIVE).splitlines()
+
+    assert lines[1:3] == ["target: live  gen: 1", "targets: live"]

@@ -431,6 +431,7 @@
   {"key": "control_system.target_switch.probe_interval_s", "scope": "deployment"},
   {"key": "control_system.target_switch.live_gateway_acknowledged", "scope": "deployment"},
   {"key": "control_system.target_switch.start", "scope": "tier"},
+  {"key": "control_system.target_switch.targets", "scope": "tier"},
   {"key": "archiver", "scope": "deployment"},
   {"key": "archiver.type", "scope": "deployment"},
   {"key": "archiver.auto_bin_points", "scope": "deployment"},

@@ -29,8 +29,9 @@ channel values for hours — needs the opposite shape, and this module is it:
   comes back cannot drive a respawn loop.
 * Nothing here raises for a control system that is absent or misconfigured.
   No readable record is the ``fallback`` state (the deployment's own baseline,
-  read-only); a target the config cannot serve, or a connector that will not
-  build or connect, is the ``unservable`` state (no connector at all). Both are
+  read-only); a target the config cannot serve, a target the login's own
+  ``control_system.target_switch.targets`` leaves out, or a connector that will
+  not build or connect, is the ``unservable`` state (no connector at all). Both are
   bindings a caller can report, and both still watch the record.
 
 The one thing :meth:`ControlSession.open` does raise for is an environment the
@@ -721,7 +722,15 @@ class ControlSession:
 
         connector: ControlSystemConnector | None = None
         connector_type: str | None = None
+        from osprey.mcp_server.control_system.login_start import no_control_target_at
+
+        no_target = no_control_target_at({"control_system": section}, target, record)
         try:
+            if no_target is not None:
+                # A login outside its own targets has no control target: nothing
+                # is built, and the record move that the start brings ends this
+                # binding like any other move.
+                raise LookupError(no_target.sentence)
             connector_type = types.resolve_target(section, target)
             config, call_bound_s, write_bound_s = _bounded_config(section, connector_type, budget)
             connector = await ConnectorFactory.create_control_system_connector(

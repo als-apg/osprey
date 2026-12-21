@@ -464,6 +464,43 @@ describe('targetReading', () => {
     await boot(viewOf({ targets: [] }));
     expect(chipModule.targetReading()).toBeNull();
   });
+
+  test('names no machine while the login has no control target', async () => {
+    // The record sits on the simulator, which this login may not use: the
+    // chip must not speak for that row, nor for any fallback one.
+    await boot(
+      viewOf({
+        control_target: 'va',
+        targets: [rowOf({ ...KINDS.live })],
+        no_target: {
+          targets: ['live'],
+          start: 'live',
+          start_refused: 'target_unreachable',
+          start_detail: 'The live gateway did not answer.',
+          detail: 'This login has no control target: it may be on `live` only.',
+        },
+      })
+    );
+    expect(chipModule.targetReading()).toEqual({
+      name: 'No control target',
+      state: 'start refused',
+      kind: 'none',
+      word: 'locked',
+    });
+    expect(shortText()).toBe('No control target');
+    expect(stateText()).toBe('start refused');
+  });
+
+  test('says starting… while the start of a login without a target is unanswered', async () => {
+    await boot(
+      viewOf({
+        control_target: 'va',
+        targets: [rowOf({ ...KINDS.live })],
+        no_target: { targets: ['live'], start: 'live', start_refused: null, detail: 'x' },
+      })
+    );
+    expect(chipModule.targetReading()?.state).toBe('starting…');
+  });
 });
 
 /* ---- the state matrix --------------------------------------------------- */
