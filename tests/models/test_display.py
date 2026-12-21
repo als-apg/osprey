@@ -29,7 +29,6 @@ from osprey.models.display import claude_code_alias_candidates, display_model_na
         ("gemini-3.8-flash", "gemini-3.8-flash"),
         ("deepseek-v4-pro", "deepseek-v4-pro"),
         ("claude-sonnet-5-5@google", "Sonnet 5.5 (google)"),
-        ("claude-sonnet-5-5@amazon", "Sonnet 5.5 (amazon)"),
         ("claude-opus-5-5@google[1m]", "Opus 5.5 (google)"),
         ("gpt-6-luna@openai", "gpt-6-luna (openai)"),
         ("claude-sonnet-4-5@20250929", "Sonnet 4.5"),
