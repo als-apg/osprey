@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from osprey.models.config import provider_requests_per_minute
-from osprey.models.providers.litellm_adapter import add_request_headers, get_litellm_model_name
+from osprey.models.providers.litellm_adapter import get_litellm_model_name
 from osprey.services.channel_finder.benchmarks.harness import (
     combined_text_from_react,
     mcp_client_session,
@@ -111,11 +111,6 @@ class ReactBackend(Backend):
         self.system_prompt = _read_agent_prompt(project_dir)
         config = project_config(project_dir)
         self._call_kwargs_override = _resolve_litellm_endpoint(project_dir, config, self.provider)
-        # The loop calls litellm directly, so it misses the headers the
-        # Osprey adapter adds (amsc-mag's vendor header for a suffixed id).
-        override = dict(self._call_kwargs_override or {})
-        add_request_headers(override, self.provider, self.wire_id)
-        self._call_kwargs_override = override or None
 
         # Pace calls to the provider's catalog cap; a provider without one is not paced.
         configure_rate_limiter(provider_requests_per_minute(config or {}, self.provider))

@@ -308,23 +308,6 @@ class BaseProvider(ABC):  # noqa: B024 - every endpoint has a "not served" defau
         return True
 
     @classmethod
-    def request_headers(cls, model_id: str) -> dict[str, str]:
-        """Extra HTTP headers to send with every request for *model_id*.
-
-        Empty by default. Override it for a gateway that needs a header whose
-        value depends on the model, such as AmSC MAG's vendor header. They are
-        sent on every request to an OpenAI-compatible endpoint, including those
-        made through the translation proxy.
-
-        Args:
-            model_id: The model id as the provider knows it.
-
-        Returns:
-            Header names mapped to values; empty if none are needed.
-        """
-        return {}
-
-    @classmethod
     def effective_base_url(cls, base_url: str | None) -> str | None:
         """Resolve the base_url actually used: env override > caller value > default.
 

@@ -104,10 +104,10 @@ def is_proxy_needed(
 def _request_shape(provider: str | None, supports_images: bool | None = None) -> dict[str, Any]:
     """The request parameters *provider*'s adapter class declares for its endpoint.
 
-    An unregistered or absent provider gets ``max_tokens``, no temperature
-    rule (every model sent the caller's temperature), no routing headers and
-    no usage on every stream chunk: the OpenAI Chat Completions defaults.
-    Whether the route carries images is the provider entry's own declaration
+    An unregistered or absent provider gets ``max_tokens`` and no temperature
+    rule (every model sent the caller's temperature), the OpenAI Chat
+    Completions defaults, and no usage on every stream chunk. Whether the
+    route carries images is the provider entry's own declaration
     (*supports_images*) when it makes one, else the adapter's; an unregistered
     or absent provider with no declaration takes none.
     """
@@ -121,7 +121,6 @@ def _request_shape(provider: str | None, supports_images: bool | None = None) ->
         "accepts_temperature": (
             provider_class.accepts_temperature if provider_class is not None else None
         ),
-        "request_headers": (provider_class.request_headers if provider_class is not None else None),
         "supports_images": (
             supports_images
             if supports_images is not None

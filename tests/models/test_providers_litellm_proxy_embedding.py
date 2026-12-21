@@ -100,8 +100,7 @@ class TestExecuteEmbedding:
         assert embed.call_args.kwargs["model"] == "openai/lbl/nomic-embed-text"
 
     def test_amsc_mag_routes_openai_compatible_with_attribution(self, amsc, monkeypatch):
-        """AmSC MAG is a LiteLLM gateway, so the call carries the acting user.
-        A bare model id (no ``@vendor`` suffix) adds no MAG routing header."""
+        """AmSC MAG is a LiteLLM gateway, so the call carries the acting user."""
         monkeypatch.setenv("OSPREY_TERMINAL_USER", "alice")
         with patch(_EMBEDDING, return_value=_response([1.0], [2.0])) as embed:
             vectors = amsc.execute_embedding(
@@ -116,18 +115,6 @@ class TestExecuteEmbedding:
             "api_base": _AMSC_URL,
             "user": "alice",
             "extra_headers": {"x-litellm-tags": "osprey,surface:terminal"},
-        }
-
-    def test_amsc_mag_names_the_vendor_a_pinned_model_names(self, amsc, monkeypatch):
-        """A model id with an ``@vendor`` suffix sends X-AmSC-MAG-Provider."""
-        monkeypatch.setenv("OSPREY_TERMINAL_USER", "alice")
-        with patch(_EMBEDDING, return_value=_response([1.0])) as embed:
-            amsc.execute_embedding(
-                ["a"], model_id="text-embedding-3-small@openai", api_key="k", base_url=_AMSC_URL
-            )
-        assert embed.call_args.kwargs["extra_headers"] == {
-            "x-litellm-tags": "osprey,surface:terminal",
-            "X-AmSC-MAG-Provider": "openai",
         }
 
     def test_amsc_mag_without_a_model_is_refused_before_any_call(self, amsc):

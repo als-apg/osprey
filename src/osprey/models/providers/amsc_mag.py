@@ -7,13 +7,11 @@ through LiteLLM, like the other OpenAI-compatible gateways.
 
 Most models are available from more than one cloud. A bare model id
 (``claude-sonnet-5-5``) lets MAG choose the cloud; a vendor suffix
-(``claude-sonnet-5-5@google``) picks one. For a suffixed id OSPREY also sends
-the vendor in MAG's ``X-AmSC-MAG-Provider`` header, so the id and the header
-always agree (see :meth:`AMSCMAGProviderAdapter.vendor_for`).
+(``claude-sonnet-5-5@amazon``) picks one. The id goes upstream as written, and
+MAG reads the cloud from the suffix, so the adapter needs no routing logic. A
+pinned cloud must be one the caller's project holds an allocation for, or MAG
+answers 403.
 """
-
-import functools
-import logging
 
 from .litellm_adapter import (
     check_litellm_embedding_health,
@@ -25,33 +23,11 @@ from .litellm_delegating import LiteLLMEmbeddingDelegatingProvider
 
 __all__ = [
     "AMSCMAGProviderAdapter",
-    "MAG_PROVIDER_HEADER",
     "check_litellm_embedding_health",
     "check_litellm_health",
     "execute_litellm_completion",
     "execute_litellm_embedding",
 ]
-
-#: The header MAG reads to pick the vendor (cloud) that serves a request.
-MAG_PROVIDER_HEADER = "X-AmSC-MAG-Provider"
-
-#: The vendors MAG accepts as a model id suffix (``<model>@<vendor>``).
-MAG_VENDORS: frozenset[str] = frozenset({"amazon", "cborg", "google", "microsoft", "openai"})
-
-logger = logging.getLogger(__name__)
-
-
-@functools.cache
-def _warn_miswritten_suffix(model_id: str, fixed: str) -> None:
-    """Log a miswritten vendor suffix. Cached, so each id is reported once per
-    process, not on every request."""
-    logger.warning(
-        "amsc-mag model id %r has a miswritten vendor suffix; MAG ids are "
-        "lowercase, so it is sent as written with no %s header. Use %r.",
-        model_id,
-        MAG_PROVIDER_HEADER,
-        fixed,
-    )
 
 
 class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
@@ -93,49 +69,6 @@ class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
     # gateway's spend logs charge the call to that person, not to the shared key.
     gateway = "litellm"
     supports_native_structured_output = True  # proxies to models with native json_schema support
-
-    @classmethod
-    def vendor_for(cls, model_id: str) -> str | None:
-        """Return the vendor named by *model_id*'s ``@<vendor>`` suffix.
-
-        The suffix must match a vendor exactly. The model id is sent upstream
-        as written, so normalising the suffix here would put a header beside an
-        id that names something else. A suffix that matches only after
-        lowercasing or trimming (``@Google``, ``@google ``) gets ``None`` and a
-        warning, logged once per id.
-
-        Args:
-            model_id: A MAG model id, with or without a suffix.
-
-        Returns:
-            The suffix if it is in :data:`MAG_VENDORS`, else ``None`` (no
-            suffix, or one MAG does not know).
-        """
-        base, sep, vendor = model_id.rpartition("@")
-        if not sep:
-            return None
-        if vendor in MAG_VENDORS:
-            return vendor
-        normalised = vendor.strip().lower()
-        if normalised in MAG_VENDORS:
-            _warn_miswritten_suffix(model_id, f"{base}@{normalised}")
-        return None
-
-    @classmethod
-    def request_headers(cls, model_id: str) -> dict[str, str]:
-        """Return MAG's routing header for *model_id*.
-
-        A suffixed id gets ``X-AmSC-MAG-Provider`` set to its vendor. A bare id
-        gets no header, and MAG picks the vendor itself.
-
-        Args:
-            model_id: A MAG model id, with or without a suffix.
-
-        Returns:
-            ``{"X-AmSC-MAG-Provider": <vendor>}``, or an empty dict.
-        """
-        vendor = cls.vendor_for(model_id)
-        return {MAG_PROVIDER_HEADER: vendor} if vendor else {}
 
     @classmethod
     def accepts_temperature(cls, model_id: str) -> bool:

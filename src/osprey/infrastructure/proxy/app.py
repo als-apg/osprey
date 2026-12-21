@@ -96,7 +96,6 @@ def create_proxy_app(
     accepts_temperature: Callable[[str], bool] | None = None,
     forward_headers: Iterable[str] = (),
     supports_images: bool = False,
-    request_headers: Callable[[str], Mapping[str, str]] | None = None,
     usage_per_chunk: bool = False,
 ) -> FastAPI:
     """Create the translation proxy FastAPI app.
@@ -114,10 +113,6 @@ def create_proxy_app(
             case, and a header the proxy owns is refused.
         supports_images: Whether the upstream route takes images, as resolved by
             the lifecycle; when False every image is replaced by a note.
-        request_headers: Called with each request's model to get extra headers
-            for the upstream (the provider adapter's ``request_headers``). None
-            adds no headers. These replace a forwarded client header of the same
-            name; the proxy's own Authorization and Content-Type replace both.
         usage_per_chunk: Whether the upstream reports token usage on every
             stream chunk when asked, so a streamed reply starts with the
             prompt size.
@@ -206,16 +201,9 @@ def create_proxy_app(
         # Exactly the headers the launch declared go upstream, so the upstream sees
         # the same operator and attribution headers as on the Anthropic-native
         # route. The proxy's own values are set last and always win.
-        # Provider headers replace forwarded client headers of the same name
-        # (compared case-insensitively).
-        routing = request_headers(model) if request_headers is not None else {}
-        ours = {name.lower() for name in routing}
         headers = {
-            name: value
-            for name, value in request.headers.items()
-            if name.lower() in forwarded and name.lower() not in ours
+            name: value for name, value in request.headers.items() if name.lower() in forwarded
         }
-        headers.update(routing)
         headers["Authorization"] = f"Bearer {api_key}"
         headers["Content-Type"] = "application/json"
 

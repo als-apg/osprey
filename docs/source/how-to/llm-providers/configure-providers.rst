@@ -158,10 +158,11 @@ Setting Up API Keys
    ``amsc-mag`` serves most models from more than one cloud. The packaged
    catalog lists bare ids (``claude-sonnet-5-5``), which leave the choice to
    the gateway. To pin one, list the id with a vendor suffix in your
-   ``providers.yml``: ``claude-sonnet-5-5@google``, ``claude-sonnet-5-5@amazon``,
+   ``providers.yml``: ``claude-sonnet-5-5@amazon``, ``claude-sonnet-5-5@google``,
    ``gpt-6-luna@openai`` or ``gpt-6-luna@microsoft``. Models hosted at LBL
-   use ``@cborg``. Osprey sends the matching ``X-AmSC-MAG-Provider`` header
-   with every request for a pinned id. Access and API keys are described in
+   use ``@cborg``. MAG reads the cloud from the suffix. It bills each cloud
+   separately, so pin only a cloud your project holds an allocation for; any
+   other answers 403. Access and API keys are described in
    the `AmSC Model Access Gateway documentation
    <https://docs.amsc.energy.gov/model-access-gateway>`_.
 

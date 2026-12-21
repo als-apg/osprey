@@ -182,21 +182,6 @@ def _accepts_temperature(provider: str, model_id: str) -> bool:
     return provider_class is None or provider_class.accepts_temperature(model_id)
 
 
-def add_request_headers(kwargs: dict, provider: str, model_id: str) -> None:
-    """Merge *provider*'s request headers for *model_id* into ``kwargs["extra_headers"]``.
-
-    The headers come from the registered adapter's ``request_headers``; an
-    unregistered provider adds none. Merged last, so they override any header
-    of the same name already set.
-    """
-    from osprey.models.provider_registry import get_provider_registry
-
-    provider_class = get_provider_registry().get_provider(provider)
-    headers = provider_class.request_headers(model_id) if provider_class is not None else {}
-    if headers:
-        kwargs["extra_headers"] = {**kwargs.get("extra_headers", {}), **headers}
-
-
 def execute_litellm_completion(
     provider: str,
     message: str,
@@ -274,9 +259,6 @@ def execute_litellm_completion(
     if _provider_gateway(provider) == LITELLM_GATEWAY:
         completion_kwargs["user"] = acting_identity()
         completion_kwargs["extra_headers"] = {TAGS_HEADER: attribution_tags()}
-
-    # Provider-specific headers (e.g. AmSC MAG's vendor header).
-    add_request_headers(completion_kwargs, provider, model_id)
 
     # Handle extended thinking
     enable_thinking = kwargs.get("enable_thinking", False)
@@ -919,8 +901,6 @@ def check_litellm_health(
         if base_url:
             completion_kwargs["api_base"] = base_url
 
-        add_request_headers(completion_kwargs, provider, model_id)
-
         _ = litellm.completion(**completion_kwargs)
         return True, "API accessible and authenticated"
 
@@ -992,7 +972,6 @@ def execute_litellm_embedding(
     if _provider_gateway(provider) == LITELLM_GATEWAY:
         embed_kwargs["user"] = acting_identity()
         embed_kwargs["extra_headers"] = {TAGS_HEADER: attribution_tags()}
-    add_request_headers(embed_kwargs, provider, model_id)
 
     try:
         response = litellm.embedding(**embed_kwargs)
