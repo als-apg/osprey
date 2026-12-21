@@ -39,7 +39,7 @@ the limits validator and a successful put it appends ``[seq, address, value,
 t_s]``, ``t_s`` the instant the composite wrote it at
 (:meth:`~osprey_connectors.simulation.composite.Composite.write`), to
 ``<simulation state dir>/in_process/writes.json``, a document
-``{active_set_sha256, state_mtime_ns, seq, writes}`` updated under ``flock`` on
+``{active_set_sha256, state_stamp, seq, writes}`` updated under ``flock`` on
 ``writes.json.lock`` and replaced atomically; an entry ``[seq, address,
 value]`` reads as a write with no time. Every operation reads the active
 scenario set first, then the journal: when ``seq`` moved, the composite is
@@ -47,8 +47,9 @@ reset and the journal replayed in ``seq`` order
 (:meth:`~osprey_connectors.simulation.composite.Composite.replay`), each
 command's responses timed from its entry's ``t_s``, provided every entry is a setpoint
 of the view, writable, inside its band, and was written under the current
-active set and since its last apply (the ``active_scenarios`` file's
-``state_mtime_ns``); otherwise nothing from it is applied, one line
+active set and since its last apply or reset (``state_stamp``, the
+``active_scenarios`` file's inode, modification time and size the composite
+took the write under); otherwise nothing from it is applied, one line
 ``writes journal rejected: <address>: <reason>`` is logged, a
 ``journal-rejected`` record is appended to every physics model's log, and the
 journal is emptied, so the writes that follow are journalled afresh. A reset, an
@@ -279,7 +280,7 @@ class _JournalDocument(TypedDict):
     """A session-writes journal: what :func:`_is_journal` admits."""
 
     active_set_sha256: NotRequired[object]
-    state_mtime_ns: NotRequired[object]
+    state_stamp: NotRequired[object]
     seq: int
     writes: list[object]
 
@@ -432,7 +433,8 @@ class VAInProcessConnector(ControlSystemConnector):
         # The stamp of the journal _journal_mark was read from; None when no read gave the mark.
         self._journal_seen: tuple[int, int, int] | None = None
         self._state_file: Path | None = None
-        self._state_mark: int | None = None
+        # The composite's state stamp, as the journal records it.
+        self._state_mark: list[int] | None = None
         self._holds_writes = False
 
     @override
@@ -539,10 +541,10 @@ class VAInProcessConnector(ControlSystemConnector):
         """Read the active set, then the journal; replay the journal when it moved."""
         if self._composite is None or self._journal is None:
             return
-        # The state file is looked at before the composite looks at it, so a
-        # rewrite between the two looks shows here on the next operation.
-        state_mark = self._state_stamp()
-        sha = active_set_sha256(self._composite.active)
+        # The composite looks at the state file, then says which set and which
+        # file it built from: the journal is read and written under that.
+        self._composite.active  # noqa: B018 - the look at the state file
+        sha, state_mark = self._composite_epoch()
         if sha != self._active_sha or state_mark != self._state_mark:
             first = self._active_sha is None
             self._active_sha = sha
@@ -571,16 +573,22 @@ class VAInProcessConnector(ControlSystemConnector):
         self._journal_mark = mark
         self._replay(document if _is_journal(document) else None, text)
 
+    def _composite_epoch(self) -> tuple[str, list[int] | None]:
+        """The active set's hash and state stamp of what the composite built, as it last looked."""
+        assert self._composite is not None
+        active, signature = self._composite._state_epoch()
+        return active_set_sha256(active), None if signature is None else list(signature)
+
     def _epoch(self) -> dict[str, object]:
         """What a journal records of the state it was written under."""
-        return {"active_set_sha256": self._active_sha, "state_mtime_ns": self._state_mark}
+        return {"active_set_sha256": self._active_sha, "state_stamp": self._state_mark}
 
     def _current(self, document: object) -> TypeGuard[_JournalDocument]:
         """Whether ``document`` is a journal written since the last rewrite of the state."""
         return (
             _is_journal(document)
             and document.get("active_set_sha256") == self._active_sha
-            and document.get("state_mtime_ns") == self._state_mark
+            and document.get("state_stamp") == self._state_mark
         )
 
     def _earlier_journal(self) -> bool:
@@ -592,15 +600,6 @@ class VAInProcessConnector(ControlSystemConnector):
             and document.get("active_set_sha256") == self._active_sha
             and not self._current(document)
         )
-
-    def _state_stamp(self) -> int | None:
-        """The ``active_scenarios`` file's mtime, ``None`` when there is none."""
-        if self._state_file is None:
-            return None
-        try:
-            return self._state_file.stat().st_mtime_ns
-        except FileNotFoundError:
-            return None
 
     def _replay(self, document: _JournalDocument | None, text: str) -> None:
         """Reset the composite and replay the journal in order, when it is well formed.
@@ -656,7 +655,7 @@ class VAInProcessConnector(ControlSystemConnector):
             entries.append(parsed)
         if document.get("active_set_sha256") != self._active_sha:
             return entries[0][1], "written under another active scenario set"
-        if document.get("state_mtime_ns") != self._state_mark:
+        if document.get("state_stamp") != self._state_mark:
             return entries[0][1], "written before the last apply or reset"
         for _seq_no, address, value, _t_s in entries:
             record = self._records.get(address)
@@ -685,10 +684,19 @@ class VAInProcessConnector(ControlSystemConnector):
         instant it was taken at, in order, under the journal's lock: one replacement of
         the file however many writes there are."""
         assert self._journal is not None
+        # The composite looks at the state file as it takes a write: one that
+        # landed on models rebuilt since this connector's last look is
+        # journalled under the state it landed on, never under the earlier one.
+        sha, state_mark = self._composite_epoch()
+        moved = (sha, state_mark) != (self._active_sha, self._state_mark)
+        if moved:
+            self._active_sha, self._state_mark = sha, state_mark
         with self._journal.locked():
             document, _text = self._journal.read()
             seq = _seq(document)
-            synced = seq == self._journal_mark or (seq is None and self._journal_mark == 0)
+            synced = not moved and (
+                seq == self._journal_mark or (seq is None and self._journal_mark == 0)
+            )
             writes: list[object] = []
             if self._current(document):
                 writes = list(document["writes"])
@@ -724,15 +732,40 @@ class VAInProcessConnector(ControlSystemConnector):
     async def reset(self) -> None:
         """Return the simulator to its start state and empty the journal.
 
+        The reset ``osprey sim reset`` makes
+        (:func:`~osprey_connectors.simulation.state.signal_reset`): every
+        simulator reading the same ``active_scenarios`` file rebuilds each
+        model at the active set, this connector at once. With no ``active_scenarios`` file, or one this process
+        cannot touch, the composite is reset here alone and the others replay
+        the emptied journal.
+
         Raises:
             ConnectorUnavailableError: The connector is not connected.
         """
         if self._composite is None:
             raise ConnectorUnavailableError(NOT_CONNECTED)
         self._sync()
+        if self._signal_reset():
+            self._sync()
+            return
         self._composite.reset()
         self._holds_writes = False
         self._truncate()
+
+    def _signal_reset(self) -> bool:
+        """Move the ``active_scenarios`` file's time on; whether it was moved."""
+        from osprey_connectors.simulation.state import signal_reset
+
+        if self._state_file is None:
+            return False
+        try:
+            signal_reset(self._state_file)
+        except FileNotFoundError:
+            return False
+        except OSError as exc:
+            logger.warning(f"In-process reset of this connector only: {exc}")
+            return False
+        return True
 
     # -- the view ------------------------------------------------------------
 

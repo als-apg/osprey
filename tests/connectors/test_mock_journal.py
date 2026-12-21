@@ -91,7 +91,7 @@ async def test_a_write_the_in_process_simulator_took_is_journalled(view):
     assert document["seq"] == 1
     assert [entry[:3] for entry in document["writes"]] == [[1, "A:SP", 4.5]]
     assert len(document["active_set_sha256"]) == 64
-    assert "state_mtime_ns" in document
+    assert "state_stamp" in document
     await connector.disconnect()
 
 
@@ -264,6 +264,62 @@ async def test_writes_after_a_rewrite_of_the_same_set_carry_across(view):
     _rewrite_state(view)
     await first.write_channel("A:SP", 3.0)
 
+    assert (await second.read_channel("A:SP")).value == 3.0
+    writes = json.loads(_journal(view).read_text())["writes"]
+    assert [entry[1:3] for entry in writes] == [["A:SP", 3.0]]
+    await first.disconnect()
+    await second.disconnect()
+
+
+def _built(connector: VAInProcessConnector) -> dict[str, int]:
+    """The identity of each model the connector's composite holds."""
+    assert connector._composite is not None
+    return {name: id(child.model) for name, child in connector._composite._children.items()}
+
+
+async def test_a_reset_in_one_connector_rebuilds_every_model_in_the_other(view):
+    _rewrite_state(view)
+    state = simulation_state_dir(view) / "active_scenarios"
+    text, inode, mark = state.read_text(), state.stat().st_ino, state.stat().st_mtime_ns
+    first = await _connected(view)
+    second = await _connected(view)
+    await first.write_channel("A:SP", 7.0)
+    assert (await second.read_channel("A:SP")).value == 7.0
+    built = _built(second)
+
+    await first.reset()
+
+    assert (await second.read_channel("A:SP")).value == 0.0
+    rebuilt = _built(second)
+    assert rebuilt.keys() == built.keys()
+    assert all(rebuilt[name] != built[name] for name in built)
+    assert json.loads(_journal(view).read_text())["writes"] == []
+    assert (state.read_text(), state.stat().st_ino) == (text, inode)
+    assert state.stat().st_mtime_ns > mark
+    await first.disconnect()
+    await second.disconnect()
+
+
+async def test_a_write_taken_after_a_rewrite_it_did_not_look_for_is_journalled_under_it(
+    view, monkeypatch
+):
+    _rewrite_state(view)
+    first = await _connected(view)
+    second = await _connected(view)
+    await first.write_channel("A:SP", 7.0)
+    assert (await second.read_channel("A:SP")).value == 7.0
+    coerce = first._coerce
+
+    def rewritten_meanwhile(address, value):
+        # The state is rewritten after the write's look at it and before the
+        # composite takes the write, which then lands on the rebuilt models.
+        _rewrite_state(view)
+        return coerce(address, value)
+
+    monkeypatch.setattr(first, "_coerce", rewritten_meanwhile)
+    await first.write_channel("A:SP", 3.0)
+
+    assert (await first.read_channel("A:SP")).value == 3.0
     assert (await second.read_channel("A:SP")).value == 3.0
     writes = json.loads(_journal(view).read_text())["writes"]
     assert [entry[1:3] for entry in writes] == [["A:SP", 3.0]]
@@ -452,7 +508,7 @@ async def _epoch(view: Path) -> dict[str, object]:
     await connector.reset()
     document = json.loads(_journal(view).read_text())
     await connector.disconnect()
-    return {key: document[key] for key in ("active_set_sha256", "state_mtime_ns")}
+    return {key: document[key] for key in ("active_set_sha256", "state_stamp")}
 
 
 @pytest.mark.parametrize(

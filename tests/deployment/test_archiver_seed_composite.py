@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -41,6 +42,11 @@ from tests._simulator_view import write_texture_view
 
 if TYPE_CHECKING:
     from tests._builds import BuiltProject
+
+
+def _state_stamp(stat: os.stat_result) -> list[int]:
+    """The state stamp a journal records: the state file's inode, mtime and size."""
+    return [stat.st_ino, stat.st_mtime_ns, stat.st_size]
 
 
 @pytest.fixture(autouse=True)
@@ -435,7 +441,7 @@ def test_a_writes_journal_planted_before_a_rewrite_changes_no_sample(store) -> N
         json.dumps(
             {
                 "active_set_sha256": active_set_sha256(["nominal", "burst"]),
-                "state_mtime_ns": (state / "active_scenarios").stat().st_mtime_ns,
+                "state_stamp": _state_stamp((state / "active_scenarios").stat()),
                 "seq": 1,
                 "writes": [[1, SETPOINT, 1.0]],
             }

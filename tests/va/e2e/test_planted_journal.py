@@ -120,6 +120,11 @@ def _writable_setpoint(channel: Channel) -> bool:
     return channel.role == "setpoint" and channel.writable
 
 
+def _state_stamp(stat: os.stat_result) -> list[int]:
+    """The state stamp a journal records: the state file's inode, mtime and size."""
+    return [stat.st_ino, stat.st_mtime_ns, stat.st_size]
+
+
 def _plant_journal(state_dir: Path, planted: dict[str, float]) -> Path:
     """Write the journal the mock connector would have written; return its path."""
     from osprey_connectors.control_system._va_in_process_connector import active_set_sha256
@@ -135,7 +140,7 @@ def _plant_journal(state_dir: Path, planted: dict[str, float]) -> Path:
     writes = [[seq, address, value] for seq, (address, value) in enumerate(planted.items(), 1)]
     document = {
         "active_set_sha256": active_set_sha256(active),
-        "state_mtime_ns": (state_dir / ACTIVE_SCENARIOS_FILENAME).stat().st_mtime_ns,
+        "state_stamp": _state_stamp((state_dir / ACTIVE_SCENARIOS_FILENAME).stat()),
         "seq": len(writes),
         "writes": writes,
     }
