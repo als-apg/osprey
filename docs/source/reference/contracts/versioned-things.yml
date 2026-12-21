@@ -1,0 +1,449 @@
+# The ledger of everything versioned: one row per named value at one defining
+# place. `scripts/check_versioned_things.py check` holds every row's defining
+# place and mirrors to `value`, and every other assignment to a constant a row
+# reads to a listed mirror, another row's place, or `not_mirrors`;
+# `scripts/check_versioned_things.py write` renders `_versioned-things.rst.inc`.
+#
+# Locators: {file, constant} | {file, pattern} (one regex group, the value's
+# literal text) | {entries, row} (the format number a ledger entry directory
+# reaches). A set or list value reads as a sorted list.
+rows:
+  # --- format stamps -------------------------------------------------------
+  - name: deployment-format
+    value: 2
+    written_by: deployment stamp (.osprey/format)
+    defined: {entries: src/osprey/upgrade/entries, row: deployment}
+    readers: osprey upgrade --check compares the stamp with the number the shipped entries reach
+    mismatch: older lists the entries `osprey upgrade` applies; newer asks to install a newer release
+  - name: facility-format
+    value: 2
+    written_by: facility stamp (.osprey-format at the root of the facility tree)
+    defined: {entries: packages/osprey-facility/src/osprey_facility/entries, row: facility}
+    readers: osprey upgrade --check compares the stamp with the number the shipped entries reach
+    mismatch: older lists the entries `osprey upgrade` applies; newer asks to install a newer release
+
+  # --- facility-authored -----------------------------------------------------
+  - name: profile-requires-osprey-version
+    value: "2026.10.0"
+    written_by: facility (profile.yml requires_osprey_version)
+    defined: {file: src/osprey/cli/build_profile_load.py, constant: _PROFILE_SCHEMA_MIN_OSPREY}
+    readers: the build and revalidation compare it as a floor
+    mismatch: the build refuses; revalidation raises; staleness is flagged
+  - name: facility-source-header
+    value: null
+    unchecked: any osprey.facility.<doc>/<N> header passes; N is never read
+    written_by: facility (source file schema header)
+    defined: {file: packages/osprey-facility/src/osprey_facility/sources.py, constant: _HEADER}
+    readers: the source reader checks the shape only
+    mismatch: a header of another shape is refused
+    not_mirrors:
+      src/osprey/deployment/compose_merge.py: an unrelated compose file banner
+      src/osprey/deployment/build_progress.py: an unrelated build progress line parser
+      src/osprey/templates/claude_code/claude/hooks/osprey_focus_validate.py: an unrelated gallery focus banner
+      src/osprey/interfaces/channel_finder/directory_values_ipc.py: an unrelated frame length struct
+      src/osprey/interfaces/design_system/generator/emit_css.py: an unrelated generated CSS banner
+      packages/osprey-facility/src/osprey_facility/layers/mml/generate.py: an unrelated generated file banner
+  - name: fixes-header
+    value: osprey.facility.fixes/1
+    written_by: facility (fixes.yaml)
+    defined: {file: packages/osprey-facility/src/osprey_facility/combine.py, constant: FIXES_HEADER}
+    readers: the combine step compares it exactly
+    mismatch: refuse
+  - name: okf-version
+    value: "0.3"
+    written_by: facility (knowledge/index.md okf_version)
+    defined: {file: src/osprey/services/facility_knowledge/okf/index.py, constant: _OKF_VERSION}
+    readers: the knowledge index reader checks the type only
+    mismatch: a non-string value is refused
+  - name: app-contract
+    value: 1
+    written_by: facility (apps/<name>/app.yml contract)
+    defined: {file: src/osprey/apps/contract.py, constant: APP_CONTRACT}
+    readers: the app loader compares it exactly
+    mismatch: directed refusal; older asks to update the app, newer to upgrade OSPREY
+  - name: panel-manifest-version
+    value: 1
+    written_by: facility (panel manifest.json version)
+    defined: {file: src/osprey/interfaces/design_system/panels/manifest.py, constant: CURRENT_SCHEMA_VERSION}
+    readers: the panel manifest reader checks the type only
+    mismatch: a non-integer value is refused
+
+  # --- build-written ---------------------------------------------------------
+  - name: deployment-manifest-schema
+    value: "1.3.0"
+    written_by: build (.osprey-manifest.json schema_version)
+    defined: {file: src/osprey/cli/templates/manifest.py, constant: MANIFEST_SCHEMA_VERSION}
+    readers: none compare it
+    mismatch: never compared
+  - name: facility-json-schema
+    value: osprey.facility.facility/4
+    written_by: build (facility.json schema, the readers' contract)
+    defined: {file: packages/osprey-facility/src/osprey_facility/reading.py, constant: FACILITY_HEADER}
+    readers: the facility readers and osprey-panels compare it exactly
+    mismatch: refuse; rebuild
+    mirrors:
+      - {file: packages/osprey-facility/src/osprey_facility/reading.py, pattern: '^READS: frozenset\[str\] = frozenset\(\{("[^"]*")\}\)'}
+      - {file: packages/osprey-panels/src/osprey_panels/document.py, pattern: '^READS: frozenset\[str\] = frozenset\(\{("[^"]*")\}\)'}
+      - {file: packages/osprey-panels/pyproject.toml, pattern: '^reads = \[("[^"]*")\]$'}
+  - name: simulator-served-models-schema
+    value: osprey.facility.served_models/1
+    written_by: build (simulator view)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: SERVED_MODELS_SCHEMA}
+    readers: the simulator compares it exactly
+    mismatch: ViewSchemaError; rebuild
+  - name: simulator-addresses-schema
+    value: osprey.facility.addresses/1
+    written_by: build (simulator view)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: ADDRESSES_SCHEMA}
+    readers: the simulator compares it exactly
+    mismatch: ViewSchemaError; rebuild
+  - name: simulator-variables-schema
+    value: osprey.facility.simulator/4
+    written_by: build (simulator view)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: VARIABLES_SCHEMA}
+    readers: the simulator compares it exactly
+    mismatch: ViewSchemaError; rebuild
+  - name: simulator-variables-also-read
+    value: [osprey.facility.simulator/3]
+    written_by: build (simulator view, earlier release)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, pattern: 'VARIABLES_FILE: frozenset\((\{[^}]*\})\)'}
+    readers: the simulator reads these as models that declare no inputs
+    mismatch: any other schema is a ViewSchemaError; rebuild
+  - name: simulator-seeds-schema
+    value: osprey.facility.seeds/2
+    written_by: build (simulator view)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: SEEDS_SCHEMA}
+    readers: the simulator compares it exactly
+    mismatch: ViewSchemaError; rebuild
+  - name: simulator-seeds-arrays-schema
+    value: osprey.facility.seeds/3
+    written_by: build (simulator view with an array seed)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: SEEDS_ARRAYS_SCHEMA}
+    readers: the simulator compares it exactly
+    mismatch: ViewSchemaError; rebuild
+  - name: simulator-scenarios-schema
+    value: osprey.facility.scenarios/4
+    written_by: build (simulator view)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: SCENARIOS_SCHEMA}
+    readers: the simulator compares it exactly
+    mismatch: ViewSchemaError; rebuild
+  - name: follows-schema
+    value: osprey.facility.follows/1
+    written_by: build (simulator view)
+    defined: {file: src/osprey/facility/views/simulator.py, constant: FOLLOWS_SCHEMA}
+    readers: none compare it
+    mismatch: never compared
+  - name: facility-facts-schema
+    value: osprey.facility.facility_facts/4
+    written_by: build (facility_facts.json)
+    defined: {file: src/osprey/facility/views/facts.py, constant: FACTS_SCHEMA}
+    readers: the facts reader compares it exactly
+    mismatch: warn and fall back
+  - name: channel-finder-view-schema
+    value: osprey.facility.channel_finder/1
+    written_by: build (channel finder view)
+    defined: {file: src/osprey/facility/views/channel_finder.py, constant: CHANNEL_FINDER_SCHEMA}
+    readers: the validate tool compares it exactly
+    mismatch: the validate tool reports it
+  - name: bluesky-devices-schema
+    value: osprey.facility.bluesky_devices/2
+    written_by: build (Bluesky devices view)
+    defined: {file: src/osprey/facility/views/bluesky.py, constant: BLUESKY_DEVICES_SCHEMA}
+    readers: none compare it
+    mismatch: never compared
+  - name: limits-version
+    value: "4.0"
+    written_by: build (limits.json _version)
+    defined: {file: src/osprey/facility/views/limits.py, constant: LIMITS_VERSION}
+    readers: reported, not compared
+    mismatch: never compared
+  - name: mml-rows-schema
+    value: osprey.facility.mml_rows/1
+    written_by: build (MML rows)
+    defined: {file: packages/osprey-facility/src/osprey_facility/layers/mml/rows.py, constant: ROWS_SCHEMA}
+    readers: none compare it
+    mismatch: never compared
+  - name: mml-config-schema
+    value: 1
+    written_by: build (MML config.json schema)
+    defined: {file: packages/osprey-facility/src/osprey_facility/layers/mml/generate.py, pattern: '"schema": (\d+),\n\s*"parts": parts,'}
+    readers: none compare it
+    mismatch: never compared
+  - name: mml-record-format
+    value: osprey-mml-record/1
+    written_by: build (MML record)
+    defined: {file: packages/osprey-facility/src/osprey_facility/layers/mml/record.py, constant: FORMAT}
+    readers: the MML record reader compares it exactly
+    mismatch: refuse
+  - name: mml-state-format
+    value: osprey-mml-state/2
+    written_by: build (MML state)
+    defined: {file: packages/osprey-facility/src/osprey_facility/layers/mml/state.py, constant: _CHAIN_FORMAT}
+    readers: the MML state reader compares it exactly, and also accepts the record format
+    mismatch: refuse
+  - name: channel-finder-graph-index-schema
+    value: 2
+    written_by: build (channel finder graph index)
+    defined: {file: src/osprey/services/channel_finder/graph_index/schema.py, constant: SCHEMA_VERSION}
+    readers: the graph index loader compares it exactly
+    mismatch: index treated as absent (schema_mismatch); health warns to rebuild
+  - name: panels-emit-format
+    value: 2
+    written_by: build (osprey-panels emitted files)
+    defined: {file: packages/osprey-panels/src/osprey_panels/emit.py, constant: FORMAT_VERSION}
+    readers: osprey-panels compares it exactly
+    mismatch: a stamp problem; the files are written again
+  - name: screen-ir-version
+    value: "1.1"
+    written_by: build (Screen-IR)
+    defined: {file: packages/osprey-panels/src/osprey_panels/screen_ir.py, constant: SCREEN_IR_VERSION}
+    readers: the Screen-IR schema compares it exactly
+    mismatch: refuse
+    mirrors:
+      - {file: src/osprey/integrations/canopy/proven.py, constant: SCREEN_IR_VERSION}
+      - {file: packages/osprey-panels/pyproject.toml, pattern: '^emits = ("[^"]*")$'}
+  - name: settings-sources-schema
+    value: 1
+    written_by: build (.settings-sources.json)
+    defined: {file: src/osprey/settings_sources.py, constant: SETTINGS_SOURCES_SCHEMA}
+    readers: compared exactly
+    mismatch: ignored
+  - name: build-pieces-record-schema
+    value: 3
+    written_by: build (pieces record)
+    defined: {file: src/osprey/cli/build_persistence.py, constant: PIECES_RECORD_SCHEMA}
+    readers: compared exactly
+    mismatch: ignored
+  - name: env-chain-state-version
+    value: 1
+    written_by: build (.env.chain-state.json)
+    defined: {file: src/osprey/deployment/container_lifecycle.py, constant: _ENV_CHAIN_STATE_VERSION}
+    readers: compared exactly
+    mismatch: ignored
+
+  # --- host state ------------------------------------------------------------
+  - name: archiver-seed-schema
+    value: 2
+    written_by: host state (archiver seed fingerprint)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/archive.py, constant: _SEED_SCHEMA_VERSION}
+    readers: compared exactly
+    mismatch: reseed
+  - name: control-context-schema
+    value: 1
+    written_by: host state (control context)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/control_context.py, constant: _SCHEMA_VERSION}
+    readers: compared exactly, also by the target-state hook
+    mismatch: ignored
+    mirrors:
+      - {file: src/osprey/templates/claude_code/claude/hooks/osprey_target_state.py, constant: SCHEMA_VERSION}
+  - name: session-hold-schema
+    value: 1
+    written_by: host state (session hold)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/session_hold.py, constant: _SCHEMA_VERSION}
+    readers: compared exactly, also by the target-state hook
+    mismatch: ignored
+    mirrors:
+      - {file: src/osprey/templates/claude_code/claude/hooks/osprey_target_state.py, constant: HOLD_SCHEMA_VERSION}
+  - name: write-authorization-schema
+    value: 1
+    written_by: host state (write authorization records, three kinds)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/write_authorization.py, constant: _SCHEMA_VERSION}
+    readers: compared exactly
+    mismatch: refuse
+  - name: settings-changes-schema
+    value: 1
+    written_by: host state (settings changes)
+    defined: {file: src/osprey/settings_changes/model.py, constant: SCHEMA}
+    readers: compared exactly
+    mismatch: refuse
+  - name: channel-directory-fleet-memory
+    value: 1
+    written_by: host state (channel directory fleet memory)
+    defined: {file: src/osprey/services/channel_directory/fleet/memory.py, constant: _VERSION}
+    readers: compared exactly
+    mismatch: refused as corrupt
+  - name: channel-finder-feedback-store
+    value: 2
+    written_by: host state (channel finder feedback store)
+    defined: {file: src/osprey/services/channel_finder/feedback/store.py, constant: STORE_VERSION}
+    readers: the feedback store
+    mismatch: version 1 is migrated to 2
+  - name: channel-finder-pending-store
+    value: 1
+    written_by: host state (channel finder pending feedback)
+    defined: {file: src/osprey/services/channel_finder/feedback/pending_store.py, constant: STORE_VERSION}
+    readers: none compare it
+    mismatch: never compared
+    mirrors:
+      - {file: src/osprey/templates/claude_code/claude/hooks/osprey_cf_feedback_capture.py, pattern: 'data: dict\[str, Any\] = \{"version": (\d+), "items"'}
+      - {file: src/osprey/templates/claude_code/claude/hooks/osprey_cf_feedback_capture.py, pattern: '^\s*data = \{"version": (\d+), "items"'}
+  - name: store-index-version
+    value: 1
+    written_by: host state (store index)
+    defined: {file: src/osprey/stores/base_store.py, constant: INDEX_VERSION}
+    readers: none compare it
+    mismatch: never compared
+  - name: auth-session-payload
+    value: 1
+    written_by: host state (auth sidecar session)
+    defined: {file: src/osprey/services/auth_sidecar/sessions.py, constant: PAYLOAD_VERSION}
+    readers: compared exactly
+    mismatch: refuse
+  - name: auth-revocation-file
+    value: 1
+    written_by: host state (auth sidecar revocation file)
+    defined: {file: src/osprey/services/auth_sidecar/revocation.py, constant: REVOCATION_FILE_VERSION}
+    readers: compared exactly
+    mismatch: warn and read as empty
+  - name: ariel-qmd-watermark-format
+    value: 1
+    written_by: host state (ARIEL QMD watermark)
+    defined: {file: src/osprey/services/ariel_search/cli_operations.py, constant: QMD_WATERMARK_FORMAT_VERSION}
+    readers: compared exactly
+    mismatch: resync
+  - name: ariel-qmd-renderer
+    value: 2
+    written_by: host state (ARIEL QMD watermark)
+    defined: {file: src/osprey/services/ariel_search/cli_operations.py, constant: QMD_RENDERER_VERSION}
+    readers: compared exactly
+    mismatch: resync
+  - name: ariel-qmd-export-format
+    value: 1
+    written_by: host state (ARIEL QMD export)
+    defined: {file: src/osprey/services/ariel_search/enhancement/qmd_export/exporter.py, constant: QMD_FORMAT_VERSION}
+    readers: compared exactly
+    mismatch: re-export
+  - name: optimizer-hidden-runs
+    value: 1
+    written_by: host state (optimizer hidden runs)
+    defined: {file: src/osprey/interfaces/optimizer_web/hidden_runs.py, constant: FILE_VERSION}
+    readers: compared exactly
+    mismatch: warn and read as empty
+  - name: web-terminal-layout
+    value: 2
+    written_by: host state (web terminal session layout)
+    defined: {file: src/osprey/interfaces/web_terminal/session_meta.py, constant: _LAYOUT_VERSION}
+    readers: compared exactly
+    mismatch: refuse
+  - name: scenario-sessions-version
+    value: 1
+    written_by: host state (simulator scenario sessions)
+    defined: {file: src/osprey/simulation/apply.py, pattern: '\{"version": (\d+), "anchor": anchor'}
+    readers: none compare it
+    mismatch: never compared
+  - name: notes-meta-version
+    value: 1
+    written_by: host state (notes metadata)
+    defined: {file: src/osprey/templates/claude_code/claude/hooks/osprey_notes_entries.py, constant: _META_VERSION}
+    readers: none compare it
+    mismatch: never compared
+  - name: va-put-record-version
+    value: 1
+    written_by: host state (virtual accelerator put record)
+    defined: {file: src/osprey/services/virtual_accelerator/serving/put_record.py, constant: VERSION}
+    readers: none compare it
+    mismatch: never compared
+    not_mirrors:
+      scripts/plugin_version.py: an unrelated release version pattern
+  - name: lattice-result-schema
+    value: lattice.result/1
+    written_by: host state (lattice app result)
+    defined: {file: src/osprey/profiles/presets/apps/lattice/lattice_app/catalog.py, constant: RESULT_SCHEMA}
+    readers: compared exactly
+    mismatch: ignored
+  - name: lattice-job-schema
+    value: lattice.job/1
+    written_by: host state (lattice app job)
+    defined: {file: src/osprey/profiles/presets/apps/lattice/lattice_app/catalog.py, constant: JOB_SCHEMA}
+    readers: none compare it
+    mismatch: never compared
+  - name: dock-workspace-store
+    value: 2
+    written_by: host state (browser storage, dock workspace)
+    defined: {file: src/osprey/interfaces/web_terminal/static/js/dock-workspace.js, constant: STORE_VERSION}
+    readers: the web terminal
+    mismatch: a legacy store is migrated
+  - name: sidebar-groups-model
+    value: 3
+    written_by: host state (browser storage, sidebar groups)
+    defined: {file: src/osprey/interfaces/web_terminal/static/js/sidebar-groups.js, constant: MODEL_VERSION}
+    readers: the web terminal
+    mismatch: versions 1 to 3 are migrated
+  - name: palette-recent-key
+    value: osprey-palette-recent-v1
+    written_by: host state (browser storage key)
+    defined: {file: src/osprey/interfaces/web_terminal/static/js/palette.js, constant: RECENT_STORAGE_KEY_BASE}
+    readers: the web terminal
+    mismatch: a new key starts empty
+  - name: tour-dismiss-key
+    value: osprey-tour-dismissed-v2
+    written_by: host state (browser storage key)
+    defined: {file: src/osprey/interfaces/web_terminal/static/js/tour.js, constant: DISMISS_BASE}
+    readers: the web terminal
+    mismatch: a new key starts empty
+  - name: login-nudge-dismiss-key
+    value: osprey-login-nudge-dismissed-v1
+    written_by: host state (browser storage key)
+    defined: {file: src/osprey/interfaces/web_terminal/static/js/login-nudge.js, constant: DISMISS_BASE}
+    readers: the web terminal
+    mismatch: a new key starts empty
+
+  # --- framework and external ------------------------------------------------
+  - name: connectors-ipc-protocol
+    value: 2
+    written_by: framework (connectors IPC frames)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/ipc/_frames.py, constant: PROTOCOL_VERSION}
+    readers: both ends compare it exactly
+    mismatch: refuse
+  - name: frame-params-contract
+    value: "2"
+    written_by: framework (panel frame parameters)
+    defined: {file: src/osprey/interfaces/design_system/static/js/frame-params.js, constant: CONTRACT_VERSION}
+    readers: none compare it
+    mismatch: never compared
+  - name: header-contrib-contract
+    value: 1
+    written_by: framework (header contributions)
+    defined: {file: src/osprey/interfaces/design_system/static/js/header-contrib.js, constant: HEADER_CONTRACT_VERSION}
+    readers: none compare it
+    mismatch: never compared
+  - name: canopy-library-report
+    value: [canopy-library-report/1]
+    written_by: external (CANOPY library report)
+    defined: {file: src/osprey/integrations/canopy/library.py, constant: KNOWN_SCHEMAS}
+    readers: the CANOPY integration compares it exactly
+    mismatch: refuse
+  - name: canopy-push-format
+    value: canopy-push/1
+    written_by: framework (CANOPY push)
+    defined: {file: src/osprey/integrations/canopy/push/verbs.py, constant: FORMAT}
+    readers: compared exactly
+    mismatch: refuse
+  - name: connectors-v1-contract-tag
+    value: osprey-connectors-v2026.12.2
+    written_by: framework (frozen connectors contract)
+    defined: {file: scripts/check_connectors_v1_freeze.py, constant: V1_CONTRACT_TAG}
+    readers: the freeze check and the compatibility matrix
+    mismatch: the freeze check fails
+    mirrors:
+      - {file: scripts/ci/compat_matrix.py, constant: V1_CONTRACT_TAG}
+  - name: mml-exporter-version
+    value: mml_export 2.1.0
+    written_by: external (MATLAB exporter)
+    defined: {file: packages/osprey-facility/src/osprey_facility/layers/mml/mml_export.m, constant: EXPORTER_VERSION}
+    readers: none compare it
+    mismatch: never compared
+  - name: teams-file-card-version
+    value: "1.4"
+    written_by: external (Teams adaptive card)
+    defined: {file: src/osprey/bridges/teams/ops.py, constant: FILE_CARD_VERSION}
+    readers: Microsoft Teams
+    mismatch: set by Teams
+  - name: qmd-mcp-protocol
+    value: "2025-06-18"
+    written_by: external (MCP protocol version)
+    defined: {file: src/osprey/services/qmd/client.py, constant: PROTOCOL_VERSION}
+    readers: the QMD MCP server
+    mismatch: set by the server
+    mirrors:
+      - {file: scripts/qmd_probe/qmd_mcp.py, constant: PROTOCOL_VERSION}
