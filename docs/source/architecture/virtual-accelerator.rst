@@ -154,11 +154,12 @@ Two transports, one write path
 One process serves both protocols. **Channel Access carries the whole
 namespace and is the authoritative view**; PVAccess additionally serves the
 model's own variables natively. Every setpoint write from either transport
-passes the same drive-limit clamp and physics hand-off, and is committed on both views — a write on either transport moves
+passes the same band check and physics hand-off, and is committed on both views — a write on either transport moves
 both, a refused write moves neither. Only the completion differs, forced by
 the protocols: CA put-completion carries no status, so a refusal withholds the
 echo and raises an alarm; a PVAccess put completes with the model's error
-string. The ``virtual_accelerator`` instance publishes two ports from its
+string. A write outside the setpoint's band is refused this way, never
+clamped into the band, as the simulator in process refuses it. The ``virtual_accelerator`` instance publishes two ports from its
 container: Channel Access (``5064/tcp``) and pvAccess (``5075/tcp`` unless
 ``virtual_accelerator.pva_port`` names another), the second of them for the
 model surface described below. A pvAccess client reaches that port by name
@@ -201,8 +202,8 @@ Served, the composite advances each time-driven model at its build, rebuild
 and reset and before every read and write, and hands it the client writes
 that reach it. Only a client write starts what a write triggers; a restore, a
 scenario's start state and a write a ``stuck`` or ``disconnected`` setpoint
-holds start nothing. A rebuild, which a scenario change makes, discards what
-a model had pending. In process nothing advances the model: it serves its
+holds start nothing. A rebuild, which an apply (of the same set too) and a
+reset make, discards what a model had pending. In process nothing advances the model: it serves its
 start values and a write starts nothing. A connector that states
 ``evolve: true`` is the exception: its composite is built to evolve, advances
 on every read, write and tick, and wakes its tick at the next deadline.
@@ -441,7 +442,8 @@ and ``polarity`` on its own axis. A monitor carries one ``roll``, named
 a scenario states it on the monitor's device. A setpoint on ``PolynomB`` or ``KickAngle`` carries
 ``cal_factor``, ``cal_offset`` and ``polarity``; all three are the supply's, so
 where one element is driven by two setpoints, each is miscalibrated alone. The
-supply delivers ``(setpoint * cal_factor + cal_offset) * polarity``: a
+supply delivers ``(setpoint * cal_factor + cal_offset) * polarity``, from the
+moment the error is written, on the setpoint it holds: a
 ``polarity`` of -1 is a supply wired the wrong way, and ``cal_factor`` states
 no sign. A cavity
 setpoint carries the one field that names a real error of it: ``cal_offset``

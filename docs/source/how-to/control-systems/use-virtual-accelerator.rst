@@ -516,7 +516,17 @@ It writes the project's ``var/agent_data/simulation/active_scenarios`` file
 (``var/agent_data/simulation/standin/active_scenarios`` for the stand-in's set),
 and the simulator re-reads the file on its next pass (``simulation.tick_s``,
 1 s by default). The machine then starts again at the new set's start state:
-setpoints written during the session are dropped, served and in process alike.
+every model is rebuilt and the setpoints written during the session are
+dropped, served and in process alike. Applying the set that is already active
+does the same.
+
+To return to the start state without changing the set, run
+``osprey sim reset`` (``--target standin`` for the stand-in). It keeps the set
+and its apply time and touches nothing stored; see :ref:`cli-osprey-sim`.
+
+A write outside a setpoint's band, the range its limits record gives it, is
+refused in both venues and leaves the setpoint where it was; it is never
+brought into the band.
 
 The served simulator's container mounts two directories:
 

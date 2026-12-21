@@ -1542,11 +1542,11 @@ The operator screens drawn from the built facility are written by
 osprey sim
 ==========
 
-List, inspect and apply the scenarios of a simulated deployment. The scenarios
+List, inspect, apply and reset the scenarios of a simulated deployment. The scenarios
 are authored under ``facility/simulation/scenarios/`` and served from the simulator
 view the build writes under ``build/data/simulator/``; a repo with no build, or
 a build with no simulator view, exits 1 with ``run 'osprey build' first``.
-``osprey sim`` alone prints its help, naming the three verbs. All three verbs
+``osprey sim`` alone prints its help, naming the four verbs. All four verbs
 take ``--repo DIRECTORY``; without it, the nearest ``profile.yml`` at or above
 the current directory is used.
 
@@ -1617,13 +1617,24 @@ the current directory is used.
    deployment whose own target is the stand-in; ``--target va`` changes the
    set the stored data follows. While the render still shares one set between
    both instances, the command changes that set, says both follow it, and refuses
-   ``--target standin``.
+   ``--target standin``. An apply, of the same set too, puts the instance
+   into its start state, as ``osprey sim reset`` does.
+
+``osprey sim reset [--target <va|standin>] [--repo DIRECTORY]``
+   Put a simulator instance into its start state: every model is rebuilt at
+   the active scenarios and every client write is dropped, in the container
+   and in process alike. The active set and its apply time stay, and nothing
+   stored is touched. The command prints ``✓ Reset: <names>`` and a note
+   saying so. ``--target`` resolves as for ``osprey sim apply``. An instance
+   no set was ever applied to exits 1 naming the ``osprey sim apply`` command
+   that gives it one.
 
 .. code-block:: bash
 
    osprey sim list
    osprey sim apply rf-thermal demo-history
    osprey sim apply --target standin rf-thermal
+   osprey sim reset
    osprey sim status
 
 osprey ariel

@@ -446,6 +446,42 @@ def _report_logs(logs: Path, models: list[str], standin: bool) -> None:
             output.report(format_overlap_record(model, record))
 
 
+@sim_group.command("reset")
+@repo_option
+@_target_option
+def reset_command(repo: Path | None, target: str | None) -> None:
+    """Put a simulator instance into its start state.
+
+    Every model is rebuilt at the active scenarios and every client write is
+    dropped, as after 'osprey sim apply' of the same set; the in-process
+    simulator drops the writes it journalled too. The set and its anchor stay,
+    and nothing stored is touched. --target names the instance.
+    """
+    from osprey.simulation.apply import NoActiveSetError, reset_target
+
+    repo_root, config = _resolve_deployment(repo)
+    _require_simulator_view(repo_root)
+    target, named, shared = _resolve_sim_target(config, repo_root, target)
+    try:
+        active = reset_target(config, repo_root, target)
+    except NoActiveSetError:
+        output.fail(
+            f"No scenario set was ever applied to {target}",
+            "A reset returns an instance to the start state of its active set.",
+            f"run 'osprey sim apply nominal --no-seed --target {target}' to apply one",
+        )
+        raise SystemExit(1) from None
+
+    on = f" on {target}" if named else ""
+    output.report(f"✓ Reset{on}: " + ", ".join(active))
+    output.note(
+        "(every model rebuilt at the active scenarios and every client write dropped; "
+        "nothing stored was touched)"
+    )
+    if shared:
+        output.note(_SHARED_SET_NOTE)
+
+
 @sim_group.command("apply")
 @repo_option
 @click.argument("names", nargs=-1, required=True)
