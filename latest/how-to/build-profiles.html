@@ -972,11 +972,14 @@ replaces that fallback’s text. <code class="docutils literal notranslate"><spa
 template’s text where it ships its own, otherwise the framework’s — so the
 baseline is in your repository from the first minute, where you can read and
 edit it.</p></li>
-<li><p><strong>each operator’s ``extra.md``.</strong> <code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;/extra.md</span></code> is
-built into that person’s own login, after the shared text; it needs a person
-file for that user. Every session in that terminal reads it; a plain CLI
-session does not. Edit <code class="docutils literal notranslate"><span class="pre">base.md</span></code> or <code class="docutils literal notranslate"><span class="pre">extra.md</span></code> to change what a terminal
-is told.</p></li>
+<li><p><strong>each person’s ``extra.md``.</strong> <code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;/extra.md</span></code> is what
+one person on the roster wants the assistant to know for them, such as the
+units they read or how they like results laid out. Every session in that
+person’s terminal reads it after the shared text; other people’s sessions
+and a plain CLI session do not. Other sessions can still open the file, so
+put nothing private in it. It need not say who the user is: the roster
+tells the session (<a class="reference internal" href="web-terminal/multi-user/tiers.html#multi-user-person-file"><span class="std std-ref">One person’s own settings: users/</span></a>). Edit <code class="docutils literal notranslate"><span class="pre">base.md</span></code> or
+<code class="docutils literal notranslate"><span class="pre">extra.md</span></code> to change what a terminal is told.</p></li>
 </ul>
 <p>Unlike the per-operator directories, the baseline is <strong>not</strong> roster-derived. It
 is copied on every build, including a login render that has no roster at all,

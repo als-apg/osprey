@@ -1025,9 +1025,12 @@ kept at <code class="docutils literal notranslate"><span class="pre">agent/skill
 does not turn one off; that is done for the whole tier, in its file under
 <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>.</p></li>
 </ul>
-<p>A person file is also what lets a person have a text of their own for the
-assistant, <code class="docutils literal notranslate"><span class="pre">agent/context/&lt;name&gt;/extra.md</span></code> (<a class="reference internal" href="../../build-profiles.html#profile-context-baseline"><span class="std std-ref">The shared web-terminal baseline</span></a>):
-without the file, the build refuses that text and says to add one.</p>
+<p>A person’s own text for the assistant, <code class="docutils literal notranslate"><span class="pre">agent/context/&lt;name&gt;/extra.md</span></code>
+(<a class="reference internal" href="../../build-profiles.html#profile-context-baseline"><span class="std std-ref">The shared web-terminal baseline</span></a>), needs no person file. Other sessions can
+still open the file, so put nothing private in it. Saying who is signed in
+needs neither: each session in a person’s terminal is told at start, from the
+roster’s <code class="docutils literal notranslate"><span class="pre">display_name</span></code> and name, and a session in a shared card is told of
+no user.</p>
 <p>A person keeps their tier’s write ceiling (<code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code>) and
 deployment-editing doors: neither is a setting a person file can reach.
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse anything else in the file,

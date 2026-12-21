@@ -798,7 +798,8 @@ every auth mode, not only behind a login wall. A bare name (<code class="docutil
 resolves to <code class="docutils literal notranslate"><span class="pre">default_tier</span></code> —
 read-only, so a hastily added user lands on the safe side; an entry with
 an explicit <code class="docutils literal notranslate"><span class="pre">tier</span></code> picks it, and an optional <code class="docutils literal notranslate"><span class="pre">display_name</span></code>
-becomes that user’s browser tab title. An entry may name a <strong>role</strong>
+becomes that user’s browser tab title and the name their sessions
+are told at start. An entry may name a <strong>role</strong>
 instead of a tier — one mapping written once rather than a tier
 pinned per user, and the half a single sign-on provider’s groups can
 decide; see <a class="reference internal" href="login.html#multi-user-role-from-sso"><span class="std std-ref">Let single sign-on pick the tier</span></a>. Behind a login wall an
@@ -856,11 +857,11 @@ reconcile reality against it.</p>
 entry under <code class="docutils literal notranslate"><span class="pre">config:</span></code> in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> — and rebuild. A roster change
 made directly in the built <code class="docutils literal notranslate"><span class="pre">build/config.yml</span></code> deploys, but the next
 build overwrites it. An operator’s own text goes in
-<code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;/extra.md</span></code>. It is built into that person’s own
-login and needs a <a class="reference internal" href="tiers.html#multi-user-person-file"><span class="std std-ref">person file</span></a> for
-them, <code class="docutils literal notranslate"><span class="pre">users/&lt;user&gt;.yml</span></code>, which may be empty; a shared login cannot
-have one, and the build says to put that text in the shared baseline
-instead. A change to it takes effect at the next rebuild.</p>
+<code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;/extra.md</span></code>, and only that person’s sessions
+read it. Other sessions can still open the file, so put nothing
+private in it. A shared login cannot have such a text; the build says
+to put it in the shared baseline instead. A change to it takes effect
+at the next rebuild.</p>
 <p class="sd-card-text">Beside those directories sits <code class="docutils literal notranslate"><span class="pre">agent/context/base.md</span></code> — the shared
 baseline every terminal’s text starts from. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>
 materializes it from the preset so the text is visible and editable in
