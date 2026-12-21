@@ -973,6 +973,13 @@ declarations (<code class="docutils literal notranslate"><span class="pre">claud
 </table>
 </div>
 <p>A key nested under another takes the scope of the nearest key that has one.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">control_system.target_switch</span></code> block is the exception. Its <code class="docutils literal notranslate"><span class="pre">start</span></code>,
+the target a tier’s logins start on, is <code class="docutils literal notranslate"><span class="pre">tier</span></code> scope and refused in
+<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, where <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> is the start
+(<a class="reference internal" href="../../how-to/control-systems/switch-control-target.html#switch-login-start"><span class="std std-ref">A login’s own start</span></a>). Its other keys, <code class="docutils literal notranslate"><span class="pre">live_gateway_acknowledged</span></code>,
+<code class="docutils literal notranslate"><span class="pre">drain_timeout_s</span></code>, <code class="docutils literal notranslate"><span class="pre">probe_timeout_s</span></code> and <code class="docutils literal notranslate"><span class="pre">probe_interval_s</span></code>, are
+<code class="docutils literal notranslate"><span class="pre">deployment</span></code> scope: the gateway table and the machines’ timing are the
+same for every login.</p>
 <p><strong>A tier file</strong> carries the top-level keys <a class="reference internal" href="../../how-to/build-profiles.html"><span class="doc">Build Profiles</span></a> lists
 for a login, and under <code class="docutils literal notranslate"><span class="pre">config:</span></code> any key of scope <code class="docutils literal notranslate"><span class="pre">tier</span></code> or <code class="docutils literal notranslate"><span class="pre">login</span></code>.
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse a key of scope <code class="docutils literal notranslate"><span class="pre">deployment</span></code>,

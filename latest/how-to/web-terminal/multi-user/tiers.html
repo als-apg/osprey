@@ -893,10 +893,7 @@ sets it <code class="docutils literal notranslate"><span class="pre">asked</span
 A tier adds lists by name and its config keys win; it never subtracts and never
 carries a deployment fact such as services, data or ports. A <code class="docutils literal notranslate"><span class="pre">config:</span></code> key the
 deployment decides for every login, such as the roster or <code class="docutils literal notranslate"><span class="pre">images.tag</span></code>, is
-refused in a tier file, naming <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> as its home. Which machine a
-tier’s sessions start on is the tier’s to set (<code class="docutils literal notranslate"><span class="pre">control_system.type</span></code>); how
-each connector reaches its machine (<code class="docutils literal notranslate"><span class="pre">control_system.connector</span></code>) is not.
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>
+refused in a tier file, naming <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> as its home. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>
 lays each tier over the base and renders it into its own project, and
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> builds one container image from each, on top of the deployment’s
 own image. That image installs the framework and Claude Code once for every

@@ -245,10 +245,7 @@ sets it ``asked``, ``admin.yml`` sets it ``allowed`` and lifts the floor.
 A tier adds lists by name and its config keys win; it never subtracts and never
 carries a deployment fact such as services, data or ports. A ``config:`` key the
 deployment decides for every login, such as the roster or ``images.tag``, is
-refused in a tier file, naming ``profile.yml`` as its home. Which machine a
-tier's sessions start on is the tier's to set (``control_system.type``); how
-each connector reaches its machine (``control_system.connector``) is not.
-``osprey build``
+refused in a tier file, naming ``profile.yml`` as its home. ``osprey build``
 lays each tier over the base and renders it into its own project, and
 ``osprey up`` builds one container image from each, on top of the deployment's
 own image. That image installs the framework and Claude Code once for every

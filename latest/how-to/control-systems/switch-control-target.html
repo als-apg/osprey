@@ -645,8 +645,7 @@ config shows its endpoint to be the stand-in this deployment runs, and
 <code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">live_standin</span></code> makes it the default target.</p></li>
 <li><p><strong>Default target.</strong> The target a deployment starts on before anything has ever
 switched it, and the one it comes home to. <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> sets it.
-A tier file may name another one, so a read-only diagnostics tier can start on
-the machine while every other tier starts on the stand-in.</p></li>
+A login file can start that login elsewhere; see <a class="reference internal" href="#a-login-s-own-start">A login’s own start</a>.</p></li>
 </ul>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
@@ -784,7 +783,9 @@ it, you say <em>“the gateways in this config really are my facility’s machin
 Nothing infers that. The shipped example value looks like a real hostname, so
 no check could tell an operator’s answer from a placeholder. This gate is the
 live machine’s alone. For the stand-in, the line in the build profile that
-stood the stand-in up said the same thing.</p>
+stood the stand-in up said the same thing. The acknowledgment vouches for the
+gateway table, which every login shares, so it is set in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses it in a login file.</p>
 <p>The archive is not a gate. The deployment’s own store is the virtual
 accelerator’s: the recorder samples the simulator and nothing else. The live
 machine and its stand-in share the facility’s archiver appliance. So no switch
@@ -823,6 +824,36 @@ the conversation that set them, a controls server restarting, and
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">down</span> <span class="pre">&amp;&amp;</span> <span class="pre">osprey</span> <span class="pre">up</span></code>. A fresh server adopts the recorded target rather
 than resetting it. A deployment somebody left on the real machine yesterday is
 still on the real machine today, so read the chip before you start work.</p>
+</section>
+<section id="a-login-s-own-start">
+<span id="switch-login-start"></span><h3>A login’s own start<a class="headerlink" href="#a-login-s-own-start" title="Link to this heading">#</a></h3>
+<p>Some logins should not start on the deployment’s default target. On a
+deployment that defaults to the simulator, the write-capable login may be
+meant to start on the real machine. Its login file names that target:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># tiers/readwrite.yml</span>
+<span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">control_system.target_switch.start</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">live</span>
+</pre></div>
+</div>
+<p>The value is <code class="docutils literal notranslate"><span class="pre">va</span></code>, <code class="docutils literal notranslate"><span class="pre">live</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>, and a target this deployment
+configures; <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses anything else, naming the line. It also
+refuses the key in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, where <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> is the
+start, and <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> in a login file. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span>
+<span class="pre">--revalidate</span></code> moves a login file’s <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> of <code class="docutils literal notranslate"><span class="pre">epics</span></code>,
+<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> or <code class="docutils literal notranslate"><span class="pre">live_standin</span></code> to the matching start.</p>
+<p>The start is a switch, not a second default. When the login opens and nobody
+has switched it yet, the start is asked for once, and the same gates answer
+as for any switch:</p>
+<ul class="simple">
+<li><p>Once a login has been switched, it stays where the switch left it.</p></li>
+<li><p>A refused start leaves the login on the default target. The chip shows the
+refusal, and the agent’s control-context block carries the line
+<code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">live</span>&#160; <span class="pre">refused:&lt;reason&gt;</span></code>. The start is asked again the next time
+the login opens, not on a timer.</p></li>
+<li><p>A read-only run is refused the start, like any switch.</p></li>
+<li><p>Home is still the default target, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code>, Phoebus and the
+first plan lane stay pinned to it.</p></li>
+</ul>
 </section>
 <section id="from-the-web-terminal">
 <h3>From the Web Terminal<a class="headerlink" href="#from-the-web-terminal" title="Link to this heading">#</a></h3>
@@ -1446,6 +1477,7 @@ the target stamp pins them to.</p></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#rehearse-on-the-virtual-accelerator">Rehearse on the virtual accelerator</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#go-live">Go live</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#coming-home">Coming home</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-login-s-own-start">A login’s own start</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#from-the-web-terminal">From the Web Terminal</a></li>
 </ul>
 </li>
