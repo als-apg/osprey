@@ -1400,7 +1400,16 @@ def _force_recreate_services(
     """
     cmd = web_cmd + ["up", "-d", "--force-recreate", *services]
     logger.debug(f"Running command:\n    {' '.join(cmd)}")
-    run_captured(cmd, env=run_env, spool_name="compose-force-recreate", repo_root=repo_root)
+    # Safe to run again: Docker Compose makes every image present before it
+    # recreates anything, so an attempt the registry failed left the services
+    # as they were; a provider that had recreated one already recreates it
+    # once more.
+    run_pulling(
+        cmd,
+        functools.partial(
+            run_captured, env=run_env, spool_name="compose-force-recreate", repo_root=repo_root
+        ),
+    )
     _report_step(f"recreated {', '.join(services)}")
 
 
@@ -1799,6 +1808,7 @@ def deploy_up_web_terminals(
                     repo_root=repo_root,
                     **bounds,
                 ),
+                timeout=bounds.get("timeout"),
             )
         _report_step("backend services started")
 
@@ -1844,6 +1854,7 @@ def deploy_up_web_terminals(
                 repo_root=repo_root,
                 **bounds,
             ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("web-terminal stack started")
 

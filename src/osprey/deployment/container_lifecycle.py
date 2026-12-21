@@ -5518,6 +5518,7 @@ def _stage_archiver_store(
                 repo_root=project_dir,
                 **bounds,
             ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("archiver store started")
 
@@ -5797,6 +5798,7 @@ def _stage_ariel_store(
                 repo_root=project_dir,
                 **bounds,
             ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("ARIEL store started")
 
@@ -6340,6 +6342,7 @@ def _stage_agent_record_clickhouse(
                 repo_root=project_dir,
                 **bounds,
             ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("agent record store started")
     clickhouse_stage.stage(clickhouse_stage.compose_executor(base_cmd, run_env), password)
@@ -6410,6 +6413,7 @@ def _stage_graphdb_store(
                 repo_root=project_dir,
                 **bounds,
             ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("graph store started")
 
@@ -6977,7 +6981,20 @@ def _start_stack_record(
     cmd = [*base_cmd, "up", "-d", "--no-build", RECORD_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(cmd)}")
     with _stack_takes_over_host_record(config, repo_root):
-        run_captured(cmd, env=run_env, spool_name="compose-up-agent-record", repo_root=repo_root)
+        # Run again inside the lock when the registry failed the worker image's
+        # pull in passing: nothing was started, the host-local agent-record is
+        # already stopped, and a start that failed here would leave the record
+        # with no process at all until the next ensure. A host session's ensure
+        # waits on the lock for at most the two delays longer.
+        run_pulling(
+            cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="compose-up-agent-record",
+                repo_root=repo_root,
+            ),
+        )
     _report_step("agent-record started; the stack holds the record")
 
 
@@ -7660,6 +7677,7 @@ def _start_stack(
                         repo_root=repo_root,
                         **bounds,
                     ),
+                    timeout=bounds.get("timeout"),
                 )
             _report_step("containers started")
             log_endpoint_summary(config, compose_files)
