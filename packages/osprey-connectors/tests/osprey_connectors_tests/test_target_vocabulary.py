@@ -99,5 +99,37 @@ def test_a_retired_name_is_gone(module: str, name: str) -> None:
 
 def test_the_default_target_is_the_name_for_the_deployments_own() -> None:
     assert types.default_target({"type": VIRTUAL_ACCELERATOR}) == TARGET_VA
-    assert types.default_target({"type": "live_standin"}) == TARGET_STANDIN
+    assert types.default_target({"type": "standin"}) == TARGET_STANDIN
     assert types.default_target({"type": "epics"}) == TARGET_LIVE
+
+
+# -- the stand-in's connector type ------------------------------------------
+
+
+def test_the_stand_ins_connector_type_is_the_targets_name() -> None:
+    assert types.STANDIN == "standin" == TARGET_STANDIN
+    assert types.resolve_target({"type": "epics"}, TARGET_STANDIN) == "standin"
+    assert not hasattr(types, "LIVE_STANDIN")
+
+
+def test_the_retired_stand_in_type_names_the_new_one() -> None:
+    message = types.retired_type_message("live_standin")
+    assert message.startswith("`live_standin` is retired")
+    assert "`control_system.type: standin`" in message
+    assert "`control_system.connector.standin`" in message
+    assert "`services.standin`" in message
+    assert "osprey init --revalidate" in message
+
+
+def test_a_deployment_stating_the_retired_stand_in_type_is_refused() -> None:
+    from osprey_connectors.factory import ConnectorFactory
+
+    with pytest.raises(ValueError, match="the stand-in's connector type is `standin`"):
+        ConnectorFactory.build_control_system_connector({"type": "live_standin"})
+
+
+@pytest.mark.parametrize("target", [TARGET_LIVE, TARGET_VA, TARGET_STANDIN])
+def test_a_retired_stand_in_block_is_refused_whatever_the_target(target: str) -> None:
+    section = {"type": "epics", "connector": {"live_standin": {"gateways": {}}}}
+    with pytest.raises(ValueError, match="`control_system.connector.standin`"):
+        types.resolve_target(section, target)
