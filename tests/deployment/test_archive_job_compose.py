@@ -235,7 +235,7 @@ PLOT_SESSION = [
 
 
 def _view(root: Path, scenarios: dict[str, Any] | None = None) -> Path:
-    return write_texture_view(root, {CHANNEL: {"nominal": 1e-9}}, scenarios or {})
+    return write_texture_view(root, {CHANNEL: {"start": 1e-9}}, scenarios or {})
 
 
 def test_a_declared_plot_is_read_from_the_facilitys_own_simulator_view() -> None:

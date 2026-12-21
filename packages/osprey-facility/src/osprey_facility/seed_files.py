@@ -3,11 +3,11 @@
 A waveform channel states the type of its elements as ``element_type``, one of
 :data:`ELEMENT_BYTES`; one that states none holds 64-bit floats.
 
-The seed names the file as ``nominal_file``. The path is relative to the
+The behaviour names the file as ``start_file``. The path is relative to the
 facility tree and stays inside it.
 
 A file whose name does not end in ``.npy`` is text in UTF-8: finite numbers
-separated by commas or white space, in the order an inline ``nominal`` list
+separated by commas or white space, in the order an inline ``start`` list
 has. A line whose first character that is no white space is ``#`` is skipped.
 
 A file whose name ends in ``.npy`` is a NumPy array file. :func:`array_header`
@@ -37,14 +37,14 @@ __all__ = [
     "is_array_file",
     "ELEMENT_BYTES",
     "ELEMENT_TYPE",
-    "NOMINAL_FILE",
+    "START_FILE",
     "element_type",
     "read_numbers",
     "tree_file",
 ]
 
-#: The seed slot that names the file.
-NOMINAL_FILE = "nominal_file"
+#: The behaviour slot that names the file.
+START_FILE = "start_file"
 
 #: The channel slot that states the type of a waveform's elements.
 ELEMENT_TYPE = "element_type"

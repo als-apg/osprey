@@ -87,8 +87,8 @@ class TestEntryPoint:
     def test_satisfies_the_contract(self):
         assert isinstance(engine, EnginePlugin)
 
-    def test_states_the_time_contract(self):
-        for name in TIME_CONTRACT:
+    def test_states_the_time_contract_and_the_input_names(self):
+        for name in (*TIME_CONTRACT, "describe_input", "take_inputs"):
             assert callable(getattr(engine, name)), name
 
     def test_starts_values_without_a_deck(self):
@@ -395,6 +395,83 @@ def test_a_chain_without_a_request_builds_and_starts_no_shot():
     engine.client_write(model, {"src": 1.0}, T0 + 0.0625)
     engine.advance(model, T0 + 0.875)
     assert model.get(["count"]) == {"count": 0.0}
+
+
+# -- inputs: the channels that block a stage -----------------------------------------
+
+
+def _input(address: str, stage: Any, label: Any) -> dict[str, Any]:
+    return {"address": address, "engine": {"stage": stage, "blocked_while": label}}
+
+
+@pytest.mark.parametrize(("label", "read"), [("In", "In"), (0, 0.0), (2.5, 2.5)])
+def test_an_input_states_the_stage_it_blocks_and_the_label_it_blocks_under(label: Any, read: Any):
+    assert engine.describe_input(_input("screen", 1, label)) == {
+        "stage": 1,
+        "blocked_while": read,
+    }
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        None,
+        {},
+        {"signal": "shot"},
+        {"blocked_while": "In"},
+        {"stage": 1},
+        {"stage": 1, "blocked_while": "In", "also": 1},
+        {"stage": 1, "blocked_while": True},
+        {"stage": 1, "blocked_while": ""},
+        {"stage": 1, "blocked_while": None},
+        {"stage": 1, "blocked_while": ["In"]},
+        {"stage": -1, "blocked_while": "In"},
+        {"stage": 1.0, "blocked_while": "In"},
+        {"stage": True, "blocked_while": "In"},
+        {"stage": "transfer", "blocked_while": "In"},
+    ],
+)
+def test_an_input_with_any_other_engine_block_is_refused(block: Any):
+    with pytest.raises(ValueError, match="blocked_while"):
+        engine.describe_input({"address": "screen", "engine": block})
+
+
+def _shot_charges(model: Any, t_s: float) -> dict[str, Any]:
+    engine.advance(model, t_s)
+    model.set({"req": 1.0})
+    engine.client_write(model, {"req": 1.0}, t_s)
+    engine.advance(model, t_s + 0.75)
+    return model.get(["charge0", "charge1", "stored_read"])
+
+
+def test_a_stage_passes_no_charge_while_a_delivered_input_reads_its_label():
+    model = _build()
+    screen, valve = _input("screen", 1, "In"), _input("valve", 1, 0)
+    engine.advance(model, T0)
+
+    engine.take_inputs(model, [(screen, "In"), (valve, 1.0)], T0, baseline=True)
+    assert _shot_charges(model, T0 + 0.0625) == {
+        "charge0": 2.0,
+        "charge1": 0.0,
+        "stored_read": 10.0,
+    }
+
+    engine.take_inputs(model, [(screen, "Out"), (valve, 0)], T0 + 1.0, baseline=False)
+    assert _shot_charges(model, T0 + 1.0)["charge1"] == 0.0
+
+    engine.take_inputs(model, [(valve, 1)], T0 + 2.0, baseline=False)
+    final = 4.0 * 0.5 * 0.25
+    assert _shot_charges(model, T0 + 2.0) == {
+        "charge0": 2.0,
+        "charge1": final,
+        "stored_read": 10.0 + final * PER_CHARGE,
+    }
+
+
+def test_an_input_that_blocks_a_stage_the_settings_do_not_state_is_refused():
+    model = _build()
+    with pytest.raises(ValueError, match="screen: blocks stage 2"):
+        engine.take_inputs(model, [(_input("screen", 2, "In"), "In")], T0, baseline=True)
 
 
 # -- facility neutrality -----------------------------------------------------------

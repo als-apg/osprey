@@ -627,7 +627,7 @@ class TestMovedListsOnlyWhatMoved:
             raise AssertionError(f"an interrupt is never mapped: {exc!r}")
 
         with pytest.raises(KeyboardInterrupt) as info:
-            _run.write(BATCH, write, unmapped, map_read=unmapped, confirm=None)
+            _run.write(BATCH_HOME, write, unmapped, map_read=unmapped, confirm=None)
 
         assert info.value is interrupt, "the interrupt propagates unchanged"
         assert guarded.moved == BATCH_HOME

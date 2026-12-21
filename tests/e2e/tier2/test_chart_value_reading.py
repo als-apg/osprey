@@ -31,9 +31,10 @@ and attached files, its active-state line), so the plot's numbers are not one
 ``Read`` away in the agent's cwd; the recent scenario stays, being the live
 overlay, with the filesystem-search tools closed as in every scenario benchmark.
 
-Grading has three layers. A deterministic floor over the trace: a channel-finder
-tool ran, ``archiver_read`` ran on the DCCT, ``attachment_view`` ran on the
-seeded picture inside the ``logbook-search`` subagent, no ARIEL tool erred. A
+Grading has three layers. A deterministic floor over the trace:
+``archiver_read`` ran on the DCCT (the agent may take the address from the
+channel finder or from the plot, whose title is the channel),
+``attachment_view`` ran on the seeded picture inside the ``logbook-search`` subagent, no ARIEL tool erred. A
 number check: the judge extracts the two magnitudes and the stated direction
 without seeing the references, and code compares them with tolerances. A prose
 check: the judge rules whether the answer compares the two events coherently.
@@ -143,7 +144,6 @@ PROMPT = (
     "logbook, and how do the two compare in size?"
 )
 
-CHANNEL_FINDER_PREFIX = "mcp__channel-finder__"
 ARCHIVER_TOOL = "mcp__controls__archiver_read"
 
 #: The archive holds the planted depth under the DCCT's top-off sawtooth and its
@@ -236,7 +236,7 @@ def _profile_edits() -> dict[str, Any]:
             **_orm_stack.VA_ARCHIVER_CI_KNOBS["va_archiver"],
             "port_host": MONGO_PORT_HOST,
         },
-        "virtual_accelerator": {"live_standin": None},
+        "virtual_accelerator": {"standin": None},
         "bluesky": None,
         "bluesky_web": None,
         "dispatch": None,
@@ -486,9 +486,6 @@ async def test_agent_reads_a_loss_off_a_logbook_chart(
     traces = result.tool_traces
 
     # --- Floor: the road was travelled -----------------------------------------
-    assert any(t.name.startswith(CHANNEL_FINDER_PREFIX) for t in traces), (
-        f"no channel-finder tool ran; the DCCT was not discovered. Tools: {result.tool_names}"
-    )
     archiver_reads = [t for t in traces if t.name == ARCHIVER_TOOL]
     assert archiver_reads, f"archiver_read never ran. Tools: {result.tool_names}"
     assert any(fixture.DCCT_CHANNEL in json.dumps(t.input or {}) for t in archiver_reads), (

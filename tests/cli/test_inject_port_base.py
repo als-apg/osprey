@@ -119,7 +119,7 @@ def test_load_moves_every_unspelled_framework_port_to_the_profiles_base() -> Non
         dispatch={"triggers": "t.yml"},
         bluesky={"second_lane": True, "tiled_enabled": True},
         bluesky_web={},
-        virtual_accelerator={"live_standin": True},
+        virtual_accelerator={"standin": True},
         va_archiver={},
     )
 
@@ -133,7 +133,7 @@ def test_load_moves_every_unspelled_framework_port_to_the_profiles_base() -> Non
     assert profile.bluesky_web is not None
     assert profile.bluesky_web.port == EXPECTED["bluesky_web"]
     assert profile.virtual_accelerator is not None
-    assert profile.virtual_accelerator.live_standin == EXPECTED["va_standin"]
+    assert profile.virtual_accelerator.standin == EXPECTED["va_standin"]
     assert profile.va_archiver is not None
     assert profile.va_archiver.port_host == EXPECTED["mongo"]
 
@@ -144,7 +144,7 @@ def test_load_leaves_the_channel_access_port_where_the_protocol_wants_it() -> No
     Instance 1 serves EPICS on 5064 so clients configured for a real facility
     reach it unchanged; only the *stand-in* is in the block.
     """
-    profile = _profile(virtual_accelerator={"live_standin": True})
+    profile = _profile(virtual_accelerator={"standin": True})
 
     assert profile.virtual_accelerator is not None
     assert profile.virtual_accelerator.port == 5064
@@ -213,9 +213,9 @@ def test_injected_bluesky_web_config_carries_the_moved_port(tmp_path: Path) -> N
 
 
 def test_injected_standin_carries_the_moved_port(tmp_path: Path) -> None:
-    """``live_standin: true`` reaches config.yml as the base's stand-in slot."""
+    """``standin: true`` reaches config.yml as the base's stand-in slot."""
     project_path, _ = _project(tmp_path)
-    profile = _profile(virtual_accelerator={"live_standin": True})
+    profile = _profile(virtual_accelerator={"standin": True})
     assert profile.virtual_accelerator is not None
 
     _inject_va(profile.virtual_accelerator, project_path)

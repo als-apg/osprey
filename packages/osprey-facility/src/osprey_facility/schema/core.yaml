@@ -621,12 +621,12 @@ classes:
   Seed:
     description: How an unwired channel behaves when simulated.
     attributes:
-      nominal:
+      start:
         range: Any
         description: The value at start, of the channel's value_type.
-      nominal_file:
+      start_file:
         description: >-
-          On a waveform channel, in place of `nominal`: a text file of the
+          On a waveform channel, in place of `start`: a text file of the
           value at start, relative to the facility tree. Its numbers are
           separated by commas or white space, in the order of an inline list.
       noise:
@@ -668,18 +668,26 @@ classes:
       counts:
         description: >-
           On an int channel: the address of the waveform channel whose `stream`
-          posts this channel counts. It starts at 0, so it carries no `nominal`.
+          posts this channel counts. It starts at 0, so it carries no `start`.
+      frame:
+        range: Frame
+        inlined: true
+        description: >-
+          On a waveform channel of two dimensions and an integer
+          `element_type` that states `stream`: each post is a frame computed
+          at the post, a background plus a spot plus noise, in place of a held
+          value. The channel carries no `start` and no `start_file`.
       gate:
         range: Gate
         inlined: true
-        description: "What the channel does while any of `inputs` reads its blocking label, beside `nominal`."
+        description: "What the channel does while any of `inputs` reads its blocking label, beside `start`."
       topoff:
         range: Topoff
         inlined: true
         description: >-
           A stored current refilled every `period_s` and decaying between
           refills with lifetime `lifetime_h`; it holds the level the decay
-          averages to, so it carries no `nominal`.
+          averages to, so it carries no `start`.
       topoff_lifetime:
         range: TopoffLifetime
         inlined: true
@@ -701,7 +709,7 @@ classes:
         inlined: true
         description: >-
           On a command: after each write the simulated channel reads the
-          written value for `for_s` seconds, then its `nominal`.
+          written value for `for_s` seconds, then its `start`.
 
   AlarmLimits:
     description: >-
@@ -780,6 +788,174 @@ classes:
           is off nothing is posted and the count holds. Absent, the channel is
           always posted.
 
+  Frame:
+    description: >-
+      The frame a waveform channel posts, computed at each post: the
+      background, plus the spot, plus noise, limited to 0 and `ceiling` and
+      rounded to the channel's `element_type`. A channel named here is read
+      as it stands at the post, whichever model serves it.
+    attributes:
+      background:
+        range: FrameBackground
+        inlined: true
+        description: The counts without a spot. Absent, zero.
+      spot:
+        range: FrameSpot
+        inlined: true
+        description: A Gaussian spot whose place, size and brightness channels state.
+      noise:
+        range: float
+        minimum_value: 0
+        description: >-
+          The rms of the noise in counts, drawn anew for each pixel at each
+          post. Absent, none.
+      ceiling:
+        range: integer
+        minimum_value: 1
+        description: >-
+          The most counts a pixel reads, as of a 12-bit camera in a 16-bit
+          word. Absent, the most the `element_type` holds.
+
+  FrameBackground:
+    description: >-
+      The background of a frame: `file`, or the file of the first of
+      `alternatives` whose channel reads its label.
+    attributes:
+      file:
+        required: true
+        description: >-
+          A NumPy array file of the channel's `shape` and `element_type`,
+          relative to the facility tree.
+      alternatives:
+        range: FrameAlternative
+        multivalued: true
+        inlined_as_list: true
+        list_elements_ordered: true
+        description: Backgrounds that stand in for `file`; the first that applies wins.
+
+  FrameAlternative:
+    description: A background used while a channel reads a label.
+    attributes:
+      file:
+        required: true
+        description: >-
+          A NumPy array file of the channel's `shape` and `element_type`,
+          relative to the facility tree.
+      used_while:
+        range: FrameCondition
+        multivalued: true
+        inlined: true
+        list_elements_ordered: true
+        required: true
+        description: "`{<address>: <label>}`, one bool or enum channel and one of its labels."
+
+  FrameCondition:
+    attributes:
+      address:
+        key: true
+      label:
+        required: true
+
+  FrameSpot:
+    description: >-
+      A Gaussian spot. Its centre and its rms size are read from channels in
+      one unit of length, and `length_per_pixel` places them on the pixels;
+      the counts of the whole spot are the reading of `intensity` times
+      `counts_per_unit`.
+    attributes:
+      shown_while:
+        range: FrameCondition
+        multivalued: true
+        inlined: true
+        list_elements_ordered: true
+        description: >-
+          `{<address>: <label>}`, one bool or enum channel and one of its
+          labels: the spot is in the frame only while the channel reads the
+          label. Absent, always.
+      centre:
+        range: FrameChannels
+        inlined: true
+        required: true
+        description: The channels that read the spot's centre.
+      size:
+        range: FrameChannels
+        inlined: true
+        required: true
+        description: The channels that read the spot's rms size.
+      intensity:
+        required: true
+        description: >-
+          The address of the float or int channel the spot's counts follow,
+          a charge for one.
+      counts_per_unit:
+        range: float
+        required: true
+        description: >-
+          The counts of the whole spot per unit of the `intensity` reading;
+          above 0.
+      length_per_pixel:
+        range: FrameLengths
+        inlined: true
+        required: true
+        description: >-
+          The length one pixel spans, in the unit of the `centre` and `size`
+          channels.
+      centre_pixel:
+        range: FramePixel
+        inlined: true
+        description: >-
+          The pixel a centre of 0 falls on, counted from 0. Absent, the middle
+          of the frame.
+      flip:
+        range: FrameFlip
+        inlined: true
+        description: >-
+          Which axes run against the pixel count. Absent, `x` grows with the
+          column and `y` with the row.
+
+  FrameChannels:
+    description: One float or int channel for each axis of a frame.
+    attributes:
+      x:
+        required: true
+        description: The address of the channel along the columns.
+      y:
+        required: true
+        description: The address of the channel along the rows.
+
+  FrameLengths:
+    description: One length for each axis of a frame.
+    attributes:
+      x:
+        range: float
+        required: true
+        description: Along the columns; above 0.
+      y:
+        range: float
+        required: true
+        description: Along the rows; above 0.
+
+  FramePixel:
+    description: A place on a frame, in pixels counted from 0; it may lie between two.
+    attributes:
+      x:
+        range: float
+        required: true
+        description: The column.
+      y:
+        range: float
+        required: true
+        description: The row.
+
+  FrameFlip:
+    attributes:
+      x:
+        range: boolean
+        description: A centre that grows moves the spot to a lower column.
+      y:
+        range: boolean
+        description: A centre that grows moves the spot to a lower row.
+
   Gate:
     description: >-
       Applies `gated` to a channel while any listed input reads its blocking
@@ -823,7 +999,7 @@ classes:
   Momentary:
     description: >-
       A command that does not hold what is written to it: the written value
-      for `for_s` seconds, then the command's `nominal`.
+      for `for_s` seconds, then the command's `start`.
     attributes:
       for_s:
         range: float

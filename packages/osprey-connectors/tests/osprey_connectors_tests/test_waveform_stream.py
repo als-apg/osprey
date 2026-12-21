@@ -21,7 +21,7 @@ from osprey_connectors.simulation.archive import (
     seed_fingerprint,
 )
 from osprey_connectors.simulation.composite import Composite
-from osprey_connectors.simulation.view import SCHEMAS, SEEDS_ARRAYS_SCHEMA, SimulatorView
+from osprey_connectors.simulation.view import BEHAVIOURS_SCHEMA, SCHEMAS, SimulatorView
 
 FRAME = "CAM1:image1:ArrayData"
 COUNTER = "CAM1:image1:ArrayCounter_RBV"
@@ -61,13 +61,13 @@ def _camera(
     stream: dict[str, Any] = {"rate_hz": rate_hz}
     channels = [_channel(FRAME), _channel(COUNTER, "int")]
     seeds: dict[str, Any] = {
-        FRAME: {"nominal_array": CARRIED, "stream": stream},
+        FRAME: {"start_array": CARRIED, "stream": stream},
         COUNTER: {"counts": FRAME},
     }
     if enable:
         stream["enable"] = ACQUIRE
         channels.append(_channel(ACQUIRE, "bool", role="setpoint", options=["Done", "Acquire"]))
-        seeds[ACQUIRE] = {"nominal": "Acquire" if acquiring else "Done"}
+        seeds[ACQUIRE] = {"start": "Acquire" if acquiring else "Done"}
     return channels, seeds
 
 
@@ -76,13 +76,13 @@ def _write_view(view: Path, channels: list[dict[str, Any]], seeds: dict[str, Any
         "served_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": [c["address"] for c in channels], "status": []},
         "variables.json": {"code": "T", "models": [], "channels": channels},
-        "seeds.json": {"seeds": seeds},
+        "behaviours.json": {"behaviours": seeds},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     (view / "arrays").mkdir(parents=True, exist_ok=True)
     np.save(view / CARRIED, PIXELS)
     for name, document in documents.items():
-        schema = SEEDS_ARRAYS_SCHEMA if name == "seeds.json" else SCHEMAS[name]
+        schema = BEHAVIOURS_SCHEMA if name == "behaviours.json" else SCHEMAS[name]
         (view / name).write_text(json.dumps({"schema": schema, **document}), encoding="utf-8")
     return view
 
@@ -207,7 +207,7 @@ def test_a_read_advances_the_stream_as_a_pass_does(tmp_path: Path) -> None:
 def test_each_stream_keeps_its_own_rate(tmp_path: Path) -> None:
     channels, seeds = _camera(1.0, enable=False)
     channels += [_channel(OTHER), _channel(OTHER_COUNTER, "int")]
-    seeds[OTHER] = {"nominal_array": CARRIED, "stream": {"rate_hz": 2.0}}
+    seeds[OTHER] = {"start_array": CARRIED, "stream": {"rate_hz": 2.0}}
     seeds[OTHER_COUNTER] = {"counts": OTHER}
     clock = _Clock(T0)
     composite = _composite(tmp_path, channels, seeds, clock)
@@ -392,7 +392,7 @@ def _plain_camera() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         _channel(COUNTER, "int"),
         _channel(ACQUIRE, "bool", role="setpoint", options=["Done", "Acquire"]),
     ]
-    return channels, {FRAME: {"nominal_array": CARRIED}, ACQUIRE: {"nominal": "Acquire"}}
+    return channels, {FRAME: {"start_array": CARRIED}, ACQUIRE: {"start": "Acquire"}}
 
 
 def test_a_view_without_a_stream_has_no_deadline_and_emits_nothing(tmp_path: Path) -> None:

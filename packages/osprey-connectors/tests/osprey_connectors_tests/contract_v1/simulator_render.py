@@ -15,9 +15,9 @@ from typing import Any
 
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
+    BEHAVIOURS_FILE,
     SCENARIOS_FILE,
     SCHEMAS,
-    SEEDS_FILE,
     SERVED_MODELS_FILE,
     VARIABLES_FILE,
     VIEW_RELPATH,
@@ -87,8 +87,8 @@ def write_view(
         *channels,
     ]
     seeded: dict[str, Mapping[str, Any]] = {
-        **{address: {"nominal": value} for address, value in SETPOINTS.items()},
-        READBACK: {"nominal": READBACK_VALUE},
+        **{address: {"start": value} for address, value in SETPOINTS.items()},
+        READBACK: {"start": READBACK_VALUE},
         **(seeds or {}),
     }
     documents: dict[str, dict[str, Any]] = {
@@ -108,7 +108,7 @@ def write_view(
             ],
             "channels": records,
         },
-        SEEDS_FILE: {"seeds": seeded},
+        BEHAVIOURS_FILE: {"behaviours": seeded},
         SCENARIOS_FILE: {"scenarios": [{"name": "nominal"}]},
     }
     view = render_root / Path(*VIEW_RELPATH.parts)

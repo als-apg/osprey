@@ -766,7 +766,7 @@ class TestTheSimulatorInProcessIsTheBaseline:
         view = served_tree(
             tmp_path / "served",
             readings=[SHARED_CHANNEL, VA_PROBE],
-            channels={SHARED_CHANNEL: {"simulation": {"nominal": IN_PROCESS_SEED}}},
+            channels={SHARED_CHANNEL: {"simulation": {"start": IN_PROCESS_SEED}}},
         )
         return {
             "type": "virtual_accelerator",

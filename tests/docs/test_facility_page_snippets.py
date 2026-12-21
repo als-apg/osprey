@@ -219,16 +219,18 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
         "imported/names/channels.yaml",
         _by("id"),
     ),
-    "BR:DIAG:DCCT:01:CURRENT:RB:": (source_path("seeds"), _update),
-    "SR:MAG:SEPTUM:01:CURRENT:WAVEFORM:": (source_path("seeds"), _update),
-    "GTL:DIAG:BPM:01:SUM:RB:": (source_path("seeds"), _update),
-    "SR:VAC:VALVE:01:POSITION:OPEN:": (source_path("seeds"), _update),
-    "ES1:DET:MCA:01:SPECTRUM:WAVEFORM:": (source_path("seeds"), _update),
-    "ES1:MOT:STAGE:01:STOP:SP:": (source_path("seeds"), _update),
+    "BR:DIAG:DCCT:01:CURRENT:RB:": (source_path("behaviours"), _update),
+    "SR:MAG:SEPTUM:01:CURRENT:WAVEFORM:": (source_path("behaviours"), _update),
+    "GTL:DIAG:BPM:01:SUM:RB:": (source_path("behaviours"), _update),
+    "SR:VAC:VALVE:01:POSITION:OPEN:": (source_path("behaviours"), _update),
+    "ES1:DET:MCA:01:SPECTRUM:WAVEFORM:": (source_path("behaviours"), _update),
+    "ES1:MOT:STAGE:01:STOP:SP:": (source_path("behaviours"), _update),
     "- id: ES1:DET:MCA:01:SPECTRUM:WAVEFORM": ("records/channels.yaml", _by("id")),
-    "# the same channel, seeded from an array file": (source_path("seeds"), _update),
+    "# the same channel, seeded from an array file": (source_path("behaviours"), _update),
     "- id: ES1:DET:MCA:01:FRAMES:RB": ("records/channels.yaml", _by("id")),
-    "ES1:DET:MCA:01:FRAMES:RB:": (source_path("seeds"), _update),
+    "ES1:DET:MCA:01:FRAMES:RB:": (source_path("behaviours"), _update),
+    "- id: ES1:DET:CAM:01:IMAGE:RB": ("records/channels.yaml", _by("id")),
+    "ES1:DET:CAM:01:IMAGE:RB:": (source_path("behaviours"), _update),
     "- id: SR:MAG:QF:01:VOLTAGE:RB": ("records/channels.yaml", _by("id")),
     "- address: SR:MAG:QF:01:VOLTAGE:RB": (source_path("models"), _wired_in("SR")),
     "- address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP": (
@@ -251,13 +253,15 @@ def _array_file(array: np.ndarray) -> bytes:
 TREE_FILES: dict[str, str | bytes] = {
     "simulation/values/mca_spectrum.csv": "0.0\n" * 1024,
     "simulation/values/mca_spectrum.npy": _array_file(np.zeros(1024, dtype=np.uint32)),
+    "simulation/values/cam_dark.npy": _array_file(np.zeros((480, 640), dtype=np.uint16)),
+    "simulation/values/cam_screen.npy": _array_file(np.zeros((480, 640), dtype=np.uint16)),
 }
 
 #: Blocks that show part of a preset record, by first line: the preset file.
 SUBSETS: dict[str, str] = {
-    "SR:DIAG:DCCT:01:CURRENT:RB:": source_path("seeds"),
-    "SR:VAC:GAUGE:SR03:PRESSURE:RB:": source_path("seeds"),
-    "ES1:MOT:STAGE:01:STATUS:MOVE:": source_path("seeds"),
+    "SR:DIAG:DCCT:01:CURRENT:RB:": source_path("behaviours"),
+    "SR:VAC:GAUGE:SR03:PRESSURE:RB:": source_path("behaviours"),
+    "ES1:MOT:STAGE:01:STATUS:MOVE:": source_path("behaviours"),
     "- name: BTS": source_path("models"),
     "- id: ES1-MCA01": source_path("devices"),
 }

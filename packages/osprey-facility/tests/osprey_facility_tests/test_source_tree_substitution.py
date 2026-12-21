@@ -36,7 +36,7 @@ _MOVED: dict[str, str] = {
     "fixes": "sources/fixes.yaml",
     "limits": "machine/limits.yaml",
     "models": "sim/models.yaml",
-    "seeds": "sim/seeds.yaml",
+    "behaviours": "sim/behaviours.yaml",
     "decks": "sim/decks",
     "measurement": "sim/measurement",
     "scenarios": "sim/scenarios",
@@ -52,7 +52,7 @@ _CLASSES = [{"class": "FastKicker", "parent": "Magnet", "description": "A fast k
 _SIGNALS = [{"name": "kick_strength", "description": "The kick a kicker applies."}]
 _DOCUMENTS = [{"id": "dwg-1", "title": "Rack layout", "kind": "drawing"}]
 _POLICY = {"relations": {"precedence": {"default": ["drawing"]}}}
-_SEEDS = {"SR:BPM1:X": {"nominal": 0.0}}
+_SEEDS = {"SR:BPM1:X": {"start": 0.0}}
 #: The engine the models name: one the probe registers, so a build asks nothing
 #: of the engines the environment happens to install.
 _ENGINE = "probe_engine"
@@ -84,7 +84,7 @@ _MOVED_TREE: dict[str, Any] = {
     "sources/policy.yaml": _POLICY,
     "sources/fixes.yaml": _FIXES,
     "sim/models.yaml": _AUTHORED_MODELS,
-    "sim/seeds.yaml": _SEEDS,
+    "sim/behaviours.yaml": _SEEDS,
     "sim/scenarios/quiet.yaml": _SCENARIO,
     "sim/measurement/ring.yaml": {},
     "sim/decks/ring.json": "{}\n",
@@ -105,7 +105,7 @@ _DECLARED_TREE: dict[str, Any] = {
     "provenance/policy.yaml": _POLICY,
     "provenance/fixes.yaml": _FIXES,
     "simulation/models.yaml": _AUTHORED_MODELS,
-    "simulation/seeds.yaml": _SEEDS,
+    "simulation/behaviours.yaml": _SEEDS,
     "simulation/scenarios/quiet.yaml": _SCENARIO,
     "simulation/measurement/ring.yaml": {},
 }
@@ -123,7 +123,7 @@ _RETIRED_TREE: dict[str, Any] = {
 _BAD_SEED_TREE: dict[str, Any] = {
     "records/places.yaml": _PLACES,
     "records/channels.yaml": _CHANNELS[:1],
-    "sim/seeds.yaml": {"SR:NOWHERE": {"nominal": 0.0}},
+    "sim/behaviours.yaml": {"SR:NOWHERE": {"start": 0.0}},
 }
 
 #: Runs in a fresh interpreter: rebinds the registry, then imports the consumers.
@@ -239,7 +239,7 @@ print(json.dumps({
         "knowledge_links.KNOWLEDGE_DIR": knowledge_links.KNOWLEDGE_DIR,
         "seed.LIMITS_FILE": mml_seed.LIMITS_FILE,
         "seed.READOUT_FILE": mml_seed.READOUT_FILE,
-        "seed.SEEDS_FILE": mml_seed.SEEDS_FILE,
+        "seed.BEHAVIOURS_FILE": mml_seed.BEHAVIOURS_FILE,
         "seed.CLASSES_FILE": mml_seed.CLASSES_FILE,
         "seed.IDENTITY_FILE": mml_seed.IDENTITY_FILE,
         "seed.MEASUREMENT_DIR": mml_seed.MEASUREMENT_DIR,
@@ -343,7 +343,7 @@ def test_the_validation_constants_follow(probe: dict[str, Any]) -> None:
 _SEED_KEYS = (
     "LIMITS_FILE",
     "READOUT_FILE",
-    "SEEDS_FILE",
+    "BEHAVIOURS_FILE",
     "CLASSES_FILE",
     "IDENTITY_FILE",
     "MEASUREMENT_DIR",
@@ -355,7 +355,7 @@ def test_the_importer_seed_paths_follow(probe: dict[str, Any]) -> None:
     assert {key: tables[f"seed.{key}"] for key in _SEED_KEYS} == {
         "LIMITS_FILE": "machine/limits.yaml",
         "READOUT_FILE": "sim/scenarios/readout.yaml",
-        "SEEDS_FILE": "sim/seeds.yaml",
+        "BEHAVIOURS_FILE": "sim/behaviours.yaml",
         "CLASSES_FILE": "terms/classes.yaml",
         "IDENTITY_FILE": "identity.yaml",
         "MEASUREMENT_DIR": "sim/measurement",
@@ -400,7 +400,8 @@ def test_the_retired_paths_stay_declared_and_point_at_the_moved_layout(
         ["classes.yaml", "terms/classes.yaml", False],
         ["signals.yaml", "terms/signals.yaml", False],
         ["models.yaml", "sim/models.yaml", False],
-        ["seeds.yaml", "sim/seeds.yaml", False],
+        ["seeds.yaml", "sim/behaviours.yaml", False],
+        ["simulation/seeds.yaml", "sim/behaviours.yaml", False],
         ["fixes.yaml", "sources/fixes.yaml", False],
         ["documents.yaml", "sources/documents.yaml", False],
         ["policy.yaml", "sources/policy.yaml", False],
@@ -452,7 +453,7 @@ def test_the_built_file_carries_the_new_paths_as_provenance(probe: dict[str, Any
     assert built["channels"] == {
         "SR:BPM1:X": [
             ["authored", "records/channels.yaml"],
-            ["authored", "sim/seeds.yaml"],
+            ["authored", "sim/behaviours.yaml"],
         ],
         "TL:BPM1:X": [["mml", "imported/mml/channels.yaml"]],
     }
@@ -470,7 +471,7 @@ def test_a_validator_error_names_the_new_path(probe: dict[str, Any]) -> None:
     bad = probe["bad_seed"]
     assert bad["failed"] is not None
     assert [e["sources"] for e in bad["errors"] if e["record_id"] == "SR:NOWHERE"] == [
-        ["sim/seeds.yaml"]
+        ["sim/behaviours.yaml"]
     ]
 
 

@@ -3,7 +3,7 @@
 The preset's ``control_system.type`` defaults to ``virtual_accelerator``: a
 fresh project starts on the sandbox simulator, the one machine in the
 deployment where a write is harmless. The preset also declares
-``virtual_accelerator.live_standin``, so a second copy of the simulator ships
+``virtual_accelerator.standin``, so a second copy of the simulator ships
 and is deployed as the deployment's own third control target — the
 hardware-shaped soft IOC an operator switches to on purpose to rehearse under
 approval prompts and strict-limit refusals. Serving the simulator in process
@@ -201,7 +201,7 @@ class TestDemoRenderedConfig:
         ``TestDemoTurnkeyPlanServices`` in test_build_profile.py,
         which asserted the same membership before this preset moved its
         baseline. ``live_standin`` joined the list when the preset shipped
-        ``virtual_accelerator.live_standin: 5074`` active: the second simulator
+        ``virtual_accelerator.standin: 5074`` active: the second simulator
         copy is deployed by default, so a fresh build stands its ``standin``
         target up rather than only naming it."""
         deployed = rendered_preset_config["deployed_services"]

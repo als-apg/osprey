@@ -104,6 +104,7 @@ from osprey.deployment.host_ports import (
     read_host_network_ports,
     write_host_network_ports,
 )
+from osprey.deployment.image_pull import run_pulling
 from osprey.deployment.proxy_env import PROXY_ENV_NAMES
 from osprey.deployment.qmd_service import preflight_qmd_corpora, preflight_qmd_models_dir
 from osprey.deployment.runtime_helper import (
@@ -4883,7 +4884,7 @@ def _archive_seed_state(
     from osprey.simulation.apply import persisted_scenario_anchor
     from osprey.simulation.targets import HISTORY_TARGET, target_state_dir
     from osprey_connectors.simulation.state import read_active_state
-    from osprey_connectors.simulation.view import SEEDS_FILE, SimulatorView
+    from osprey_connectors.simulation.view import BEHAVIOURS_FILE, SimulatorView
 
     view = SimulatorView.find(project_dir)
     if view is None:
@@ -4896,7 +4897,7 @@ def _archive_seed_state(
     anchor = persisted_scenario_anchor(config, project_dir)
     # The archive composite leaves out a channel whose seed states `counts`:
     # the posts it counts are of the running simulation, not of its history.
-    seeds = view.document(SEEDS_FILE)["seeds"]
+    seeds = view.document(BEHAVIOURS_FILE)["behaviours"]
     addresses = sorted(
         address for address in view.channels() if "counts" not in (seeds.get(address) or {})
     )
@@ -5508,8 +5509,16 @@ def _stage_archiver_store(
     up_cmd = base_cmd + ["up", "-d", _ARCHIVER_STORE_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
-            up_cmd, env=run_env, spool_name="archiver-store-up", repo_root=project_dir, **bounds
+        run_pulling(
+            up_cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="archiver-store-up",
+                repo_root=project_dir,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("archiver store started")
 
@@ -5780,8 +5789,16 @@ def _stage_ariel_store(
     up_cmd = base_cmd + ["up", "-d", _ARIEL_STORE_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
-            up_cmd, env=run_env, spool_name="ariel-store-up", repo_root=project_dir, **bounds
+        run_pulling(
+            up_cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="ariel-store-up",
+                repo_root=project_dir,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("ARIEL store started")
 
@@ -6316,12 +6333,16 @@ def _stage_agent_record_clickhouse(
     up_cmd = base_cmd + ["up", "-d", CLICKHOUSE_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
+        run_pulling(
             up_cmd,
-            env=run_env,
-            spool_name="agent-record-clickhouse-up",
-            repo_root=project_dir,
-            **bounds,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="agent-record-clickhouse-up",
+                repo_root=project_dir,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("agent record store started")
     clickhouse_stage.stage(clickhouse_stage.compose_executor(base_cmd, run_env), password)
@@ -6383,8 +6404,16 @@ def _stage_graphdb_store(
     up_cmd = base_cmd + ["up", "-d", GRAPHDB_SERVICE_NAME]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
-            up_cmd, env=run_env, spool_name="graphdb-store-up", repo_root=project_dir, **bounds
+        run_pulling(
+            up_cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="graphdb-store-up",
+                repo_root=project_dir,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("graph store started")
 
@@ -6952,7 +6981,20 @@ def _start_stack_record(
     cmd = [*base_cmd, "up", "-d", "--no-build", RECORD_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(cmd)}")
     with _stack_takes_over_host_record(config, repo_root):
-        run_captured(cmd, env=run_env, spool_name="compose-up-agent-record", repo_root=repo_root)
+        # Run again inside the lock when the registry failed the worker image's
+        # pull in passing: nothing was started, the host-local agent-record is
+        # already stopped, and a start that failed here would leave the record
+        # with no process at all until the next ensure. A host session's ensure
+        # waits on the lock for at most the two delays longer.
+        run_pulling(
+            cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="compose-up-agent-record",
+                repo_root=repo_root,
+            ),
+        )
     _report_step("agent-record started; the stack holds the record")
 
 
@@ -7626,8 +7668,16 @@ def _start_stack(
         logger.debug(f"Running command:\n    {' '.join(cmd)}")
         if detached:
             with watched_compose_up(cmd, config=config, env=run_env) as bounds:
-                run_captured(
-                    cmd, env=run_env, spool_name="compose-up", repo_root=repo_root, **bounds
+                run_pulling(
+                    cmd,
+                    functools.partial(
+                        run_captured,
+                        env=run_env,
+                        spool_name="compose-up",
+                        repo_root=repo_root,
+                        **bounds,
+                    ),
+                    timeout=bounds.get("timeout"),
                 )
             _report_step("containers started")
             log_endpoint_summary(config, compose_files)

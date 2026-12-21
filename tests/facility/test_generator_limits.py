@@ -168,7 +168,7 @@ def test_every_corrector_setpoint_has_one_record() -> None:
 
 def test_a_corrector_band_is_its_readback_clamp_where_the_seeds_declare_one() -> None:
     channels = records_by_id("channel")
-    seeds = committed("simulation/seeds.yaml")
+    seeds = committed("simulation/behaviours.yaml")
     for record in committed("limits.yaml")["records"]:
         clamp = (seeds.get(channels[record["address"]].get("pair")) or {}).get("clamp")
         if clamp is not None and None not in clamp:
@@ -177,7 +177,7 @@ def test_a_corrector_band_is_its_readback_clamp_where_the_seeds_declare_one() ->
 
 def test_every_value_a_corrector_band_permits_its_readback_can_reach() -> None:
     channels = records_by_id("channel")
-    seeds = committed("simulation/seeds.yaml")
+    seeds = committed("simulation/behaviours.yaml")
     for record in committed("limits.yaml")["records"]:
         if "min_value" not in record:
             continue

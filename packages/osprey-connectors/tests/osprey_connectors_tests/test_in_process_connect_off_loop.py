@@ -54,7 +54,7 @@ def view(tmp_path: Path) -> Path:
                 }
             ],
         },
-        "seeds.json": {"seeds": {CHANNEL: {"nominal": 0.0}}},
+        "behaviours.json": {"behaviours": {CHANNEL: {"start": 0.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     directory = tmp_path / "data" / "simulator"

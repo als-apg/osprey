@@ -18,10 +18,10 @@ from osprey_connectors.simulation import view as view_module
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
     ADDRESSES_SCHEMA,
+    BEHAVIOURS_FILE,
+    BEHAVIOURS_SCHEMA,
     SCENARIOS_FILE,
     SCENARIOS_SCHEMA,
-    SEEDS_FILE,
-    SEEDS_SCHEMA,
     VARIABLES_FILE,
     VARIABLES_SCHEMA,
     VIEW_RELPATH,
@@ -338,7 +338,10 @@ def _write_whole(view_dir: Path) -> Path:
     """A view with its seeds and scenarios beside the two files ``_write`` writes."""
     _write(view_dir)
     documents = {
-        SEEDS_FILE: {"schema": SEEDS_SCHEMA, "seeds": {"FAC:MAG:01:SP": {"value": 1.0}}},
+        BEHAVIOURS_FILE: {
+            "schema": BEHAVIOURS_SCHEMA,
+            "behaviours": {"FAC:MAG:01:SP": {"value": 1.0}},
+        },
         SCENARIOS_FILE: {"schema": SCENARIOS_SCHEMA, "scenarios": []},
     }
     for name, document in documents.items():
@@ -355,12 +358,12 @@ def test_warm_reads_every_layer_once(
     view.warm()
 
     assert sorted(parses) == sorted(
-        [ADDRESSES_SCHEMA, VARIABLES_SCHEMA, SEEDS_SCHEMA, SCENARIOS_SCHEMA]
+        [ADDRESSES_SCHEMA, VARIABLES_SCHEMA, BEHAVIOURS_SCHEMA, SCENARIOS_SCHEMA]
     )
     held = (view.document(VARIABLES_FILE), view.models(), view._channels())
 
     # Nothing is left to read: the files may go and every reader still answers.
-    for name in (ADDRESSES_FILE, VARIABLES_FILE, SEEDS_FILE, SCENARIOS_FILE):
+    for name in (ADDRESSES_FILE, VARIABLES_FILE, BEHAVIOURS_FILE, SCENARIOS_FILE):
         (tmp_path / name).unlink()
     froze: list[object] = []
     real_freeze = view_module._freeze
@@ -416,7 +419,7 @@ async def test_a_directory_of_a_warmed_view_builds_its_rows_without_reading(
 @pytest.mark.parametrize("schema", ["another/1", None])
 def test_warm_refuses_a_file_of_another_schema(tmp_path: Path, schema: str | None) -> None:
     view = SimulatorView.open(_write_whole(tmp_path))
-    (tmp_path / SEEDS_FILE).write_text(json.dumps({"schema": schema}), encoding="utf-8")
+    (tmp_path / BEHAVIOURS_FILE).write_text(json.dumps({"schema": schema}), encoding="utf-8")
 
     with pytest.raises(view_module.ViewSchemaError, match="rebuild"):
         view.warm()
@@ -468,7 +471,7 @@ def test_warm_project_waits_no_longer_than_the_settle_time_for_a_view_dated_ahea
     view_dir = tmp_path / VIEW_RELPATH
     _write_whole(view_dir)
     ahead = time.time() + 600.0
-    for name in (ADDRESSES_FILE, VARIABLES_FILE, SEEDS_FILE, SCENARIOS_FILE):
+    for name in (ADDRESSES_FILE, VARIABLES_FILE, BEHAVIOURS_FILE, SCENARIOS_FILE):
         if (view_dir / name).is_file():
             os.utime(view_dir / name, (ahead, ahead))
     waits: list[float] = []

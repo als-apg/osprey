@@ -29,10 +29,10 @@ __all__ = ["FACILITY_HEADER", "READS", "REBUILD", "check_header", "load_facility
 
 #: The header of the combined facility file: its readers' contract, which
 #: changes only when its readers must change.
-FACILITY_HEADER = "osprey.facility.facility/4"
+FACILITY_HEADER = "osprey.facility.facility/5"
 
 #: The facility-document headers this reader reads, compared as exact strings.
-READS: frozenset[str] = frozenset({"osprey.facility.facility/4"})
+READS: frozenset[str] = frozenset({"osprey.facility.facility/5"})
 
 #: The sentence every refusal ends with; a framework reader that words its own
 #: refusal of the facility document ends it with this too.

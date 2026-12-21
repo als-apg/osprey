@@ -69,6 +69,7 @@ from osprey_facility.retired import (
     RetiredLayout,
     deck_line_edits,
     find_retired,
+    key_renames,
     place_moves,
     refuse_retired,
     render_script,
@@ -305,6 +306,7 @@ class RetiredPlan:
             edits,
             deletes,
             [(root, delete) for delete in self.layout.line_deletes],
+            renames=() if self.facility is None else key_renames(self.facility),
         )
 
 
@@ -589,6 +591,7 @@ def _facility(root: Path, layout: RetiredRoot, roots: FacilityRoots) -> RetiredL
             moves=tuple(replace(move, root=after(move.root)) for move in found.moves),
             deck_edits=tuple(replace(edit, file=after(edit.file)) for edit in found.deck_edits),
             clashes=tuple(Clash(old=now(clash.old), new=now(clash.new)) for clash in found.clashes),
+            key_edits=tuple(replace(edit, file=after(edit.file)) for edit in found.key_edits),
         )
 
 

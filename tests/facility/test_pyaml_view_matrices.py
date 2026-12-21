@@ -36,7 +36,7 @@ def test_the_tune_response_is_the_slice_averaged_beta_over_4pi(tmp_path: Path) -
     trm = _trm(directory)
     assert trm["type"] == "pyaml.tuning_tools.response_matrix_data"
     assert trm["observable_names"] == ["BETATRON_TUNE.x", "BETATRON_TUNE.y"]
-    assert trm["variable_names"] == ["QD:SP", "QF:SP"]
+    assert trm["variable_names"] == ["SR_QD", "SR_QF"]
 
     lattice = at.load_lattice(str(directory / "SR" / "lattice.json")).disable_6d(copy=True)
     _, beta, *_ = at.avlinopt(lattice, refpts=np.arange(len(lattice)))
@@ -55,7 +55,7 @@ def test_the_tune_correction_tool_loads_the_matrix(tmp_path: Path) -> None:
     directory, _ = write_view(tmp_path, measured_tree())
     configuration = yaml.safe_load((directory / "SR" / CONFIGURATION_FILE).read_text())
     (tool,) = [d for d in configuration["devices"] if d["name"] == "DEFAULT_TUNE_CORRECTION"]
-    assert tool["response_matrix"] == f"${{path:{TRM_FILE}}}"
+    assert tool["response_matrix"] == f"$path({TRM_FILE})"
     sr = Accelerator.load(str(directory / "SR" / CONFIGURATION_FILE))
     assert sr.design.tool.tune.response_matrix.shape == (2, 2)
 
@@ -68,7 +68,7 @@ def test_a_rank_one_matrix_is_written_without_its_correction_tool(tmp_path: Path
     ]
     directory, written = write_view(tmp_path, tree)
     assert directory / "SR" / TRM_FILE in written
-    assert _trm(directory)["variable_names"] == ["QD:SP"]
+    assert _trm(directory)["variable_names"] == ["SR_QD"]
     configuration = yaml.safe_load((directory / "SR" / CONFIGURATION_FILE).read_text())
     names = [device["name"] for device in configuration["devices"]]
     assert "DEFAULT_TUNE_CORRECTION" not in names

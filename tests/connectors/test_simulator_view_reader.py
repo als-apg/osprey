@@ -108,7 +108,7 @@ def test_every_accessor_answers(demo_view: Path) -> None:
     textured = next(address for address in view.channels() if view.binding(address) is None)
     assert view.channel(textured).owner == TEXTURE
 
-    seeds = _raw(demo_view, "seeds.json")["seeds"]
+    seeds = _raw(demo_view, "behaviours.json")["behaviours"]
     seeded = next(iter(seeds))
     assert view.seed(seeded) is not None
     assert dict(view.seed(seeded) or {}).keys() == seeds[seeded].keys()
@@ -126,7 +126,7 @@ def test_a_channels_motion_envelope_follows_its_seed_and_the_active_scenarios(
     from osprey_connectors.simulation.envelope import active_envelopes, motion_envelope
 
     view = SimulatorView.open(demo_view)
-    seeds = _raw(demo_view, "seeds.json")["seeds"]
+    seeds = _raw(demo_view, "behaviours.json")["behaviours"]
     scenarios = {entry["name"]: entry for entry in _raw(demo_view, "scenarios.json")["scenarios"]}
     noisy = next(address for address, seed in sorted(seeds.items()) if seed.get("drift"))
     live = active_envelopes(seeds, scenarios, ["rf-thermal-live"])

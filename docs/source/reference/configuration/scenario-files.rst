@@ -62,7 +62,7 @@ Every key is optional.
      - Slow shared signals, and the channels that follow them.
    * - ``noise``
      - Per-channel noise while the scenario is active, replacing the noise
-       the channel's record in ``simulation/seeds.yaml`` states.
+       the channel's record in ``simulation/behaviours.yaml`` states.
        Write ``{<address>: {absolute: <sigma>}}`` for a sigma in the
        channel's unit. Write ``{<address>: {relative: <fraction>}}`` for a
        sigma that is a fraction of the reading.
@@ -156,9 +156,22 @@ An error on a model the deployment does not simulate is accepted and has no
 effect; one that names nothing on the facility stops the build.
 
 A scenario reaches each channel or element once: a device error and an error
-on one of the device's elements stop the build. Two scenarios that reach the
-same one conflict, and so do an override and a supply error on one setpoint.
-A monitor's readout error and its roll do not conflict.
+on one of the device's elements stop the build.
+
+Two scenarios of one active set conflict when they state the same field on
+the same channel or element: both set ``offset`` on one reading, or a device
+error and an error on one of its elements both set ``dx``. Different fields
+compose, and both are applied: one scenario's ``polarity`` and another's
+``gain`` or ``offset`` on one reading, or a ``polarity`` and a ``cal_factor``
+on one setpoint. A monitor's readout error and its roll do not conflict.
+
+An override and an error on the same channel compose too: the override sets
+the value, and the error acts on what the supply or the readout does with it.
+A ``noise`` or a ``couple`` on a reading composes with a readout error on it
+as well: the motion is added to the reading, and the readout error acts on the
+moved reading. The ``noise`` block and the error field ``noise`` are two
+quantities. A channel fault holds its channel whole, so a set with a channel
+fault and an error on that channel is refused.
 
 Select readings to still
 ========================
@@ -315,9 +328,10 @@ current ones.
      - The simulated machine with no scenario active.
      - the scenario ``nominal``, baseline scenario, clean model
    * - conflict
-     - Two scenarios of one active set change the same thing: one channel, or
-       one variable of one model. Such a set is refused. A conflict names the
-       channel, or the variable and its model.
+     - Two scenarios of one active set change the same thing: the value or
+       the behaviour of one channel, or one error field of one channel or
+       element of one model. Such a set is refused. A conflict names the
+       channel, or the channel or element and the field.
      - overlap, collision, "does not compose", "touch", ``Overlap``
    * - target
      - The control target only, the machine a session talks to: ``live``,

@@ -219,7 +219,7 @@ def _faultable_view(path: Path) -> Path:
                 },
             ],
         },
-        "seeds.json": {"seeds": {SETPOINT: {"nominal": 5.0}, READING: {"nominal": 1.0}}},
+        "behaviours.json": {"behaviours": {SETPOINT: {"start": 5.0}, READING: {"start": 1.0}}},
         "scenarios.json": {
             "scenarios": [
                 {"name": "nominal"},

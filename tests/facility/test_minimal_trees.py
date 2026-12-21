@@ -46,9 +46,9 @@ TWO_CHANNELS = {"records/channels.yaml": [{"id": "LAB:TEMP:01"}, {"id": "LAB:TEM
 #: The simulator view's files, every one written whatever the tree holds.
 SIMULATOR_FILES = (
     "addresses.json",
+    "behaviours.json",
     "follows.json",
     "scenarios.json",
-    "seeds.json",
     "served_models.json",
     "variables.json",
 )
@@ -71,14 +71,14 @@ MIXED_NAMESPACE: dict[str, Any] = {
             "id": SR_SETPOINT,
             "role": "setpoint",
             "pair": SR_READBACK,
-            "simulation": {"nominal": 12.5},
+            "simulation": {"start": 12.5},
         },
         {"id": SR_READBACK},
         {
             "id": BTS_SETPOINT,
             "role": "setpoint",
             "pair": BTS_READBACK,
-            "simulation": {"nominal": 0.25},
+            "simulation": {"start": 0.25},
         },
         {"id": BTS_READBACK},
     ],
@@ -368,7 +368,7 @@ def test_zero_sources_write_the_same_view_set_with_no_channel(build_project: Bui
     assert view["served_models.json"]["models"] == [TEXTURE]
     assert (view["addresses.json"]["channels"], view["addresses.json"]["status"]) == ([], [])
     assert view["variables.json"]["channels"] == []
-    assert view["seeds.json"]["seeds"] == {}
+    assert view["behaviours.json"]["behaviours"] == {}
     assert view["scenarios.json"]["scenarios"] == [
         {
             "name": "still",

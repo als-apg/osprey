@@ -8,9 +8,9 @@ Written into ``<render>/data/simulator/``::
     decks/<model><suffix>   a byte copy of each deck-bearing model's deck, under its own suffix
     decks/<model>.<file>    a byte copy of each file the model's settings name beside its deck
     variables.json       {schema: osprey.facility.simulator/4, code, models: [...], channels: [...]}
-    seeds.json           {schema: osprey.facility.seeds/2, seeds: {<address>: <seed record>}};
-                         schema osprey.facility.seeds/3 when a seed names an array
-    arrays/<checksum>.npy  a byte copy of each NumPy array file a seed names
+    behaviours.json      {schema: osprey.facility.behaviours/1,
+                          behaviours: {<address>: <behaviour record>}}
+    arrays/<checksum>.npy  a byte copy of each NumPy array file a behaviour names
     follows.json         {schema: osprey.facility.follows/1, totals: {...}, pairs: [...]}
     scenarios.json       {schema: osprey.facility.scenarios/4, scenarios: [...]}
     scenarios/<name>/    a byte copy of each file a scenario's logbook entries attach
@@ -46,19 +46,18 @@ readback, under each address of its record; on a setpoint a served physics
 model wires the render stops (``command-invalid``), as the runtime's reader
 refuses it.
 
-``seeds.json`` maps each channel carrying a seed record to that record, less
-``follows``, which a setpoint's ``pair`` in ``variables.json`` already carries;
-a seed of ``follows`` alone is not listed. A waveform's seed that names a
-text file as ``nominal_file`` carries the file's numbers as ``nominal``. One
-that names a NumPy array file carries ``nominal_array``, the path under
-``data/simulator/`` of the file's byte copy, ``arrays/<first 16 hex digits of
-its SHA-256>.npy``; files of the same bytes share one copy. A ``seeds.json``
-with such a seed states schema ``osprey.facility.seeds/3``, which a reader
-from before array seeds refuses; without one it is written as before. A
+``behaviours.json`` maps each channel carrying a behaviour record to that
+record, less ``follows``, which a setpoint's ``pair`` in ``variables.json``
+already carries; a behaviour of ``follows`` alone is not listed. A waveform's
+behaviour that names a text file as ``start_file`` carries the file's numbers
+as ``start``. One that names a NumPy array file carries ``start_array``, the
+path under ``data/simulator/`` of the file's byte copy, ``arrays/<first 16 hex
+digits of its SHA-256>.npy``; files of the same bytes share one copy. A
+behaviour's ``frame`` carries each background ``file`` the same way, as
+``array`` in place of ``file``. A
 waveform channel's ``element_type`` is in ``variables.json`` unless it is
-``float64``. A seed stating ``responds`` carries
-the status's ``idle`` as its ``nominal`` and ``responds`` as ``{to, for_s,
-value}``.
+``float64``. A behaviour stating ``responds`` carries the status's ``idle`` as
+its ``start`` and ``responds`` as ``{to, for_s, value}``.
 ``follows.json`` says for each pair, a setpoint whose ``pair`` names another
 channel, whether the simulation follows it: ``pairs`` lists ``{setpoint,
 readback, follow, why, copy?, labels?}`` sorted by readback, then setpoint,
@@ -100,7 +99,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import shutil
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -111,12 +110,13 @@ from osprey_connectors.simulation.values import DEFAULT_VALUE_TYPE, is_waveform
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
     ADDRESSES_SCHEMA,
+    ARRAYS_DIR,
+    BEHAVIOURS_FILE,
+    BEHAVIOURS_SCHEMA,
     DECKS_DIR,
     SCENARIOS_DIR,
     SCENARIOS_FILE,
     SCENARIOS_SCHEMA,
-    SEEDS_FILE,
-    SEEDS_SCHEMA,
     SERVED_MODELS_FILE,
     SERVED_MODELS_SCHEMA,
     SETPOINT,
@@ -124,19 +124,11 @@ from osprey_connectors.simulation.view import (
     VARIABLES_SCHEMA,
     SimulatorView,
 )
-
-try:
-    from osprey_connectors.simulation.view import ARRAYS_DIR, SEEDS_ARRAYS_SCHEMA
-except ImportError:
-    # An osprey-connectors from before array seeds reads no array from a view:
-    # none is carried, and every view states the schema that reader takes.
-    from osprey_connectors.simulation.view import SEEDS_SCHEMA as SEEDS_ARRAYS_SCHEMA
-
-    ARRAYS_DIR = None  # type: ignore[assignment]
 from osprey_facility import DEFAULT_ROLE, STILL_ALL, TEXTURE, source_tree, wiring_addresses
 from osprey_facility.records import FacilityRecords
 from osprey_facility.scenario_errors import scenario_errors
 from osprey_facility.scenarios import scenario_logbook
+from osprey_facility.seed_files import START_FILE, is_array_file, read_numbers
 from osprey_facility.simulated import resolved_still, server_health_addresses, status_address
 from osprey_facility.validate import (
     limit_records,
@@ -147,17 +139,17 @@ from osprey_facility.validate import (
 
 __all__ = [
     "ADDRESSES_FILE",
+    "ADDRESSES_SCHEMA",
+    "BEHAVIOURS_FILE",
+    "BEHAVIOURS_SCHEMA",
+    "DECKS_DIR",
     "FOLLOWS_FILE",
     "FOLLOWS_SCHEMA",
-    "ADDRESSES_SCHEMA",
-    "DECKS_DIR",
     "INACTIVE_NOT_SIMULATED",
     "INACTIVE_UNSERVED",
     "SCENARIOS_DIR",
     "SCENARIOS_FILE",
     "SCENARIOS_SCHEMA",
-    "SEEDS_FILE",
-    "SEEDS_SCHEMA",
     "SERVED_MODELS_FILE",
     "SERVED_MODELS_SCHEMA",
     "VARIABLES_FILE",
@@ -479,46 +471,22 @@ def _model_entry(inputs: ViewInputs, model: Mapping[str, Any]) -> dict[str, Any]
 def _seeds_document(
     doc: Mapping[str, Any], facility_dir: Path, arrays: dict[str, Path] | None = None
 ) -> dict[str, Any]:
-    """The seeds document of the facility file ``doc``.
+    """The behaviours document of the facility file ``doc``.
 
     Args:
         doc: The facility file.
-        facility_dir: The facility tree a ``nominal_file`` is read from.
+        facility_dir: The facility tree a ``start_file`` is read from.
         arrays: Filled with each array file the document names, by its path
             under the view; the caller copies them.
 
     Returns:
-        The document. Its schema is :data:`SEEDS_ARRAYS_SCHEMA` when a seed
-        names an array, else :data:`SEEDS_SCHEMA`.
+        The document, stating :data:`BEHAVIOURS_SCHEMA`.
     """
     # `follows` is decided at build time and carried by a setpoint's `pair` in
-    # variables.json; the runtime reads seeds for values and motion only. A text
-    # `nominal_file` is read here, so the runtime finds its numbers as `nominal`.
-    # An array file is not expanded: the view carries a copy and the seed names it.
-    read_numbers: Callable[[Path], list[float]] | None
-    is_array_file: Callable[[str], bool]
-    try:
-        from osprey_facility.seed_files import NOMINAL_FILE
-        from osprey_facility.seed_files import is_array_file as _is_array_file
-        from osprey_facility.seed_files import read_numbers as _read_numbers
-
-        read_numbers, is_array_file = _read_numbers, _is_array_file
-    except ImportError:
-        is_array_file = _never_an_array_file
-        try:
-            # An osprey-facility from before array files reads every file as
-            # text, in validation too, so no array file reaches here.
-            from osprey_facility.seed_files import NOMINAL_FILE
-            from osprey_facility.seed_files import read_numbers as _read_numbers
-
-            read_numbers = _read_numbers
-        except ImportError:
-            # An osprey-facility from before `nominal_file`. Its validation passes no
-            # seed that carries the slot; one that reaches here anyway is refused.
-            NOMINAL_FILE = "nominal_file"
-            read_numbers = None
-
-    seeds = {}
+    # variables.json; the runtime reads behaviours for values and motion only. A
+    # text `start_file` is read here, so the runtime finds its numbers as `start`.
+    # An array file is not expanded: the view carries a copy and the record names it.
+    behaviours = {}
     carried: dict[Path, str] = {}
     for channel in doc.get("channels", []):
         seed = channel.get("simulation")
@@ -527,56 +495,41 @@ def _seeds_document(
         kept = {
             key: copy.deepcopy(value)
             for key, value in seed.items()
-            if key not in ("follows", NOMINAL_FILE)
+            if key not in ("follows", START_FILE)
         }
-        if NOMINAL_FILE in seed:
-            if read_numbers is None:
-                raise _unread_seed(channel, "upgrade osprey-facility", "this osprey-facility")
-            source = facility_dir / str(seed[NOMINAL_FILE])
-            if is_array_file(str(seed[NOMINAL_FILE])):
-                if ARRAYS_DIR is None:
-                    raise _unread_seed(channel, "upgrade osprey-connectors", "this simulator")
+        if START_FILE in seed:
+            source = facility_dir / str(seed[START_FILE])
+            if is_array_file(str(seed[START_FILE])):
                 if source not in carried:
                     checksum = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
                     carried[source] = f"{ARRAYS_DIR}/{checksum}.npy"
-                kept["nominal_array"] = carried[source]
+                kept["start_array"] = carried[source]
             else:
-                kept["nominal"] = read_numbers(source)
+                kept["start"] = read_numbers(source)
         if "responds" in kept:
             kept.update(_responding(channel, kept["responds"]))
+        background = (kept.get("frame") or {}).get("background")
+        if background:
+            for stated in (background, *(background.get("alternatives") or ())):
+                source = facility_dir / str(stated.pop("file"))
+                if source not in carried:
+                    checksum = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
+                    carried[source] = f"{ARRAYS_DIR}/{checksum}.npy"
+                stated["array"] = carried[source]
         if kept:
-            seeds[str(channel["id"])] = kept
+            behaviours[str(channel["id"])] = kept
     if arrays is not None:
         arrays.update((path, source) for source, path in carried.items())
-    return {"schema": SEEDS_ARRAYS_SCHEMA if carried else SEEDS_SCHEMA, "seeds": seeds}
-
-
-def _never_an_array_file(_relative: str) -> bool:
-    """The answer of an osprey-facility from before array files: every file is text."""
-    return False
-
-
-def _unread_seed(channel: Mapping[str, Any], remedy: str, reader: str) -> Exception:
-    """The stop for a seed whose ``nominal_file`` an installed package cannot read."""
-    from osprey_facility.errors import FacilityBuildError
-
-    return FacilityBuildError(
-        "value-invalid",
-        str(channel["id"]),
-        [],
-        f"{remedy} to a release that reads nominal_file",
-        record_kind="channel",
-        detail=f"its seed states nominal_file, which {reader} cannot read",
-    )
+    return {"schema": BEHAVIOURS_SCHEMA, "behaviours": behaviours}
 
 
 def _responding(channel: Mapping[str, Any], responds: Mapping[str, Any]) -> dict[str, Any]:
-    """A responding status's ``nominal``, its ``idle``, and its ``responds`` with its ``value``.
+    """A responding status's ``start``, its ``idle``, and its ``responds`` with its ``value``.
 
     The build writes ``value`` into every responding status's row.
     """
     return {
-        "nominal": copy.deepcopy(channel["idle"]),
+        "start": copy.deepcopy(channel["idle"]),
         "responds": {"to": responds["to"], "for_s": responds["for_s"], "value": responds["value"]},
     }
 
@@ -752,7 +705,7 @@ def write_simulator_view(root: Path, inputs: ViewInputs) -> list[Path]:
             ],
         },
         VARIABLES_FILE: _variables_document(inputs),
-        SEEDS_FILE: _seeds_document(doc, inputs.facility_dir, arrays),
+        BEHAVIOURS_FILE: _seeds_document(doc, inputs.facility_dir, arrays),
         FOLLOWS_FILE: _follows_document(doc),
         SCENARIOS_FILE: _scenarios_document(inputs),
     }

@@ -426,7 +426,7 @@ def _stub_view(root: Path, settings: Mapping[str, Any] | None = None, engine: st
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {"T:SP": {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {"T:SP": {"start": 5.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = root / "stub" / "data" / "simulator"

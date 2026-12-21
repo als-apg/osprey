@@ -331,8 +331,16 @@ The views
 **pyAML.** One configuration per measured model: its arrays, magnets, BPMs,
 RF plant and tools, read from the facility file and the model's measurement
 file, beside the deck its design simulator runs on; a model solved
-``single_pass`` has none. Each group role is one array, named after its group,
-or after the role when the role names several groups. A periodic model whose
+``single_pass`` has none. Each corrector, quadrupole, sextupole, octupole and
+BPM the model wires is an element, named after its device id with each run of
+characters pyAML does not take replaced by ``_`` (``SR/QF1`` is ``SR_QF1``),
+and typed by its class. A device with one steering setpoint per plane is two
+magnets, ``<id>_h`` and ``<id>_v``; a setpoint several devices share is one
+magnet per device; any other device with several strength setpoints stops the
+build. Every group holding an element is one array, named after the group; the
+array of a group one role names holds the role's members alone, a group both
+corrector roles name also gives ``<group>_h`` and ``<group>_v``, and a role
+naming several groups is one array named after the role. A periodic model whose
 measurement file allows ``trm`` or ``crm`` and names the instruments they read
 (``tune``, and ``rf`` for ``crm``) gets ``trm.json`` or ``crm.json``, the
 design response of its ``quad`` or ``sext`` group, whenever every member has a
@@ -340,7 +348,9 @@ finite modelled column; the tune or chromaticity correction tool that loads it
 is added only when the matrix has rank two. The build names on stderr each
 served model it gives no view (it names no deck, or has no measurement file)
 and each setpoint it leaves out, with the reason: pyAML has no magnet model
-for it, or its slices mix zero-length and thick elements.
+for its calibration, no channel reference for
+its address (one holding a comma, a bracket or a space), or its slices mix
+zero-length and thick elements.
 
 **Simulator.** The view lists every channel address of the facility and each
 served model's status address (``addresses.json``), every model with its wiring (``variables.json``), the

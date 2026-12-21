@@ -1039,11 +1039,11 @@ keys:
   # service of its own. `_inject_va` writes `services.live_standin` beside
   # `services.virtual_accelerator` — same `path`, same template directory, same
   # image, its own Channel Access port — whenever a build profile sets
-  # `virtual_accelerator.live_standin`, and appends the key to
+  # `virtual_accelerator.standin`, and appends the key to
   # `deployed_services` so the VA compose fragment renders a second container
   # off it. Both blocks are INJECTOR-written: they reach the rendered union
   # through demo's deploying render (the guard runs the
-  # injectors), whose `virtual_accelerator.live_standin` writes the block,
+  # injectors), whose `virtual_accelerator.standin` writes the block,
   # path and port; the per-instance image pin is written by nothing shipped
   # and keeps `rendered: false`.
   #
@@ -2050,7 +2050,7 @@ keys:
     note: >-
       The live stand-in's own connector block. Never authored and never
       rendered by a template: the build derives it from
-      `virtual_accelerator.live_standin` (see `services.live_standin.*` above,
+      `virtual_accelerator.standin` (see `services.live_standin.*` above,
       which carries the same `rendered: false` standing), and the factory reads
       it exactly as it reads any other `control_system.connector.<type>` block,
       so the parent carries the evidence the same way the `epics` and
@@ -2074,7 +2074,7 @@ keys:
       probe channel is facility-specific and cannot be guessed, and an unset
       one leaves the live target un-switchable-to rather than falsely
       eligible — the fail-closed direction. A build that sets
-      `virtual_accelerator.live_standin` fills it in: the derivation in
+      `virtual_accelerator.standin` fills it in: the derivation in
       `cli/build_profile_standin.py` copies the channel the VA block proves
       into this one, because the stand-in serves that same simulated machine
       and a `live` target that refuses itself is the one thing a rehearsal
@@ -2314,7 +2314,7 @@ keys:
     note: >-
       The live stand-in's own limits block. Never authored in a preset and
       never rendered: the build derives the stand-in's connector block from
-      `virtual_accelerator.live_standin` (see the parent entry above), and the
+      `virtual_accelerator.standin` (see the parent entry above), and the
       resolver reads a `limits_checking` block inside it exactly as it reads
       one inside any other `control_system.connector.<type>` block. The
       stand-in is a connector type of its own, so it does NOT inherit the
@@ -2392,7 +2392,7 @@ keys:
       actually-real one in the demo template, a neutral one in the
       project template), so nothing can string-test a value for "still the
       default". Only set-and-non-empty is ever checked. A build that sets
-      `virtual_accelerator.live_standin` WRITES it —
+      `virtual_accelerator.standin` WRITES it —
       `_acknowledge_standin_as_live` puts the loopback endpoint it pointed the
       `epics` gateways at, because a gateway table aimed at a container this
       same build deployed has no hardware behind it and nothing left for an

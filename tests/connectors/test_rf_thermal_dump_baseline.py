@@ -37,7 +37,9 @@ NOISE_SIGMAS = 6.0
 def facility(built_demo) -> dict[str, Any]:
     root = built_demo.facility_dir
     return {
-        "seeds": read_yaml((root / "simulation" / "seeds.yaml").read_text(encoding="utf-8")),
+        "behaviours": read_yaml(
+            (root / "simulation" / "behaviours.yaml").read_text(encoding="utf-8")
+        ),
         "scenario": yaml.safe_load(
             (root / "simulation" / "scenarios" / "rf-thermal.yaml").read_text(encoding="utf-8")
         ),
@@ -77,14 +79,14 @@ def test_the_dump_is_one_bounded_step_to_zero(dump) -> None:
 def test_inside_the_window_the_dcct_reads_zero_within_its_noise(facility, archive, dump) -> None:
     times = np.arange(dump["start"] + CADENCE_S, dump["end"] - CADENCE_S, CADENCE_S)
     current = np.asarray(archive.series(DCCT, times))
-    band = NOISE_SIGMAS * _noise(facility["seeds"][DCCT])
+    band = NOISE_SIGMAS * _noise(facility["behaviours"][DCCT])
     assert np.all(np.abs(current) <= band), float(np.abs(current).max())
 
 
 def test_after_the_recovery_the_stored_current_carries_the_sawtooth(
     facility, archive, dump
 ) -> None:
-    seed = facility["seeds"][DCCT]
+    seed = facility["behaviours"][DCCT]
     record = seed["topoff"]
     held = topoff.held_value(seed)
     assert held is not None
@@ -103,7 +105,7 @@ def test_after_the_recovery_the_stored_current_carries_the_sawtooth(
 def test_inside_one_tooth_ln_current_decays_at_one_over_the_lifetime(
     facility, archive, dump
 ) -> None:
-    record = facility["seeds"][DCCT]["topoff"]
+    record = facility["behaviours"][DCCT]["topoff"]
     period = float(record["period_s"])
     # The first whole tooth an hour after the recovery: refill to next refill.
     refill = (np.floor((dump["end"] + 3600.0) / period) + 1.0) * period

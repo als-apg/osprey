@@ -42,6 +42,9 @@ import json
 import shutil
 import subprocess
 import tempfile
+import time
+import urllib.error
+import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,6 +54,7 @@ import pytest
 import yaml
 from pydantic import BaseModel, Field
 
+from osprey.port_layout import default_port
 from osprey.services.channel_directory.facts import panel_link
 from tests.e2e import _orm_stack
 from tests.e2e._deploy_diagnostics import dead_container_logs
@@ -101,6 +105,9 @@ IMAGES_STAMP = Path(tempfile.gettempdir()) / f"osprey-{PROJECT_NAME}.images-revi
 BUILD_TIMEOUT_SEC = 600
 DEPLOY_UP_TIMEOUT_SEC = 2400
 DOWN_TIMEOUT_SEC = 300
+#: The fleet's second cycle lands one refresh period after its first (10 s in the
+#: demo preset); the bound leaves room for a host that is starting other stacks.
+FLEET_SETTLE_TIMEOUT_SEC = 300
 
 #: What the trimmed profile must deploy: the virtual accelerator, plus the
 #: server fleet (whose record answers liveness) and the panel builder, both of
@@ -149,18 +156,16 @@ class Scoreboard:
 
 
 def _profile_edits() -> dict[str, Any]:
-    """The profile this lane deploys: the virtual accelerator and nothing else.
+    """The profile this lane deploys: simulator, server fleet and panel builder.
 
     The knowledge services go as every substrate lane drops them (the channel
     finder answers from the hierarchical database the bundle ships). The stored
     archive, the live stand-in, the bluesky stack, dispatch, the record archive
     and the web terminals are trimmed as the chart-value-reading lane trims
-    them. The preset's bundled application goes as well, under ``apps: {}``:
-    it would deploy beside the simulator. The preset's ``channel_directory``
-    section, with its replayed alarm feed, stays as the preset ships it, less
-    its server fleet: ``channel_directory.fleet`` is nulled because its injector
-    would add the ``server_fleet`` service, and the scenarios score the
-    directory's own IOC health PVs, not the fleet's entry.
+    them. The preset's ``channel_directory`` section stays as the preset ships
+    it, with its replayed alarm feed and its server fleet: the liveness
+    scenarios are answered from the fleet's server record. The preset's panel
+    builder stays as well.
     """
     return _orm_stack.knowledge_services_off(
         {
@@ -168,15 +173,13 @@ def _profile_edits() -> dict[str, Any]:
                 "control_system.type": "virtual_accelerator",
                 "modules.web_terminals.enabled": False,
                 "claude_code.servers.bluesky.enabled": False,
-                "channel_directory.fleet": None,
             },
             "va_archiver": None,
-            "virtual_accelerator": {"live_standin": None},
+            "virtual_accelerator": {"standin": None},
             "bluesky": None,
             "bluesky_web": None,
             "dispatch": None,
             "services": {},
-            "apps": {},
         }
     )
 
@@ -234,6 +237,51 @@ def _dead_containers() -> str:
     return dead_container_logs(_orm_stack.project_prefix(PROJECT_NAME))
 
 
+def _fleet_get(path: str) -> dict[str, Any]:
+    """One GET on the deployed fleet's loopback port; empty while it does not answer."""
+    port = default_port("server_fleet", base=PORT_BASE)
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=10) as response:
+            document = json.load(response)
+    except (OSError, urllib.error.URLError, ValueError):
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def _fleet_cycles() -> dict[str, int]:
+    """The cycle each refreshed target's snapshot stands at; empty while none answers."""
+    targets = _fleet_get("/health").get("targets") or {}
+    cycles: dict[str, int] = {}
+    for name, health in targets.items():
+        if (health or {}).get("status") == "not_refreshed":
+            continue
+        snapshot = _fleet_get(f"/v1/snapshot?target={name}")
+        cycles[name] = (snapshot.get("cycle") or 0) if snapshot.get("outcome") == "ok" else 0
+    return cycles
+
+
+def _wait_for_fleet_to_compare() -> None:
+    """Block until the fleet has compared two readings of each heartbeat.
+
+    The fleet calls a server alive only once its counter moved between two
+    cycles. After the first cycle every server is ``unknown``, and that is then
+    the true answer to a liveness question: a model that answers within seconds
+    of the deploy would be failed for reporting what the stack says.
+    """
+    deadline = time.monotonic() + FLEET_SETTLE_TIMEOUT_SEC
+    cycles: dict[str, int] = {}
+    while time.monotonic() < deadline:
+        cycles = _fleet_cycles()
+        if cycles and all(cycle >= 2 for cycle in cycles.values()):
+            return
+        time.sleep(2)
+    pytest.fail(
+        f"the server fleet did not finish a second cycle on every target within "
+        f"{FLEET_SETTLE_TIMEOUT_SEC}s; cycles by target: {cycles or 'no answer'}\n"
+        f"--- containers not running ---\n{_dead_containers()}"
+    )
+
+
 @pytest.fixture(scope="module")
 def deployed_repo(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     """Build and deploy once; tear everything down after.
@@ -270,6 +318,7 @@ def deployed_repo(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
                     f"--- containers not running ---\n{_dead_containers()}"
                 )
             record_images_built(IMAGES_STAMP, revision)
+            _wait_for_fleet_to_compare()
             yield repo
         finally:
             try:

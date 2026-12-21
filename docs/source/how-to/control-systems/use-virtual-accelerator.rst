@@ -190,7 +190,7 @@ Rehearsing against a live target
 
 A deployment usually has nothing to rehearse the real-machine procedure on: the
 ``epics`` connector points at a facility gateway that may not exist yet, or not
-from this laptop. Setting ``virtual_accelerator.live_standin: true`` in the build
+from this laptop. Setting ``virtual_accelerator.standin: true`` in the build
 profile gives it a machine to rehearse on — a **second** simulator container,
 deployed as a control target of its own, ``standin``. The ``demo``
 preset ships it on; delete the line to run one machine again.
@@ -504,7 +504,10 @@ commands in order:
    facility declares that this deployment does not run.
 
 Several scenarios apply together only when no two of them write the same
-target, a channel or an element's error. A set that breaks this rule is refused
+target: a channel, or one field of an error on a channel or an element. Two
+scenarios that state different fields of one error compose, such as a
+``polarity`` and an ``offset`` on one reading, and so do an override, a
+``noise`` or a ``couple`` beside an error on one channel. A set that breaks this rule is refused
 before anything is written, and the refusal names the target. Archive events
 are not a target: events of several scenarios on one channel combine, so
 ``[vacuum-burst, rf-thermal]`` composes.
@@ -775,6 +778,30 @@ its channel:
 - ``busy``: the cycle signal, high for ``width_s`` every ``period_s`` whether
   or not a shot runs.
 
+**What blocks a stage.** A screen or a stopper driven into the path stops
+the beam there. Each of the model's ``inputs`` names a channel the chain does
+not wire (another model's record, or one no model wires, which a scenario or
+a client sets), the ``stage`` it blocks by its index in ``stages``, and, as
+``blocked_while``, a label or a number:
+
+.. code-block:: yaml
+
+   - name: INJECTOR
+     engine: injection
+     inputs:
+       - {address: INJ:TL:SCREEN:POSITION, engine: {stage: 1, blocked_while: In}}
+       - {address: INJ:TL:STOPPER:OPEN, engine: {stage: 1, blocked_while: 0}}
+
+A shot that starts while any of a stage's channels reads that value passes no
+charge through the stage. The stage's ``efficiency`` reading and its
+``charge`` read 0 for that shot, so does the charge after every later stage,
+and the stored current does not rise; the counters step as on any shot, and
+the stages before it read as usual. The efficiency setpoint keeps its value
+and acts again on the first shot that starts unblocked. Like the parameters,
+a block is latched when the shot starts: a channel that changes during a shot
+shows in the next one. A value the channel never reads blocks nothing, and a
+chain that states no such input runs as before.
+
 What scenarios and channel faults do to a chain is in
 :ref:`scenario-channel-faults`.
 
@@ -818,7 +845,8 @@ container.
 A waveform whose seed states ``stream`` is posted at its rate by the container
 alone. In process, with or without ``evolve``, it holds its value, a
 subscription to it fires when the value changes, and a channel that ``counts``
-it reads 0.
+it reads 0. One whose seed states ``frame`` reads, in process, the picture of
+the grid point of its rate before the read.
 
 .. _va-state-ladder:
 

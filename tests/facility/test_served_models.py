@@ -33,10 +33,10 @@ pytestmark = [pytest.mark.slow]
 
 GRAPH = "data/graph/facility.ttl"
 VARIABLES = "data/simulator/variables.json"
-SEEDS = "simulation/seeds.yaml"
+SEEDS = "simulation/behaviours.yaml"
 
 #: The channel whose seed ``test_a_changed_seed_changes_the_facility_file`` moves: the first
-#: one ``seeds.yaml`` states a noise of 0.005 for, its noise as stated and as moved.
+#: one ``behaviours.yaml`` states a noise of 0.005 for, its noise as stated and as moved.
 RESEEDED = "BR:DIAG:BPM:01:POSITION:X"
 STATED_NOISE = "noise:\n    absolute: 0.005\n"
 RESEEDED_NOISE = "noise:\n    absolute: 0.006\n"

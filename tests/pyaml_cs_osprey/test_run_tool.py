@@ -302,6 +302,69 @@ class TestOutcomes:
         assert machine.values["A"] == 5.0
         assert machine.writes == [("A", 5.0, {})]
 
+    def test_a_setpoint_the_tool_put_back_is_reported_as_restored(self, machine: _Machine) -> None:
+        """The last write decides: back at the value before the call, or left moved."""
+
+        def tool() -> bool:
+            machine.set("A", 5.0)
+            machine.set("B", 7.0)
+            machine.set("A", 1.0)
+            return False
+
+        run = run_tool(tool)
+        assert run == ToolRun(completed=False, moved={"A": 1.0, "B": 2.0}, restored=("A",))
+        assert machine.values == {"A": 1.0, "B": 7.0, "C": 3.0}
+
+    def test_a_value_written_back_within_rounding_is_restored(self, machine: _Machine) -> None:
+        """A unit conversion there and back may differ in the last bits; a real step does not."""
+        machine.values.update({"A": 0.1, "B": 0.1})
+
+        def tool() -> None:
+            machine.set("A", 5.0)
+            machine.set("A", 0.1 * 3.0 / 3.0 * (1.0 + 1e-15))
+            machine.set("B", 5.0)
+            machine.set("B", 0.1 * (1.0 + 1e-6))
+
+        assert run_tool(tool).restored == ("A",)
+
+    def test_a_setpoint_moved_again_after_it_was_put_back_is_not_restored(
+        self, machine: _Machine
+    ) -> None:
+        def tool() -> None:
+            machine.set("A", 5.0)
+            machine.set("A", 1.0)
+            machine.set("A", 6.0)
+
+        assert run_tool(tool) == ToolRun(completed=True, moved={"A": 1.0})
+
+    def test_a_write_back_that_was_not_confirmed_is_not_restored(self, machine: _Machine) -> None:
+        """A write that raised has an unknown outcome: the setpoint stays reported as moved."""
+
+        def tool() -> None:
+            machine.set("A", 5.0)
+            machine.fail.add("A")
+            machine.set("A", 1.0)
+
+        with pytest.raises(Exception) as info:
+            run_tool(tool)
+        assert info.value.moved_setpoints == {"A": 1.0}  # type: ignore[attr-defined]
+        assert info.value.restored_setpoints == ()  # type: ignore[attr-defined]
+
+    def test_a_refused_write_back_leaves_the_setpoint_reported_as_moved(
+        self, machine: _Machine
+    ) -> None:
+        """A refused write never went out: the last value written stays the stepped one."""
+
+        def tool() -> None:
+            machine.set("A", 5.0)
+            machine.refuse["A"] = lambda _value: True
+            machine.set("A", 1.0)
+
+        with pytest.raises(Exception) as info:
+            run_tool(tool)
+        assert info.value.restored_setpoints == ()  # type: ignore[attr-defined]
+        assert machine.values["A"] == 5.0
+
     def test_a_callback_stop_raised_as_keyboard_interrupt_returns_a_stopped_run(
         self, machine: _Machine
     ) -> None:
@@ -689,7 +752,7 @@ _SIGINT_CHILD = textwrap.dedent(
 
     def put(address, value):
         _run.write(
-            [address],
+            {address: value},
             lambda **kw: osprey.runtime.write_channel(address, value, **kw),
             same,
             map_read=same,

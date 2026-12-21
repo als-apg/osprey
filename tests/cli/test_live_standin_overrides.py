@@ -1,4 +1,4 @@
-"""``virtual_accelerator.live_standin:`` and the rendered config it derives.
+"""``virtual_accelerator.standin:`` and the rendered config it derives.
 
 The stand-in is a control target of its own — ``standin``, served by the EPICS
 connector out of ``control_system.connector.live_standin`` — so what these tests
@@ -67,7 +67,7 @@ SHIPPED_EPICS_BLOCK = {"timeout_s": 5.0}
 
 
 def _va(live_standin: int | None) -> VAConfig:
-    return VAConfig(port=5064, live_standin=live_standin)
+    return VAConfig(port=5064, standin=live_standin)
 
 
 def _rendered_with_probe(channel: str | None) -> dict[str, Any]:
@@ -220,7 +220,7 @@ def test_live_standin_overrides_point_an_author_at_the_facilitys_own_block() -> 
     assert "control_system.connector.epics" in errors[0]
     assert "never touches it" in errors[0]
     assert "Going live" not in errors[0]
-    assert "delete `virtual_accelerator.live_standin`" not in errors[0]
+    assert "delete `virtual_accelerator.standin`" not in errors[0]
 
 
 def test_live_standin_overrides_do_not_refuse_the_facilitys_epics_block() -> None:
@@ -313,7 +313,7 @@ _ruamel = YAML(typ="rt")
 
 
 def _set_live_standin(repo: Path, port: int | None) -> None:
-    """Set or clear ``virtual_accelerator.live_standin`` in the repo's profile.
+    """Set or clear ``virtual_accelerator.standin`` in the repo's profile.
 
     Written through ruamel rather than by string surgery so the fixture keeps
     working whichever way the shipped preset spells the block once it carries a
@@ -323,9 +323,9 @@ def _set_live_standin(repo: Path, port: int | None) -> None:
     profile = _ruamel.load(profile_path)
     block = profile["virtual_accelerator"]
     if port is None:
-        block.pop("live_standin", None)
+        block.pop("standin", None)
     else:
-        block["live_standin"] = port
+        block["standin"] = port
     _ruamel.dump(profile, profile_path)
 
 
@@ -468,7 +468,7 @@ class TestTheRenderedDeploymentDialsTheStandIn:
 
         assert result.exit_code != 0
         assert "control_system.type: live_standin with no" in caplog.text
-        assert "virtual_accelerator.live_standin" in caplog.text
+        assert "virtual_accelerator.standin" in caplog.text
         assert not (lifecycle_repo / "build" / "config.yml").exists()
 
     def test_live_standin_overrides_change_nothing_when_the_key_is_absent(

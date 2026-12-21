@@ -81,7 +81,7 @@ Three more terms run through this page:
   ``real`` otherwise. Every surface shows the same kind.
 - **Stand-in.** *Live stand-in*, *stand-in* and *Rehearsal* all name the
   ``standin`` target. The build-profile key
-  ``virtual_accelerator.live_standin: true`` deploys it, and
+  ``virtual_accelerator.standin: true`` deploys it, and
   ``control_system.type: live_standin`` makes it the default target.
 - **Default target.** The target a deployment starts on before anything has ever
   switched it, and the one it comes home to. ``control_system.type`` sets it.
@@ -691,6 +691,11 @@ With two lanes, the switch stops being a refusal and becomes an address:
 - ``queue_start`` must name that lane. So a plan composed for the simulator
   cannot be started on the machine because the deployment moved in between.
 
+On either deployment, the ``lane`` argument of ``queue_add``, ``queue_start``
+and ``queue_remove`` takes only the lane ids the deployment renders, and each
+tool lists them. A control target name such as ``va`` is not a lane id and is
+refused with ``unknown_bluesky_lane``.
+
 Switching moves which lane is addressed. It does not restart any lane's
 containers. See :doc:`../bluesky/index` for the plan stack itself.
 
@@ -711,7 +716,7 @@ try the ``live`` half of this page at all. A **live stand-in** gives you
 something to rehearse the procedure on. It is a second soft IOC the deployment
 runs for itself, deployed as a third control target of its own.
 
-Setting ``virtual_accelerator.live_standin: true`` in the build profile deploys
+Setting ``virtual_accelerator.standin: true`` in the build profile deploys
 it, and the ``demo`` preset ships that line on. From it, the build derives the
 stand-in's own ``control_system.connector.live_standin`` block and nothing
 else: where the stand-in listens, and what proves it reachable. The ``epics``
@@ -769,7 +774,7 @@ others and their archivers.
 
 ``osprey init`` does not offer the stand-in. The build refuses
 ``control_system.type: live_standin`` on a profile that asks for no
-``virtual_accelerator.live_standin``. Both would name a machine the deployment
+``virtual_accelerator.standin``. Both would name a machine the deployment
 does not run.
 
 **The label stays honest.** Nothing calls the stand-in the live machine. The

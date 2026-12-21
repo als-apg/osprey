@@ -140,7 +140,7 @@ def _pixels() -> Any:
 
 def _camera_view(root: Path, *, stream: bool) -> Path:
     """A texture-only view of one camera; with ``stream`` its frame is posted at a rate."""
-    from osprey_connectors.simulation.view import SCHEMAS, SEEDS_ARRAYS_SCHEMA, SEEDS_FILE
+    from osprey_connectors.simulation.view import BEHAVIOURS_FILE, BEHAVIOURS_SCHEMA, SCHEMAS
 
     frame, counter, acquire = (
         (FRAME, COUNTER, ACQUIRE) if stream else (STILL_FRAME, STILL_COUNTER, STILL_ACQUIRE)
@@ -153,8 +153,8 @@ def _camera_view(root: Path, *, stream: bool) -> Path:
         ),
     ]
     seeds: dict[str, dict[str, Any]] = {
-        frame: {"nominal_array": FRAME_FILE},
-        acquire: {"nominal": "Acquire"},
+        frame: {"start_array": FRAME_FILE},
+        acquire: {"start": "Acquire"},
     }
     if stream:
         seeds[frame]["stream"] = {"rate_hz": RATE_HZ, "enable": acquire}
@@ -170,12 +170,12 @@ def _camera_view(root: Path, *, stream: bool) -> Path:
             "models": [],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": seeds},
+        "behaviours.json": {"behaviours": seeds},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = root / "data" / "simulator"
     view.mkdir(parents=True)
-    schemas = {**SCHEMAS, SEEDS_FILE: SEEDS_ARRAYS_SCHEMA}
+    schemas = {**SCHEMAS, BEHAVIOURS_FILE: BEHAVIOURS_SCHEMA}
     for name, document in documents.items():
         (view / name).write_text(
             json.dumps({"schema": schemas[name], **document}), encoding="utf-8"

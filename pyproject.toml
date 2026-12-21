@@ -256,12 +256,13 @@ dependencies = [
     # own calendar stream (same v-tags, same describe), so the floor is the last
     # stable framework release tag, which any same-checkout build satisfies.
     "pyaml-cs-osprey>=2026.6.2",
-    # pyAML itself (imports as `pyaml`): the staging distribution, upstream
-    # 0.4.0 plus the first-turn trajectory tool not yet in an upstream release. Never
+    # pyAML itself (imports as `pyaml`): the staging distribution, upstream main
+    # after 0.4.0 (edeff93e) plus the first-turn trajectory tool and the Orbit
+    # tool taking a response-matrix instance, neither in an upstream release. Never
     # installed beside `accelerator-middle-layer`, which writes the same `pyaml/`.
     # String-equal to the pin in packages/pyaml-cs-osprey/pyproject.toml (a test
     # holds them together).
-    "accelerator-middle-layer-apg==0.4.0.post1",
+    "accelerator-middle-layer-apg==0.4.0.post2",
     # pySC, the measurement engine pyAML's tuning tools drive.
     "accelerator-commissioning==1.5.3",
 ]
@@ -596,7 +597,7 @@ ladder = "osprey.simulation.engines.ladder"
 # 2026-12-06, inside the seven-day window when the dependency was added, so the
 # lock takes 2.1.0. Drop the entry at the next lock refresh after 2026-12-13.
 [tool.uv]
-exclude-newer-package = { lume-pyat = "2026-09-18T00:00:00Z", lume-pva-apg = "2026-12-18T00:00:00Z", accelerator-middle-layer-apg = "2026-12-16T00:00:00Z", asyncua = "2026-12-03T00:00:00Z" }
+exclude-newer-package = { lume-pyat = "2026-09-18T00:00:00Z", lume-pva-apg = "2026-12-18T00:00:00Z", accelerator-middle-layer-apg = "2026-12-21T00:00:00Z", asyncua = "2026-12-03T00:00:00Z" }
 # soupsieve 3+ needs Python 3.11.5. Without these floors, the lock's Python 3.11.0–3.11.4
 # fork keeps the newest soupsieve preference and backs beautifulsoup4 (via nbconvert) off to
 # 4.6.3 from 2018 instead; with them, that fork takes soupsieve 2.10 and a current bs4.

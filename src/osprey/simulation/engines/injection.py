@@ -20,15 +20,22 @@ block names a ``signal``:
 * ``busy`` -- the free-running cycle signal.
 
 The settings sit under the key ``injection``: ``cycle: {period_s, width_s}``,
-the ordered list of ``stages`` and ``current_per_charge``. Every address,
-offset, period and coefficient is facility data; this module names none.
+the ordered list of ``stages`` and ``current_per_charge``.
+
+Each of the model's inputs is a channel that blocks a stage: its engine block
+is ``{stage: <index>, blocked_while: <label>}``, and a shot that starts while
+the channel reads that label passes no charge through the stage, so the stage
+and everything behind it see none. Every address, offset, period, coefficient
+and label is facility data; this module names none.
 
 The module states:
 
 * :func:`locate` and :func:`prepare` -- refusals: there is no deck to read;
 * :func:`describe` -- a record's engine_role and refresh from its ``signal``;
+* :func:`describe_input` -- the check of one input's engine block;
 * :func:`start_values` -- each setpoint's start value, with no deck;
 * :func:`build` -- the :class:`InjectionModel` serving one model's wiring;
+* :func:`take_inputs` -- what the blocking channels read, stored;
 * :func:`advance`, :func:`client_write`, :func:`next_deadline` and
   :func:`emitted` -- the time contract, each delegating to the model;
 * :data:`deckless_start_values` -- ``True``.
@@ -59,11 +66,13 @@ __all__ = [
     "client_write",
     "deckless_start_values",
     "describe",
+    "describe_input",
     "emitted",
     "locate",
     "next_deadline",
     "prepare",
     "start_values",
+    "take_inputs",
 ]
 
 #: ``start_values`` may be called with no deck.
@@ -99,6 +108,9 @@ _STAGED_STEPS = (CHARGE, EFFICIENCY)
 _SETPOINTS = (REQUEST, PARAMETER)
 _REFRESH = {CURRENT: "pass", CURRENT_FAST: "fast", REQUEST: "pass", PARAMETER: "pass"}
 _EVENT = "event"
+
+BLOCKED_WHILE = "blocked_while"
+_STAGE = "stage"
 
 _SETTINGS_KEYS = frozenset({"cycle", "stages", "current_per_charge"})
 _CYCLE_KEYS = frozenset({"period_s", "width_s"})
@@ -207,6 +219,41 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
     return {**description, "marks": ["command"]} if entry.signal == REQUEST else description
 
 
+def describe_input(input_record: Any) -> Mapping[str, Any]:
+    """Check one input: a channel that blocks a stage while it reads a label.
+
+    Args:
+        input_record: The input's ``{address, engine}`` record.
+
+    Returns:
+        ``{stage: <index>, blocked_while: <label>}``, the label a string or a
+        number.
+
+    Raises:
+        ValueError: An engine block that is not ``{stage: <index>,
+            blocked_while: <label>}`` with a stage index and a text or a
+            number for the label. A label YAML reads as true or false
+            (``On``, ``Off``, ``Yes``, ``No`` unquoted) is neither.
+    """
+    block = field(input_record, "engine")
+    if not isinstance(block, Mapping) or set(block) != {_STAGE, BLOCKED_WHILE}:
+        raise ValueError(
+            f"an injection input states engine: {{{_STAGE}: <index>, {BLOCKED_WHILE}: <label>}}"
+            " and nothing else"
+        )
+    stage, label = block[_STAGE], block[BLOCKED_WHILE]
+    if not (isinstance(stage, int) and not isinstance(stage, bool) and stage >= 0):
+        raise ValueError(f"a {BLOCKED_WHILE} input needs a stage index, not {stage!r}")
+    if isinstance(label, str) and label:
+        return {_STAGE: stage, BLOCKED_WHILE: label}
+    if _is_number(label):
+        return {_STAGE: stage, BLOCKED_WHILE: float(label)}
+    raise ValueError(
+        f"{BLOCKED_WHILE} must be a label or a number, not {label!r}; quote a label YAML"
+        " reads as true or false"
+    )
+
+
 # -- start values --------------------------------------------------------------------
 
 
@@ -280,7 +327,8 @@ def build(
     engine block's ``start``, else at zero; a reading starts at its record's
     ``default``, else at zero, and a current reading always shows the stored
     current. The model's time is anchored by the caller's first
-    :func:`advance`.
+    :func:`advance`. The blocking channels and their labels arrive with the
+    first :func:`take_inputs`, and until then no stage is blocked.
 
     Args:
         model: The model's name.
@@ -335,7 +383,28 @@ def build(
     )
 
 
-# -- the time contract ---------------------------------------------------------------
+# -- inputs and the time contract ----------------------------------------------------
+
+
+def take_inputs(
+    model: InjectionModel,
+    inputs: Iterable[tuple[Any, Any]],
+    t_s: float,  # noqa: ARG001
+    *,
+    baseline: bool,  # noqa: ARG001
+) -> None:
+    """Store what each blocking channel reads, with its stage and its label.
+
+    Raises:
+        ValueError: An input whose engine block :func:`describe_input`
+            refuses, or one that blocks a stage the settings do not state.
+    """
+    described = [
+        (str(field(record, "address")), describe_input(record), value) for record, value in inputs
+    ]
+    model.take_inputs(
+        (address, block[_STAGE], block[BLOCKED_WHILE], value) for address, block, value in described
+    )
 
 
 def advance(model: InjectionModel, t_s: float) -> None:

@@ -40,7 +40,7 @@ The tree
      simulation/
        models.yaml             the simulation models and their wiring
        decks/                  the decks those models name
-       seeds.yaml              how a channel no model wires behaves when simulated
+       behaviours.yaml         how a channel no model wires behaves when simulated
        measurement/<model>.yaml  the measurements a model allows
        scenarios/<name>.yaml   ways the simulated machine departs from its baseline
      limits.yaml               the write limits
@@ -54,7 +54,7 @@ a facility with no channel, and each file added states more. The
 demo preset ships all of them except ``provenance/fixes.yaml`` and ``imported/``; the
 hello-world preset ships
 ``identity.yaml``, ``records/channels.yaml``, ``limits.yaml`` and
-``simulation/seeds.yaml``.
+``simulation/behaviours.yaml``.
 
 Check the tree at any time, without writing anything:
 
@@ -193,11 +193,11 @@ its fields:
        drives a readback from its setpoint only where exactly one setpoint
        names it, the two agree in type and the readback states no ``idle``;
        any other readback it drives from no setpoint. The readback's seed ``follows`` changes that for one pair
-       (see Seeds).
+       (see Behaviours).
    * - ``tolerance``
      - On a float setpoint, how close its readback must come before a move
        counts as done: ``{absolute: <x>}`` in the channel's unit or
-       ``{relative: <fraction>}`` of its seed's ``nominal``. The setpoint and
+       ``{relative: <fraction>}`` of its seed's ``start``. The setpoint and
        its readback must both state a ``unit``. An address under a wiring
        record's ``also`` settles within the tolerance of the record's
        ``address`` and states none of its own.
@@ -208,7 +208,7 @@ its fields:
        channel is never a status. Several commands may share one status. A status that states ``idle``
        is never followed: ``follows`` naming a setpoint on it stops the build
        with ``command-invalid``. In the simulator, the status's seed
-       ``responds`` plays the act (see Seeds).
+       ``responds`` plays the act (see Behaviours).
    * - ``timeout_s``
      - On a command whose status states ``idle``: the longest one act may
        take, in seconds. A command and its status state the two together.
@@ -351,7 +351,7 @@ Layers
 ======
 
 Records reach the build from several sources at once, and each source is a
-*layer*. ``records/``, ``simulation/models.yaml``, ``simulation/seeds.yaml`` and ``simulation/measurement/``
+*layer*. ``records/``, ``simulation/models.yaml``, ``simulation/behaviours.yaml`` and ``simulation/measurement/``
 are the layer ``authored``; each directory under ``imported/`` is the layer of
 that name. A layer states only
 the fields its source states.
@@ -366,7 +366,7 @@ until they agree or a ``set`` fix names ``members``. A place's or device's
 ``scheme_names`` are joined too, so a layer can add a name to a record another
 layer states; one name in one scheme that two layers state with different
 content is still a ``layer-conflict``.
-A channel's seed (``simulation``, which ``simulation/seeds.yaml`` states too) is joined
+A channel's seed (``simulation``, which ``simulation/behaviours.yaml`` states too) is joined
 per key: one layer may state ``follows`` and another the seed's values, and
 only one key two layers state differently is a ``layer-conflict``.
 
@@ -439,7 +439,7 @@ steps; each is described in :doc:`/how-to/import-mml-export`.
 
 The record files under ``imported/mml/`` belong to the import and are
 rewritten by every run; ``mapping.yaml`` is yours and is only drafted when
-absent. The import also creates ``limits.yaml``, ``simulation/seeds.yaml``,
+absent. The import also creates ``limits.yaml``, ``simulation/behaviours.yaml``,
 ``identity.yaml``, ``simulation/measurement/<model>.yaml`` and ``simulation/scenarios/readout.yaml``
 when they do not exist, and never rewrites them afterwards. It creates
 ``vocabulary/classes.yaml`` when absent; when the file exists, the import appends only
@@ -648,10 +648,10 @@ is the complete list of writable channels and a channel without a record is
 refused; under ``optional`` a channel without a record is written with no
 limits. The hello-world and demo presets ship ``optional``.
 
-Seeds
-=====
+Behaviours
+==========
 
-``simulation/seeds.yaml`` says how a channel behaves in the simulator when no model
+``simulation/behaviours.yaml`` says how a channel behaves in the simulator when no model
 wires it. It is keyed by address. The preset's booster current starts at
 1.2 mA with Gaussian noise (its ``gate`` key, described below, is left out
 here):
@@ -659,15 +659,15 @@ here):
 .. code-block:: yaml
 
    BR:DIAG:DCCT:01:CURRENT:RB:
-     nominal: 1.2
+     start: 1.2
      noise:
        absolute: 0.01
 
-``nominal`` is the value at start; ``noise`` is Gaussian, ``{absolute:
+``start`` is the value the channel starts at; ``noise`` is Gaussian, ``{absolute:
 <sigma>}`` in the channel's unit or ``{relative: <fraction>}``; ``drift`` is
 ``{amplitude, period_s}``; ``clamp`` is ``[low, high]``; ``linear`` makes the
 value a weighted sum of other channels. A wired channel starts from its deck
-and needs no seed. The build stops with ``seed-invalid`` when a nominal, or a
+and needs no seed. The build stops with ``seed-invalid`` when a start value, or a
 wired channel's operating point, lies outside the ``min_value`` and
 ``max_value`` of the channel's limits record.
 
@@ -683,7 +683,7 @@ gauge reads above its warning limit, so it is in MINOR alarm:
 .. code-block:: yaml
 
    SR:VAC:GAUGE:SR03:PRESSURE:RB:
-     nominal: 4.0e-09
+     start: 4.0e-09
      alarm_limits:
        warning: [null, 2.0e-09]
        alarm: [null, 1.0e-08]
@@ -694,19 +694,19 @@ its high, when an ``alarm`` side lies inside the ``warning`` band, or when the
 channel is not a float.
 
 A waveform's start value may be long: a table of some hundred thousand
-samples is a megabyte of YAML. ``nominal_file`` names a text file that holds
-it, by its path relative to the facility tree, in place of ``nominal``:
+samples is a megabyte of YAML. ``start_file`` names a text file that holds
+it, by its path relative to the facility tree, in place of ``start``:
 
 .. code-block:: yaml
 
    ES1:DET:MCA:01:SPECTRUM:WAVEFORM:
-     nominal_file: simulation/values/mca_spectrum.csv
+     start_file: simulation/values/mca_spectrum.csv
 
 The file holds the channel's numbers in the order an inline list has,
 separated by commas or white space; a line that starts with ``#`` is skipped.
 The facility file keeps the path, and the simulator starts the channel at the
 file's numbers. The build stops with ``seed-invalid`` when the path leaves the
-facility tree, names no file there, or sits beside ``nominal`` or on a wired
+facility tree, names no file there, or sits beside ``start`` or on a wired
 channel, and with ``value-invalid`` when the channel is no waveform, the file
 holds a word that is no finite number, or it holds another count of numbers
 than the channel's ``shape`` takes.
@@ -732,9 +732,9 @@ and its seed, which names an array file:
 
    # the same channel, seeded from an array file
    ES1:DET:MCA:01:SPECTRUM:WAVEFORM:
-     nominal_file: simulation/values/mca_spectrum.npy
+     start_file: simulation/values/mca_spectrum.npy
 
-A ``nominal_file`` whose name ends in ``.npy`` is a NumPy array file, as
+A ``start_file`` whose name ends in ``.npy`` is a NumPy array file, as
 ``numpy.save`` writes it. The build reads its header only and copies the file
 into the simulator view, so a camera frame of a million pixels is never a list. The
 simulator holds a waveform that states ``element_type`` as an array of that
@@ -744,7 +744,7 @@ file's array has the channel's ``shape``, or one dimension of as many
 elements, and the channel's ``element_type``; the build stops with
 ``value-invalid`` when it has another, or when the file is in Fortran order,
 in another byte order than the machine's, holds Python objects or records, or
-is cut short. A text file or an inline ``nominal`` seeds a typed waveform as
+is cut short. A text file or an inline ``start`` seeds a typed waveform as
 well: for an integer type every number is whole and inside the type's range,
 or the build stops with ``value-invalid``. ``pulse`` on a waveform of an
 integer type stops the build with ``seed-invalid``, and ``noise`` and
@@ -771,7 +771,7 @@ a client's monitor receives every post although the frame never changes.
 acquisition, that switches the posts: while it reads its first label nothing
 is posted and the last frame stays readable, and when it reads its second
 label again the posts resume. A stream that names no ``enable`` is always
-posted. The enable channel starts at its own seed's ``nominal``, so a bool
+posted. The enable channel starts at its own seed's ``start``, so a bool
 channel with no seed starts the stream switched off. ``counts`` on an int
 channel names such a waveform, and the channel then reads the number of its
 posts since the simulator started or was last reset. The counter is a channel
@@ -790,7 +790,7 @@ and the two seeds state the stream and what counts it:
    ES1:DET:MCA:01:FRAMES:RB:
      counts: ES1:DET:MCA:01:SPECTRUM:WAVEFORM
    ES1:DET:MCA:01:SPECTRUM:WAVEFORM:
-     nominal_file: simulation/values/mca_spectrum.npy
+     start_file: simulation/values/mca_spectrum.npy
      stream:
        rate_hz: 1
        enable: ES1:DET:MCA:01:ACQUIRE:SP
@@ -813,8 +813,103 @@ since every post copies the whole array to each client that monitors it. The
 two numbers are ``STREAM_LARGE_ELEMENTS`` and ``STREAM_LARGE_MAX_RATE_HZ`` in
 ``osprey_facility.validate``. The build stops with ``seed-invalid`` when
 ``stream`` sits beside ``pulse`` or on a channel a model wires, and when
-``counts`` sits beside ``nominal``, on a setpoint, on a channel a model
+``counts`` sits beside ``start``, on a setpoint, on a channel a model
 wires, or names a channel whose seed states no ``stream``.
+
+``frame`` makes such a stream post a picture that is computed at each post,
+as a camera on a screen shows the beam that hits it. It sits beside ``stream``
+on a waveform channel of two dimensions (``shape: [rows, columns]``) and an
+integer ``element_type``. The picture is a background, plus a spot, plus
+noise, cut to the range from 0 to ``ceiling`` and cast to the element type.
+A camera, the bool channel that says whether its screen is in, and the
+channels that state the beam:
+
+.. code-block:: yaml
+
+   - id: ES1:DET:CAM:01:IMAGE:RB
+     'on': {device: ES1-MCA01}
+     value_type: waveform
+     element_type: uint16
+     shape: [480, 640]
+   - {id: ES1:DET:CAM:01:SCREEN:IN, 'on': {device: ES1-MCA01}, value_type: bool}
+   - {id: ES1:DIAG:BEAM:01:X:RB, 'on': {device: ES1-MCA01}, unit: mm}
+   - {id: ES1:DIAG:BEAM:01:Y:RB, 'on': {device: ES1-MCA01}, unit: mm}
+   - {id: ES1:DIAG:BEAM:01:SIZE:X:RB, 'on': {device: ES1-MCA01}, unit: mm}
+   - {id: ES1:DIAG:BEAM:01:SIZE:Y:RB, 'on': {device: ES1-MCA01}, unit: mm}
+   - {id: ES1:DIAG:BEAM:01:CHARGE:RB, 'on': {device: ES1-MCA01}, unit: nC}
+
+and the camera's seed:
+
+.. code-block:: yaml
+
+   ES1:DET:CAM:01:IMAGE:RB:
+     stream:
+       rate_hz: 2
+     frame:
+       background:
+         file: simulation/values/cam_dark.npy
+         alternatives:
+           - used_while: {ES1:DET:CAM:01:SCREEN:IN: 'TRUE'}
+             file: simulation/values/cam_screen.npy
+       spot:
+         shown_while: {ES1:DET:CAM:01:SCREEN:IN: 'TRUE'}
+         centre: {x: ES1:DIAG:BEAM:01:X:RB, y: ES1:DIAG:BEAM:01:Y:RB}
+         size: {x: ES1:DIAG:BEAM:01:SIZE:X:RB, y: ES1:DIAG:BEAM:01:SIZE:Y:RB}
+         intensity: ES1:DIAG:BEAM:01:CHARGE:RB
+         counts_per_unit: 200000
+         length_per_pixel: {x: 0.02, y: 0.02}
+         centre_pixel: {x: 320, y: 240}
+         flip: {y: true}
+       noise: 4.0
+       ceiling: 4095
+
+Every part is optional:
+
+- ``background`` names the array file under the picture, a ``.npy`` file of
+  the channel's shape and element type, as ``start_file`` names one. Each
+  of its ``alternatives`` names another file and, as ``used_while``, the one
+  bool or enum channel and the label it reads while that file is used; the
+  first alternative whose channel reads its label is taken, else ``file``. A
+  frame with no ``background`` starts from zeros.
+- ``spot`` is a Gaussian. ``centre`` and ``size`` each name a float or int
+  channel along ``x`` and along ``y``; the size is the rms. ``intensity``
+  names the channel of any number that scales the spot, such as a charge, and
+  ``counts_per_unit`` is the counts of the whole spot per unit of it, spread
+  over the pixels the spot covers. ``length_per_pixel`` is the length one
+  pixel covers along ``x`` and ``y``, in the unit of the centre and size
+  channels. ``x`` runs along a row, from column to column, and ``y`` from row
+  to row; ``flip`` turns either. ``centre_pixel`` is the column (``x``) and
+  row (``y``), counted from 0, where a beam at 0, 0 sits, the middle of the
+  picture unless stated. ``shown_while`` names the one channel and label the
+  spot is drawn under; without it the spot is always drawn. No spot is drawn
+  while a size or the intensity is not above 0.
+- ``noise`` is the rms, in counts, of the noise added to every pixel.
+- ``ceiling`` is the most a pixel holds, 4095 for a 12-bit camera in a 16-bit
+  word; without it the most the element type holds.
+
+Unlike the channels a ``pulse`` or a ``gate`` reads, the channels a ``frame``
+names may be ones a model wires, so the intensity can be the charge a
+simulated injection chain delivers. The picture is computed once per post and
+shown until the next, so a monitor's post and a later read of it are equal.
+The noise of a pixel is a function of the channel, the instant of the post
+and the pixel alone: the same post in another run is the same picture.
+Without noise, a post whose background and spot are those of the post before
+is the same array again, and the spot is computed on the pixels within five
+sizes of its centre alone. While the stream is switched off the channel shows
+its last picture. In process, where nothing posts the stream, a read shows
+the picture of the grid point before it. The rate limit on a large waveform
+holds for a ``frame`` as for any stream.
+
+The build stops with ``value-invalid`` when ``frame`` sits on a channel that
+is no waveform of two dimensions and an integer type, a background file is
+not the channel's array, a ``used_while`` or ``shown_while`` is not one bool
+or enum channel with one of its labels, a centre, size or intensity channel
+is not float or int, ``counts_per_unit`` or a ``length_per_pixel`` is not
+above 0, ``noise`` is below 0, or ``ceiling`` is not between 1 and the most
+the element type holds. It stops with ``seed-invalid`` when ``frame`` sits on
+a setpoint, on a channel a model wires, beside ``start`` or
+``start_file``, or on a channel whose seed states no ``stream``, and when a
+background file is no ``.npy`` file of the facility tree.
 
 ``gate`` says what a channel does while an interlock-like input blocks it.
 ``inputs`` maps each input's address to its **blocking label**; while any input
@@ -828,7 +923,7 @@ to 1% of full beam while the gun's heater or its high voltage is off:
 .. code-block:: yaml
 
    GTL:DIAG:BPM:01:SUM:RB:
-     nominal: 1.0
+     start: 1.0
      gate:
        inputs:
          GTL:GUN:EGUN:01:HEATER_ON:RB: 'FALSE'
@@ -844,8 +939,9 @@ The build checks both keys and stops with ``value-invalid`` when:
   have; or ``gated`` does not fit the channel's type as above;
 - ``gate`` inputs form a cycle (``a`` gated by ``b`` gated by ``a``).
 
-A ``pulse`` or ``gate`` input, a ``stream``'s ``enable`` or a ``counts`` that
-names no channel stops the build with ``reference-missing``.
+A ``pulse`` or ``gate`` input, a ``stream``'s ``enable``, a ``counts`` or a
+channel of a ``frame`` that names no channel stops the build with
+``reference-missing``.
 
 ``topoff`` makes a float channel a stored current under top-off: it starts
 each ``period_s`` at ``ceiling`` and decays with the lifetime ``lifetime_h``
@@ -868,7 +964,7 @@ The channel holds the sawtooth's mean, which is what its limits and the
 archive's start state see. The build stops with ``value-invalid`` when
 ``topoff`` sits on a channel that is not float or ``lifetime_h`` or
 ``period_s`` is not above zero, and with ``seed-invalid`` when ``topoff`` has
-a ``nominal`` beside it or ``topoff_lifetime.of`` names no channel with a
+a ``start`` beside it or ``topoff_lifetime.of`` names no channel with a
 ``topoff`` seed. Live reads and the archive show the same sawtooth.
 
 ``follows`` says whether the simulation copies a setpoint's writes into this
@@ -924,7 +1020,7 @@ status reads its gated value while an act runs.
        value: MOVING
 
 The build stops with ``seed-invalid`` when a model wires the status, the
-status states no ``idle``, the seed states ``nominal`` or a value of its own
+status states no ``idle``, the seed states ``start`` or a value of its own
 beside ``responds``, ``to`` names a further address or no command paired with
 the status, or ``value`` is left out on a status without exactly two labels
 or equals ``idle``. It stops with ``value-invalid`` when the status is a float
@@ -934,7 +1030,7 @@ build with ``reference-missing``.
 
 ``momentary`` makes a command fall back, as a push button does. A command
 normally holds what was written to it; one that states ``momentary`` reads a
-written value for ``for_s`` seconds, then its ``nominal`` again (the zero of
+written value for ``for_s`` seconds, then its ``start`` again (the zero of
 its type, or its first label, when the seed states none). A second write while
 the time runs starts it again, and the fall-back arrives on the simulator's
 next tick after ``for_s``, up to one tick late. Only a client's write starts
@@ -944,7 +1040,7 @@ keeps the written value.
 .. code-block:: yaml
 
    ES1:MOT:STAGE:01:STOP:SP:
-     nominal: 'FALSE'
+     start: 'FALSE'
      momentary:
        for_s: 0.5
 
@@ -1209,7 +1305,10 @@ takes its own settings under ``kind_blocks.<kind>``.
 A model solved in a single pass allows only the kinds that run single pass;
 of the shipped ones, ``orm`` alone. A group plays one role;
 only ``hcor`` and ``vcor`` may name the same group. A role naming several
-groups is one pyAML array named after the role. The tools
+groups is one pyAML array named after the role. The build stops on a magnet
+role naming a setpoint whose device is no corrector, quadrupole, sextupole or
+octupole (a device stating no class is a corrector when its setpoint steers a
+plane), and on the ``bpm`` role naming a device that is no BPM. The tools
 that run these measurements are in :doc:`pyaml/index`.
 
 Scenarios

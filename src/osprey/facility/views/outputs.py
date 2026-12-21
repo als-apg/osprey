@@ -104,7 +104,7 @@ def render_facility_outputs(
             written.
     """
     from osprey.facility import views
-    from osprey.facility.views.pyaml import check_measured_decks
+    from osprey.facility.views.pyaml import check_measured_decks, check_view_elements
     from osprey_facility.records import FacilityRecords
     from osprey_facility.served import resolve_served
 
@@ -119,6 +119,7 @@ def render_facility_outputs(
         content_dir=content_dir,
     )
     check_measured_decks(inputs)
+    check_view_elements(inputs)
     target = render_dir / FACILITY_FILE
     write_facility_file(target, doc)
     written = [target]

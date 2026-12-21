@@ -246,7 +246,7 @@ class OspreyDeviceList(DeviceAccessList):
                     return _batch_failure(exc, [*sent, exc.channel_address])
             return map_write_error(exc)
 
-        _run.write(list(batch), write, map_error, map_read=map_read_error, confirm=confirm)
+        _run.write(batch, write, map_error, map_read=map_read_error, confirm=confirm)
 
     # --- metadata --------------------------------------------------------------
 

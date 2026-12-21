@@ -46,6 +46,7 @@ from osprey.deployment.compose_generator import (
     resolve_repo_root,
 )
 from osprey.deployment.compose_watch import watched_compose_up
+from osprey.deployment.image_pull import run_pulling
 from osprey.deployment.runtime_helper import (
     ComposeProvider,
     get_container_image_id,
@@ -1399,7 +1400,16 @@ def _force_recreate_services(
     """
     cmd = web_cmd + ["up", "-d", "--force-recreate", *services]
     logger.debug(f"Running command:\n    {' '.join(cmd)}")
-    run_captured(cmd, env=run_env, spool_name="compose-force-recreate", repo_root=repo_root)
+    # Safe to run again: Docker Compose makes every image present before it
+    # recreates anything, so an attempt the registry failed left the services
+    # as they were; a provider that had recreated one already recreates it
+    # once more.
+    run_pulling(
+        cmd,
+        functools.partial(
+            run_captured, env=run_env, spool_name="compose-force-recreate", repo_root=repo_root
+        ),
+    )
     _report_step(f"recreated {', '.join(services)}")
 
 
@@ -1789,12 +1799,16 @@ def deploy_up_web_terminals(
         services_cmd.append("-d")
         logger.debug(f"Running command:\n    {' '.join(services_cmd)}")
         with watched_compose_up(services_cmd, config=config, env=run_env) as bounds:
-            run_captured(
+            run_pulling(
                 services_cmd,
-                env=run_env,
-                spool_name="compose-services-up",
-                repo_root=repo_root,
-                **bounds,
+                functools.partial(
+                    run_captured,
+                    env=run_env,
+                    spool_name="compose-services-up",
+                    repo_root=repo_root,
+                    **bounds,
+                ),
+                timeout=bounds.get("timeout"),
             )
         _report_step("backend services started")
 
@@ -1820,14 +1834,27 @@ def deploy_up_web_terminals(
         # to add; never run `pull` unconditionally here again.
         pull_cmd = web_cmd + ["pull"]
         logger.debug(f"Running command:\n    {' '.join(pull_cmd)}")
-        run_captured(pull_cmd, env=run_env, spool_name="compose-web-pull", repo_root=repo_root)
+        run_pulling(
+            pull_cmd,
+            functools.partial(
+                run_captured, env=run_env, spool_name="compose-web-pull", repo_root=repo_root
+            ),
+        )
         _report_step("pulled web-terminal images")
 
     up_cmd = web_cmd + ["up", "-d"]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
-            up_cmd, env=run_env, spool_name="compose-web-up", repo_root=repo_root, **bounds
+        run_pulling(
+            up_cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="compose-web-up",
+                repo_root=repo_root,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("web-terminal stack started")
 

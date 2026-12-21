@@ -67,7 +67,7 @@ def test_a_periodic_model_references_its_lattice_beside_the_configuration(
     assert simulator == {
         "type": "pyaml.lattice.simulator",
         "name": "design",
-        "lattice": f"${{path:{LATTICE_FILE}}}",
+        "lattice": f"$path({LATTICE_FILE})",
     }
     deck = tmp_path / "facility" / "simulation" / "decks" / "sr.json"
     lattice = (directory / "SR" / LATTICE_FILE).read_text(encoding="utf-8")
@@ -90,7 +90,7 @@ def test_pyaml_loads_the_periodic_model_with_a_design_holder_and_the_line_withou
     line = Accelerator.load(str(directory / "LINE" / CONFIGURATION_FILE))
     assert sr.design is not None
     # The split quadrupole's integrated strength: K = 1.0 on two slices of 0.25 m.
-    assert sr.design.magnet.get("QF:SP").strength.get() == pytest.approx(0.5)
+    assert sr.design.magnet.get("SR_QF").strength.get() == pytest.approx(0.5)
     assert line.design is None
     assert line.live is not None
 
@@ -99,8 +99,10 @@ def test_no_file_is_included_and_every_path_reference_is_written(tmp_path: Path)
     directory, _ = write_view(tmp_path, measured_tree())
     for model in ("SR", "LINE"):
         text = (directory / model / CONFIGURATION_FILE).read_text(encoding="utf-8")
-        assert "${file:" not in text
-        for target in re.findall(r"\$\{path:([^}]+)\}", text):
+        assert "$include(" not in text
+        targets = re.findall(r"\$path\(([^)]+)\)", text)
+        assert targets or model == "LINE", "the ring names its lattice"
+        for target in targets:
             assert (directory / model / target).is_file(), target
 
 
@@ -132,6 +134,7 @@ def test_every_name_in_the_configuration_resolves_back_through_the_mapping(
             names.array_name(role): tuple(group_families(value))
             for role, value in groups_named.items()
         }
+        named |= {array: (group,) for group, array in names.group_arrays.items()}
         assert {array["name"]: names.array_groups(array["name"]) for array in arrays} == named
         for device in configuration["devices"]:
             name = device["name"]

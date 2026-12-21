@@ -221,16 +221,24 @@ def test_every_accepted_name_is_public_api_of_the_tree() -> None:
     assert guard.ACCEPTED_NAMES <= tree, sorted(guard.ACCEPTED_NAMES - tree)
 
 
-def test_the_kinds_answer_change_the_guard_cannot_see_is_recorded() -> None:
-    """The guard does not report a value changed inside a ``Literal`` annotation, so the
-    kind answers' ``simulator`` -> ``virtual`` is recorded by hand: each answer is named,
-    and each is public API of the tree."""
-    assert set(guard.ACCEPTED_UNSEEN_CHANGES) == {
+def test_the_changes_the_guard_cannot_see_are_recorded() -> None:
+    """The guard does not report a value changed inside a ``Literal`` annotation, nor a
+    refusal added to a reader, so each is recorded by hand: the kind answers'
+    ``simulator`` -> ``virtual``, and the behaviours document's file name and its
+    refusal of the retired spellings. Each is named, and each is public API of the tree."""
+    kinds = {
         "osprey_connectors.types.machine_kind",
         "osprey_connectors.types.published_machine_kind",
         "osprey_connectors.posture_store.WriteVerdict.kind",
     }
-    assert all("virtual" in why for why in guard.ACCEPTED_UNSEEN_CHANGES.values())
+    behaviours = {
+        "osprey_connectors.simulation.view.SimulatorView",
+        "osprey_connectors.simulation.view.SimulatorView.document",
+        "osprey_connectors.simulation.texture.TextureModel",
+    }
+    assert set(guard.ACCEPTED_UNSEEN_CHANGES) == kinds | behaviours
+    assert all("virtual" in guard.ACCEPTED_UNSEEN_CHANGES[path] for path in kinds)
+    assert all("behaviours" in guard.ACCEPTED_UNSEEN_CHANGES[path] for path in behaviours)
     tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
     assert set(guard.ACCEPTED_UNSEEN_CHANGES) <= tree
 

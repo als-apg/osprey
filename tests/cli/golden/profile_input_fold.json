@@ -9,7 +9,7 @@
       {
         "key": "facility/",
         "label": "facility",
-        "digest": "a0fd9902f8f20179eb76e1fbca13d95d713504cb722ef9facee5ddbbac7826eb"
+        "digest": "156a5b92441e1bea4bea82f13438e1b205ff0463560e1e42f5ac031f0b75a183"
       },
       {
         "key": "agent/mcp_servers/",
@@ -22,7 +22,7 @@
         "digest": "81c620bc7abcb36211b2a5322d93618b2d33fa8044de3fe0f3a334265730c1ee"
       }
     ],
-    "profile_hash": "sha256:199cd44409ddf0a9efa1268adfecb13e16b53b8bb22aa75b19865537a94cf700",
+    "profile_hash": "sha256:8e8bce14bf14d2e5da20fcc931d9fde8f15a350fe13b302c2da41fb87da77d1e",
     "preset_hash": "sha256:0a4c3a2f80c2a202fef4c2229ffaa67be304bc684726047b4c660ec7f088f064"
   },
   "demo": {
@@ -35,7 +35,7 @@
       {
         "key": "facility/",
         "label": "facility",
-        "digest": "89f24f65cf7d3da1ec3427be31a65d8f7dbea591b1fb9ab842683a84856c22ec"
+        "digest": "c0992902885da0668b175aecf96f56c8f3f176946816db472706f48e784fb2ae"
       },
       {
         "key": "web/canopy/library/",
@@ -105,10 +105,10 @@
       {
         "key": "apps/panel-builder/",
         "label": "app:panel-builder",
-        "digest": "76b038074180408e3a1400f599e25f8a558a871ba32781d420c3b7b62637ad16"
+        "digest": "89da7d213c7d2b9fcf3d59c02559d3263be1b618db6c92b794b52019e0ab9e50"
       }
     ],
-    "profile_hash": "sha256:854f7b62f4db1c949d0c24b9432d868e9e5e47c2c305def9970e80b336eb6fa0",
-    "preset_hash": "sha256:e80f2eacff3fdbab63f35543bcbd817a9f54fc0ae4921b2b5aa8e7b0965f13b1"
+    "profile_hash": "sha256:ffb08e5542e71a9b4d2aedacd105ee74f853a97feaa0c7fefa74ac4712f2b115",
+    "preset_hash": "sha256:f69b3674849e2e8a5b0b52c7b5d64e9dd88c16dda853e5d1d6e8d7c6ea4ea8b3"
   }
 }

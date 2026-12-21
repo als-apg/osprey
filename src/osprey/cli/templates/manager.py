@@ -90,7 +90,7 @@ _FACILITY_TREE_NOTES: Mapping[str, str] = {
     "models": "Each simulated model, its engine and wiring",
     "decks": "The deck each model runs",
     "measurement": "The measurement kinds each model offers",
-    "seeds": "Simulated channels' nominal values and noise",
+    "behaviours": "How each simulated channel starts, moves and responds",
     "scenarios": "Simulation scenarios, one YAML file each",
     "knowledge": "Markdown knowledge bundle",
     "benchmark_queries": "Benchmark query sources, one per channel-finder pipeline",

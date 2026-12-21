@@ -10,7 +10,7 @@ declares neither transport (``command`` nor ``url``), both halves of the
 ``services:`` loop (the non-mapping raise and the ``ServiceDef`` it builds from
 a valid mapping), the non-mapping guards on the optional ``bluesky:`` and
 ``virtual_accelerator:`` blocks, the ``virtual_accelerator:`` block's closed
-key set and ``live_standin`` typing.
+key set and ``standin`` typing.
 
 Also pins the reading of a collection key that is present but empty. YAML gives
 ``web_panels:`` with nothing under it the value ``None``, where its author means
@@ -184,25 +184,32 @@ def test_no_services_block_parses_to_empty_dict() -> None:
         # A misspelled VA subkey is named, corrected and rejected rather than dropped.
         pytest.param(
             "virtual_accelerator",
-            {"live_standing": 5074},
-            r"Unknown virtual_accelerator key\(s\): 'live_standing' "
-            r"\(did you mean 'live_standin'\?\)",
+            {"standing": 5074},
+            r"Unknown virtual_accelerator key\(s\): 'standing' "
+            r"\(did you mean 'standin'\?\)",
             id="virtual_accelerator_unknown_key_with_suggestion",
         ),
         # A value that is neither `true` nor an integer.
         pytest.param(
             "virtual_accelerator",
-            {"live_standin": "5074"},
-            "virtual_accelerator.live_standin must be `true`.*"
+            {"standin": "5074"},
+            "virtual_accelerator.standin must be `true`.*"
             r"or a Channel Access port number \(got '5074'\)",
-            id="live_standin_must_be_true_or_an_int",
+            id="standin_must_be_true_or_an_int",
         ),
         # `false` is not a second spelling for absence — omitting the key is.
         pytest.param(
             "virtual_accelerator",
-            {"live_standin": False},
-            "virtual_accelerator.live_standin: false is not a way to switch",
-            id="live_standin_false",
+            {"standin": False},
+            "virtual_accelerator.standin: false is not a way to switch",
+            id="standin_false",
+        ),
+        # The retired spelling is refused and names the key that replaced it.
+        pytest.param(
+            "virtual_accelerator",
+            {"live_standin": True},
+            r"virtual_accelerator\.live_standin is now virtual_accelerator\.standin",
+            id="live_standin_is_refused_naming_standin",
         ),
     ],
 )
@@ -213,66 +220,66 @@ def test_a_malformed_block_is_refused(key: str, value: object, match: str) -> No
 
 
 @pytest.mark.parametrize(
-    ("live_standin", "expected"),
+    ("standin", "expected"),
     [
         (5074, 5074),
-        # `live_standin: true` asks for the stand-in without naming a number.
+        # `standin: true` asks for the stand-in without naming a number.
         # The number it gets is the layout's ``va_standin`` slot at the layout's own
         # base, since this profile configures no ``deployment.port_base``.
         (True, 10090),
     ],
     ids=["port", "true-takes-the-layout-slot"],
 )
-def test_virtual_accelerator_live_standin_lands_on_the_parsed_config(
-    live_standin: object, expected: int
+def test_virtual_accelerator_standin_lands_on_the_parsed_config(
+    standin: object, expected: int
 ) -> None:
-    """A live_standin lands on the parsed VAConfig."""
-    profile = _parse_profile({"name": "x", "virtual_accelerator": {"live_standin": live_standin}})
+    """A standin lands on the parsed VAConfig."""
+    profile = _parse_profile({"name": "x", "virtual_accelerator": {"standin": standin}})
     assert profile.virtual_accelerator is not None
-    assert profile.virtual_accelerator.live_standin == expected
+    assert profile.virtual_accelerator.standin == expected
 
 
-def test_virtual_accelerator_without_live_standin_parses_to_none() -> None:
-    """Omitting live_standin leaves the deployment with no stand-in lane."""
+def test_virtual_accelerator_without_standin_parses_to_none() -> None:
+    """Omitting standin leaves the deployment with no stand-in lane."""
     profile = _parse_profile({"name": "x", "virtual_accelerator": {"port": 5064}})
     assert profile.virtual_accelerator is not None
-    assert profile.virtual_accelerator.live_standin is None
+    assert profile.virtual_accelerator.standin is None
 
 
-def test_virtual_accelerator_live_standin_true_follows_the_profiles_port_base() -> None:
+def test_virtual_accelerator_standin_true_follows_the_profiles_port_base() -> None:
     """The slot is taken on the base the profile itself resolved, not the default."""
     profile = _parse_profile(
         {
             "name": "x",
             "config": {"deployment.port_base": 20000},
-            "virtual_accelerator": {"live_standin": True},
+            "virtual_accelerator": {"standin": True},
         }
     )
     assert profile.virtual_accelerator is not None
-    assert profile.virtual_accelerator.live_standin == 20090
+    assert profile.virtual_accelerator.standin == 20090
 
 
-def test_virtual_accelerator_live_standin_true_reads_a_nested_port_base() -> None:
+def test_virtual_accelerator_standin_true_reads_a_nested_port_base() -> None:
     """A nested `deployment:` subtree in `config:` moves the slot the same way."""
     profile = _parse_profile(
         {
             "name": "x",
             "config": {"deployment": {"port_base": 20000}},
-            "virtual_accelerator": {"live_standin": True},
+            "virtual_accelerator": {"standin": True},
         }
     )
     assert profile.virtual_accelerator is not None
-    assert profile.virtual_accelerator.live_standin == 20090
+    assert profile.virtual_accelerator.standin == 20090
 
 
-def test_virtual_accelerator_live_standin_true_refuses_an_impossible_port_base() -> None:
+def test_virtual_accelerator_standin_true_refuses_an_impossible_port_base() -> None:
     """A base whose block could not exist is refused, not silently defaulted."""
     with pytest.raises(ValueError, match="deployment.port_base is 1000"):
         _parse_profile(
             {
                 "name": "x",
                 "config": {"deployment.port_base": 1000},
-                "virtual_accelerator": {"live_standin": True},
+                "virtual_accelerator": {"standin": True},
             }
         )
 

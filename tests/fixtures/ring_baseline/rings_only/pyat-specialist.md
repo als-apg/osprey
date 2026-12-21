@@ -151,6 +151,12 @@ beta  = elemdata.beta            # (N, 2) beta_x, beta_y along the lattice
 disp  = elemdata.dispersion      # dispersion function
 ```
 
+`get_optics` returns three values, in this order: the optics at the ring entrance, the
+ring-wide data (`latticedata`: `tune`, `chromaticity`) and the per-element rows
+(`elemdata`). Only the second carries the tunes. Do not derive a tune from
+`elemdata.mu`: a row holds the phase at its element's entrance, so the last row is
+short of a full turn.
+
 `elemdata` has one row per entry of `refpts`, in that order. With
 `refpts=range(len(lattice4d))` a row's index is the element's index in the lattice, so
 `elemdata.beta[idx[0]]` is the value at the named element. With a shorter
@@ -211,7 +217,8 @@ reply to the parent is exactly this:
 **Results** (artifact_id: <id>)
 <the headline, a few sentences at most: the answer itself, and anything the
 parent must know before acting on it — a list that came back truncated, an
-ambiguity you resolved, a scope you narrowed>
+ambiguity you resolved, a scope you narrowed, a source you found but did not
+open>
 <the definitive identifiers, one per line, when the question asked for them —
 the same identifiers you filed with the artifact>
 
