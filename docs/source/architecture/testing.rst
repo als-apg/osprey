@@ -9,7 +9,7 @@ prove several different things: that the code is correct, that the presets it sh
 build and boot, that the simulated facility behaves like the real one, that an agent with a
 real model does the job, and that the whole thing comes up as containers the way a
 facility runs it. This page is the inventory: what tests exist, when each of them
-runs, how a fault is staged for the agent to find, what the markers do, and what
+runs, how a problem is staged for the agent to find, what the markers do, and what
 the benchmarks measure. How to write a test and the fixture house style are in the
 repository's ``tests/README.md``; how to run the agentic suite is in
 ``tests/e2e/README.md``.
@@ -118,7 +118,7 @@ shared lane.
 under ``tests/interfaces/`` (``-m browser``) in the ``visual-theming`` lanes.
 
 **The board** is ``scripts/benchmark/``: the agentic tests run against a matrix of
-models and seeds. It measures and never gates; see `Benchmarks`_.
+models and behaviours. It measures and never gates; see `Benchmarks`_.
 
 **In deployment**, a facility keeps testing itself. ``osprey health`` runs
 diagnostics over configuration, the Python environment, containers and the
@@ -186,13 +186,13 @@ are CI's, so a green ``quick`` says nothing about them.
 :doc:`/contributing/workflow` and :doc:`/contributing/development-setup` have
 the commands.
 
-Scenarios: how a fault is staged
-================================
+Scenarios: how a problem is staged
+==================================
 
 A scenario is what makes an agentic test more than a smoke test. The agent is given
-an operator's question and a machine with a fault in it, and has to find the fault
-from the instruments, the history and the logbook, the way an operator would. The
-machinery that stages the fault is the same one a facility uses to run demos and
+an operator's question and a simulated facility with a problem in it, and has to find
+the problem from the instruments, the history and the logbook, the way an operator
+would. The machinery that stages the problem is the same one a facility uses to run demos and
 training sessions on the :doc:`Virtual Accelerator <virtual-accelerator>`.
 
 .. raw:: html
@@ -248,9 +248,9 @@ do anything weird around then?"* No channel names, no time-window shape, no hint
 which subsystem to look at. The test builds a project from the ``demo`` preset
 and calls ``activate_scenarios``, which applies the scenario and seeds the
 logbook against one clock. Then it closes the cheap route to a right answer. The
-scenario file's ``description`` names the fault outright and the agent's working
+scenario file's ``description`` names the problem outright and the agent's working
 directory is the render, so the agent loses ``Bash``, ``Glob`` and ``Grep`` for
-the run. A test whose fault already lives in a running container's own view also
+the run. A test whose problem already lives in a running container's own view also
 deletes the scenario's files from the repo (``conceal_scenario_ground_truth``);
 a scenario the in-process simulator serves cannot be deleted, because the
 simulator reads it on every pass. Grading is the two layers every agentic test
@@ -278,7 +278,7 @@ never the prompt.
    :widths: 18 44 38
 
    * - Scenario
-     - The fault
+     - The problem
      - Tested by
    * - ``nominal``
      - None. It carries the background logbook of the weeks before.

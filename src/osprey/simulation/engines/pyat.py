@@ -1696,7 +1696,7 @@ def build(
 
     The model drives its own copy of the deck, so the deck a later call loads
     is never the one a model has written to. Every other key of ``active``
-    is a fault seed, ``<address>/<field>``, written onto its element before the
+    is an error, ``<address>/<field>``, written onto its element before the
     model adopts the variables, or an element error, ``<element>/<field>``,
     on an element the wiring binds or the settings' ``error_elements`` declare
     (:func:`~osprey.simulation.engines.pyat_faults.error_variables`): a
@@ -1717,7 +1717,7 @@ def build(
         deck: The lattice file.
         settings: The model's settings, ``{pyat: {...}}``, or ``None``.
         active: The active scenario's writes: setpoint address -> hardware
-            value, and fault name -> seed.
+            value, and error name -> stated value.
 
     Returns:
         The model, at the active scenario.
@@ -1731,7 +1731,7 @@ def build(
             a setpoint's elements with weights other than that setpoint's, a
             default or an
             active value lies outside its ``value_range``, a key of
-            ``active`` names no setpoint and no fault of the model, an
+            ``active`` names no setpoint and no error of the model, an
             element error or the ring-length error lies outside its bounds
             or is not finite, the ring-length error is seeded on a deck
             with no drift, an
@@ -1745,7 +1745,7 @@ def build(
             states its own calibration with an ``energy_scaling`` other than
             ``none``, or a readback's own calibration has no way back to its
             unit.
-        pydantic.ValidationError: a fault seed lies outside its bounds.
+        pydantic.ValidationError: an error's stated value lies outside its bounds.
         UnknownElementError: an element error names an element the deck does
             not hold exactly once, or a multipole error one with no such
             polynomial.
