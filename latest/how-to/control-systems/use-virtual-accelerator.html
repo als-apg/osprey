@@ -1056,8 +1056,12 @@ are not a target: events of several scenarios on one channel combine, so
 It writes the project’s <code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/active_scenarios</span></code> file
 (<code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/standin/active_scenarios</span></code> for the stand-in’s set),
 and the simulator re-reads the file on its next pass (<code class="docutils literal notranslate"><span class="pre">simulation.tick_s</span></code>,
-1 s by default). The machine then starts again at the new set’s start state:
-setpoints written during the session are dropped, served and in process alike.</p>
+1 s by default). The simulator then starts again at the new set’s start
+state, in both venues: every model is rebuilt and every client write is
+dropped. Applying the set that is already active does the same.</p>
+<p>To return to the start state without changing the set, run
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">reset</span></code> (<code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">standin</span></code> for the stand-in). It keeps the set
+and its apply time and touches nothing stored; see <a class="reference internal" href="../../reference/cli.html#cli-osprey-sim"><span class="std std-ref">osprey sim</span></a>.</p>
 <p>The served simulator’s container mounts two directories:</p>
 <ul class="simple">
 <li><p>the render’s data root, <code class="docutils literal notranslate"><span class="pre">build/data</span></code>: read-only, holding the simulator view
@@ -2343,7 +2347,8 @@ and <code class="docutils literal notranslate"><span class="pre">osprey</span> <
 and a write outside that range is rejected before it reaches the IOC; an
 in-range write goes through. The write switch’s positions apply
 unchanged — the Virtual Accelerator connector inherits the same write-safety
-wiring as the EPICS connector.</p>
+wiring as the EPICS connector. The simulator refuses an out-of-range write
+itself too, one made with limits checking off or from a Channel Access client.</p>
 <section id="write-to-the-simulator-without-arming-the-machine">
 <h3>Write to the simulator without arming the machine<a class="headerlink" href="#write-to-the-simulator-without-arming-the-machine" title="Link to this heading">#</a></h3>
 <p>Writes are decided per login and per machine, and this is the page where that

@@ -656,11 +656,12 @@ schema, <code class="docutils literal notranslate"><span class="pre">osprey.faci
 <p>One process serves both protocols. <strong>Channel Access carries the whole
 namespace and is the authoritative view</strong>; PVAccess additionally serves the
 model’s own variables natively. Every setpoint write from either transport
-passes the same drive-limit clamp and physics hand-off, and is committed on both views — a write on either transport moves
+passes the same value-range check and physics hand-off, and is committed on both views — a write on either transport moves
 both, a refused write moves neither. Only the completion differs, forced by
 the protocols: CA put-completion carries no status, so a refusal withholds the
 echo and raises an alarm; a PVAccess put completes with the model’s error
-string. The <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> instance publishes two ports from its
+string. A write outside the setpoint’s value range is refused this way, as
+in process. The <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> instance publishes two ports from its
 container: Channel Access (<code class="docutils literal notranslate"><span class="pre">5064/tcp</span></code>) and pvAccess (<code class="docutils literal notranslate"><span class="pre">5075/tcp</span></code> unless
 <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.pva_port</span></code> names another), the second of them for the
 model surface described below. A pvAccess client reaches that port by name
@@ -699,8 +700,8 @@ composite advances.</p>
 and reset and before every read and write, and hands it the client writes
 that reach it. Only a client write starts what a write triggers; a restore, a
 scenario’s start state and a write a <code class="docutils literal notranslate"><span class="pre">stuck</span></code> or <code class="docutils literal notranslate"><span class="pre">disconnected</span></code> setpoint
-holds start nothing. A rebuild, which a scenario change makes, discards what
-a model had pending. In process nothing advances the model: it serves its
+holds start nothing. A rebuild, which every apply and reset makes, discards
+what a model had pending. In process nothing advances the model: it serves its
 start values and a write starts nothing. A connector that states
 <code class="docutils literal notranslate"><span class="pre">evolve:</span> <span class="pre">true</span></code> is the exception: its composite is built to evolve, advances
 on every read, write and tick, and wakes its tick at the next deadline.
@@ -931,7 +932,8 @@ and <code class="docutils literal notranslate"><span class="pre">polarity</span>
 a scenario states it on the monitor’s device. A setpoint on <code class="docutils literal notranslate"><span class="pre">PolynomB</span></code> or <code class="docutils literal notranslate"><span class="pre">KickAngle</span></code> carries
 <code class="docutils literal notranslate"><span class="pre">cal_factor</span></code>, <code class="docutils literal notranslate"><span class="pre">cal_offset</span></code> and <code class="docutils literal notranslate"><span class="pre">polarity</span></code>; all three are the supply’s, so
 where one element is driven by two setpoints, each is miscalibrated alone. The
-supply delivers <code class="docutils literal notranslate"><span class="pre">(setpoint</span> <span class="pre">*</span> <span class="pre">cal_factor</span> <span class="pre">+</span> <span class="pre">cal_offset)</span> <span class="pre">*</span> <span class="pre">polarity</span></code>: a
+supply delivers <code class="docutils literal notranslate"><span class="pre">(setpoint</span> <span class="pre">*</span> <span class="pre">cal_factor</span> <span class="pre">+</span> <span class="pre">cal_offset)</span> <span class="pre">*</span> <span class="pre">polarity</span></code> from the
+moment the error is written, on the value the setpoint already holds. A
 <code class="docutils literal notranslate"><span class="pre">polarity</span></code> of -1 is a supply wired the wrong way, and <code class="docutils literal notranslate"><span class="pre">cal_factor</span></code> states
 no sign. A cavity
 setpoint carries the one field that names a real error of it: <code class="docutils literal notranslate"><span class="pre">cal_offset</span></code>

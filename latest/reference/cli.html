@@ -1863,11 +1863,11 @@ a table is absent, or while the profile does not resolve.</p>
 </section>
 <section id="osprey-sim">
 <span id="cli-osprey-sim"></span><h2>osprey sim<a class="headerlink" href="#osprey-sim" title="Link to this heading">#</a></h2>
-<p>List, inspect and apply the scenarios of a simulated deployment. The scenarios
+<p>List, inspect, apply and reset the scenarios of a simulated deployment. The scenarios
 are authored under <code class="docutils literal notranslate"><span class="pre">facility/simulation/scenarios/</span></code> and served from the simulator
 view the build writes under <code class="docutils literal notranslate"><span class="pre">build/data/simulator/</span></code>; a repo with no build, or
 a build with no simulator view, exits 1 with <code class="docutils literal notranslate"><span class="pre">run</span> <span class="pre">'osprey</span> <span class="pre">build'</span> <span class="pre">first</span></code>.
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span></code> alone prints its help, naming the three verbs. All three verbs
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span></code> alone prints its help, naming the four verbs. All four verbs
 take <code class="docutils literal notranslate"><span class="pre">--repo</span> <span class="pre">DIRECTORY</span></code>; without it, the nearest <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> at or above
 the current directory is used.</p>
 <dl class="simple">
@@ -1907,7 +1907,8 @@ when the target is one of them (<code class="docutils literal notranslate"><span
 render still shares one set between them).</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">NAMES...</span> <span class="pre">[--target</span> <span class="pre">&lt;va|standin&gt;]</span> <span class="pre">[--no-seed]</span> <span class="pre">[--no-seed-logbook]</span> <span class="pre">[--no-seed-archiver]</span> <span class="pre">[--yes]</span> <span class="pre">[--now</span> <span class="pre">ISO8601]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Make <code class="docutils literal notranslate"><span class="pre">NAMES</span></code> the active scenario set, with <code class="docutils literal notranslate"><span class="pre">nominal</span></code> always included,
-and seed their stored data: the ARIEL logbook is purged and reseeded from
+put the instance into its start state as <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">reset</span></code> does, also
+when the set is already active, and seed their stored data: the ARIEL logbook is purged and reseeded from
 the set’s logbook entries, and the stored archive is rebuilt: its generated
 history is recomputed under the set up to the apply time, and its recorded
 history is deleted. A store no deploy has seeded is left alone without a
@@ -1937,10 +1938,20 @@ set the stored data follows. While the render still shares one set between
 both instances, the command changes that set, says both follow it, and refuses
 <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">standin</span></code>.</p>
 </dd>
+<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">reset</span> <span class="pre">[--target</span> <span class="pre">&lt;va|standin&gt;]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Put a simulator instance into its start state: every model is rebuilt at
+the active scenarios and every client write is dropped, in the container
+and in process alike. The active set and its apply time stay, and nothing
+stored is touched. The command prints <code class="docutils literal notranslate"><span class="pre">✓</span> <span class="pre">Reset:</span> <span class="pre">&lt;names&gt;</span></code>, or
+<code class="docutils literal notranslate"><span class="pre">✓</span> <span class="pre">Reset</span> <span class="pre">on</span> <span class="pre">&lt;target&gt;:</span> <span class="pre">&lt;names&gt;</span></code> when <code class="docutils literal notranslate"><span class="pre">--target</span></code> is given or the
+deployment runs both instances, and a note saying so. <code class="docutils literal notranslate"><span class="pre">--target</span></code> resolves as for <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code>. An instance
+no set was ever applied to exits 1 naming the <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> command
+that gives it one.</p>
+</dd>
 </dl>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>sim<span class="w"> </span>list
 osprey<span class="w"> </span>sim<span class="w"> </span>apply<span class="w"> </span>rf-thermal<span class="w"> </span>demo-history
 osprey<span class="w"> </span>sim<span class="w"> </span>apply<span class="w"> </span>--target<span class="w"> </span>standin<span class="w"> </span>rf-thermal
+osprey<span class="w"> </span>sim<span class="w"> </span>reset
 osprey<span class="w"> </span>sim<span class="w"> </span>status
 </pre></div>
 </div>

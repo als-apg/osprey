@@ -462,6 +462,8 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Collection</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
@@ -490,6 +492,7 @@
     <span class="s2">&quot;read_active_state&quot;</span><span class="p">,</span>
     <span class="s2">&quot;resolve_active_scenarios&quot;</span><span class="p">,</span>
     <span class="s2">&quot;scenario_targets&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;signal_reset&quot;</span><span class="p">,</span>
     <span class="s2">&quot;validate_composition&quot;</span><span class="p">,</span>
     <span class="s2">&quot;write_active_state&quot;</span><span class="p">,</span>
 <span class="p">]</span>
@@ -646,6 +649,30 @@
     <span class="n">path</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="n">atomic_replace</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="p">(</span><span class="s2">&quot;</span><span class="se">\n</span><span class="s2">&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">body</span><span class="p">)</span> <span class="o">+</span> <span class="s2">&quot;</span><span class="se">\n</span><span class="s2">&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">&quot;utf-8&quot;</span><span class="p">),</span> <span class="n">mode</span><span class="o">=</span><span class="mo">0o644</span><span class="p">,</span> <span class="n">sync</span><span class="o">=</span><span class="s2">&quot;best_effort&quot;</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">resolved</span></div>
+
+
+
+<div class="viewcode-block" id="signal_reset">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.state.signal_reset">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">signal_reset</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Ask every reader of the ``active_scenarios`` file to rebuild at its set.</span>
+
+<span class="sd">    Nothing is written into the file: its modification time moves to now, and</span>
+<span class="sd">    at least a whole second past where it stood, so the move shows on a file</span>
+<span class="sd">    system that keeps the time to the second. A reader that compares the</span>
+<span class="sd">    file&#39;s inode, modification time and size sees a change, rebuilds its</span>
+<span class="sd">    models at the active set and drops every client write, as after an apply.</span>
+<span class="sd">    An apply that replaces the file meanwhile is never undone.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        path: The ``active_scenarios`` file.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        FileNotFoundError: There is no such file: no set was ever applied.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">before</span> <span class="o">=</span> <span class="n">path</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_mtime_ns</span>
+    <span class="n">moved</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">time_ns</span><span class="p">(),</span> <span class="n">before</span> <span class="o">+</span> <span class="mi">1_000_000_000</span><span class="p">)</span>
+    <span class="n">os</span><span class="o">.</span><span class="n">utime</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">ns</span><span class="o">=</span><span class="p">(</span><span class="n">moved</span><span class="p">,</span> <span class="n">moved</span><span class="p">))</span></div>
 
 
 

@@ -844,10 +844,9 @@ positions that do not line up with the rows or columns fail the solve.</p></li>
 entrypoint describes them. Channel Access is served on
 <code class="docutils literal notranslate"><span class="pre">EPICS_CAS_SERVER_PORT</span></code>, which the image’s command exports from
 <code class="docutils literal notranslate"><span class="pre">EPICS_CA_SERVER_PORT</span></code>.</p></li>
-<li><p><strong>Clamping.</strong> The runner clamps every written setpoint into the
-<code class="docutils literal notranslate"><span class="pre">value_range</span></code> the view’s limits records give it before anything else
-happens to the value. The connector’s own <code class="docutils literal notranslate"><span class="pre">limits_checking</span></code> is separate
-and unchanged.</p></li>
+<li><p><strong>The value range.</strong> A written setpoint outside the <code class="docutils literal notranslate"><span class="pre">value_range</span></code> the
+view’s limits records give it is refused, as in process. The connector’s
+own <code class="docutils literal notranslate"><span class="pre">limits_checking</span></code> is separate and unchanged.</p></li>
 <li><p><strong>The ready line.</strong> Once the first publishing pass has published, the
 entrypoint prints one line starting with
 <code class="docutils literal notranslate"><span class="pre">osprey.services.virtual_accelerator.entrypoint.READY_MARKER</span></code>

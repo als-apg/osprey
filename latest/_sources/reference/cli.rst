@@ -1543,11 +1543,11 @@ The operator screens drawn from the built facility are written by
 osprey sim
 ==========
 
-List, inspect and apply the scenarios of a simulated deployment. The scenarios
+List, inspect, apply and reset the scenarios of a simulated deployment. The scenarios
 are authored under ``facility/simulation/scenarios/`` and served from the simulator
 view the build writes under ``build/data/simulator/``; a repo with no build, or
 a build with no simulator view, exits 1 with ``run 'osprey build' first``.
-``osprey sim`` alone prints its help, naming the three verbs. All three verbs
+``osprey sim`` alone prints its help, naming the four verbs. All four verbs
 take ``--repo DIRECTORY``; without it, the nearest ``profile.yml`` at or above
 the current directory is used.
 
@@ -1590,7 +1590,8 @@ the current directory is used.
 
 ``osprey sim apply NAMES... [--target <va|standin>] [--no-seed] [--no-seed-logbook] [--no-seed-archiver] [--yes] [--now ISO8601] [--repo DIRECTORY]``
    Make ``NAMES`` the active scenario set, with ``nominal`` always included,
-   and seed their stored data: the ARIEL logbook is purged and reseeded from
+   put the instance into its start state as ``osprey sim reset`` does, also
+   when the set is already active, and seed their stored data: the ARIEL logbook is purged and reseeded from
    the set's logbook entries, and the stored archive is rebuilt: its generated
    history is recomputed under the set up to the apply time, and its recorded
    history is deleted. A store no deploy has seeded is left alone without a
@@ -1620,11 +1621,22 @@ the current directory is used.
    both instances, the command changes that set, says both follow it, and refuses
    ``--target standin``.
 
+``osprey sim reset [--target <va|standin>] [--repo DIRECTORY]``
+   Put a simulator instance into its start state: every model is rebuilt at
+   the active scenarios and every client write is dropped, in the container
+   and in process alike. The active set and its apply time stay, and nothing
+   stored is touched. The command prints ``✓ Reset: <names>``, or
+   ``✓ Reset on <target>: <names>`` when ``--target`` is given or the
+   deployment runs both instances, and a note saying so. ``--target`` resolves as for ``osprey sim apply``. An instance
+   no set was ever applied to exits 1 naming the ``osprey sim apply`` command
+   that gives it one.
+
 .. code-block:: bash
 
    osprey sim list
    osprey sim apply rf-thermal demo-history
    osprey sim apply --target standin rf-thermal
+   osprey sim reset
    osprey sim status
 
 osprey ariel

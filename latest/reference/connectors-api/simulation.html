@@ -891,6 +891,26 @@ reads apart.</p>
 </dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.state.signal_reset">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">signal_reset</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#signal_reset"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.signal_reset" title="Link to this definition">#</a></dt>
+<dd><p>Ask every reader of the <code class="docutils literal notranslate"><span class="pre">active_scenarios</span></code> file to rebuild at its set.</p>
+<p>Nothing is written into the file: its modification time moves to now, and
+at least a whole second past where it stood, so the move shows on a file
+system that keeps the time to the second. A reader that compares the
+file’s inode, modification time and size sees a change, rebuilds its
+models at the active set and drops every client write, as after an apply.
+An apply that replaces the file meanwhile is never undone.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>path</strong> (<em>Path</em>) – The <code class="docutils literal notranslate"><span class="pre">active_scenarios</span></code> file.</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>FileNotFoundError</strong> – There is no such file: no set was ever applied.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.state.validate_composition">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">validate_composition</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">scenarios_view</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">names</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#validate_composition"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.validate_composition" title="Link to this definition">#</a></dt>
 <dd><p>Return the overlaps of a scenario set; an empty list means it composes.</p>
@@ -6192,7 +6212,8 @@ address; of two values for one record the later stands.</p>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
 <dd class="field-even"><ul class="simple">
 <li><p><a class="reference internal" href="#osprey_connectors.simulation.composite.WriteRefusedError" title="osprey_connectors.simulation.composite.WriteRefusedError"><strong>WriteRefusedError</strong></a> – (a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>) A name is not a channel of the
-    view, a value is refused for its channel, or a child refuses the
+    view, a value is refused for its channel (a number outside the
+    channel’s <code class="docutils literal notranslate"><span class="pre">value_range</span></code> among them), or a child refuses the
     write; every earlier child has its previous inputs back.
     <code class="docutils literal notranslate"><span class="pre">address</span></code> names the channel when one channel was refused.</p></li>
 <li><p><strong>ReadOnlyError</strong> – A name is not a settable channel.</p></li>
@@ -6266,12 +6287,12 @@ back as a held write and fires nothing.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.composite.Composite.reset">
 <span class="sig-name descname"><span class="pre">reset</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/composite.html#Composite.reset"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite.reset" title="Link to this definition">#</a></dt>
-<dd><p>Return every child to its start state; a failed child is rebuilt.</p>
-<p>Setpoints return to their active writes or defaults, the texture to its
-nominals and active writes; session writes are dropped, the ones a
-channel fault holds among them. A faulted reading keeps the value it
-served when its fault became active. An evolving composite advances
-each child to the clock right after, which anchors its time anew.</p>
+<dd><p>Put the composite into its start state: every child is rebuilt.</p>
+<p>The same rebuild an apply of the active scenarios makes: every child
+is built again at the active set, the texture returns to its nominals
+and active writes, session writes are dropped, the ones a channel
+fault holds among them, and a faulted reading serves the value it
+reads at the reset. An evolving composite anchors its time anew.</p>
 <dl class="field-list simple">
 </dl>
 </dd></dl>
@@ -6671,6 +6692,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.read_active_state"><code class="docutils literal notranslate"><span class="pre">read_active_state()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.resolve_active_scenarios"><code class="docutils literal notranslate"><span class="pre">resolve_active_scenarios()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.scenario_targets"><code class="docutils literal notranslate"><span class="pre">scenario_targets()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.signal_reset"><code class="docutils literal notranslate"><span class="pre">signal_reset()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.validate_composition"><code class="docutils literal notranslate"><span class="pre">validate_composition()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.write_active_state"><code class="docutils literal notranslate"><span class="pre">write_active_state()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.ARRAYS_DIR"><code class="docutils literal notranslate"><span class="pre">ARRAYS_DIR</span></code></a></li>
