@@ -505,9 +505,10 @@ answered.
      - The background check's last observation of that gateway, and when it made
        it. A row older than three probe intervals is marked ``stale`` rather
        than presented as current.
-   * - ``writes_permitted``, ``real_machine``, ``probe_channel``
-     - Whether writes are permitted on **this target**, whether this target is
-       the real machine, and the channel a switch would prove it with. Two rows
+   * - ``writes_permitted``, ``target_kind``, ``probe_channel``
+     - Whether writes are permitted on **this target**, its target kind
+       (``real``, ``rehearsal`` or ``virtual``), and the channel a switch would
+       prove it with. Two rows
        of the same deployment can disagree about the first one: the switch is
        per machine, so the simulator may be armed beside a real machine that is off.
    * - ``limits_strict``

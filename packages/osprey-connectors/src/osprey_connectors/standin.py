@@ -10,7 +10,7 @@ said which machine they mean. Nothing about the stand-in pretends to be a
 simulation — the gateways really do dial it, and every warning, approval
 prompt and write refusal an operator meets is the one hardware shows. Its
 target kind is ``rehearsal``
-(:func:`osprey_connectors.types.target_kind`), so ``real_machine`` is false.
+(:func:`osprey_connectors.types.target_kind`).
 
 One predicate lives here. :func:`standin_active` asks about **an
 endpoint, right now** — is the stand-in container actually up where a

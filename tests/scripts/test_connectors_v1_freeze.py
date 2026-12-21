@@ -223,16 +223,14 @@ def test_every_accepted_name_is_public_api_of_the_tree() -> None:
 
 def test_the_changes_the_guard_cannot_see_are_recorded() -> None:
     """The guard does not report a value changed inside a ``Literal`` annotation, nor a
-    refusal added to a reader, so each is recorded by hand: the kind answers'
+    refusal added to a reader, so each is recorded by hand: the write verdict's kind
     ``simulator`` -> ``virtual``, and the behaviours document's file name and its
     refusal of the retired spellings; and the composite's start-state reset and its
     refusal of an out-of-band client write. Each is named, and each is public API of
     the tree."""
-    kinds = {
-        "osprey_connectors.types.machine_kind",
-        "osprey_connectors.types.published_machine_kind",
-        "osprey_connectors.posture_store.WriteVerdict.kind",
-    }
+    # The target-kind readers are new names (ACCEPTED_NAMES), so only the verdict's
+    # kind, a name the tag already has, records its changed value here.
+    kinds = {"osprey_connectors.posture_store.WriteVerdict.kind"}
     behaviours = {
         "osprey_connectors.simulation.view.SimulatorView",
         "osprey_connectors.simulation.view.SimulatorView.document",

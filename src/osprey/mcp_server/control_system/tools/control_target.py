@@ -354,7 +354,7 @@ def target_rows(
             "active": target == control_target,
             "is_baseline": target == baseline,
             "label": display.get("label", ""),
-            "real_machine": bool(display.get("real_machine", False)),
+            "target_kind": str(display.get("target_kind") or "real"),
             "available_now": availability.available_now,
             "reason": availability.reason,
             "detail": availability.detail,

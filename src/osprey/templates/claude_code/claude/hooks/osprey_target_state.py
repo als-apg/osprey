@@ -88,7 +88,7 @@ the same baseline marker, differing only in ``reason``.
 How a target is SPOKEN OF
 -------------------------
 The record names which machine the deployment points at; it does not carry the
-label, the endpoint or the ``real_machine`` claim a prompt renders. Those are
+label, the endpoint or the target kind a prompt renders. Those are
 the writer's own rendering of the deployment's config, published by every
 controls server into its report (``targets``), and :func:`read_target_view`
 folds them onto the record so a prompt describes one read of one target rather
@@ -377,13 +377,13 @@ __all__ = [
     "is_held",
     "is_readonly_run",
     "launch_pin_term",
-    "machine_kind",
+    "target_kind_by_name",
     "owner_tier_term",
     "parse_posture",
     "parse_record",
     "parse_switch",
     "parse_switch_record",
-    "published_machine_kind",
+    "published_target_kind",
     "target_kind",
     "posture_unknown",
     "read_json_file",
@@ -1131,13 +1131,13 @@ SWITCH_ALLOWED = "allowed"
 _SWITCH_LEGACY_ON = "on"
 
 #: The kind of machine each target names by its name alone. Mirrors
-#: ``types._MACHINE_KINDS``: ``standin`` is ``real`` by name; the published
-#: report, or with none the configuration (:func:`published_machine_kind`),
+#: ``types._KINDS_BY_NAME``: ``standin`` is ``real`` by name; the published
+#: report, or with none the configuration (:func:`published_target_kind`),
 #: calls it the rehearsal.
-_MACHINE_KINDS = {TARGET_LIVE: "real", TARGET_STANDIN: "real", TARGET_VA: "virtual"}
+_KINDS_BY_NAME = {TARGET_LIVE: "real", TARGET_STANDIN: "real", TARGET_VA: "virtual"}
 
-#: The report key a target's published kind sits under. Mirrors ``types._MACHINE_KIND_KEY``.
-_MACHINE_KIND_KEY = "machine_kind"
+#: The report key a target's published kind sits under. Mirrors ``types._TARGET_KIND_KEY``.
+_TARGET_KIND_KEY = "target_kind"
 
 # What makes an owner name unusable as one directory of the tree. Mirrors
 # ``posture_store._TREE_UNSAFE``.
@@ -1370,24 +1370,24 @@ def tier_allows(section):
     return tier_writes(section) != TIER_NEVER
 
 
-def machine_kind(section, target):
+def target_kind_by_name(section, target):
     """The kind of machine *target* names here, or ``None`` when it does not resolve.
 
-    Mirrors ``types.machine_kind``; :func:`target_type` is ``None`` exactly where
+    Mirrors ``types.target_kind_by_name``; :func:`target_type` is ``None`` exactly where
     the package's ``resolve_target`` raises. Never raises.
     """
     try:
         if target_type(section, target) is None:
             return None
-        return _MACHINE_KINDS.get(target)
+        return _KINDS_BY_NAME.get(target)
     except Exception:
         return None
 
 
-def published_machine_kind(target, *, state_dir=None, hook_input=None, config=None):
+def published_target_kind(target, *, state_dir=None, hook_input=None, config=None):
     """The kind of machine *target* is, as the controls server publishes it.
 
-    Mirrors ``types.published_machine_kind``. For ``standin`` the first live
+    Mirrors ``types.published_target_kind``. For ``standin`` the first live
     server's report that names it answers: ``rehearsal`` when it says so,
     ``real`` for a missing key or any other value. Where no live report names
     it, :func:`target_kind` answers from the deployment's configuration, so the
@@ -1401,14 +1401,14 @@ def published_machine_kind(target, *, state_dir=None, hook_input=None, config=No
     ``load_osprey_config``. Never raises.
     """
     if target != TARGET_STANDIN:
-        return _MACHINE_KINDS.get(target, "real") if isinstance(target, str) else "real"
+        return _KINDS_BY_NAME.get(target, "real") if isinstance(target, str) else "real"
     try:
         directory = resolve_state_dir(hook_input) if state_dir is None else os.fspath(state_dir)
         meta = _published_targets_in(directory).get(TARGET_STANDIN) if directory else None
     except Exception:
         meta = None
     if meta is not None:  # the server states the stand-in: its word, or the cautious one
-        if isinstance(meta, dict) and meta.get(_MACHINE_KIND_KEY) == "rehearsal":
+        if isinstance(meta, dict) and meta.get(_TARGET_KIND_KEY) == "rehearsal":
             return "rehearsal"
         return "real"
     try:
@@ -1466,12 +1466,12 @@ def target_kind(config, target):
     gateway of its ``control_system.connector.standin`` block dials
     loopback at the port ``services.standin.port`` states (mirrors
     ``standin.standin_active``), and ``real`` otherwise. Every other
-    target answers :func:`machine_kind`. *config* is the full config mapping,
+    target answers :func:`target_kind_by_name`. *config* is the full config mapping,
     not the ``control_system:`` section: the port is stated under ``services:``.
     Never raises.
     """
     section = config.get("control_system") if isinstance(config, dict) else None
-    named = machine_kind(section if isinstance(section, dict) else {}, target)
+    named = target_kind_by_name(section if isinstance(section, dict) else {}, target)
     if named is None or target != TARGET_STANDIN or not isinstance(section, dict):
         return named
     try:
@@ -1841,7 +1841,7 @@ def write_verdict(
         hook_input: The hook's stdin payload, for repo-root resolution of the
             host record.
         config: The full config mapping the caller loaded, which the
-            verdict's kind falls back to (:func:`published_machine_kind`);
+            verdict's kind falls back to (:func:`published_target_kind`);
             ``None`` loads it.
 
     Returns:
@@ -1849,9 +1849,9 @@ def write_verdict(
         refuses as ``record_unavailable``, as the package does.
     """
     named = target if isinstance(target, str) else None
-    kind = machine_kind(section, target)
+    kind = target_kind_by_name(section, target)
     if kind is not None:
-        kind = published_machine_kind(target, hook_input=hook_input, config=config)
+        kind = published_target_kind(target, hook_input=hook_input, config=config)
     try:
         reason, position = _write_refusal(section, target, owner, ignore_launch_pin, hook_input)
     except Exception:

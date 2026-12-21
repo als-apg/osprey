@@ -248,7 +248,7 @@ from osprey_connectors.ipc._verification import (
 from osprey_connectors.posture_env import is_readonly_run
 from osprey_connectors.process import DEFAULT_TERMINATE_GRACE_S, reap_exit_code, terminate
 from osprey_connectors.recovery import RecoveryAction, RecoveryPolicy, Timing
-from osprey_connectors.types import TRANSPORT_CA, machine_kind, published_machine_kind
+from osprey_connectors.types import TRANSPORT_CA, published_target_kind, target_kind_by_name
 
 __all__ = [
     "DEFAULT_CALL_DEADLINE_S",
@@ -1284,8 +1284,8 @@ class ConnectorHostPool:
                 # has no read gateway for it.
                 return readonly_gateway_refusal(
                     None
-                    if machine_kind(section, target) is None
-                    else published_machine_kind(target)
+                    if target_kind_by_name(section, target) is None
+                    else published_target_kind(target)
                 )
             configured = sorted(derivation.endpoints) or "none"
             return (

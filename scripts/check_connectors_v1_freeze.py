@@ -194,6 +194,9 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.BehaviourRecord.topoff_lifetime",
         "osprey_connectors.simulation.records.BehavioursDocument.behaviours",
         "osprey_connectors.simulation.records.BehavioursDocument.schema",
+        # Renamed target kind: a control target is not a machine.
+        "osprey_connectors.types.published_target_kind",
+        "osprey_connectors.types.target_kind_by_name",
     }
 )
 
@@ -228,6 +231,9 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.SeedRecord",
         "osprey_connectors.simulation.records.SeedsDocument",
         "osprey_connectors.simulation.view.SimulatorView.seed",
+        # Renamed target kind: a control target is not a machine.
+        "osprey_connectors.types.machine_kind",
+        "osprey_connectors.types.published_machine_kind",
     }
 )
 
@@ -421,13 +427,6 @@ ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
     "osprey_connectors.simulation.view.SimulatorView": (
         "refuses a behaviours.json that states `seeds`, or a record that states `nominal` "
         "or `nominal_array`, naming the new key, where the tag read them as absent"
-    ),
-    "osprey_connectors.types.machine_kind": (
-        "answers 'virtual' where the tag answers 'simulator' (the kinds are real, "
-        "rehearsal and virtual)"
-    ),
-    "osprey_connectors.types.published_machine_kind": (
-        "answers 'virtual' where the tag answers 'simulator'"
     ),
     "osprey_connectors.posture_store.WriteVerdict.kind": (
         "is 'virtual' where the tag has 'simulator'"

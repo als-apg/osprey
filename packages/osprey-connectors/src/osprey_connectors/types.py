@@ -107,9 +107,9 @@ __all__ = [
     "incomplete_limits_blocks",
     "is_simulated",
     "limits_database_required",
-    "machine_kind",
+    "target_kind_by_name",
     "most_restrictive_limits_posture",
-    "published_machine_kind",
+    "published_target_kind",
     "reset_second_real_block_warnings",
     "resolve_archiver_settings",
     "resolve_archiver_type",
@@ -854,9 +854,9 @@ def tier_allows(section: object) -> bool:
 #: What kind of machine each control target names by its name alone, for the
 #: words a refusal uses about it. ``standin`` is ``real`` here: a name cannot
 #: tell this deployment's stand-in container from a ``standin`` target pointed at
-#: anything else, so only the published report (:func:`published_machine_kind`)
+#: anything else, so only the published report (:func:`published_target_kind`)
 #: may call it the rehearsal machine.
-_MACHINE_KINDS: dict[str, Literal["real", "rehearsal", "virtual"]] = {
+_KINDS_BY_NAME: dict[str, Literal["real", "rehearsal", "virtual"]] = {
     TARGET_LIVE: "real",
     TARGET_STANDIN: "real",
     TARGET_VA: "virtual",
@@ -867,10 +867,12 @@ _MACHINE_KINDS: dict[str, Literal["real", "rehearsal", "virtual"]] = {
 _REHEARSAL: Literal["rehearsal"] = "rehearsal"
 
 #: The report key the controls server publishes each target's kind under.
-_MACHINE_KIND_KEY = "machine_kind"
+_TARGET_KIND_KEY = "target_kind"
 
 
-def machine_kind(section: object, target: object) -> Literal["real", "rehearsal", "virtual"] | None:
+def target_kind_by_name(
+    section: object, target: object
+) -> Literal["real", "rehearsal", "virtual"] | None:
     """The kind *target* names by its name alone: ``real`` or ``virtual``.
 
     ``live`` and ``standin`` are ``real``, ``va`` is ``virtual``. The name
@@ -886,7 +888,7 @@ def machine_kind(section: object, target: object) -> Literal["real", "rehearsal"
     except ValueError:
         return None
     # A target that resolved is one of the three names, so a string.
-    return _MACHINE_KINDS.get(target) if isinstance(target, str) else None
+    return _KINDS_BY_NAME.get(target) if isinstance(target, str) else None
 
 
 def target_kind(config: object, target: object) -> Literal["real", "rehearsal", "virtual"] | None:
@@ -898,7 +900,7 @@ def target_kind(config: object, target: object) -> Literal["real", "rehearsal", 
     names passes :func:`osprey_connectors.standin.standin_active`. It is
     ``real`` otherwise, including a block with no gateway or a gateway with no
     port written. The controls server publishes this answer for the processes
-    that hold no config (:func:`published_machine_kind`).
+    that hold no config (:func:`published_target_kind`).
 
     Args:
         config: The full rendered config mapping (``config.yml`` as loaded),
@@ -911,7 +913,7 @@ def target_kind(config: object, target: object) -> Literal["real", "rehearsal", 
         target in this deployment. Never raises.
     """
     section = config.get("control_system") if isinstance(config, dict) else None
-    named = machine_kind(section if isinstance(section, dict) else {}, target)
+    named = target_kind_by_name(section if isinstance(section, dict) else {}, target)
     if named is None or target != TARGET_STANDIN or not isinstance(section, dict):
         return named
     try:
@@ -982,7 +984,7 @@ def _published_targets(directory: str) -> dict[str, object]:
     return {}
 
 
-def published_machine_kind(
+def published_target_kind(
     target: object, *, state_dir: str | os.PathLike[str] | None = None
 ) -> Literal["real", "rehearsal", "virtual"]:
     """The kind of *target*, as this deployment's controls server publishes it.
@@ -1008,7 +1010,7 @@ def published_machine_kind(
         ``real``, ``rehearsal`` or ``virtual``. Never raises.
     """
     if target != TARGET_STANDIN:
-        return _MACHINE_KINDS.get(target, "real") if isinstance(target, str) else "real"
+        return _KINDS_BY_NAME.get(target, "real") if isinstance(target, str) else "real"
     try:
         if state_dir is None:
             # Imported here: posture_store imports this module.
@@ -1024,7 +1026,7 @@ def published_machine_kind(
         logger.debug("Could not read the published machine kind", exc_info=True)
         meta = None
     if meta is not None:  # the server states the stand-in: its word, or the cautious one
-        if isinstance(meta, dict) and meta.get(_MACHINE_KIND_KEY) == _REHEARSAL:
+        if isinstance(meta, dict) and meta.get(_TARGET_KIND_KEY) == _REHEARSAL:
             return _REHEARSAL
         return "real"
     return _configured_kind(target)
