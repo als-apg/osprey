@@ -134,6 +134,7 @@ async def test_sim_apply_flips_the_monitor_sign_within_two_ticks(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("va_switch_on")
 async def test_sim_reset_drops_a_client_write_and_serves_the_start_value(
     va_container: e2e_conftest.VaProject,
 ) -> None:
@@ -145,7 +146,10 @@ async def test_sim_reset_drops_a_client_write_and_serves_the_start_value(
         start = float((await connector.read_channel(address)).value)
         assert start != written
 
-        await connector.write_channel(address, written)
+        result = await connector.write_channel(address, written)
+        assert result.outcome == "confirmed", (
+            f"setup write was {result.outcome}: {result.error_message or result.notes}"
+        )
         held = float((await connector.read_channel(address)).value)
 
         before = (project.state_dir / "active_scenarios").stat().st_mtime_ns
