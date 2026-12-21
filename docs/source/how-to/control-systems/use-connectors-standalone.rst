@@ -91,7 +91,7 @@ Three things on the connector side are a deployment's, and a script without one
 does without them:
 
 The simulator
-   ``virtual_accelerator`` and ``mock_archiver`` serve the simulated machine of
+   ``virtual_accelerator`` and ``mock_archiver`` serve the simulated facility of
    a built facility, and refuse to connect without the simulator view
    ``osprey build`` writes. Every other connector talks to a real system.
 

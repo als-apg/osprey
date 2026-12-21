@@ -10,11 +10,11 @@ simulator view ``osprey build`` writes. Behind the channels a facility wires to
 a deck sits a physics model built through the `LUME
 <https://www.lume.science/>`_ model interface: the shipped pyat engine wraps a
 pyAT lattice as a ``LUMEModel`` via ``lume-pyat``, so that writing a corrector
-moves the orbit that the BPMs report. The texture model serves every channel no
-model wires, so a client sees one machine rather than a physics island
+moves the orbit that the BPMs report. The behaviour model serves every channel no
+model wires, so a client sees one whole facility rather than a physics island
 surrounded by dead addresses. A second shipped engine, ``injection``, needs no
 deck: it steps an injection chain through each shot a client requests, so
-software that fills the machine has an injector to ask (`Time-driven models`_).
+software that runs injection has an injector to ask (`Time-driven models`_).
 Served in process
 (``control_system.connector.virtual_accelerator.serving: in_process``), the
 same simulator reads the same view through the same composite, with no
@@ -47,7 +47,7 @@ every channel address the facility declares, then one
 view's ``server_health`` list: read-only ``<code>:SIM:<model>:HEARTBEAT``,
 ``UPTIME`` and ``ENGINEER`` addresses for every served model, texture
 included. Which models are served is the view's ``simulated_models.json``, with
-the texture model always last. A physics model is one child of the composite,
+the behaviour model (``texture``) always last. A physics model is one child of the composite,
 built from the view's ``variables.json`` and its deck,
 ``decks/<model>.<its suffix>``, through the engine plug-in its record names;
 the texture serves every channel no model wires. The container's ready line
@@ -185,7 +185,7 @@ Physics is optional
 ===================
 
 Which models are served is the view's ``simulated_models.json``, written from the
-profile's ``simulation.models``; the texture model is always served, last. A
+profile's ``simulation.models``; the behaviour model is always served, last. A
 render whose served set is ``texture`` alone boots the same service with no
 physics model built. It serves the same channels, without the status address a
 physics model adds: a setpoint latches its written value and a readback

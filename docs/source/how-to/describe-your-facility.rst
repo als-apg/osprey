@@ -42,7 +42,7 @@ The tree
        decks/                  the decks those models name
        behaviours.yaml         how a channel no model wires behaves when simulated
        measurement/<model>.yaml  the measurements a model allows
-       scenarios/<name>.yaml   ways the simulated machine departs from its baseline
+       scenarios/<name>.yaml   ways the simulated facility departs from its start state
      limits.yaml               the write limits
      imported/<layer>/         records an importer wrote
      knowledge/                the facility knowledge pages
@@ -1282,8 +1282,8 @@ reads the sum. Only the ``pyat`` engine sums: on ``injection``, ``ladder``,
 ``pyorbit`` and ``dt4acc`` a record takes one input of weight 1, and the build
 stops with ``engine-invalid`` on any other.
 
-Channels no served model wires are served by the texture model from
-their seeds. Which models a deployment serves, and what a failed one looks like, is
+Channels no served model wires are served by the behaviour model from
+their behaviours. Which models a deployment serves, and what a failed one looks like, is
 in :ref:`architecture-simulation-models`.
 
 A value served under more than one address is still one channel entry. Each
@@ -1392,8 +1392,8 @@ that run these measurements are in :doc:`pyaml/index`.
 Scenarios
 =========
 
-Each file under ``simulation/scenarios/`` is one way the simulated machine departs from
-the base machine: value overrides, errors, channel faults, its own motion
+Each file under ``simulation/scenarios/`` is one way the simulated facility departs from
+its start state: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
 simulator activates the scenarios the profile lists under
 ``simulation.default_scenarios`` when it first comes up. A scenario file that

@@ -2076,7 +2076,7 @@ keys:
       eligible — the fail-closed direction. A build that sets
       `virtual_accelerator.standin` fills it in: the derivation in
       `cli/build_profile_standin.py` copies the channel the VA block proves
-      into this one, because the stand-in serves that same simulated machine
+      into this one, because the stand-in serves that same simulated facility
       and a `live` target that refuses itself is the one thing a rehearsal
       deployment cannot ship. With the VA block naming none, none is written
       and the fail-closed direction is unchanged.

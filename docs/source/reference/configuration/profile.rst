@@ -162,13 +162,13 @@ Profile YAML reference
    * - ``virtual_accelerator``
      - mapping
      - absent
-     - Declares a simulated machine the deployment runs — and, optionally, a
+     - Declares a simulator the deployment runs — and, optionally, a
        second copy of it standing in for the live target
        (see :ref:`profile-virtual-accelerator`).
    * - ``va_archiver``
      - mapping
      - absent
-     - Declares a stored archive for a simulated machine: a MongoDB store and a
+     - Declares a stored archive for a simulator: a MongoDB store and a
        recorder the deploy stands up, seeds and records into
        (see :ref:`profile-va-archiver`).
    * - ``dispatch``
@@ -1436,7 +1436,7 @@ resolves every live client's endpoint the way the client does and knocks on it
 The ``virtual_accelerator`` block
 =================================
 
-Declaring ``virtual_accelerator:`` gives the deployment a simulated machine: a
+Declaring ``virtual_accelerator:`` gives the deployment a simulator: a
 soft-IOC container that speaks EPICS over a real Channel Access port, brought up
 by ``osprey up`` and served from the lattice the build renders (see
 :doc:`/how-to/control-systems/use-virtual-accelerator`).
@@ -1752,7 +1752,7 @@ store and then reads something else beside it.
 
    ``osprey build`` **refuses** a profile that pairs a ``virtual_accelerator``
    control system served from its container with the mock archiver, or with no
-   ``archiver.type`` at all (which resolves to the mock): a simulated machine
+   ``archiver.type`` at all (which resolves to the mock): a simulator
    whose history is synthesized at read time reports a past that never
    happened, and nothing can catch it. The error names the fix — declare this
    block and select ``mongodb_archiver``, or point the archiver at a store you

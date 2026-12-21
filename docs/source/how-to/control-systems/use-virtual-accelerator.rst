@@ -62,7 +62,7 @@ exactly as it does a real machine; only the backend changes.
 
 The physics behind the channels comes from the profile's ``simulation.models``.
 The container builds each served physics model through the engine its record
-names. It serves those models together with the texture model as one composite.
+names. It serves those models together with the behaviour model as one composite.
 The shipped lattice engine is pyAT, built on the facility-agnostic ``lume-pyat``
 package, over the deck your facility tree stages. A render that serves
 ``texture`` alone serves the same channels with no physics behind them: a
@@ -1819,7 +1819,7 @@ rule is on :ref:`write-safety-config`.
 The archive
 ===========
 
-A simulated machine still needs somewhere to keep what its channels did, and the
+A simulated facility still needs somewhere to keep what its channels did, and the
 stack deploys one. ``osprey up`` brings up two more containers beside the
 Virtual Accelerator:
 

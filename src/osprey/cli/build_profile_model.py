@@ -2566,7 +2566,7 @@ class BuildProfile:
 
         errors.extend(self._channel_directory_errors())
 
-        # The honesty rule's build-time site: a simulated machine may not be
+        # The honesty rule's build-time site: a simulated facility may not be
         # paired with an archiver that invents its history. Checked against the
         # resolved `config:` rather than the block, because a profile can reach
         # the pairing by declaring no block at all — which is the common way in.

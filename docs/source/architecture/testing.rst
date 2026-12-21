@@ -6,7 +6,7 @@ Testing
 
 OSPREY is a harness around an agent that can reach a machine, so the suite has to
 prove several different things: that the code is correct, that the presets it ships
-build and boot, that the simulated machine behaves like one, that an agent with a
+build and boot, that the simulated facility behaves like the real one, that an agent with a
 real model does the job, and that the whole thing comes up as containers the way a
 facility runs it. This page is the inventory: what tests exist, when each of them
 runs, how a fault is staged for the agent to find, what the markers do, and what
@@ -199,8 +199,8 @@ training sessions on the :doc:`Virtual Accelerator <virtual-accelerator>`.
    :file: ../_diagrams/testing-scenario-pipeline.html
 
 **The scenario file.** A scenario is one YAML file,
-``facility/simulation/scenarios/<name>.yaml``, and says how the machine departs from
-the base machine: ``overrides`` set live values, ``errors`` state what is
+``facility/simulation/scenarios/<name>.yaml``, and says how the simulated facility departs from
+its start state: ``overrides`` set live values, ``errors`` state what is
 physically wrong where it sits, ``channel_faults`` make a channel stuck, frozen, disconnected or unreachable,
 ``archiver`` events shape a channel's history, ``drivers`` and ``couple`` give
 several channels one slow shared cause, and ``logbook`` entries narrate it, dated

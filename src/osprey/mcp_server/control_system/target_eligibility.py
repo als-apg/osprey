@@ -475,7 +475,7 @@ def evaluate_eligibility(
     a block half authored — would otherwise be a target a session could leave
     and never come back to. Coming home still has to pass 1, 2, 5 and 6: the
     target resolves, its block exists, the stand-in is really this deployment's
-    stand-in, a simulated machine does not dial the real one, and an invented
+    stand-in, a simulated facility does not dial the real one, and an invented
     present is not paired with an invented past.
 
     Args:

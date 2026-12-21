@@ -33,7 +33,7 @@ A connector is built by `ConnectorFactory` from its registered type name, after
 | Kind | Type name | Talks to |
 | --- | --- | --- |
 | control system | `epics` | EPICS IOCs over Channel Access, and pvAccess for the channels listed under `pva_channels` |
-| control system | `virtual_accelerator` | OSPREY's simulated machine, in process or served over Channel Access (needs a facility built by `osprey build`) |
+| control system | `virtual_accelerator` | OSPREY's simulated facility, in process or served over Channel Access (needs a facility built by `osprey build`) |
 | control system | `standin` | The facility-shaped soft IOC a deployment runs for itself, over Channel Access |
 | control system | `doocs` | DOOCS servers (needs `doocs4py`) |
 | control system | `tango` | Tango device servers (needs `pytango`) |
@@ -42,7 +42,7 @@ A connector is built by `ConnectorFactory` from its registered type name, after
 | archiver | `mongodb_archiver` | A deployment's own MongoDB time-series store |
 | archiver | `doocs_archiver` | DOOCS local history (needs `doocs4py`) |
 | archiver | `mya_archiver` | JLab's MYA, over the myquery HTTP service (needs `jlab-archiver-client`) |
-| archiver | `mock_archiver` | The simulated machine's history (needs a facility built by `osprey build`) |
+| archiver | `mock_archiver` | The simulated facility's history (needs a facility built by `osprey build`) |
 | archiver | `no_archiver` | No history at all: every read is empty, and no control target has an archive |
 | directory | `channelfinder` | A ChannelFinder directory service |
 | alarm_state | `phoebus_alarm_server` | A Phoebus alarm server's Kafka topic (needs `osprey-connectors[alarm-state]`) |
@@ -164,7 +164,7 @@ Installing the package installs what every built-in connector except three
 needs: `aioca` for Channel Access and `p4p` for pvAccess (both on the one EPICS
 base `epicscorelibs` ships, so nothing else is needed to talk to real IOCs),
 `pymongo` for `mongodb_archiver`, numpy and pandas, and `lume-base` for the
-simulated machine's models. `pymongo` is imported inside `connect()`, which
+simulated facility's models. `pymongo` is imported inside `connect()`, which
 keeps registration cheap; it is not optional.
 
 Some connectors need a client library this package does not declare, because

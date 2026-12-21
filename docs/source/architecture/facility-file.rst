@@ -437,12 +437,14 @@ each wiring record is) without building a model, and stops with
 ``engine-missing`` when no installed package registers the name. The contract
 is under :ref:`extending-lume-model`.
 
-**The texture model serves the rest.** Every channel no served model wires is
-served by ``texture``, from its seed: a setpoint holds the value written to it
-and echoes it into its paired readback, and every channel moves with the noise
-and drift its seed states.
-``texture`` is always served, so a facility with a channel list and no physics
-model is still a whole machine to a client.
+**The behaviour model serves the rest.** Every channel no served model wires is
+served by the behaviour model (stored name ``texture``), from the channel's
+behaviour: a setpoint holds the value written to it and echoes it into its
+paired readback. Motion, the noise and drift a behaviour states, is a stage of
+the simulator applied to the steady value of every reading, wired or not; it is
+not part of the behaviour model.
+The behaviour model is always served, so a facility with a channel list and no
+physics model still answers every channel.
 
 **A render chooses what it serves.** ``simulation.models`` names the physics
 models a render serves; absent, it serves every model the facility file holds,

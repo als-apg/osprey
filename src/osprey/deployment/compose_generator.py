@@ -3486,7 +3486,7 @@ def _inject_project_metadata(config):
 
     _refuse_protected_app_mounts(config_with_labels)
 
-    # The simulated machine's tick period, resolved through the one function the
+    # The simulated facility's tick period, resolved through the one function the
     # in-process simulator and the build's profile check call, so every surface
     # serving the composite ticks at the period the config states. Rendered as
     # a value rather than a ``${...}`` passthrough: the config is the only
@@ -6125,7 +6125,7 @@ def render_shares_scenario_state(config, repo_root):
 
 
 def simulated_target_configured(config):
-    """Whether a session on this deployment can be pointed at a simulated machine.
+    """Whether a session on this deployment can be on a simulator target.
 
     True when the deployment's own control system is the simulator, in either
     venue, or the live stand-in, or when the ``va`` or ``standin`` target
