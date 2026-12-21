@@ -29,6 +29,7 @@ the spawn and posture emitters in
 spawn/posture surfaces, and nothing websocket-shaped in between.
 """
 
+import hashlib
 import html
 import json
 import logging
@@ -108,6 +109,7 @@ __all__ = [
     "TOKEN_EXCHANGE_PATHS",
     "UNSAFE_FORWARDED_VALUE",
     "URL_MOUNT_ROOT",
+    "URL_PREFIX_ENV",
     "WEBSOCKET_REFUSAL_CODE",
     "WEB_AUTH_POSTURE",
     "WEB_AUTH_SURFACE",
@@ -119,6 +121,7 @@ __all__ = [
     "WebAuthMiddleware",
     "apply_url_prefix",
     "compute_url_prefix",
+    "explicit_url_prefix",
     "forwarded_identity",
     "is_exempt_path",
     "is_panel_asset_path",
@@ -127,6 +130,7 @@ __all__ = [
     "read_cookies",
     "resolve_storage_scope",
     "session_cookie_name",
+    "session_cookie_path",
     "url_mount_prefix",
 ]
 
@@ -253,6 +257,17 @@ EXTERNAL_ORIGIN_ENV = "OSPREY_TERMINAL_EXTERNAL_ORIGIN"
 #: credential, and every layer that builds a browser-facing URL must derive the
 #: same prefix from it.
 TERMINAL_USER_ENV = "OSPREY_TERMINAL_USER"
+
+#: The browser-facing URL prefix this app is served under, stated in full, for
+#: a front door that is not the multi-user nginx one — JupyterHub's
+#: ``jupyter-server-proxy``, which serves a port at
+#: ``<JUPYTERHUB_SERVICE_PREFIX>proxy/<port>/`` (or a named entry at
+#: ``<JUPYTERHUB_SERVICE_PREFIX><name>/``) and strips that prefix before it
+#: proxies, exactly as nginx strips ``/u/<user>``. Wins over the prefix
+#: :data:`TERMINAL_USER_ENV` derives when both are set. Read, never popped, for
+#: the reason that one is: it is not a credential, and every layer that builds a
+#: browser-facing URL must derive the same prefix. See :func:`compute_url_prefix`.
+URL_PREFIX_ENV = "OSPREY_TERMINAL_URL_PREFIX"
 
 #: The names a mount segment may be spelled with.
 #:
@@ -684,13 +699,18 @@ def _normalize_origin(origin: str) -> str:
     return value
 
 
-def session_cookie_name(port: int | str | None = None) -> str:
+def session_cookie_name(port: int | str | None = None, *, prefix: str | None = None) -> str:
     """Return the browser session cookie's name for a given server port.
 
     Args:
         port: The settled port. ``None`` reads :data:`WEB_PORT_ENV`, which is
             how both this middleware and the token-exchange route reach the same
             name without being told it.
+        prefix: The explicit URL prefix (:data:`URL_PREFIX_ENV`) the app is
+            served under. ``None`` reads it, as :func:`explicit_url_prefix`
+            does; ``""`` is a caller stating there is none, which is what a
+            render for another host's container passes, since this process's
+            environment says nothing about that container.
 
     Returns:
         ``osprey_terminal_session_<port>``, or the bare
@@ -699,13 +719,45 @@ def session_cookie_name(port: int | str | None = None) -> str:
         is a token, and a stray value from the environment could otherwise
         produce a name no browser will store, leaving the exchange silently
         unable to hand out sessions.
+
+        Under an explicit prefix the name gains ``_<12 hex digits>`` of the
+        prefix's SHA-256. That front door is a shared origin — a JupyterHub
+        serves every user's server from one host, each with the same choice of
+        port — so a name keyed by the port alone would be one name for two
+        users' terminals, each overwriting the other's session in a browser
+        that holds both. The digest is a token whatever the prefix spells. The
+        ``/u/<user>`` shape needs no suffix: its render allocates every user a
+        port of their own, and nginx forwards the cookie by the name the render
+        derived.
     """
     if port is None:
         port = os.environ.get(WEB_PORT_ENV, "")
+    if prefix is None:
+        prefix = explicit_url_prefix()
     text = str(port).strip()
-    if not text.isdigit():
-        return SESSION_COOKIE_BASE
-    return f"{SESSION_COOKIE_BASE}_{text}"
+    name = f"{SESSION_COOKIE_BASE}_{text}" if text.isdigit() else SESSION_COOKIE_BASE
+    if prefix:
+        name = f"{name}_{hashlib.sha256(prefix.encode('utf-8')).hexdigest()[:12]}"
+    return name
+
+
+def session_cookie_path() -> str:
+    """The ``Path`` every ``Set-Cookie`` for the session cookie carries.
+
+    ``<prefix>/`` under an explicit prefix (:data:`URL_PREFIX_ENV`), so the
+    browser sends the session to this app's own mount and to nothing else on a
+    shared origin — not the hub, not another user's server. Everything the
+    browser asks this app for is under that mount: pages, ``/api``, the
+    websockets and ``/panel`` all go through the prefix. ``/`` otherwise,
+    unchanged: the ``/u/<user>`` shape's nginx forwards the cookie by name and
+    its auth sidecar shares the root, and a single-origin server has no mount.
+
+    The exchange that sets the cookie and the logout that expires it both take
+    the path from here; a delete on another path would leave the cookie in
+    place.
+    """
+    prefix = explicit_url_prefix()
+    return f"{prefix}/" if prefix else "/"
 
 
 def compute_url_prefix() -> str:
@@ -732,17 +784,31 @@ def compute_url_prefix() -> str:
     misconfigured name is cheapest to read: the alternative is a deployment that
     boots, serves its own pages, and answers 500 for every panel.
 
+    A front door of another shape states the whole prefix instead, in
+    :data:`URL_PREFIX_ENV` — JupyterHub's ``jupyter-server-proxy`` mounts this
+    app at ``<JUPYTERHUB_SERVICE_PREFIX>proxy/<port>`` and strips it the same
+    way. That variable wins when both are set; see :func:`_explicit_url_prefix`
+    for what it may hold. It is not derived from ``JUPYTERHUB_SERVICE_PREFIX``
+    here: that variable is set in every process a Jupyter server starts,
+    including a terminal whose operator reaches this app over a tunnel at the
+    root, and the rest of the mount (``proxy/<port>`` or a named entry) is the
+    proxy's configuration, not anything this process can see.
+
     Returns:
-        :func:`url_mount_prefix` of the user when :data:`TERMINAL_USER_ENV` is
-        set and non-empty; otherwise ``""``, which makes every application of
-        it a no-op and preserves single-origin/dev behaviour exactly.
+        The :data:`URL_PREFIX_ENV` prefix, normalised, when that is set and
+        non-empty; else :func:`url_mount_prefix` of the user when
+        :data:`TERMINAL_USER_ENV` is set and non-empty; otherwise ``""``, which
+        makes every application of it a no-op and preserves single-origin/dev
+        behaviour exactly.
 
     Raises:
-        ValueError: If the variable holds a name outside
-            :data:`MOUNT_SEGMENT_RE`. The message names the variable, the value
-            and the class, because the operator who set it is the only one who
-            can change it.
+        ValueError: If either variable holds what a prefix cannot spell. The
+            message names the variable, the value and the rule, because the
+            operator who set it is the only one who can change it.
     """
+    explicit = explicit_url_prefix()
+    if explicit:
+        return explicit
     user = os.environ.get(TERMINAL_USER_ENV, "").strip()
     if not user:
         return ""
@@ -756,6 +822,60 @@ def compute_url_prefix() -> str:
             "at the root."
         )
     return url_mount_prefix(user)
+
+
+def explicit_url_prefix() -> str:
+    """The :data:`URL_PREFIX_ENV` prefix, normalised, or ``""`` when it is unset or blank.
+
+    Only the explicitly stated prefix, never the ``/u/<user>`` one: the session
+    cookie's path and name are scoped by this (see :func:`session_cookie_path`),
+    and the multi-user shape keeps its cookie exactly as nginx expects it.
+
+    Raises:
+        ValueError: On a value :func:`_explicit_url_prefix` refuses.
+    """
+    value = os.environ.get(URL_PREFIX_ENV, "").strip()
+    return _explicit_url_prefix(value) if value else ""
+
+
+def _explicit_url_prefix(value: str) -> str:
+    """Normalise and check a :data:`URL_PREFIX_ENV` value.
+
+    The value must be root-absolute. Trailing slashes are dropped, because
+    every caller appends a root-absolute path to the prefix — so
+    ``JUPYTERHUB_SERVICE_PREFIX``'s own trailing ``/`` may be pasted in as it
+    is — and a value that is nothing but slashes is the root, ``""``.
+
+    Every segment between the slashes must clear :data:`MOUNT_SEGMENT_RE`, for
+    the reasons that class gives a user name: the prefix is spliced unescaped
+    into URL paths and into header values (``x-forwarded-prefix``, the token
+    exchange's ``Location``), and a segment that starts with an alphanumeric
+    cannot be ``.`` or ``..``. Requiring every segment to be non-empty also
+    refuses ``//`` anywhere, so the prefix can never read as protocol-relative.
+
+    Raises:
+        ValueError: On a value that is not root-absolute or holds a segment
+            outside the class.
+    """
+    if not value.startswith("/"):
+        raise ValueError(
+            f"{URL_PREFIX_ENV}={value!r} must start with '/': it is the path this "
+            "app is served under, as the browser sees it, e.g. "
+            "'/jupyter/user/alice/proxy/<port>'."
+        )
+    trimmed = value.rstrip("/")
+    if not trimmed:
+        return ""
+    segments = trimmed[1:].split("/")
+    if not all(MOUNT_SEGMENT_RE.fullmatch(segment) for segment in segments):
+        raise ValueError(
+            f"{URL_PREFIX_ENV}={value!r}: every segment between the slashes must "
+            f"match {MOUNT_SEGMENT_RE.pattern!r}. The prefix is spliced unescaped "
+            "into URL paths and into the forwarded-prefix header of every proxied "
+            "panel request, so an empty, dot or percent-encoded segment, or a "
+            "character outside that class, cannot be carried."
+        )
+    return trimmed
 
 
 def apply_url_prefix(prefix: str, path: str) -> str:
@@ -2049,7 +2169,8 @@ class WebAuthMiddleware:
           before proxying, so the path this app sees is bare and a relative
           ``Location`` built from it would send the browser to the front door's
           root. See :func:`compute_url_prefix`.
-        * **``HttpOnly``, ``SameSite=Lax``, ``Path=/``.** ``Lax`` rather than
+        * **``HttpOnly``, ``SameSite=Lax``, ``Path=/``** (``<prefix>/`` under
+          an explicit prefix, :func:`session_cookie_path`). ``Lax`` rather than
           ``Strict`` because the login link is a top-level cross-site
           navigation and ``Strict`` would withhold the cookie that was just
           set; the Origin check, not ``SameSite``, is what refuses forged
@@ -2107,7 +2228,7 @@ class WebAuthMiddleware:
         name = self._cookie_name or session_cookie_name()
         attributes = [
             f"{name}={session_id}",
-            "Path=/",
+            f"Path={session_cookie_path()}",
             "HttpOnly",
             "SameSite=Lax",
             f"Max-Age={max_age}",

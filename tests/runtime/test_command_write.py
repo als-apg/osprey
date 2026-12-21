@@ -28,15 +28,7 @@ import yaml
 
 import osprey.runtime
 from osprey.runtime import ENV_CONTROL_TARGET
-from osprey.runtime.guarded_run import (
-    ENV_CONTROL_IDENTITY,
-    SURFACE_COMMAND_WRITE,
-    ActionContext,
-    OspreyWriteRefused,
-    command_write,
-    lock,
-    target_limits_off,
-)
+from osprey.runtime.guarded_run import SURFACE_COMMAND_WRITE, command_write
 from osprey_connectors import posture_store
 from osprey_connectors.control_system._base import ChannelWriteResult, WriteOutcome
 from osprey_connectors.control_system._limits_validator import (
@@ -47,6 +39,13 @@ from osprey_connectors.errors import (
     ChannelLimitsViolationError,
     ChannelWriteBlockedError,
     ChannelWriteFailedError,
+)
+from osprey_connectors.run_lock import (
+    ENV_CONTROL_IDENTITY,
+    ActionContext,
+    OspreyWriteRefused,
+    lock,
+    target_limits_off,
 )
 from osprey_connectors.workspace import reset_config_cache
 from tests._facility_file import write_facility_document, write_facility_v4
@@ -466,7 +465,7 @@ async def test_a_v3_facility_definition_means_no_command_fires(repo: Path) -> No
 
     assert refusal.reason == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        f"osprey.facility.facility/4 {REBUILD}"
+        f"osprey.facility.facility/5 {REBUILD}"
     )
     assert refusal.reason.count(str(path)) == 1, "the path is named once, not re-wrapped"
     assert "cannot be read" not in refusal.reason
@@ -797,6 +796,4 @@ async def test_a_command_write_never_reaches_the_sandbox_connector_pin_or_valida
 def test_command_write_is_public_on_the_guarded_run_module() -> None:
     import osprey.runtime.guarded_run as guarded_run
 
-    assert {"command_write", "SURFACE_COMMAND_WRITE", "target_limits_off"} <= set(
-        guarded_run.__all__
-    )
+    assert set(guarded_run.__all__) == {"command_write", "SURFACE_COMMAND_WRITE"}

@@ -171,7 +171,7 @@ def test_validate_says_nothing_once_the_key_is_in_the_repo_env_file(deployment: 
 
 
 def _view(config: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
-    return _nest_dotted(build_lint_view(None, config or {}, "demo", **fields))
+    return _nest_dotted(build_lint_view(None, config or {}, "demo", **fields, groups=()))
 
 
 def _leaf(config: dict[str, Any], dotted: str) -> Any:
@@ -224,7 +224,7 @@ def test_the_lint_view_states_what_the_template_renders(pipeline, ariel_server_o
 
 
 def test_the_web_lint_sees_no_model_call_keys_it_did_not_ask_for():
-    assert set(build_lint_view(None, {}, "demo")) == {"project_name"}
+    assert set(build_lint_view(None, {}, "demo", groups=())) == {"project_name"}
 
 
 def test_the_profiles_config_block_reaches_the_list_beside_the_derived_keys():

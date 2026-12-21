@@ -309,6 +309,4 @@ web:
       enabled: true
     system-health:
       enabled: true
-  scaffold_gallery:
-    write_enabled: true
   theme: light

@@ -200,8 +200,8 @@ training sessions on the :doc:`Virtual Accelerator <virtual-accelerator>`.
 
 **The scenario file.** A scenario is one YAML file,
 ``facility/simulation/scenarios/<name>.yaml``, and says how the machine departs from
-its baseline: ``overrides`` set live values, ``faults`` write a fault into a
-physics model, ``channel_faults`` make a channel stuck, frozen or disconnected,
+the base machine: ``overrides`` set live values, ``errors`` state what is
+physically wrong where it sits, ``channel_faults`` make a channel stuck, frozen, disconnected or unreachable,
 ``archiver`` events shape a channel's history, ``drivers`` and ``couple`` give
 several channels one slow shared cause, and ``logbook`` entries narrate it, dated
 in days ago and not on a calendar. ``osprey build`` puts the scenarios into the
@@ -210,9 +210,11 @@ simulator view under ``build/data/simulator/``. Every key is in
 
 **Composition and one clock.** ``osprey sim apply <names>`` makes the names the
 active set; ``nominal`` is always in it. Two scenarios compose only when no two
-of them write the same target, a channel or a model's fault, and a set that
-breaks the rule is refused before anything is written. A fault write is a
-target of its model: two models that each hold a variable of one name are two
+of them write the same target, a channel or one field of a channel's or an
+element's error, and a set that breaks the rule is refused before anything is
+written. Two fields of one error target compose, and so do an override and an
+error on one channel. An error target is a target of its model: two models
+that each hold an element of one name are two
 machines, and a scenario of each composes with the other. Archive events are not a
 target, so ``vacuum-burst`` and ``rf-thermal``, which both script the beam
 current, compose. Apply fixes one anchor time and resolves everything against
@@ -224,10 +226,12 @@ reproducible.
 ``var/agent_data/simulation/active_scenarios`` for the ``va`` instance, or
 ``var/agent_data/simulation/standin/active_scenarios`` for ``--target
 standin``. For the ``va`` set, the ARIEL logbook is purged and reseeded from
-the active scenarios' own entries, and the affected windows of the stored
-archive are rewritten from their archive events, so live values, history and
-narrative tell one story. A set applied to the stand-in changes nothing
-stored.
+the active scenarios' own entries, the stored archive is rebuilt for the set
+up to the apply time, and the past sessions are replaced with the set's, so
+live values, history and narrative tell one story. A set applied to the
+stand-in changes nothing stored. ``tests/e2e/sdk_helpers.activate_scenarios``
+rewrites only the set's event windows of the archive and leaves the sessions
+alone, so a lane does not pay for a full archive seed per activation.
 
 **Two venues, one simulator.** The simulator serves the same view in process and
 from its container over Channel Access (:ref:`va-two-venues`). Either re-reads
@@ -295,7 +299,7 @@ never the prompt.
      - BPM 17 reads inverted. No single channel is out of range.
      - ``tests/simulation/test_sim_apply_live.py``,
        ``tests/va/e2e/test_sim_apply_va.py``
-   * - ``orm-dual-fault``
+   * - ``orm-dual-error``
      - The BPM inversion and corrector HCM01 at half gain at once.
      - ``tests/facility/test_scenarios.py``
    * - ``demo-history``

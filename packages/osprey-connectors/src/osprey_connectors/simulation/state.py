@@ -7,9 +7,16 @@ it here too, with :func:`write_active_state`.
 
 Scenarios compose only when they write disjoint targets: two scenarios writing
 one target would apply in an order-dependent way, so such a set is refused as
-an :class:`Overlap` naming the target. A fault write is a target of its model:
-the engine applies it to that model alone, so two models that each hold a
-variable of one name are written apart and never overlap on it. A scenario's ``still`` meets only the
+an :class:`Overlap` naming the target. An error is one field of one target of
+its model, and that quantity is what two scenarios may not both write: a
+polarity and an offset on one reading compose, and the engine applies both. The
+engine applies an error to its model alone, so two models that each hold an
+element of one name are written apart and never overlap on it. An override
+writes the value of an address and an error what the supply or the readout
+does with it, so the two compose on one channel. A ``noise`` or a ``couple``
+sets the motion of a reading, which the readout error then acts on, so these
+compose with an error on it too. A channel fault holds its channel whole, and
+meets every error on it. A scenario's ``still`` meets only the
 motion other scenarios set: it overlaps the ``noise`` or ``couple`` of the
 readings it stills, never another target and never another ``still``. An
 ``archiver`` entry writes no target: events several scenarios script on one
@@ -74,22 +81,36 @@ _MOTION_MARK = "\x00"
 _SETS_MOTION = _MOTION_MARK + "sets:"
 _STILLS = _MOTION_MARK + "stills:"
 
-#: Marks a fault write, ``<mark><model><mark><variable>``: the variable of one
-#: model. No address, model name or variable holds the character.
+#: Marks an error target, ``<mark><model><mark><target><mark><field>``: one
+#: field of one target of one model. No address, model name, target or field
+#: holds the character.
 _MODEL_MARK = "\x01"
 
+#: Marks an address a scenario holds whole (a channel fault): every error on a
+#: channel of that name meets it. No address holds the character.
+_WHOLE_MARK = "\x02"
 
-def _fault_write(model: str, variable: str) -> str:
-    """The target a fault write of ``variable`` in ``model`` is."""
-    return f"{_MODEL_MARK}{model}{_MODEL_MARK}{variable}"
+#: Joins an error's target and its field in the name an :class:`Overlap` gives.
+_FIELD_SEPARATOR = "/"
 
 
-def _split_target(target: str) -> tuple[str, str]:
-    """The model and the name of a target; the model is empty for an address."""
+def _error_target(model: str, variable: str, field: str) -> str:
+    """The target the error ``field`` on ``variable`` in ``model`` is."""
+    return f"{_MODEL_MARK}{model}{_MODEL_MARK}{variable}{_MODEL_MARK}{field}"
+
+
+def _split_target(target: str) -> tuple[str, str, str, str]:
+    """The mark, model, name and field of a target.
+
+    An address has no mark, model or field; an address held whole has
+    :data:`_WHOLE_MARK` alone; an error has :data:`_MODEL_MARK` and all three.
+    """
+    if target.startswith(_WHOLE_MARK):
+        return _WHOLE_MARK, "", target[1:], ""
     if not target.startswith(_MODEL_MARK):
-        return "", target
-    model, _, variable = target[1:].partition(_MODEL_MARK)
-    return model, variable
+        return "", "", target, ""
+    model, variable, field = (target[1:].split(_MODEL_MARK, 2) + ["", ""])[:3]
+    return _MODEL_MARK, model, variable, field
 
 
 def parse_active_state(text: str) -> tuple[list[str], float | None]:
@@ -243,10 +264,12 @@ def scenario_targets(scenario: ScenarioRecord) -> set[str]:
         scenario: One entry of the simulator view's scenario list.
 
     Returns:
-        The keys of its ``overrides``, the keys of every fault's ``writes``
-        each bound to the model the fault is of, the keys of its
-        ``channel_faults``, and the keys of ``couple`` and ``noise``; a block
-        the scenario does not state contributes nothing.
+        The keys of its ``overrides``, every field of every error target of
+        its ``errors`` each bound to its model, the keys of its
+        ``channel_faults`` and ``inactive_channel_faults`` (an inactive fault
+        still meets another scenario's target), each also as an address held
+        whole, and the keys of ``couple`` and ``noise``; a block the scenario
+        does not state contributes nothing.
         ``archiver`` entries are not targets: the archive merges the events
         of every active scenario on a channel in set order.
         The ``couple`` and ``noise`` keys and the ``still`` readings are also
@@ -254,12 +277,15 @@ def scenario_targets(scenario: ScenarioRecord) -> set[str]:
         reads apart.
     """
     targets: set[str] = set(scenario.get("overrides") or {})
-    for model, fault in (scenario.get("faults") or {}).items():
-        targets.update(_fault_write(str(model), str(v)) for v in fault.get("writes") or {})
-    targets.update(str(address) for address in scenario.get("channel_faults") or {})
+    for model, errors in (scenario.get("errors") or {}).items():
+        for target, fields in (errors.get("targets") or {}).items():
+            targets.update(_error_target(str(model), str(target), str(f)) for f in fields or {})
     moved = {str(address) for address in scenario.get("couple") or {}}
     moved.update(str(address) for address in scenario.get("noise") or {})
-    targets.update(moved)
+    held = {str(address) for address in scenario.get("channel_faults") or {}}
+    held.update(str(address) for address in scenario.get("inactive_channel_faults") or {})
+    targets.update(moved | held)
+    targets.update(_WHOLE_MARK + address for address in held)
     targets.update(_SETS_MOTION + address for address in moved)
     targets.update(_STILLS + str(address) for address in scenario.get("still") or ())
     return targets
@@ -277,14 +303,22 @@ def validate_composition(
         scenarios_view: Each scenario's name mapped to the targets it writes.
         names: Scenario names to check, in set order.
 
-    A fault write meets the fault writes of its own model, and any address of
-    its variable's name; the same variable name in another model is another
-    target.
+    The unit is the quantity written. An error meets the same field of the
+    same target of its own model: two fields of one target compose, and the
+    same element name in another model is another target. An address meets
+    the same address: an override, a channel fault, a ``noise`` or a
+    ``couple`` on it. An override and an error on one channel compose, since
+    the override writes the value and the error what the supply or the readout
+    does with it. A ``noise`` or a ``couple`` and an error on one reading
+    compose as well: the motion is added to the reading, and the readout error
+    acts on the moved reading. A channel fault holds its channel whole, so it
+    meets every error on a channel of that name.
 
     Returns:
         One :class:`Overlap` per target a later scenario writes again, sorted
         by target within each scenario, then one per reading and scenario pair
         where one scenario stills the reading and the other sets its motion.
+        Two scenarios stating one error field overlap on ``<target>/<field>``.
 
     Raises:
         ValueError: If a name is not in ``scenarios_view``.
@@ -294,26 +328,32 @@ def validate_composition(
         raise ValueError(f"Unknown scenarios {unknown!r}. Available: {sorted(scenarios_view)}")
     overlaps: list[Overlap] = []
     # The first scenario to claim each target, and for each variable name the
-    # first to fault-write it in any model: what an address of that name meets.
+    # first to state an error on it in any model: what an address held whole meets.
     owner: dict[str, str] = {}
-    fault_writer: dict[str, str] = {}
+    error_writer: dict[str, str] = {}
     for name in names:
         found: dict[str, Overlap] = {}
         claimed = [t for t in scenarios_view.get(name, ()) if not t.startswith(_MOTION_MARK)]
         for target in sorted(claimed, key=_split_target):
-            model, plain = _split_target(target)
-            # Its own model first; then the other namespace under the same name.
-            across = owner.get(plain) if model else fault_writer.get(plain)
-            in_model = owner.get(target)
-            if in_model is not None and in_model != name:
-                found.setdefault(plain, Overlap(plain, in_model, name))
+            mark, _, plain, field = _split_target(target)
+            # Its own quantity first; then the other namespace under the same name.
+            same = owner.get(target)
+            across = None
+            if mark == _MODEL_MARK:
+                across = owner.get(_WHOLE_MARK + plain)
+            elif mark == _WHOLE_MARK:
+                across = error_writer.get(plain)
+            if same is not None and same != name:
+                if mark != _WHOLE_MARK:  # the address itself already names this pair
+                    shown = f"{plain}{_FIELD_SEPARATOR}{field}" if field else plain
+                    found.setdefault(shown, Overlap(shown, same, name))
             elif across is not None and across != name:
                 found.setdefault(plain, Overlap(plain, across, name))
             else:
                 owner.setdefault(target, name)
-                if model:
-                    fault_writer.setdefault(plain, name)
-        overlaps.extend(found[plain] for plain in sorted(found))
+                if mark == _MODEL_MARK:
+                    error_writer.setdefault(plain, name)
+        overlaps.extend(found[shown] for shown in sorted(found))
     return overlaps + _motion_overlaps(scenarios_view, names)
 
 

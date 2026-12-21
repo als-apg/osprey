@@ -49,11 +49,28 @@ previous digest. The example facility's ``scenarios.json`` was retaken when
 the ``demo-history`` logbook entry DEMO-036 came to report the beam loss with
 its cause unknown, and no longer the sector 7 vacuum burst; with the old entry
 text and tags put back the file has the previous digest. It was retaken
-again when the descriptions of ``bpm-polarity`` and ``orm-dual-fault`` stopped
+again when the descriptions of ``bpm-polarity`` and ``orm-dual-error`` stopped
 saying their faults apply at boot; with the old sentences put back the file has
 the previous digest. Its ``seeds.json`` was retaken when the sector 3 vacuum
 gauge gained its ``alarm_limits`` and a pressure above the warning limit; with
 that key removed and the old nominal put back the file has the previous digest.
+Its ``addresses.json``, ``scenarios.json`` and ``variables.json`` were retaken
+when the example facility's code became ``erf``; with the code ``ca`` put back
+each file has the previous digest. Each ``seeds.json`` digest was retaken as
+``behaviours.json`` when the file, its schema and its ``seeds`` key took the
+behaviour name and ``nominal`` became ``start``; with the old spellings put
+back each file has the previous digest.
+Every ``scenarios.json`` was retaken when a scenario came
+to state its errors by location: the schema became
+``osprey.facility.scenarios/4``, and the example facility's ``faults``
+(``{model: {writes}}``) became ``errors`` (``{model: {targets, stated}}``),
+``orm-dual-fault`` became ``orm-dual-error`` and the descriptions of it and
+``bpm-polarity`` said "error" for "fault"; with the old schema, names, shape
+and sentences put back each file has the previous digest.
+Every ``scenarios.json`` was retaken when a scenario came to list its channel
+faults by word: the schema became ``osprey.facility.scenarios/5``, and the
+example facility's stopped-server scenario was dropped; with the old schema and
+that scenario put back each file has the previous digest.
 """
 
 from __future__ import annotations

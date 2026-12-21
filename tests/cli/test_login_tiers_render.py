@@ -415,7 +415,7 @@ def test_a_profile_spelling_the_map_is_refused(config: dict[str, Any]) -> None:
 
     (error,) = login_tiers_key_errors(config)
     assert "control_system.login_tiers" in error
-    assert error in deploy_aware_config_errors(None, config)
+    assert error in deploy_aware_config_errors(None, config, groups=())
 
 
 def test_a_profile_without_the_map_is_not_refused() -> None:

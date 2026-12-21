@@ -438,6 +438,9 @@ class ControlContextOwnerTask:
         self._task: asyncio.Task[None] | None = None
         self._follows: Any = _Unobserved
         self._signatures: tuple[Any, ...] | None = None
+        #: Whether this process has asked for the login's start. Once per open:
+        #: a refused start is asked again by the next process that owns the record.
+        self._start_asked = False
 
     @property
     def identity(self) -> Owner:
@@ -487,6 +490,9 @@ class ControlContextOwnerTask:
         follows = await self._owner.mutate_record(self._claim_or_follow, verify_owner=False)
         self._publish(follows)
         if follows is None:
+            if not self._start_asked:
+                self._start_asked = True
+                await asyncio.to_thread(self._ask_login_start)
             await self._consume_one_request()
         await self._push_if_moved()
 
@@ -583,6 +589,21 @@ class ControlContextOwnerTask:
         if config is UNREADABLE:
             raise ValueError(unreadable_config_refusal(self._config_path() or ""))
         return configured_targets(config)
+
+    def _ask_login_start(self) -> None:
+        """File the login's start as a switch request, on the first tick this terminal owns the record.
+
+        :func:`~osprey.mcp_server.control_system.login_start.request_login_start`
+        decides whether there is one to file; the request half below answers it
+        through the switch gate like any other. An unreadable render asks for
+        nothing. All disk work, so it runs in a worker thread.
+        """
+        from osprey.mcp_server.control_system.login_start import request_login_start
+
+        config = self._rendered_config()
+        if config is UNREADABLE:
+            return
+        request_login_start(read_record(), config)
 
     # -- answering a switch request ----------------------------------------
 

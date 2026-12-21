@@ -1,4 +1,5 @@
 description: Quadrupole QF_03 sits 0.1 mm off axis horizontally, so the closed orbit is distorted around the ring.
-faults:
-  RING:
-    QF_03/dx: 1.0e-4
+errors:
+  elements:
+    RING:
+      QF_03: {dx: 1.0e-4}

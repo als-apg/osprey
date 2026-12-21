@@ -473,7 +473,7 @@ independently of the control system:
       ``%00``, and a leading ``$`` as ``%24``; every other address is its own
       field name. An address equal to one of the collection's own fields
       (``_id``, ``date``, ``expireAt``, ``osprey_densified``, or the seed
-      manifest's ``fingerprint``, ``seeded_at``, ``touched_windows``,
+      manifest's ``fingerprint``, ``generated_until``, ``touched_windows``,
       ``touched_anchor`` and ``coverage``) has its first character written the
       same way, so a channel named ``date`` is stored as ``%64ate``. A site writing its own store names its fields the same way,
       so ``SR:MOT1.RBV`` is stored as ``SR:MOT1%2ERBV``.
@@ -495,7 +495,7 @@ independently of the control system:
       ``tlsCAFile``, ``serverSelectionTimeoutMS``), nor one that turns
       certificate verification off (``tlsInsecure``,
       ``tlsAllowInvalidCertificates``, ``tlsAllowInvalidHostnames``). The
-      recorder and the archive rewrite never write to a store named by url.
+      recorder and the archive rebuild never write to a store named by url.
 
       ``tls.ca_bundle`` is an absolute path to the CA file the store's
       certificate is checked against; a ``~`` path is refused, because each

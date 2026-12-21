@@ -87,14 +87,14 @@ def render(root: Path, *, for_s: float = FOR_S, tick_s: float | None = None) -> 
             ],
             "channels": channels,
         },
-        "seeds.json": {
-            "seeds": {
+        "behaviours.json": {
+            "behaviours": {
                 STATUS: {
-                    "nominal": "DONE",
+                    "start": "DONE",
                     "responds": {"to": MOVE, "for_s": for_s, "value": "MOVING"},
                 },
-                POSITION_SP: {"nominal": 1.0},
-                HEAT_SP: {"nominal": 20.0},
+                POSITION_SP: {"start": 1.0},
+                HEAT_SP: {"start": 20.0},
             }
         },
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},

@@ -218,7 +218,7 @@ def test_the_pressure_jumps_within_a_sample_and_pumps_down_slowly(payloads) -> N
 def test_the_current_does_not_recover_until_top_off_refills_it(payloads) -> None:
     """One step down at the burst, flat until the next top-off cycle, then a shot-limited climb."""
     seconds, current, _pressure, at = _loss_traces(payloads)
-    period = 31.0  # the DCCT's top-off period in seeds.yaml
+    period = 31.0  # the DCCT's top-off period in behaviours.yaml
     refill = (seconds[at] // period + 1) * period
     before = min(current[:at])
     assert before - current[at] > 15.0

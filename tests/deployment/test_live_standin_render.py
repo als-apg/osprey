@@ -96,13 +96,13 @@ def _build_exemplar(dest: Path, *, standin: int | None) -> Path:
     profile = ruamel.load(profile_path)
     block = profile["virtual_accelerator"]
     if standin is None:
-        block.pop("live_standin", None)
+        block.pop("standin", None)
         profile["config"]["control_system.type"] = "epics"
         # An application on the bridge needs a name server for the machine, which a
         # facility names for itself: this deployment has none to give the example.
         profile.pop("apps", None)
     else:
-        block["live_standin"] = standin
+        block["standin"] = standin
         profile["config"]["control_system.type"] = "live_standin"
     ruamel.dump(profile, profile_path)
 

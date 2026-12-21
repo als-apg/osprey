@@ -77,6 +77,79 @@ class TestComputeUrlPrefix:
             assert compute_url_prefix() == ""
 
 
+class TestAnExplicitPrefix:
+    """``OSPREY_TERMINAL_URL_PREFIX`` states the whole mount for another front door.
+
+    JupyterHub's ``jupyter-server-proxy`` serves this app at
+    ``<JUPYTERHUB_SERVICE_PREFIX>proxy/<port>/`` and strips that before it
+    proxies, as nginx strips ``/u/<user>``; the fixed ``/u/<user>`` shape cannot
+    spell it.
+    """
+
+    @pytest.mark.parametrize(
+        ("value", "prefix"),
+        [
+            ("/jupyter/user/alice/proxy/8087", "/jupyter/user/alice/proxy/8087"),
+            # JUPYTERHUB_SERVICE_PREFIX ends in a slash, and may be pasted in as is.
+            ("/jupyter/user/alice/proxy/8087/", "/jupyter/user/alice/proxy/8087"),
+            (" /user/a.b-c_d/osprey// ", "/user/a.b-c_d/osprey"),
+            ("/osprey", "/osprey"),
+        ],
+    )
+    def test_the_value_is_the_prefix_without_its_trailing_slash(self, value, prefix):
+        with patch.dict("os.environ", {"OSPREY_TERMINAL_URL_PREFIX": value}):
+            assert compute_url_prefix() == prefix
+
+    @pytest.mark.parametrize("value", ["", "   ", "/", "///"])
+    def test_blank_or_the_root_is_no_prefix(self, value):
+        with patch.dict("os.environ", {"OSPREY_TERMINAL_URL_PREFIX": value}):
+            assert compute_url_prefix() == ""
+
+    def test_it_wins_over_the_terminal_user(self):
+        env = {
+            "OSPREY_TERMINAL_USER": "alice",
+            "OSPREY_TERMINAL_URL_PREFIX": "/jupyter/user/alice/proxy/8087",
+        }
+        with patch.dict("os.environ", env):
+            assert compute_url_prefix() == "/jupyter/user/alice/proxy/8087"
+
+    def test_unset_leaves_the_terminal_user_prefix(self):
+        with patch.dict("os.environ", {"OSPREY_TERMINAL_USER": "alice"}):
+            assert compute_url_prefix() == "/u/alice"
+
+    #: Values a prefix cannot carry, one per way of failing.
+    REFUSED = [
+        "jupyter/user/alice",  # not root-absolute
+        "//evil.example/x",  # protocol-relative
+        "/jupyter//user",  # empty segment
+        "/jupyter/../x",  # dot-segment
+        "/jupyter/./x",
+        "/jupyter/user/al%69ce",  # percent-encoded
+        "/jupyter/user/renée",  # non-ASCII
+        "/jupyter/user/a b",
+        "/jupyter/user/a\r\nX-Injected: 1",  # header splitting
+        "/jupyter?x=1",
+        "/jupyter#frag",
+        "https://hub.example.org/jupyter",
+    ]
+
+    @pytest.mark.parametrize("value", REFUSED)
+    def test_a_value_no_header_or_path_can_carry_is_refused(self, value):
+        with patch.dict("os.environ", {"OSPREY_TERMINAL_URL_PREFIX": value}):
+            with pytest.raises(ValueError) as refusal:
+                compute_url_prefix()
+
+        message = str(refusal.value)
+        assert "OSPREY_TERMINAL_URL_PREFIX" in message
+        assert repr(value.strip()) in message
+
+    def test_a_refused_value_wins_over_a_good_user(self):
+        """Never a silent fall-back to ``/u/<user>``: the operator asked for another mount."""
+        env = {"OSPREY_TERMINAL_USER": "alice", "OSPREY_TERMINAL_URL_PREFIX": "/a/../b"}
+        with patch.dict("os.environ", env), pytest.raises(ValueError):
+            compute_url_prefix()
+
+
 class TestAMountMustBeSpellable:
     """A name the prefix cannot carry is refused, not spelled.
 
@@ -212,6 +285,29 @@ class TestPrefixInjection:
             # root_path must stay empty even with a prefix configured: see
             # test_static_mount_served_on_bare_path_when_prefix_set below.
             assert c.app.root_path == ""
+
+    @pytest.mark.parametrize("page_id,path", _PAGES, ids=[p[0] for p in _PAGES])
+    def test_an_explicit_prefix_is_baked_into_every_page(self, workspace_dir, page_id, path):
+        """The JupyterHub mount reaches the page exactly as ``/u/<user>`` does."""
+        hub = "/jupyter/user/alice/proxy/8087"
+        with terminal_client(
+            workspace_dir,
+            patch.dict("os.environ", {"OSPREY_TERMINAL_URL_PREFIX": f"{hub}/"}),
+        ) as c:
+            body = c.get(path).text
+
+            assert f'window.__OSPREY_PREFIX__ = "{hub}";' in body
+            for mount in ("/design-system", "/static"):
+                assert f'"{mount}/": "{hub}{_versioned(c, mount)}/"' in body
+            design = _versioned(c, "/design-system")
+            assert f'src="{hub}{design}/js/theme-boot.js"' in body
+            assert f'href="{hub}{_first_sheet(c, page_id)}"' in body
+            entrypoint = _MODULE_ENTRYPOINTS[page_id]
+            versioned = entrypoint.replace("/static", _versioned(c, "/static"), 1)
+            assert f'src="{hub}{versioned}"' in body
+            assert c.app.root_path == ""
+            # The bare paths the proxy forwards still serve.
+            assert c.get("/static/js/app.js").status_code == 200
 
     def test_static_mount_served_on_bare_path_when_prefix_set(self, workspace_dir):
         """Regression: with a prefix configured, real StaticFiles-mounted

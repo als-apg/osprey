@@ -1602,14 +1602,13 @@ def init(
             phase.step(f"settings and data from preset {preset}")
 
             name = materialized.profile_name
-            # Read from the profile that was written rather than from the preset
-            # name, and read through the same test `profile_cmd` seeds the
-            # directory on, so the README names `agent/rules/` exactly where a repo has
+            # Read from the repo that was written rather than from the preset
+            # name, so the README names `agent/rules/` exactly where a repo has
             # one. Imported here, not at module scope: `osprey --help` must not
             # pull in the build pipeline (TR-2).
-            from .build_persistence import selects_facility_rule
+            from .build_persistence import FACILITY_RULE_RELPATH
 
-            facility_rule = selects_facility_rule(materialized.resolved.rules)
+            facility_rule = (target / FACILITY_RULE_RELPATH).is_file()
             # Driven off the table rather than four calls written out: the set of
             # files this command authors and the set the --force promise names are
             # then the same object, not two lists that agree today. The README is
@@ -1779,6 +1778,17 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
             f"written, so every `config:` key the preset has and it lacks was filled in, "
             f"this once."
         )
+    if result.providers_kept:
+        output.note(f"Kept your own provider entries: {', '.join(result.providers_kept)}")
+    if result.saved_copy:
+        output.note(
+            "Recorded what the presets produce today in .osprey/preset-base/; commit it "
+            "with the rest. A change you drop from the diff is not offered again."
+        )
+    if result.retired_keys or result.retired_policies:
+        output.report("Deleted retired keys:")
+        for line in [*result.retired_policies, *result.retired_keys]:
+            output.note(line)
     if result.applied:
         output.report(f"Applied {len(result.applied)} change(s) the presets made:")
         for line in result.applied:
@@ -1789,13 +1799,6 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
         output.report("Preset changes left for you (not applied; not shown again):")
         for line in result.left_for_you:
             output.note(line)
-    if result.providers_kept:
-        output.note(f"Kept your own provider entries: {', '.join(result.providers_kept)}")
-    if result.saved_copy:
-        output.note(
-            "Recorded what the presets produce today in .osprey/preset-base/; commit it "
-            "with the rest. A change you drop from the diff is not offered again."
-        )
     if result.manual_steps:
         output.report("Left for you to do by hand:")
         for step in result.manual_steps:

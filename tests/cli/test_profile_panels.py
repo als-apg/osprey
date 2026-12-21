@@ -232,3 +232,57 @@ def test_a_door_only_panel_is_no_default_panel(repo: Path) -> None:
         resolve_build_profile(profile_yml, None)
     assert "Unknown default_panel 'panel-builder'" in str(refused.value)
     assert "names no application" not in str(refused.value)
+
+
+def _show_panel_builder_to(repo: Path, members: list[str]) -> None:
+    """Write ``apps.panel-builder.shown: <members>`` into the root profile."""
+    profile_yml = repo / "profile.yml"
+    text = profile_yml.read_text(encoding="utf-8")
+    assert "\napps:\n  panel-builder: {}\n" in text
+    shown = ", ".join(members)
+    profile_yml.write_text(
+        text.replace(
+            "\napps:\n  panel-builder: {}\n",
+            f"\napps:\n  panel-builder:\n    shown: [{shown}]\n",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_a_derived_group_is_a_column_that_lists_its_cards(repo: Path) -> None:
+    _show_panel_builder_to(repo, ["host", "alice"])
+
+    matrix = panel_matrix(repo)
+
+    (derived,) = [
+        r for r in matrix["renders"] if r["tier"] == "readwrite" and r["name"] != "readwrite"
+    ]
+    base = next(r for r in matrix["renders"] if r["name"] == "readwrite")
+    assert derived["cards"] == ["alice"]
+    assert derived["logins"] == ["alice"]
+    assert derived["file"] == "tiers/readwrite.yml"
+    assert "alice" not in base["cards"]
+    assert derived["panels"]["panel-builder"]["state"] != STATE_OFF
+    assert base["panels"]["panel-builder"]["state"] == STATE_OFF
+    who = "\n".join(format_panel_matrix(matrix))
+    assert f"  {derived['name']}: alice" in who
+
+
+def test_the_host_column_comes_first_and_carries_no_tier(repo: Path) -> None:
+    host = panel_matrix(repo)["renders"][0]
+    assert host["file"] == "profile.yml"
+    assert host["tier"] is None and host["cards"] == []
+
+
+def test_json_renders_carry_tier_and_cards(repo: Path) -> None:
+    _show_panel_builder_to(repo, ["host", "alice"])
+
+    result = CliRunner().invoke(profile, ["panels", "--repo", str(repo), "--json"])
+
+    assert result.exit_code == 0, result.output
+    renders = json.loads(result.output)["renders"]
+    assert all("tier" in r and "cards" in r for r in renders)
+    assert any(r["cards"] == ["alice"] and r["tier"] == "readwrite" for r in renders)
+    bob = next(r for r in renders if "bob" in r["cards"])
+    assert bob["name"] == "readonly" and bob["tier"] == "readonly"

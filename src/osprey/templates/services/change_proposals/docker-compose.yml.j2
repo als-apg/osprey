@@ -1,0 +1,123 @@
+{#- This file's RENDER is pinned byte for byte by the suites below. Any
+    edit — a reworded comment included — reddens their goldens until they
+    are regenerated in the same change. One command per suite that pins
+    THIS template:
+
+      PYTHONPATH=src ./.venv/bin/python tests/templates/test_render_defaults_golden.py
+      PYTHONPATH=src ./.venv/bin/python tests/templates/test_render_axis_shapes.py
+-#}
+{%- import "services/_env_axis.j2" as hostenv -%}
+{#- The roster grant, rendered by the macro every panel's service imports. -#}
+{%- import "services/_panel_grant.j2" as panel -%}
+{%- set grant = panel_grant if panel_grant is defined and panel_grant else {} -%}
+{%- import "services/_site_image_args.j2" as site -%}
+{#- The `build:` gate: rendered only while this service runs the image
+    OSPREY builds, by the shared macro so every built template gates alike. -#}
+{%- import "services/_own_image.j2" as own -%}
+{%- set port = services.change_proposals.port | default(osprey_ports.change_proposals, true) -%}
+# The change-proposals service (the osprey.interfaces.change_proposals
+# package) opens a deployment's accepted settings changes as one pull request.
+# It is the one container that holds the deployment repository's forge token
+# for settings changes: no web terminal and no agent container is handed it.
+# Only the admin access levels declare its panel entry, so only an admin's
+# terminal is granted a credential its gate admits.
+# Its image is built from the Dockerfile beside this file unless
+# services.change_proposals.image names a different image, which this file
+# then runs as named with no build. OSPREY_CHANGE_PROPOSALS_IMAGE names one for
+# a single shell, and a start that reads it builds nothing for this service.
+# Use `osprey build --dev` to bake in your local osprey checkout (incl.
+# unreleased code) via a wheel; otherwise the image installs osprey from PyPI.
+
+services:
+  change-proposals:
+    image: ${OSPREY_CHANGE_PROPOSALS_IMAGE:-{{ services.change_proposals.image | default(osprey_images.change_proposals) }}}
+{%- call own.build(services.change_proposals.image, osprey_images.change_proposals) %}
+    build:
+      # Relative paths resolve against the compose project directory, the
+      # deployment repo root, never this file's own subdir.
+      context: ./build/services/change_proposals
+      dockerfile: Dockerfile
+      args:
+        OSPREY_VERSION: "{{ osprey_version | default('') }}"
+        OSPREY_PROJECT_NAME: "{{ osprey_labels.project_name }}"
+{{- site.build_args(site_image_build_args | default({})) }}
+{% if dev_mode | default(false) %}
+        OSPREY_DEV: "1"
+{% endif %}
+{%- if osprey_pip_pre | default(false) %}
+        OSPREY_PIP_PRE: "1"
+{%- endif %}
+{%- endcall %}
+    # container_name is a HOST-GLOBAL docker identifier: namespaced per project.
+    container_name: {{ osprey_labels.project_name }}-change-proposals
+    # The service's entry: uvicorn builds the app from its factory.
+    command:
+      [
+        "uvicorn",
+        "--factory",
+        "osprey.interfaces.change_proposals.app:create_app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "{{ port }}",
+      ]
+    restart: unless-stopped
+    ports:
+      # Loopback only, whatever deployment.bind_address says: the one door is
+      # an admin terminal's panel proxy on this host.
+      - "127.0.0.1:{{ port }}:{{ port }}"
+    environment:
+      CONFIG_FILE: /app/project/config.yml
+      OSPREY_CONFIG: /app/project/config.yml
+      TZ: {{ system.timezone }}
+      # The forge this service opens pull requests on, and the token it opens
+      # them with, from the deployment's .env and into this container only.
+      # Unset, each reads empty and the service answers that pull requests are
+      # not set up.
+      CHANGE_PROPOSALS_FORGE: ${CHANGE_PROPOSALS_FORGE:-}
+      CHANGE_PROPOSALS_FORGE_URL: ${CHANGE_PROPOSALS_FORGE_URL:-}
+      CHANGE_PROPOSALS_PROJECT: ${CHANGE_PROPOSALS_PROJECT:-}
+      CHANGE_PROPOSALS_TOKEN: ${CHANGE_PROPOSALS_TOKEN:-}
+      CHANGE_PROPOSALS_BASE_BRANCH: ${CHANGE_PROPOSALS_BASE_BRANCH:-}
+      CHANGE_PROPOSALS_PROFILE_DIR: ${CHANGE_PROPOSALS_PROFILE_DIR:-}
+      # The request store, bound read-only below: the service re-reads every
+      # line and decision it is named by id, and never writes either side.
+      OSPREY_SETTINGS_CHANGES_DIR: {{ settings_changes_container_dir }}
+      # The logins its gate admits: the admins, the only cards whose render
+      # declares this service's panel.
+      OSPREY_SETTINGS_ADMINS: "{{ grant.credentials | default([]) | map(attribute='owner') | join(',') }}"
+      # The operator credential for this service's own web gate
+      # (WebAuthMiddleware). No :-default: an unset secret must stay EMPTY
+      # rather than arm the gate with a guessable one; `osprey up` mints it.
+      OSPREY_TERMINAL_SECRET: ${OSPREY_TERMINAL_SECRET}
+{{- panel.env(grant.credentials) }}
+      # Marks the container shape for web_auth: an empty secret then refuses
+      # startup naming the variable.
+      OSPREY_TERMINAL_BIND_HOST: "0.0.0.0"
+      # WHO this service's audit records are written as: its compose service
+      # key (compose_generator.FIXED_SERVICE_AUDIT_IDENTITIES).
+      OSPREY_AUDIT_IDENTITY: change-proposals
+      # Where this service appends its agent-record events and keeps its own
+      # state: its directories in the two zones, bound below.
+      OSPREY_SPOOL_DIR: {{ osprey_service_container_spool_dir }}/change-proposals
+      OSPREY_STATE_DIR: {{ osprey_service_container_state_dir }}/change-proposals
+{{- hostenv.passthrough(services.change_proposals) }}
+    volumes:
+      - ./build/services/change_proposals/config.yml:/app/project/config.yml:ro
+      - {{ settings_changes_mount_source }}:{{ settings_changes_container_dir }}:ro
+      # Its spool and state directories, and only its own, provisioned
+      # host-side before the mount is created.
+      - {{ osprey_spool_mount_source }}/change-proposals:{{ osprey_service_container_spool_dir }}/change-proposals
+      - {{ osprey_state_zone_mount_source }}/change-proposals:{{ osprey_service_container_state_dir }}/change-proposals
+    networks:
+      - osprey-network
+    healthcheck:
+      # curl isn't in the python:3.11-slim image — probe in-image with python.
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:{{ port }}/health').status==200 else 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+networks:
+  osprey-network:

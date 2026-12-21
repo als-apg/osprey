@@ -334,7 +334,7 @@ class View:
         shape = topoff.topoff_record(seed)
         tooth = topoff.tooth_depth(shape) if shape is not None else 0.0
         held = topoff.held_value(seed)
-        sigma = _noise_sigma(seed.get("noise"), held if held is not None else seed.get("nominal"))
+        sigma = _noise_sigma(seed.get("noise"), held if held is not None else seed.get("start"))
         return z * sigma + abs(float(drift.get("amplitude") or 0.0)) + tooth
 
     def labels(self, address: str) -> list[str]:
@@ -624,7 +624,7 @@ def test_a_scenario_switch_returns_every_paired_texture_setpoint_to_its_seed(
         and channel.value_type == "float"
         and channel.pair not in (None, address)
     }
-    seeds = {address: float(view.seed(address)["nominal"]) for address in pairs}
+    seeds = {address: float(view.seed(address)["start"]) for address in pairs}
     written = {
         address: seed + 0.1 * abs(seed) + 1.0
         for address, seed in seeds.items()

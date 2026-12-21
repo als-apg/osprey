@@ -3,7 +3,8 @@
 The rendered ``config.yml`` holds the same name-keyed map the author wrote, cut to
 the enabled watchdogs and each saying ``enabled: true``; with none enabled the key
 is absent. Their files follow them to ``<build>/watchdogs/<name>/``, so a disabled
-watchdog leaves no trace in a render.
+watchdog leaves only its name and the line of the profile's ``watchdogs:`` block,
+in the render's ``settings-sources.json``.
 """
 
 from __future__ import annotations
@@ -26,6 +27,17 @@ def enabled_watchdogs(block: Any) -> dict[str, dict[str, Any]]:
         for name, entry in block.items()
         if isinstance(entry, Mapping) and entry.get("enabled") is True
     }
+
+
+def disabled_watchdogs(block: Any) -> list[str]:
+    """The declared entries of a ``watchdogs:`` map not switched on, in the author's order."""
+    if not isinstance(block, Mapping):
+        return []
+    return [
+        str(name)
+        for name, entry in block.items()
+        if isinstance(entry, Mapping) and entry.get("enabled") is not True
+    ]
 
 
 def watchdog_config_overrides(block: Any) -> dict[str, Any]:

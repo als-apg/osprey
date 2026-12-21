@@ -31,7 +31,7 @@ OPTIONAL_FUNCTIONS = (
     "deck_length",
     "element_index",
     "error_text",
-    "fault_variables",
+    "error_variables",
     "response_matrix",
     "undefined",
 )

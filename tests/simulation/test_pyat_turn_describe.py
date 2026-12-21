@@ -641,7 +641,7 @@ class TestDescribe:
             engine.describe(record)
         assert f"signal {signal} states a calibration" in str(caught.value)
         assert "remove the calibration" in str(caught.value)
-        assert ("fault `gain`" in str(caught.value)) == (signal == "turn_sum")
+        assert ("error `gain`" in str(caught.value)) == (signal == "turn_sum")
 
     def test_signal_beside_other_engine_words_is_refused(self) -> None:
         record = _record("arm", "B1:ARM", element="BPM1", write=True)

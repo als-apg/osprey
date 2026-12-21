@@ -38,7 +38,7 @@ from osprey_facility.build import build_facility
 from osprey_facility.errors import KINDS, FacilityBuildError
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS, init_project, run_build
-from tests._facility_file import FACILITY_V4
+from tests._facility_file import FACILITY_V5
 from tests.facility._synthetic_trees import (
     BPM,
     LINE_TWISS,
@@ -197,7 +197,7 @@ def limits(*records: dict[str, Any]) -> Edit:
 
 
 def seeds(**by_address: dict[str, Any]) -> Edit:
-    return put("simulation/seeds.yaml", by_address)
+    return put("simulation/behaviours.yaml", by_address)
 
 
 def scenario(name: str, body: dict[str, Any]) -> Edit:
@@ -399,11 +399,15 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     ("reference_missing__device_place", "reference-missing", "device place"),
     ("reference_missing__device_model", "reference-missing", "device model"),
     ("reference_missing__place_parent", "reference-missing", "place parent path"),
-    ("reference_missing__seed_address", "reference-missing", "seeds.yaml address"),
+    ("reference_missing__seed_address", "reference-missing", "behaviours.yaml address"),
     ("reference_missing__limit_address", "reference-missing", "limits.yaml record address"),
     ("reference_missing__override", "reference-missing", "scenario `overrides` address"),
     ("reference_missing__archiver", "reference-missing", "scenario `archiver` channel"),
-    ("reference_missing__fault_model", "reference-missing", "scenario `faults` model key"),
+    (
+        "reference_missing__error_location",
+        "reference-missing",
+        "a scenario `errors` channel, device or place",
+    ),
     ("reference_missing__couple", "reference-missing", "scenario `couple` address"),
     ("reference_missing__noise", "reference-missing", "scenario `noise` address"),
     (
@@ -546,13 +550,48 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     ("value_invalid__nominal_string", "value-invalid", "coercion refusal: string nominal"),
     ("value_invalid__nominal_waveform", "value-invalid", "coercion refusal: waveform nominal"),
     ("value_invalid__override", "value-invalid", "coercion refusal of a scenario override"),
-    ("value_invalid__fault", "value-invalid", "coercion refusal of a fault value"),
+    ("value_invalid__error_not_a_map", "value-invalid", "a scenario error that is not a map"),
     (
-        "value_invalid__fault_field_unknown",
+        "value_invalid__error_field_unknown",
         "value-invalid",
-        "a fault field the address does not carry",
+        "an error field the channel does not carry",
     ),
-    ("value_invalid__fault_field_value", "value-invalid", "coercion refusal of a fault field"),
+    ("value_invalid__error_field_value", "value-invalid", "coercion refusal of an error field"),
+    (
+        "value_invalid__error_channel_unwired",
+        "value-invalid",
+        "an error on a channel no model wires",
+    ),
+    (
+        "value_invalid__error_device_unwired",
+        "value-invalid",
+        "an error on a device with no wired lattice element",
+    ),
+    (
+        "value_invalid__error_place_two_models",
+        "value-invalid",
+        "an error under a place that leads to two models",
+    ),
+    (
+        "value_invalid__error_element_unknown",
+        "value-invalid",
+        "an element error on an element that carries none",
+    ),
+    (
+        "value_invalid__error_element_nothing_close",
+        "value-invalid",
+        "an element error on an element close to none that carries errors",
+    ),
+    (
+        "value_invalid__error_on_monitor",
+        "value-invalid",
+        "an element error other than `roll` on a monitor",
+    ),
+    (
+        "value_invalid__error_target_twice",
+        "value-invalid",
+        "two error locations reaching one target",
+    ),
     (
         "value_invalid__attachment_outside",
         "value-invalid",
@@ -568,7 +607,7 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
         "value-invalid",
         "a scenario logbook plot spec that is not a .json file",
     ),
-    ("value_invalid__roll_y_axis", "value-invalid", "`roll` on a y-axis address"),
+    ("value_invalid__roll_on_reading", "value-invalid", "`roll` on a monitor's reading"),
     ("value_invalid__options_presence", "value-invalid", "`options` presence wrong"),
     ("value_invalid__shape_presence", "value-invalid", "`shape` presence wrong"),
     ("value_invalid__motion_non_float", "value-invalid", "motion on non-float"),
@@ -603,7 +642,7 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     (
         "value_invalid__tolerance_relative_without_nominal",
         "value-invalid",
-        "a relative `tolerance` on a setpoint without a seed `nominal`",
+        "a relative `tolerance` on a setpoint without a seed `start`",
     ),
     (
         "value_invalid__tolerance_on_further_address",
@@ -613,7 +652,7 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     ("value_invalid__enum_bounds", "value-invalid", "enum bounds"),
     ("value_invalid__linear_wired", "value-invalid", "`linear` inputs wired"),
     ("value_invalid__linear_cyclic", "value-invalid", "`linear` inputs cyclic"),
-    ("value_invalid__linear_nominal", "value-invalid", "`linear` with `nominal`"),
+    ("value_invalid__linear_nominal", "value-invalid", "`linear` with `start`"),
     ("value_invalid__linear_non_float", "value-invalid", "`linear` on a non-float"),
     ("value_invalid__drift_period", "value-invalid", "`drift.period_s` <= 0"),
     (
@@ -623,7 +662,6 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     ),
     ("value_invalid__clamp_order", "value-invalid", "`clamp` lo > hi"),
     ("value_invalid__clamp_non_float", "value-invalid", "`clamp` on a non-float"),
-    ("value_invalid__stuck_under_faults", "value-invalid", "`stuck` under a scenario's `faults`"),
     ("value_invalid__channel_fault_role", "value-invalid", "a channel fault on a role it skips"),
     ("value_invalid__channel_fault_word", "value-invalid", "a channel fault word not in the table"),
     (
@@ -653,7 +691,7 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     (
         "seed_invalid__relative_noise_without_nominal",
         "seed-invalid",
-        "a relative `noise` on a seed without a `nominal`",
+        "a relative `noise` on a seed without a `start`",
     ),
     (
         "seed_invalid__seed_beyond_tolerance",
@@ -664,14 +702,13 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     ("seed_invalid__int_nominal", "seed-invalid", "non-integral nominal on an int channel"),
     ("seed_invalid__int_override", "seed-invalid", "non-integral override on an int channel"),
     ("seed_invalid__override_out_of_band", "seed-invalid", "a scenario override out of band"),
-    ("seed_invalid__fault_out_of_band", "seed-invalid", "a fault value on a setpoint out of band"),
     ("seed_invalid__override_locked", "seed-invalid", "a scenario override on a locked setpoint"),
     (
         "seed_invalid__override_wired_output",
         "seed-invalid",
         "a scenario override on a channel any model wires as output",
     ),
-    ("seed_invalid__fault_out_of_range", "seed-invalid", "a fault out of range"),
+    ("seed_invalid__error_out_of_range", "seed-invalid", "an error out of range"),
     ("seed_invalid__responds_wired", "seed-invalid", "`responds` on a wired channel"),
     (
         "seed_invalid__responds_without_idle",
@@ -681,7 +718,7 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     (
         "seed_invalid__responds_beside_own_value",
         "seed-invalid",
-        "`responds` beside `nominal` or a value of the seed's own",
+        "`responds` beside `start` or a value of the seed's own",
     ),
     (
         "seed_invalid__responds_to_further_address",
@@ -838,16 +875,6 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
         "engine_invalid__monitor_linear_gain_zero",
         "engine-invalid",
         "a linear gain of 0 on a monitor",
-    ),
-    (
-        "engine_invalid__scenario_fault_key",
-        "engine-invalid",
-        "a scenario fault key naming no channel and no engine variable",
-    ),
-    (
-        "engine_invalid__scenario_fault_key_nothing_close",
-        "engine-invalid",
-        "a scenario fault key close to no engine variable",
     ),
     ("model_conflict__texture", "model-conflict", "a layer declares a model named texture"),
     (
@@ -1085,15 +1112,15 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "source_invalid__bare_noise": (
         _plain(seeds(**{"BPM1:X": {"noise": 0.1}})),
         (
-            "facility: source-invalid: path channels.0.simulation.noise — simulation/seeds.yaml: input "
-            "should be a valid dictionary or instance of Noise; fix: correct `noise` in simulation/seeds.yaml"
+            "facility: source-invalid: path channels.0.simulation.noise — simulation/behaviours.yaml: input "
+            "should be a valid dictionary or instance of Noise; fix: correct `noise` in simulation/behaviours.yaml"
         ),
     ),
     "source_invalid__seed_noise_abs": (
         _plain(seeds(**{"BPM1:X": {"noise": {"noise_abs": 0.1}}})),
         (
-            "facility: source-invalid: path channels.0.simulation.noise.noise_abs — simulation/seeds.yaml: "
-            "extra inputs are not permitted; fix: remove `noise_abs` from simulation/seeds.yaml"
+            "facility: source-invalid: path channels.0.simulation.noise.noise_abs — simulation/behaviours.yaml: "
+            "extra inputs are not permitted; fix: remove `noise_abs` from simulation/behaviours.yaml"
         ),
     ),
     "layer_conflict__map_slot": (
@@ -1287,7 +1314,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "reference_missing__linear_input": (
         _plain(seeds(**{"BPM1:X": {"linear": {"Q9:SP": 1.0}}})),
         (
-            "facility: reference-missing: channel BPM1:X — simulation/seeds.yaml `simulation.linear` names "
+            "facility: reference-missing: channel BPM1:X — simulation/behaviours.yaml `simulation.linear` names "
             "channel Q9:SP, which does not exist; fix: add channel Q9:SP or correct "
             "`simulation.linear`"
         ),
@@ -1375,9 +1402,9 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "reference_missing__seed_address": (
-        _plain(seeds(**{"Q9:RB": {"nominal": 1.0}})),
+        _plain(seeds(**{"Q9:RB": {"start": 1.0}})),
         (
-            "facility: reference-missing: seed Q9:RB — simulation/seeds.yaml `address` names channel Q9:RB, "
+            "facility: reference-missing: seed Q9:RB — simulation/behaviours.yaml `address` names channel Q9:RB, "
             "which does not exist; fix: add channel Q9:RB or correct `address`"
         ),
     ),
@@ -1404,11 +1431,12 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             "`archiver.channel`"
         ),
     ),
-    "reference_missing__fault_model": (
-        _plain(scenario("warm", {"faults": {"optics": {"BPM1:X": 1.0}}})),
+    "reference_missing__error_location": (
+        _plain(scenario("warm", {"errors": {"channels": {"Q9:RB": {"offset": 1.0}}}})),
         (
-            "facility: reference-missing: scenario warm — simulation/scenarios/warm.yaml `faults` names "
-            "model optics, which does not exist; fix: add model optics or correct `faults`"
+            "facility: reference-missing: scenario warm — simulation/scenarios/warm.yaml "
+            "`errors.channels` names channel Q9:RB, which does not exist; fix: add channel Q9:RB or "
+            "correct `errors.channels`"
         ),
     ),
     "reference_missing__couple": (
@@ -1921,11 +1949,11 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "value_invalid__nominal_float": (
-        _plain(seeds(**{"BPM1:X": {"nominal": "high"}})),
+        _plain(seeds(**{"BPM1:X": {"start": "high"}})),
         (
-            "facility: value-invalid: channel BPM1:X — `nominal` of channel BPM1:X: value 'high' "
+            "facility: value-invalid: channel BPM1:X — `start` of channel BPM1:X: value 'high' "
             "is not a valid float: expected a finite int or float; fix: write a float value for "
-            "`nominal`"
+            "`start`"
         ),
     ),
     "value_invalid__nominal_bool": (
@@ -1933,11 +1961,11 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             append(
                 "records/channels.yaml", {"id": "T", "value_type": "bool", "options": ["OFF", "ON"]}
             ),
-            seeds(T={"nominal": "MAYBE"}),
+            seeds(T={"start": "MAYBE"}),
         ),
         (
-            "facility: value-invalid: channel T — `nominal` of channel T: value 'MAYBE' is not a "
-            "valid bool: label not in ['OFF', 'ON']; fix: write a bool value for `nominal`"
+            "facility: value-invalid: channel T — `start` of channel T: value 'MAYBE' is not a "
+            "valid bool: label not in ['OFF', 'ON']; fix: write a bool value for `start`"
         ),
     ),
     "value_invalid__nominal_enum": (
@@ -1946,32 +1974,32 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
                 "records/channels.yaml",
                 {"id": "T", "value_type": "enum", "options": ["A", "B", "C"]},
             ),
-            seeds(T={"nominal": 5}),
+            seeds(T={"start": 5}),
         ),
         (
-            "facility: value-invalid: channel T — `nominal` of channel T: value 5 is not a valid "
-            "enum: index outside 0..2; fix: write a enum value for `nominal`"
+            "facility: value-invalid: channel T — `start` of channel T: value 5 is not a valid "
+            "enum: index outside 0..2; fix: write a enum value for `start`"
         ),
     ),
     "value_invalid__nominal_string": (
         _plain(
             append("records/channels.yaml", {"id": "T", "value_type": "string"}),
-            seeds(T={"nominal": 3}),
+            seeds(T={"start": 3}),
         ),
         (
-            "facility: value-invalid: channel T — `nominal` of channel T: value 3 is not a valid "
-            "string: expected a str; fix: write a string value for `nominal`"
+            "facility: value-invalid: channel T — `start` of channel T: value 3 is not a valid "
+            "string: expected a str; fix: write a string value for `start`"
         ),
     ),
     "value_invalid__nominal_waveform": (
         _plain(
             append("records/channels.yaml", {"id": "T", "value_type": "waveform", "shape": [3]}),
-            seeds(T={"nominal": [1.0, 2.0]}),
+            seeds(T={"start": [1.0, 2.0]}),
         ),
         (
-            "facility: value-invalid: channel T — `nominal` of channel T: value [1.0, 2.0] is not "
+            "facility: value-invalid: channel T — `start` of channel T: value [1.0, 2.0] is not "
             "a valid waveform: expected 3 values for shape [3]; fix: write a waveform value for "
-            "`nominal`"
+            "`start`"
         ),
     ),
     "value_invalid__override": (
@@ -1982,32 +2010,111 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             "value for `overrides.BPM1:X`"
         ),
     ),
-    "value_invalid__fault": (
+    "value_invalid__error_not_a_map": (
         _plain(
             put("simulation/models.yaml", [NO_DECK]),
-            scenario("warm", {"faults": {"optics": {"BPM1:X": "high"}}}),
+            scenario("warm", {"errors": {"channels": {"Q1:SP": 2.0}}}),
         ),
         (
-            "facility: value-invalid: scenario warm — `faults.optics.BPM1:X` of channel BPM1:X: "
-            "value 'high' is not a valid float: expected a finite int or float; fix: write a "
-            "float value for `faults.optics.BPM1:X`"
+            "facility: value-invalid: scenario warm — `errors.channels.Q1:SP` is 2.0, not a "
+            "map of error fields; fix: state a start value under `overrides`, and an error as "
+            "`{<field>: <value>}`"
         ),
     ),
-    "value_invalid__fault_field_unknown": (
-        _deck(*monitor_axes(), scenario("warm", {"faults": {"SR": {"BPM1:X": {"tilt": 1.0}}}})),
-        (
-            "facility: value-invalid: scenario warm — faults.SR.BPM1:X.tilt is not a fault field "
-            "of BPM1:X; fix: use one of gain, noise, offset, polarity, roll"
-        ),
-    ),
-    "value_invalid__fault_field_value": (
+    "value_invalid__error_field_unknown": (
         _deck(
-            *monitor_axes(), scenario("warm", {"faults": {"SR": {"BPM1:X": {"offset": "high"}}}})
+            *monitor_axes(), scenario("warm", {"errors": {"channels": {"BPM1:X": {"tilt": 1.0}}}})
         ),
         (
-            "facility: value-invalid: scenario warm — `faults.SR.BPM1:X.offset`: value 'high' is "
-            "not a valid float: expected a finite int or float; fix: write a float value for "
-            "`faults.SR.BPM1:X.offset`"
+            "facility: value-invalid: scenario warm — `errors.channels.BPM1:X.tilt` is not an "
+            "error field of BPM1:X; fix: use one of gain, noise, offset, polarity"
+        ),
+    ),
+    "value_invalid__error_field_value": (
+        _deck(
+            *monitor_axes(),
+            scenario("warm", {"errors": {"channels": {"BPM1:X": {"offset": "high"}}}}),
+        ),
+        (
+            "facility: value-invalid: scenario warm — `errors.channels.BPM1:X.offset`: value "
+            "'high' is not a valid float: expected a finite int or float; fix: write a float "
+            "value for `errors.channels.BPM1:X.offset`"
+        ),
+    ),
+    "value_invalid__error_channel_unwired": (
+        _deck(
+            append("records/channels.yaml", {"id": "QF:RB", "on": {"device": "SR/QF"}}),
+            scenario("warm", {"errors": {"channels": {"QF:RB": {"offset": 0.1}}}}),
+        ),
+        (
+            "facility: value-invalid: scenario warm — `errors.channels.QF:RB` names QF:RB, which "
+            "no model wires; fix: state an error on a channel a model wires; the value of a "
+            "channel no model wires is an override, under `overrides`"
+        ),
+    ),
+    "value_invalid__error_device_unwired": (
+        _deck(
+            append("records/devices.yaml", {"id": "SR/QX", "class": QUAD}),
+            scenario("warm", {"errors": {"devices": {"SR/QX": {"dx": 1e-5}}}}),
+        ),
+        (
+            "facility: value-invalid: scenario warm — `errors.devices.SR/QX` names device SR/QX, "
+            "which has no lattice element a model wires; fix: state the error on a channel of the "
+            "device under `errors.channels`, or wire the device's element"
+        ),
+    ),
+    "value_invalid__error_place_two_models": (
+        _deck(
+            append("records/devices.yaml", {"id": "SR/LQ", "class": QUAD, "place": "SR"}),
+            update("records/channels.yaml", 3, on={"device": "SR/LQ"}),
+            scenario("warm", {"errors": {"elements": {"SR": {"QD": {"dx": 1e-5}}}}}),
+        ),
+        (
+            "facility: value-invalid: scenario warm — `errors.elements.SR` names place SR, which "
+            "leads to models LINE and SR; fix: name a place under it that leads to one model"
+        ),
+    ),
+    "value_invalid__error_element_unknown": (
+        _deck(scenario("warm", {"errors": {"elements": {"SR": {"QDD": {"dx": 1e-5}}}}})),
+        (
+            "facility: value-invalid: scenario warm — `errors.elements.SR.QDD.dx`: QDD carries "
+            "no error of model SR; fix: name a lattice element of model SR that carries errors; "
+            "closest: QD"
+        ),
+    ),
+    "value_invalid__error_element_nothing_close": (
+        _deck(scenario("warm", {"errors": {"elements": {"SR": {"ZZZZ": {"dx": 1e-5}}}}})),
+        (
+            "facility: value-invalid: scenario warm — `errors.elements.SR.ZZZZ.dx`: ZZZZ carries "
+            "no error of model SR; fix: name a lattice element of model SR that carries errors"
+        ),
+    ),
+    "value_invalid__error_on_monitor": (
+        _deck(
+            *monitor_axes(),
+            scenario("warm", {"errors": {"elements": {"SR": {"BPM1": {"dx": 1e-5}}}}}),
+        ),
+        (
+            "facility: value-invalid: scenario warm — `errors.elements.SR.BPM1.dx` is an element "
+            "error on the monitor BPM1; fix: a monitor takes readout errors: `roll` on its device, "
+            "the others on its readings under `errors.channels`"
+        ),
+    ),
+    "value_invalid__error_target_twice": (
+        _deck(
+            scenario(
+                "warm",
+                {
+                    "errors": {
+                        "devices": {"SR/QD": {"dx": 1e-5}},
+                        "elements": {"SR": {"QD": {"dy": 1e-5}}},
+                    }
+                },
+            )
+        ),
+        (
+            "facility: value-invalid: scenario warm — `errors.devices.SR/QD` and "
+            "`errors.elements.SR.QD` both reach QD of model SR; fix: state the errors of QD once"
         ),
     ),
     "value_invalid__attachment_outside": (
@@ -2039,11 +2146,14 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             "the picture as `path`"
         ),
     ),
-    "value_invalid__roll_y_axis": (
-        _deck(*monitor_axes(), scenario("warm", {"faults": {"SR": {"BPM1:Y": {"roll": 0.01}}}})),
+    "value_invalid__roll_on_reading": (
+        _deck(
+            *monitor_axes(), scenario("warm", {"errors": {"channels": {"BPM1:Y": {"roll": 0.01}}}})
+        ),
         (
-            "facility: value-invalid: scenario warm — faults.SR.BPM1:Y.roll is not a fault field "
-            "of BPM1:Y; fix: move `roll` to BPM1:X, which carries it for BPM1"
+            "facility: value-invalid: scenario warm — `errors.channels.BPM1:Y.roll` is not an "
+            "error field of BPM1:Y; fix: state `roll` on the monitor's device: "
+            "`errors.devices.SR/BPM1`"
         ),
     ),
     "value_invalid__options_presence": (
@@ -2073,7 +2183,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "value_invalid__noise_both_terms": (
-        _plain(seeds(**{"BPM1:X": {"nominal": 1.0, "noise": {"absolute": 0.1, "relative": 0.01}}})),
+        _plain(seeds(**{"BPM1:X": {"start": 1.0, "noise": {"absolute": 0.1, "relative": 0.01}}})),
         (
             "facility: value-invalid: channel BPM1:X — `noise` states both `absolute` and "
             "`relative`; fix: write `noise: {absolute: <sigma>}` or `noise: {relative: "
@@ -2190,8 +2300,8 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: value-invalid: channel Q1:SP — a relative `tolerance` is taken of the "
-            "setpoint's seed `nominal`, which it does not state; fix: state `absolute`, or give "
-            "the setpoint a seed `nominal`"
+            "setpoint's seed `start`, which it does not state; fix: state `absolute`, or give "
+            "the setpoint a seed `start`"
         ),
     ),
     "value_invalid__tolerance_on_further_address": (
@@ -2229,7 +2339,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: value-invalid: channel BPM1:X — `linear` input Q1:SP is wired; fix: take "
-            "`linear` inputs from unwired float channels and drop `nominal`"
+            "`linear` inputs from unwired float channels and drop `start`"
         ),
     ),
     "value_invalid__linear_cyclic": (
@@ -2243,10 +2353,10 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "value_invalid__linear_nominal": (
-        _plain(seeds(**{"BPM1:X": {"nominal": 1.0, "linear": {"Q1:RB": 1.0}}})),
+        _plain(seeds(**{"BPM1:X": {"start": 1.0, "linear": {"Q1:RB": 1.0}}})),
         (
-            "facility: value-invalid: channel BPM1:X — carries `nominal` beside `linear`; fix: "
-            "take `linear` inputs from unwired float channels and drop `nominal`"
+            "facility: value-invalid: channel BPM1:X — carries `start` beside `linear`; fix: "
+            "take `linear` inputs from unwired float channels and drop `start`"
         ),
     ),
     "value_invalid__linear_non_float": (
@@ -2295,29 +2405,19 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             "`linear` and `alarm_limits` apply to float channels only; fix: remove `clamp`"
         ),
     ),
-    "value_invalid__stuck_under_faults": (
-        _plain(
-            put("simulation/models.yaml", [NO_DECK]),
-            scenario("warm", {"faults": {"optics": {"BPM1:X": "stuck"}}}),
-        ),
-        (
-            "facility: value-invalid: scenario warm — `faults.optics.BPM1:X` is `stuck`; fix: "
-            "move it to `channel_faults: {BPM1:X: stuck}`"
-        ),
-    ),
     "value_invalid__channel_fault_role": (
-        _plain(scenario("warm", {"channel_faults": {"BPM1:X": "stuck"}})),
+        _plain(scenario("warm", {"channel_faults": {"stuck": ["BPM1:X"]}})),
         (
-            "facility: value-invalid: scenario warm — `channel_faults.BPM1:X` is `stuck` on a "
+            "facility: value-invalid: scenario warm — `channel_faults.stuck` BPM1:X is a "
             "readback channel; fix: `stuck` faults a setpoint, `frozen` a reading, "
-            "`disconnected` any channel"
+            "`disconnected` and `unreachable` any channel"
         ),
     ),
     "value_invalid__channel_fault_word": (
-        _plain(scenario("warm", {"channel_faults": {"BPM1:X": "offline"}})),
+        _plain(scenario("warm", {"channel_faults": {"offline": ["BPM1:X"]}})),
         (
-            "facility: value-invalid: scenario warm — `channel_faults.BPM1:X` is `offline`; "
-            "fix: write one of `stuck`, `frozen`, `disconnected`"
+            "facility: value-invalid: scenario warm — `channel_faults.offline` is no channel "
+            "fault; fix: use one of `stuck`, `frozen`, `disconnected`, `unreachable`"
         ),
     ),
     "value_invalid__archiver_days_ago_negative": (
@@ -2395,7 +2495,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "seed_invalid__nominal_out_of_band": (
         _plain(
             append("records/channels.yaml", EXTRA_SP),
-            seeds(**{"Q2:SP": {"nominal": 5.0}}),
+            seeds(**{"Q2:SP": {"start": 5.0}}),
             limits({"address": "Q2:SP", "min_value": 0.0, "max_value": 1.0}),
         ),
         (
@@ -2404,10 +2504,10 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "seed_invalid__nominal_wired": (
-        _plain(put("simulation/models.yaml", [NO_DECK]), seeds(**{"Q1:SP": {"nominal": 1.0}})),
+        _plain(put("simulation/models.yaml", [NO_DECK]), seeds(**{"Q1:SP": {"start": 1.0}})),
         (
-            "facility: seed-invalid: channel Q1:SP — a `nominal` on a channel model optics wires; "
-            "fix: remove `nominal`; the operating point comes from the deck"
+            "facility: seed-invalid: channel Q1:SP — a `start` on a channel model optics wires; "
+            "fix: remove `start`; the operating point comes from the deck"
         ),
     ),
     "seed_invalid__motion_on_setpoint": (
@@ -2421,8 +2521,8 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         _plain(seeds(**{"BPM1:X": {"noise": {"relative": 0.01}}})),
         (
             "facility: seed-invalid: channel BPM1:X — a relative `noise` is taken of the seed's "
-            "`nominal`, which this seed does not state; fix: state `absolute`, or give the seed a "
-            "`nominal`"
+            "`start`, which this seed does not state; fix: state `absolute`, or give the seed a "
+            "`start`"
         ),
     ),
     "seed_invalid__seed_beyond_tolerance": (
@@ -2438,21 +2538,21 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
     ),
     "seed_invalid__paired_seed": (
-        _plain(seeds(**{"Q1:SP": {"nominal": 1.0}, "Q1:RB": {"nominal": 2.0}})),
+        _plain(seeds(**{"Q1:SP": {"start": 1.0}, "Q1:RB": {"start": 2.0}})),
         (
-            "facility: seed-invalid: channel Q1:RB — `nominal` 2.0 differs from its setpoint "
-            "Q1:SP's 1.0; fix: remove `nominal` from Q1:RB; a paired readback starts at its "
+            "facility: seed-invalid: channel Q1:RB — `start` 2.0 differs from its setpoint "
+            "Q1:SP's 1.0; fix: remove `start` from Q1:RB; a paired readback starts at its "
             "setpoint's value"
         ),
     ),
     "seed_invalid__int_nominal": (
         _plain(
             append("records/channels.yaml", {"id": "T", "value_type": "int"}),
-            seeds(T={"nominal": 1.5}),
+            seeds(T={"start": 1.5}),
         ),
         (
-            "facility: seed-invalid: channel T — `nominal` of int channel T is 1.5, not integral; "
-            "fix: write an integral `nominal`"
+            "facility: seed-invalid: channel T — `start` of int channel T is 1.5, not integral; "
+            "fix: write an integral `start`"
         ),
     ),
     "seed_invalid__int_override": (
@@ -2475,18 +2575,6 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             "1; fix: write a value inside [min_value, max_value], or widen the limits record"
         ),
     ),
-    "seed_invalid__fault_out_of_band": (
-        _plain(
-            put("simulation/models.yaml", [NO_DECK]),
-            limits({"address": "Q1:SP", "min_value": 0.0, "max_value": 1.0}),
-            scenario("warm", {"faults": {"optics": {"Q1:SP": -2.0}}}),
-        ),
-        (
-            "facility: seed-invalid: scenario warm — `faults.optics.Q1:SP` -2 lies below "
-            "`min_value` 0; fix: write a value inside [min_value, max_value], or widen the "
-            "limits record"
-        ),
-    ),
     "seed_invalid__override_locked": (
         _plain(
             limits({"address": "Q1:SP", "writable": False}),
@@ -2502,14 +2590,16 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         _deck(scenario("warm", {"overrides": {"BPM1:X": 0.5}})),
         (
             "facility: seed-invalid: scenario warm — `overrides.BPM1:X` names an output of model "
-            "SR; fix: fault model SR instead"
+            "SR; fix: state an error on it under `errors.channels`; model SR simulates it"
         ),
     ),
-    "seed_invalid__fault_out_of_range": (
-        _deck(*monitor_axes(), scenario("warm", {"faults": {"SR": {"BPM1:X": {"gain": 20.0}}}})),
+    "seed_invalid__error_out_of_range": (
+        _deck(
+            *monitor_axes(), scenario("warm", {"errors": {"channels": {"BPM1:X": {"gain": 20.0}}}})
+        ),
         (
-            "facility: seed-invalid: scenario warm — `faults.SR.BPM1:X.gain` 20 lies above its "
-            "range [0.1, 10]; fix: write a value inside [0.1, 10]"
+            "facility: seed-invalid: scenario warm — `errors.channels.BPM1:X.gain` 20 lies above "
+            "its range [0.1, 10]; fix: write a value inside [0.1, 10]"
         ),
     ),
     "seed_invalid__responds_wired": (
@@ -2537,12 +2627,12 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "seed_invalid__responds_beside_own_value": (
         _plain(
             commanded(
-                state={"simulation": {**responding()["simulation"], "nominal": "OFF"}},
+                state={"simulation": {**responding()["simulation"], "start": "OFF"}},
             )
         ),
         (
-            "facility: seed-invalid: channel Q1:STATE — `responds` beside `nominal`; fix: remove "
-            "`nominal`; a responding status reads its `idle` when no act runs"
+            "facility: seed-invalid: channel Q1:STATE — `responds` beside `start`; fix: remove "
+            "`start`; a responding status reads its `idle` when no act runs"
         ),
     ),
     "seed_invalid__responds_to_further_address": (
@@ -2636,7 +2726,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: seed-invalid: channel Q1:ON — `momentary` beside `linear`; fix: remove "
-            "`linear`; a momentary command reads its `nominal` once its time has run out"
+            "`linear`; a momentary command reads its `start` once its time has run out"
         ),
     ),
     "value_invalid__momentary_type": (
@@ -2665,7 +2755,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: seed-missing: channel Q2:SP — limits band [1, 2] excludes 0 and the "
-            "channel has no seed; fix: add a nominal for it in facility/simulation/seeds.yaml"
+            "channel has no seed; fix: add a `start` for it in facility/simulation/behaviours.yaml"
         ),
     ),
     "limit_invalid__writable": (
@@ -3015,23 +3105,6 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         (
             "facility: engine-invalid: wiring SR/BPM1:X — the linear calibration's gain is 0, so "
             "it has no inverse; fix: give the calibration a non-zero gain"
-        ),
-    ),
-    "engine_invalid__scenario_fault_key": (
-        _deck(scenario("warm", {"faults": {"SR": {"QF:SP/tilt": 1.0}}})),
-        (
-            "facility: engine-invalid: scenario warm — faults.SR.QF:SP/tilt names no channel and "
-            "no pyat variable; fix: name a channel address or a pyat variable "
-            "(<address>/<field>, or <element>/<field> for an element error); "
-            "closest: QF:SP/polarity, QF:SP/cal_offset, QF:SP/cal_factor"
-        ),
-    ),
-    "engine_invalid__scenario_fault_key_nothing_close": (
-        _deck(scenario("warm", {"faults": {"SR": {"ZZZZ": 1.0}}})),
-        (
-            "facility: engine-invalid: scenario warm — faults.SR.ZZZZ names no channel and "
-            "no pyat variable; fix: name a channel address or a pyat variable "
-            "(<address>/<field>, or <element>/<field> for an element error)"
         ),
     ),
     "model_conflict__texture": (
@@ -3498,7 +3571,7 @@ def _render_serves_models(repo: Path) -> None:
 MACHINE_DIR = "machine"
 
 #: A machine root's identity: what the machine-missing stop looks for.
-MACHINE_IDENTITY = "code: ca\nname: Mounted Machine\n"
+MACHINE_IDENTITY = "code: erf\nname: Mounted Machine\n"
 
 
 def _state_machine(repo: Path) -> None:
@@ -3675,7 +3748,7 @@ def _repo(initialised: Path, tmp_path: Path, case: str) -> Path:
         mirrored = repo / "ops" / "project" / rel
         mirrored.parent.mkdir(parents=True, exist_ok=True)
         # The build refuses the mirror by its path, whatever it holds.
-        mirrored.write_text(json.dumps({"schema": FACILITY_V4}) + "\n", encoding="utf-8")
+        mirrored.write_text(json.dumps({"schema": FACILITY_V5}) + "\n", encoding="utf-8")
     edit = PROFILE_EDITS.get(case)
     if edit is not None:
         edit(repo)
@@ -3797,19 +3870,18 @@ def test_approval_off_does_not_excuse_a_missing_hook_for_a_governed_tool(
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    ("faults", "slot"),
+    ("channels", "slot"),
     [
-        ({"BPM1:X": {"polarity": 0}}, "faults.SR.BPM1:X.polarity"),
-        ({"BPM1:X": {"polarity": 0.5}}, "faults.SR.BPM1:X.polarity"),
+        ({"BPM1:X": {"polarity": 0}}, "errors.channels.BPM1:X.polarity"),
+        ({"BPM1:X": {"polarity": 0.5}}, "errors.channels.BPM1:X.polarity"),
         ({"BPM1:X": {"polarity": -1}}, None),
         ({"BPM1:X": {"polarity": 1}}, None),
-        ({"BPM1:X/polarity": 0.5}, "faults.SR.BPM1:X/polarity"),
     ],
 )
-def test_a_fault_polarity_is_one_of_its_options(
-    initialised: Path, tmp_path: Path, faults: dict[str, Any], slot: str | None
+def test_an_error_polarity_is_one_of_its_options(
+    initialised: Path, tmp_path: Path, channels: dict[str, Any], slot: str | None
 ) -> None:
-    tree = _deck(*monitor_axes(), scenario("warm", {"faults": {"SR": faults}}))()
+    tree = _deck(*monitor_axes(), scenario("warm", {"errors": {"channels": channels}}))()
     if slot is None:
         # The polarity is a facility stage's check: the facility builds.
         build_facility(
@@ -3825,7 +3897,7 @@ def test_a_fault_polarity_is_one_of_its_options(
 
     result = run_build(repo, SKIP_LIFECYCLE)
 
-    (value,) = (v["polarity"] if isinstance(v, dict) else v for v in faults.values())
+    (value,) = (v["polarity"] for v in channels.values())
     assert result.exit_code == 1, result.output
     assert result.stderr == (
         f"facility: seed-invalid: scenario warm — `{slot}` {float(value):g} is not one of "
@@ -3905,7 +3977,7 @@ def test_no_literal_remedy_names_a_records_file() -> None:
     """A literal remedy names only files authored in every tree.
 
     A literal cannot know which layer a record lives in, so it names
-    ``seeds.yaml``, ``limits.yaml``, ``fixes.yaml``, ``classes.yaml``,
+    ``behaviours.yaml``, ``limits.yaml``, ``fixes.yaml``, ``classes.yaml``,
     ``mapping.yaml`` or the profile. A remedy that must name the record's own
     file interpolates it.
     """
@@ -3941,7 +4013,7 @@ def test_a_seeded_setpoint_whose_band_excludes_zero_validates(
     _clear_facility_records(repo / "facility")
     make, _line = CASES["seed_missing__band_excludes_zero"]
     tree = make()
-    tree["simulation/seeds.yaml"] = {"Q2:SP": {"nominal": 1.5}}
+    tree["simulation/behaviours.yaml"] = {"Q2:SP": {"start": 1.5}}
     write_tree(repo / "facility", tree)
 
     # Validate runs the build's facility stages and renders every view in memory.
@@ -3950,14 +4022,17 @@ def test_a_seeded_setpoint_whose_band_excludes_zero_validates(
     assert validated.exit_code == 0, validated.output
 
 
-def test_a_scenario_keyed_by_an_engine_variable_builds(tmp_path: Path) -> None:
+def test_a_scenario_stating_errors_by_location_builds(tmp_path: Path) -> None:
     pytest.importorskip("at")
-    faults = {"SR": {"QF:SP/cal_factor": 1.1, "BPM1:X": {"offset": 1e-4, "roll": 0.01}}}
-    tree = _deck(*monitor_axes(), scenario("warm", {"faults": faults}))()
+    errors = {
+        "channels": {"QF:SP": {"cal_factor": 1.1}, "BPM1:X": {"offset": 1e-4}},
+        "devices": {"SR/BPM1": {"roll": 0.01}},
+    }
+    tree = _deck(*monitor_axes(), scenario("warm", {"errors": errors}))()
     document = build_facility(
         write_tree(tmp_path / "facility", tree), project_name=PROJECT, extra_checks=FRAMEWORK_CHECKS
     )
-    assert [s["faults"] for s in document["scenarios"]] == [faults]
+    assert [s["errors"] for s in document["scenarios"]] == [errors]
 
 
 def test_permuted_fixes_build_a_byte_equal_file(tmp_path: Path) -> None:

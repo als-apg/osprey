@@ -21,7 +21,7 @@ consume it want exactly one import.
 from __future__ import annotations
 
 import difflib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -48,6 +48,7 @@ from osprey_connectors.types import (
 
 if TYPE_CHECKING:
     from osprey.agent_record.config import AgentRecordConfig
+    from osprey.deployment.web_terminals.render_groups import RenderGroup
 
 #: CI platforms with a shipped pipeline template. ``deploy.ci`` selects one of
 #: these by name; the scaffolding verbs key their template lookup off the same
@@ -449,11 +450,42 @@ def profile_dispatch_tier(profile: Any) -> str | None:
     return tier if isinstance(tier, str) and tier else None
 
 
+def deployment_render_groups(repo_root: Path) -> tuple[RenderGroup, ...]:
+    """The render groups a build of *repo_root* makes, as every lint caller passes them.
+
+    The deployment's profiles resolved as the build resolves them (this host's
+    variant included,
+    :func:`~osprey.deployment.web_terminals.render_groups.deployment_profiles`)
+    and grouped by
+    :func:`~osprey.deployment.web_terminals.render_groups.derive_render_groups`,
+    so ``osprey validate`` and the build's own lint judge the catalog the build
+    writes.
+
+    Args:
+        repo_root: The deployment root, the directory holding ``profile.yml``.
+
+    Returns:
+        The groups, base groups first per tier file.
+
+    Raises:
+        BuildProfileError: A profile does not resolve, or a line or a group
+            name is refused.
+    """
+    from osprey.deployment.web_terminals.render_groups import (
+        deployment_profiles,
+        derive_render_groups,
+    )
+
+    host, tiers = deployment_profiles(repo_root)
+    return derive_render_groups(host, tiers)
+
+
 def build_lint_view(
     deploy: DeployConfig | None,
     config: Any,
     project_name: str | None,
     *,
+    groups: Iterable[RenderGroup],
     profile_root: Path | None = None,
     dispatch_tier: str | None = None,
     provider: str | None = None,
@@ -476,8 +508,8 @@ def build_lint_view(
     - the web tier's registry and tag, where they follow the stack-wide image
       axes (:func:`web_image_axis_overrides`);
     - the render projection ``modules.web_terminals.renders`` — one entry per
-      login file under *profile_root*, its ``project`` /
-      ``project_path`` derived from ``project_name``
+      render group in *groups*, its ``project`` / ``project_path`` derived
+      from ``project_name``
       (:func:`~osprey.deployment.web_terminals.render_naming.derived_renders`);
     - ``project_name`` itself, at the root, where the rendered config carries
       it — so the rules that compare a render's project with the deployment's
@@ -506,8 +538,10 @@ def build_lint_view(
         config: The profile's ``config:`` block.
         project_name: The profile's top-level ``project_name:``, or ``None``
             when it states none (nothing is derived from an absent name).
-        profile_root: The deployment repo whose ``tiers/`` and ``apps/`` the
-            projection lists; ``None`` projects no render.
+        groups: The deployment's render groups (:func:`deployment_render_groups`),
+            the renders the projection lists; ``()`` projects no render.
+        profile_root: The deployment repo whose tier files the groups render
+            from; ``None`` projects no render.
         dispatch_tier: The profile's ``dispatch.tier``, or ``None`` when it
             sets none (nothing is written then, as the build writes nothing).
         provider: The profile's ``provider:``.
@@ -531,7 +565,9 @@ def build_lint_view(
         from osprey.deployment.web_terminals.render_naming import derived_renders
 
         view.update(
-            derived_renders(config, project_name, profile_root, dispatch_tier=dispatch_tier)
+            derived_renders(
+                config, project_name, profile_root, groups=groups, dispatch_tier=dispatch_tier
+            )
         )
         view["project_name"] = project_name
     if provider:
@@ -550,6 +586,7 @@ def deploy_aware_config_errors(
     deploy: DeployConfig | None,
     config: Any,
     *,
+    groups: Iterable[RenderGroup],
     profile_root: Path | None = None,
     project_name: str | None = None,
     dispatch_tier: str | None = None,
@@ -588,8 +625,12 @@ def deploy_aware_config_errors(
     Args:
         deploy: The profile's parsed ``deploy:`` block, or ``None``.
         config: The profile's ``config:`` block.
+        groups: The deployment's render groups (:func:`deployment_render_groups`):
+            the renders the projection lists, so a caller with a deployment
+            that passes ``()`` gets a lint that sees no render. ``()`` only
+            where there is no deployment to derive them from.
         profile_root: The directory the profile being linted lives in. Its
-            ``tiers/`` and ``apps/`` are the renders the projection lists, so
+            ``tiers/`` and ``apps/`` are the files the renders are made from, so
             a caller that omits it gets a lint that sees no render — and would
             pass a roster the profile gate exists to refuse. Every command
             surface passes it.
@@ -617,7 +658,12 @@ def deploy_aware_config_errors(
     from .build_profile_schema import login_tiers_key_errors
 
     view = build_lint_view(
-        deploy, config, project_name, profile_root=profile_root, dispatch_tier=dispatch_tier
+        deploy,
+        config,
+        project_name,
+        groups=groups,
+        profile_root=profile_root,
+        dispatch_tier=dispatch_tier,
     )
     nested = _nest_dotted(view)
     return [
@@ -634,6 +680,7 @@ def deploy_aware_config_warnings(
     deploy: DeployConfig | None,
     config: Any,
     *,
+    groups: Iterable[RenderGroup],
     profile_root: Path | None = None,
     project_name: str | None = None,
     dispatch_tier: str | None = None,
@@ -653,7 +700,12 @@ def deploy_aware_config_warnings(
     from osprey.deployment.web_terminals.lint import _nest_dotted, profile_config_warnings
 
     view = build_lint_view(
-        deploy, config, project_name, profile_root=profile_root, dispatch_tier=dispatch_tier
+        deploy,
+        config,
+        project_name,
+        groups=groups,
+        profile_root=profile_root,
+        dispatch_tier=dispatch_tier,
     )
     nested = _nest_dotted(view)
     return [

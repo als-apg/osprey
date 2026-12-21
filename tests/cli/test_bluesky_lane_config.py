@@ -382,7 +382,9 @@ def test_authored_env_is_carried_on_both_lanes(tmp_path: Path) -> None:
         pytest.param(IN_PROCESS, "switchable deployment baseline", id="in-process"),
         pytest.param("doocs", "switchable deployment baseline", id="doocs"),
         # The lane the baseline names has to have a machine behind it.
-        pytest.param("live_standin", "live_standin", id="standin-without-a-stand-in-port"),
+        pytest.param(
+            "live_standin", r"virtual_accelerator\.standin", id="standin-without-a-stand-in-port"
+        ),
     ],
 )
 def test_second_lane_refuses_a_baseline_it_cannot_serve(
@@ -530,7 +532,7 @@ def test_a_lane_two_port_clear_of_every_slot_is_allowed() -> None:
 
 #: The stand-in port the preset ships, reused here so the rendered dial in
 #: these assertions is the one an operator actually gets. The preset writes
-#: ``live_standin: true`` and the loader places it on the layout's stand-in
+#: ``standin: true`` and the loader places it on the layout's stand-in
 #: slot, so that is what this reads.
 STANDIN_PORT = default_port("va_standin")
 STANDIN_DIAL = f"live-standin:{STANDIN_PORT}"
@@ -545,7 +547,7 @@ def test_the_stand_in_dial_names_the_compose_service_not_the_config_key() -> Non
     way would agree with a typo just as happily.
     """
     assert _LIVE_STANDIN_COMPOSE_SERVICE == "live-standin"
-    assert _standin_lane_ca_name_servers(VAConfig(live_standin=STANDIN_PORT)) == STANDIN_DIAL
+    assert _standin_lane_ca_name_servers(VAConfig(standin=STANDIN_PORT)) == STANDIN_DIAL
 
 
 @pytest.mark.parametrize("virtual_accelerator", [None, VAConfig(), VAConfig(port=5065)])
@@ -558,7 +560,7 @@ def test_a_standin_lane_with_no_stand_in_to_dial_is_refused(
     deployment's own service, so a lane serving ``standin`` on a profile that
     deploys none would render, come up, and queue plans at nothing.
     """
-    with pytest.raises(BuildProfileError, match="live_standin"):
+    with pytest.raises(BuildProfileError, match=r"virtual_accelerator\.standin"):
         _standin_lane_ca_name_servers(virtual_accelerator)
 
 
@@ -582,7 +584,7 @@ def test_the_live_lane_always_requires_its_gateway_variable(
     project = tmp_path / "project"
     _write_config(project, cs_type=cs_type)
 
-    _inject_bluesky(BlueskyConfig(second_lane=True), project, VAConfig(live_standin=live_standin))
+    _inject_bluesky(BlueskyConfig(second_lane=True), project, VAConfig(standin=live_standin))
 
     services = _read_config(project)["services"]
     addressing = services[live_lane_key]["ca_name_servers"]
@@ -605,7 +607,7 @@ def test_a_standin_baseline_renders_a_standin_lane_and_a_va_lane(tmp_path: Path)
     project = tmp_path / "project"
     _write_config(project, cs_type="live_standin")
 
-    _inject_bluesky(BlueskyConfig(second_lane=True), project, VAConfig(live_standin=STANDIN_PORT))
+    _inject_bluesky(BlueskyConfig(second_lane=True), project, VAConfig(standin=STANDIN_PORT))
 
     config = _read_config(project)
     services = config["services"]
@@ -638,9 +640,7 @@ def test_the_stand_in_moves_nothing_on_a_deployment_that_is_not_baselined_on_it(
         _write_config(project, cs_type="virtual_accelerator")
 
     _inject_bluesky(BlueskyConfig(second_lane=True), without, VAConfig())
-    _inject_bluesky(
-        BlueskyConfig(second_lane=True), with_standin, VAConfig(live_standin=STANDIN_PORT)
-    )
+    _inject_bluesky(BlueskyConfig(second_lane=True), with_standin, VAConfig(standin=STANDIN_PORT))
 
     rendered = (without / "config.yml").read_text(encoding="utf-8")
     assert rendered == (with_standin / "config.yml").read_text(encoding="utf-8")
@@ -657,7 +657,7 @@ def test_a_stand_in_dial_survives_a_rebuild_unquoted(tmp_path: Path) -> None:
     """
     project = tmp_path / "project"
     _write_config(project, cs_type="live_standin")
-    va = VAConfig(live_standin=STANDIN_PORT)
+    va = VAConfig(standin=STANDIN_PORT)
 
     _inject_bluesky(BlueskyConfig(second_lane=True), project, va)
     first = (project / "config.yml").read_text(encoding="utf-8")
@@ -678,7 +678,7 @@ def test_a_single_lane_deploy_beside_a_stand_in_carries_no_gateway_key(tmp_path:
     project = tmp_path / "project"
     _write_config(project, cs_type="virtual_accelerator")
 
-    _inject_bluesky(BlueskyConfig(), project, VAConfig(live_standin=STANDIN_PORT))
+    _inject_bluesky(BlueskyConfig(), project, VAConfig(standin=STANDIN_PORT))
 
     services = _read_config(project)["services"]
     assert "ca_name_servers" not in services["bluesky"]
@@ -699,7 +699,7 @@ def test_a_single_lane_deploy_on_the_stand_in_dials_the_stand_in(tmp_path: Path)
     project = tmp_path / "project"
     _write_config(project, cs_type="live_standin")
 
-    _inject_bluesky(BlueskyConfig(), project, VAConfig(live_standin=STANDIN_PORT))
+    _inject_bluesky(BlueskyConfig(), project, VAConfig(standin=STANDIN_PORT))
 
     config = _read_config(project)
     lane = config["services"]["bluesky"]
@@ -718,7 +718,7 @@ def test_a_single_lane_deploy_on_the_stand_in_refuses_without_a_stand_in_port(
     project = tmp_path / "project"
     _write_config(project, cs_type="live_standin")
 
-    with pytest.raises(BuildProfileError, match="live_standin"):
+    with pytest.raises(BuildProfileError, match=r"virtual_accelerator\.standin"):
         _inject_bluesky(BlueskyConfig(), project, VAConfig())
 
 

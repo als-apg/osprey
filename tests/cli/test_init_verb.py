@@ -698,7 +698,7 @@ def _seed_survivor(repo: Path, entry: str) -> Path:
 def test_every_file_a_rendered_repo_ships_is_in_a_named_category(
     runner: CliRunner, tmp_path: Path
 ) -> None:
-    """No file `init` writes may sit outside the three categories.
+    """No file `init` writes may sit outside the named categories.
 
     This is the structural guard behind the ``--force`` promise, and it is the
     test that would have caught the defect that produced it: the CI pair was in
@@ -715,7 +715,19 @@ def test_every_file_a_rendered_repo_ships_is_in_a_named_category(
         run_init(runner, str(target), "--preset", "hello-world", *DEPLOY_COORDINATES).exit_code == 0
     )
 
-    top_level = {*MATERIALIZED_SOURCE_ENTRIES, *WRITE_ONCE_FILES, *WRITE_ONCE_DIRS, ".env"}
+    from osprey.cli.build_persistence import FACILITY_RULE_RELPATH
+
+    # The facility description is a category of its own (FACILITY_RULE_DIR):
+    # rendered from the framework template, never replaced. Only that one file;
+    # anything else init put in the rules directory would be uncategorised.
+    assert FACILITY_RULE_RELPATH.parent.as_posix() == display_path(FACILITY_RULE_DIR)
+    top_level = {
+        *MATERIALIZED_SOURCE_ENTRIES,
+        *WRITE_ONCE_FILES,
+        *WRITE_ONCE_DIRS,
+        FACILITY_RULE_RELPATH.as_posix(),
+        ".env",
+    }
     uncategorised = []
     for path in sorted(target.rglob("*")):
         if not path.is_file():

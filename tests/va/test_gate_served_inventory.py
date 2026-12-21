@@ -58,7 +58,7 @@ def _view(path: Path, *, health: bool = True) -> SimulatorView:
             ],
             "channels": [view_channel(SETPOINT, role="setpoint", writable=True)],
         },
-        "seeds.json": {"seeds": {SETPOINT: {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {SETPOINT: {"start": 5.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     directory = path / "simulator"

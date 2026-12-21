@@ -115,8 +115,8 @@ def write_view(root: Path) -> Path:
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {
-            "seeds": {name: {"nominal": value} for name, value in START.items() if name != BLANK}
+        "behaviours.json": {
+            "behaviours": {name: {"start": value} for name, value in START.items() if name != BLANK}
         },
         "scenarios.json": {"scenarios": [{"name": "nominal"}, {"name": REBUILD}]},
     }
@@ -367,9 +367,9 @@ def test_a_start_text_too_long_for_its_channel_fails_the_view(
     tmp_path: Path, state_dir: Path
 ) -> None:
     view = write_view(tmp_path)
-    seeds = json.loads((view / "seeds.json").read_text(encoding="utf-8"))
-    seeds["seeds"][TEXT] = {"nominal": OVER_SHORT}
-    (view / "seeds.json").write_text(json.dumps(seeds), encoding="utf-8")
+    seeds = json.loads((view / "behaviours.json").read_text(encoding="utf-8"))
+    seeds["behaviours"][TEXT] = {"start": OVER_SHORT}
+    (view / "behaviours.json").write_text(json.dumps(seeds), encoding="utf-8")
 
     with pytest.raises(ValueError, match="at most 39 bytes for a short text"):
         Composite(view, state_dir=state_dir, model_log=False)

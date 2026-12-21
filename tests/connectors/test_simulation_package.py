@@ -184,10 +184,10 @@ def test_a_status_channel_is_read_through_the_connector_and_decoded(value):
             read.append(address)
             return SimpleNamespace(value=value)
 
-    status = asyncio.run(read_model_status(_Connector(), "ca:SIM:SR:STATUS"))
+    status = asyncio.run(read_model_status(_Connector(), "erf:SIM:SR:STATUS"))
 
     assert status == "closed orbit lost"
-    assert read == ["ca:SIM:SR:STATUS"]
+    assert read == ["erf:SIM:SR:STATUS"]
 
 
 def _lume_base_pins(pyproject) -> list[str]:

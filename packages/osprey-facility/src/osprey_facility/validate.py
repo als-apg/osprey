@@ -33,7 +33,6 @@ import math
 import numbers
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from dataclasses import fields as dataclass_fields
 from functools import cache, cached_property
 from importlib import resources
 from pathlib import Path
@@ -41,7 +40,6 @@ from typing import TYPE_CHECKING, Any
 
 from osprey_connectors.settle import declared_tolerance
 from osprey_connectors.simulation import GATED_TYPES, LABELLED_TYPES
-from osprey_connectors.simulation.servers import TEXTURE_SERVER, served_servers
 from osprey_connectors.simulation.values import is_waveform
 from osprey_facility import (
     DEFAULT_ROLE,
@@ -71,14 +69,15 @@ from osprey_facility.pairing import (
     seed_follows,
 )
 from osprey_facility.plan_names import is_plan_name
-from osprey_facility.records import ChannelSelection, FacilityRecords
+from osprey_facility.records import FacilityRecords
 from osprey_facility.relations import shape_problems
 from osprey_facility.retired import refuse_retired
-from osprey_facility.scenarios import FaultRoster, fault_roster, map_fault_errors
+from osprey_facility.scenario_channels import channel_fault_stops, selection_refusal
+from osprey_facility.scenario_errors import BLOCKS as ERROR_BLOCKS
 from osprey_facility.seed_files import (
     ELEMENT_BYTES,
     ELEMENT_TYPE,
-    NOMINAL_FILE,
+    START_FILE,
     ArrayHeader,
     array_header,
     element_problem,
@@ -144,7 +143,7 @@ STAGES: tuple[str, ...] = (
 )
 
 #: The header of the combined facility file.
-FACILITY_HEADER = "osprey.facility.facility/4"
+FACILITY_HEADER = "osprey.facility.facility/5"
 
 #: The order errors print in: one entry per row of the error table.
 _TABLE_ROWS: tuple[tuple[str, ...], ...] = (
@@ -175,7 +174,14 @@ _ROW: dict[str, int] = {kind: row for row, kinds in enumerate(_TABLE_ROWS) for k
 
 #: The seed keys that give a channel a value of its own, which a followed readback
 #: cannot keep: a write to its setpoint replaces the held value.
-_OWN_VALUE_KEYS = ("topoff", "topoff_lifetime", "linear", "pulse", "counts")
+_OWN_VALUE_KEYS = ("topoff", "topoff_lifetime", "linear", "pulse", "counts", "frame")
+#: The seed keys a ``frame`` stands in place of: each states the array a ``frame``
+#: computes. A ``pulse`` is not among them: it is refused on an integer waveform.
+_FRAME_REPLACES = ("start", START_FILE)
+#: The slots of a ``frame``'s spot that each name the channel of one number.
+_FRAME_SPOT_CHANNELS = ("centre.x", "centre.y", "size.x", "size.y", "intensity")
+#: The value types of a channel that reads a number.
+_NUMBER_TYPES = frozenset({"float", "int"})
 
 #: A waveform of more than this many elements is a large one to post at a rate:
 #: one post of it copies megabytes to every client that monitors it.
@@ -213,7 +219,7 @@ _MOTION = ("noise", "drift")
 _NOISE_TERMS = ("absolute", "relative")
 _RELATIVE = "relative"
 _RELATIVE_NOMINAL = (
-    "a relative `noise` is taken of the seed's `nominal`, which this seed does not state"
+    "a relative `noise` is taken of the seed's `start`, which this seed does not state"
 )
 
 
@@ -542,7 +548,7 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
     """Validate the filled document against the generated model (stage S3).
 
     Each failing path is one ``source-invalid`` line naming the dotted path. The
-    slots typed ``Any`` (scenario ``overrides`` and ``faults``, a measurement
+    slots typed ``Any`` (scenario ``overrides`` and ``errors``, a measurement
     file's ``groups`` and ``instruments``) are checked for their shape here too.
 
     Args:
@@ -560,20 +566,69 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
         if not isinstance(scenario, dict):
             continue
         rel = _scenario_file(scenario)
-        for slot, depth in (("overrides", 1), ("faults", 2)):
-            value = scenario.get(slot)
-            if value is not None and not _mapping_of_depth(value, depth):
-                shape = "a mapping" if depth == 1 else "a mapping of model to a mapping"
-                errors.append(
-                    FacilityBuildError(
-                        "source-invalid",
-                        f"scenarios.{index}.{slot}",
-                        [rel],
-                        f"write `{slot}` in {rel} as {shape}",
-                        record_kind="path",
-                        detail=f"{rel} `{slot}` is not {shape}",
-                    )
+        if scenario.get("overrides") is not None and not isinstance(scenario["overrides"], dict):
+            errors.append(
+                FacilityBuildError(
+                    "source-invalid",
+                    f"scenarios.{index}.overrides",
+                    [rel],
+                    f"write `overrides` in {rel} as a mapping",
+                    record_kind="path",
+                    detail=f"{rel} `overrides` is not a mapping",
                 )
+            )
+        if "faults" in scenario:
+            errors.append(
+                FacilityBuildError(
+                    "source-invalid",
+                    f"scenarios.{index}.faults",
+                    [rel],
+                    f"state the errors in {rel} under `errors`, by where each sits: "
+                    f"{', '.join(ERROR_BLOCKS)}; `errors` names no model",
+                    record_kind="path",
+                    detail=f"{rel} states `faults`, which `errors` replaced",
+                )
+            )
+        if "stopped_servers" in scenario:
+            errors.append(
+                FacilityBuildError(
+                    "source-invalid",
+                    f"scenarios.{index}.stopped_servers",
+                    [rel],
+                    f"state the channels that give no answer in {rel} under "
+                    "`channel_faults.unreachable`, as addresses or selections such as "
+                    "`{place: <place>}`; a scenario names no server",
+                    record_kind="path",
+                    detail=f"{rel} states `stopped_servers`, which "
+                    "`channel_faults.unreachable` replaced",
+                )
+            )
+        by_address = _address_keyed_faults(scenario.get("channel_faults"))
+        if by_address:
+            address, word = by_address[0]
+            errors.append(
+                FacilityBuildError(
+                    "source-invalid",
+                    f"scenarios.{index}.channel_faults",
+                    [rel],
+                    f"key `channel_faults` in {rel} by the fault word, each listing its "
+                    f"addresses and selections: `{word}: [{address}]`",
+                    record_kind="path",
+                    detail=f"{rel} `channel_faults` is keyed by address",
+                )
+            )
+        if scenario.get("errors") is not None and not _errors_shape(scenario["errors"]):
+            blocks = ", ".join(ERROR_BLOCKS)
+            errors.append(
+                FacilityBuildError(
+                    "source-invalid",
+                    f"scenarios.{index}.errors",
+                    [rel],
+                    f"write `errors` in {rel} as a mapping of {blocks} to the errors stated there",
+                    record_kind="path",
+                    detail=f"{rel} `errors` is not a mapping of {blocks}",
+                )
+            )
     for index, model in enumerate(document.get("models") or []):
         measurement = model.get("measurement") if isinstance(model, dict) else None
         if isinstance(measurement, dict):
@@ -689,10 +744,31 @@ def _measurement_shape(
             )
 
 
-def _mapping_of_depth(value: Any, depth: int) -> bool:
+def _address_keyed_faults(value: Any) -> list[tuple[str, str]]:
+    """The ``<address>: <word>`` pairs of a ``channel_faults`` block in the retired form.
+
+    A block keyed by the fault word holds lists; one entry holding a word in
+    place of a list is the form keyed by address. A key that is a fault word is
+    never an address: a word holding a string is a word whose list is missing.
+    """
+    from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS
+
     if not isinstance(value, dict):
+        return []
+    return [
+        (str(key), held)
+        for key, held in value.items()
+        if isinstance(held, str) and str(key) not in CHANNEL_FAULTS
+    ]
+
+
+def _errors_shape(value: Any) -> bool:
+    """Whether a scenario's ``errors`` maps only its blocks, each to a mapping."""
+    if not isinstance(value, dict) or not set(map(str, value)) <= set(ERROR_BLOCKS):
         return False
-    return depth == 1 or all(_mapping_of_depth(v, depth - 1) for v in value.values())
+    if not all(isinstance(block, dict) for block in value.values()):
+        return False
+    return all(isinstance(held, dict) for held in (value.get("elements") or {}).values())
 
 
 #: The tags pydantic appends to a location for each member of a union.
@@ -771,7 +847,7 @@ def _path_files(document: Mapping[str, Any], sources: Sources, loc: tuple[Any, .
         and rest[:1] == ("simulation",)
         and str(record.get("id")) in (sources.seeds)
     ):
-        return [source_tree.path("seeds")]
+        return [source_tree.path("behaviours")]
     return stating_files(record, str(rest[0]) if rest else None)
 
 
@@ -911,7 +987,7 @@ def check_references(sources: Sources, combined: CombineResult) -> list[Facility
     """Check that every id a record names exists (stage S4).
 
     Every referencing slot of the file is checked, plus the entries the combine
-    attaches by address or model name without checking them (``seeds.yaml``,
+    attaches by address or model name without checking them (``behaviours.yaml``,
     measurement files). Each id a relation claim's ends state resolves to its
     kind; when ``documents.yaml`` declares documents, each claim's
     ``source.document`` and each device and place citation and scheme-name
@@ -1112,7 +1188,7 @@ class _References:
     def _seed_inputs(
         self, address: str, channel: Mapping[str, Any]
     ) -> Iterator[FacilityBuildError]:
-        """The channels a seed's ``pulse``, ``stream``, ``counts`` and ``gate`` read exist."""
+        """The channels a seed's ``pulse``, ``stream``, ``counts``, ``frame`` and ``gate`` read exist."""
         files = self._seed_files(channel)
         for slot, source in _seed_inputs(channel.get("simulation")):
             yield from self._missing(
@@ -1121,7 +1197,7 @@ class _References:
 
     def _seed_files(self, channel: Mapping[str, Any]) -> list[str]:
         if str(channel.get("id")) in self.sources.seeds:
-            return [source_tree.path("seeds")]
+            return [source_tree.path("behaviours")]
         return stating_files(channel, "simulation")
 
     def _groups(self) -> Iterator[FacilityBuildError]:
@@ -1166,7 +1242,7 @@ class _References:
     def _seeds(self) -> Iterator[FacilityBuildError]:
         for address in sorted(self.sources.seeds):
             yield from self._missing(
-                "seed", address, [source_tree.path("seeds")], "address", "channel", address
+                "seed", address, [source_tree.path("behaviours")], "address", "channel", address
             )
 
     def _limits(self) -> Iterator[FacilityBuildError]:
@@ -1202,35 +1278,40 @@ class _References:
             for address in sorted({entry for entry in listed if isinstance(entry, str)}):
                 yield from self._missing("scenario", name, files, "still", "channel", address)
             for entry in listed:
-                for kind in ("model", "place", "group") if isinstance(entry, dict) else ():
-                    if isinstance(entry.get(kind), str):
-                        yield from self._missing(
-                            "scenario", name, files, "still", kind, entry[kind]
-                        )
+                yield from self._selection_records(name, files, "still", entry)
             channel_faults = scenario.get("channel_faults")
-            for address in sorted(
-                channel_faults if isinstance(channel_faults, dict) else (), key=str
+            for word, entries in sorted(
+                channel_faults.items() if isinstance(channel_faults, dict) else (),
+                key=lambda kv: str(kv[0]),
             ):
-                yield from self._missing(
-                    "scenario", name, files, "channel_faults", "channel", address
-                )
-            faults = scenario.get("faults")
-            if not isinstance(faults, dict):
+                slot = f"channel_faults.{word}"
+                for entry in entries if isinstance(entries, list) else ():
+                    if isinstance(entry, str):
+                        yield from self._missing("scenario", name, files, slot, "channel", entry)
+                    yield from self._selection_records(name, files, slot, entry)
+            stated = scenario.get("errors")
+            if not isinstance(stated, dict):
                 continue
-            for model in sorted(faults, key=str):
-                if not self._exists("model", str(model)):
-                    yield from self._missing("scenario", name, files, "faults", "model", model)
-                    continue
-                engine = "engine" in self.index.models[str(model)]
-                targets = faults[model]
-                for target in sorted(targets if isinstance(targets, dict) else (), key=str):
-                    if engine and not self._known_channel(str(target)):
-                        # A key naming no channel is an engine variable, which
-                        # the engine check of the compute stage resolves.
-                        continue
+            for block, kind in (("channels", "channel"), ("devices", "device")):
+                held = stated.get(block)
+                for target in sorted(held if isinstance(held, dict) else (), key=str):
                     yield from self._missing(
-                        "scenario", name, files, f"faults.{model}", "channel", target
+                        "scenario", name, files, f"errors.{block}", kind, target
                     )
+            for block in ("elements", "places"):
+                held = stated.get(block)
+                for place in sorted(held if isinstance(held, dict) else (), key=str):
+                    yield from self._missing(
+                        "scenario", name, files, f"errors.{block}", "place", place
+                    )
+
+    def _selection_records(
+        self, name: str, files: list[str], slot: str, entry: Any
+    ) -> Iterator[FacilityBuildError]:
+        """The place and group a scenario's selection names, each a record of the file."""
+        for kind in ("place", "group") if isinstance(entry, dict) else ():
+            if isinstance(entry.get(kind), str):
+                yield from self._missing("scenario", name, files, slot, kind, entry[kind])
 
     def _measurement(self) -> Iterator[FacilityBuildError]:
         for model, measurement in sorted(self.sources.measurement.items()):
@@ -1350,16 +1431,16 @@ def check_records(
     fact (:data:`osprey_facility.RECORD_FACTS`): the record's holds under each
     of its addresses, and stating one stops with the code that list names.
 
-    A waveform's ``nominal_file`` names a file inside the facility tree that
+    A waveform's ``start_file`` names a file inside the facility tree that
     holds as many finite numbers as the channel's ``shape`` takes; it sits on
-    a waveform channel only and never beside ``nominal``. These stop with
+    a waveform channel only and never beside ``start``. These stop with
     ``seed-invalid`` for the path or what the slot sits beside and
     ``value-invalid`` for the type or the file's contents.
 
     A waveform's ``element_type`` is one of the eight element types and sits on
     a waveform channel only. A start value, inline or in a text file, holds
     numbers of that type: whole numbers inside the range of an integer type. A
-    ``nominal_file`` whose name ends in ``.npy`` is a NumPy array file in C
+    ``start_file`` whose name ends in ``.npy`` is a NumPy array file in C
     order and the machine's byte order, of the channel's shape, or as many
     elements in one dimension, and of its element type. These stop with
     ``value-invalid``; a ``pulse`` on a waveform of an integer type stops with
@@ -1367,7 +1448,7 @@ def check_records(
 
     Args:
         document: The document S3 validated.
-        facility_dir: The facility tree a ``nominal_file`` is read from;
+        facility_dir: The facility tree a ``start_file`` is read from;
             ``None`` reads no file.
 
     Returns:
@@ -1402,7 +1483,7 @@ def check_commands(document: Mapping[str, Any]) -> list[FacilityBuildError]:
 
     A channel whose seed states ``momentary`` is an unwired bool, enum, int or
     float command whose seed states no ``responds`` and no value of its own
-    beside ``nominal``; ``for_s`` is a finite number > 0. These stop with
+    beside ``start``; ``for_s`` is a finite number > 0. These stop with
     ``seed-invalid`` for what the seed sits on or beside and ``value-invalid``
     for a type or a number.
 
@@ -1576,14 +1657,12 @@ def _array_file_problem(path: Path, shape: list[int], stated: str) -> tuple[str 
 class _Records:
     def __init__(self, document: Mapping[str, Any], facility_dir: Path | None = None) -> None:
         self.index = _Index(document)
+        self.records = FacilityRecords(document)
         self.facility_dir = facility_dir
         self.scenarios = [s for s in document.get("scenarios") or [] if isinstance(s, dict)]
         # Channels whose value_type, options or shape is wrong: their values
         # cannot be coerced, so no value rule runs on them.
         self.broken: set[str] = set()
-        self.rosters: dict[str, FaultRoster | None] = {}
-        # Models already stopped as engine-missing by a scenario fault.
-        self.engine_missing: set[str] = set()
 
     def run(self) -> Iterator[FacilityBuildError]:
         from osprey_connectors.simulation.values import coerce
@@ -2013,7 +2092,7 @@ class _Records:
 
         wired = self.index.wired.get(address)
         value_type = self._type(address)
-        beside = [key for key in ("nominal", *_OWN_VALUE_KEYS) if key in seed]
+        beside = [key for key in ("start", *_OWN_VALUE_KEYS) if key in seed]
         for_s = responds.get("for_s")
         to = str(responds.get("to"))
         if wired:
@@ -2118,7 +2197,7 @@ class _Records:
             yield stop(
                 "seed-invalid",
                 f"`momentary` beside {quoted_slots(beside)}",
-                f"remove {quoted_slots(beside)}; a momentary command reads its `nominal` once "
+                f"remove {quoted_slots(beside)}; a momentary command reads its `start` once "
                 "its time has run out",
             )
         elif not (_finite(for_s) and for_s > 0):
@@ -2394,9 +2473,9 @@ class _Records:
                     f"a setpoint carries {quoted_slots(motion)}",
                     f"remove {quoted_slots(motion)}; a setpoint holds the value written to it",
                 )
-        if "nominal" in seed and "linear" not in seed:
-            yield from self._nominal(address, seed["nominal"], files)
-        if NOMINAL_FILE in seed:
+        if "start" in seed and "linear" not in seed:
+            yield from self._nominal(address, seed["start"], files)
+        if START_FILE in seed:
             yield from self._nominal_file(address, channel, seed, files)
         if isinstance(seed.get("pulse"), dict):
             yield from self._pulse(address, seed["pulse"], files)
@@ -2404,6 +2483,8 @@ class _Records:
             yield from self._stream(address, channel, seed, files)
         if "counts" in seed:
             yield from self._counts(address, channel, seed, files)
+        if isinstance(seed.get("frame"), dict):
+            yield from self._frame(address, channel, seed, files)
         if isinstance(seed.get("gate"), dict):
             yield from self._gate(address, seed["gate"], files)
         if isinstance(seed.get("topoff"), dict):
@@ -2414,7 +2495,7 @@ class _Records:
     def _noise_record(
         self, address: str, seed: Mapping[str, Any], files: list[str]
     ) -> Iterator[FacilityBuildError]:
-        """A seed's ``noise`` states one term; a relative one needs the seed's ``nominal``."""
+        """A seed's ``noise`` states one term; a relative one needs the seed's ``start``."""
         stated = [term for term in _NOISE_TERMS if term in seed["noise"]]
         if len(stated) != 1:
             yield self._error(
@@ -2426,14 +2507,14 @@ class _Records:
                 "write `noise: {absolute: <sigma>}` or `noise: {relative: <fraction>}`",
             )
             return
-        if stated == [_RELATIVE] and not _numeric(seed.get("nominal")):
+        if stated == [_RELATIVE] and not _numeric(seed.get("start")):
             yield self._error(
                 "seed-invalid",
                 "channel",
                 address,
                 files,
                 _RELATIVE_NOMINAL,
-                "state `absolute`, or give the seed a `nominal`",
+                "state `absolute`, or give the seed a `start`",
             )
 
     def _nominal(
@@ -2446,46 +2527,46 @@ class _Records:
                 "channel",
                 address,
                 files,
-                f"a `nominal` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `nominal`; the operating point comes from the deck",
+                f"a `start` on a channel model {', '.join(sorted(wired))} wires",
+                "remove `start`; the operating point comes from the deck",
             )
             return
-        yield from self._value("channel", address, files, "nominal", address, nominal)
+        yield from self._value("channel", address, files, "start", address, nominal)
 
     def _nominal_file(
         self, address: str, channel: Mapping[str, Any], seed: Mapping[str, Any], files: list[str]
     ) -> Iterator[FacilityBuildError]:
-        """A waveform's ``nominal_file`` names a file of the tree that holds the channel's array.
+        """A waveform's ``start_file`` names a file of the tree that holds the channel's array.
 
         The first rule that fails ends the checks: what the slot sits beside,
         the channel's type, what serves the channel, the path, then the file.
         """
-        relative = seed[NOMINAL_FILE]
+        relative = seed[START_FILE]
         value_type = self._type(address)
 
         def stop(code: str, detail: str, remedy: str) -> FacilityBuildError:
             return self._error(code, "channel", address, files, detail, remedy)
 
         wired = self.index.wired.get(address)
-        if "nominal" in seed:
+        if "start" in seed:
             yield stop(
                 "seed-invalid",
-                "`nominal_file` beside `nominal`",
+                "`start_file` beside `start`",
                 "state the start value once, inline or in the file",
             )
             return
         if not is_waveform(value_type):
             yield stop(
                 "value-invalid",
-                f"a {value_type} channel carries `nominal_file`",
-                "state `nominal_file` on a waveform channel, and `nominal` on any other",
+                f"a {value_type} channel carries `start_file`",
+                "state `start_file` on a waveform channel, and `start` on any other",
             )
             return
         if wired:
             yield stop(
                 "seed-invalid",
-                f"a `nominal_file` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `nominal_file`; the operating point comes from the deck",
+                f"a `start_file` on a channel model {', '.join(sorted(wired))} wires",
+                "remove `start_file`; the operating point comes from the deck",
             )
             return
         if self.facility_dir is None or address in self.broken:
@@ -2494,15 +2575,15 @@ class _Records:
         if path is None:
             yield stop(
                 "seed-invalid",
-                f"`nominal_file` names {relative}, which is not a path inside the facility tree",
+                f"`start_file` names {relative}, which is not a path inside the facility tree",
                 "name a file by its path relative to the facility tree",
             )
             return
         if not path.is_file():
             yield stop(
                 "seed-invalid",
-                f"`nominal_file` names {relative}, which is no file of the facility tree",
-                f"add {relative} or correct `nominal_file`",
+                f"`start_file` names {relative}, which is no file of the facility tree",
+                f"add {relative} or correct `start_file`",
             )
             return
         shape = [int(size) for size in channel.get("shape") or ()]
@@ -2522,7 +2603,7 @@ class _Records:
         except ValueError as refusal:
             problem = str(refusal)
         if problem is not None:
-            yield stop("value-invalid", f"`nominal_file` {relative}: {problem}", remedy)
+            yield stop("value-invalid", f"`start_file` {relative}: {problem}", remedy)
 
     def _value(
         self,
@@ -2576,8 +2657,8 @@ class _Records:
         self, address: str, seed: Mapping[str, Any], files: list[str]
     ) -> Iterator[FacilityBuildError]:
         problems = []
-        if "nominal" in seed:
-            problems.append("carries `nominal` beside `linear`")
+        if "start" in seed:
+            problems.append("carries `start` beside `linear`")
         for source in sorted(seed["linear"], key=str):
             source = str(source)
             if source in self.index.wired:
@@ -2591,7 +2672,7 @@ class _Records:
                 address,
                 files,
                 "; ".join(problems),
-                "take `linear` inputs from unwired float channels and drop `nominal`",
+                "take `linear` inputs from unwired float channels and drop `start`",
             )
 
     def _linear_cycles(self) -> Iterator[FacilityBuildError]:
@@ -2765,11 +2846,11 @@ class _Records:
                 "remove `counts`; a setpoint holds the value written to it",
             )
             return
-        if "nominal" in seed:
+        if "start" in seed:
             yield stop(
                 "seed-invalid",
-                "`counts` beside `nominal`",
-                "remove `nominal`; a count starts at 0",
+                "`counts` beside `start`",
+                "remove `start`; a count starts at 0",
             )
             return
         counted = self.index.channels.get(source)
@@ -2782,6 +2863,204 @@ class _Records:
                 f"`counts` names {source}, whose seed states no `stream`",
                 "name in `counts` a waveform channel whose seed states `stream`",
             )
+
+    def _frame(
+        self, address: str, channel: Mapping[str, Any], seed: Mapping[str, Any], files: list[str]
+    ) -> Iterator[FacilityBuildError]:
+        """A ``frame`` computes the posts of an unwired picture of integers.
+
+        The first rule that fails ends the checks: the channel's type, what
+        serves the channel, its role, what the slot sits beside, its
+        ``stream``, its shape and element type, the background files, the
+        channels that switch, the spot, the noise, then the ceiling.
+        """
+        frame = seed["frame"]
+        value_type = self._type(address)
+
+        def stop(code: str, detail: str, remedy: str) -> FacilityBuildError:
+            return self._error(code, "channel", address, files, detail, remedy)
+
+        if not is_waveform(value_type):
+            yield stop(
+                "value-invalid",
+                f"a {value_type} channel carries `frame`; `frame` applies to waveform "
+                "channels only",
+                "remove `frame`, or make the channel a waveform",
+            )
+            return
+        wired = self.index.wired.get(address)
+        if wired:
+            yield stop(
+                "seed-invalid",
+                f"a `frame` on a channel model {', '.join(sorted(wired))} wires",
+                "remove `frame`; the model serves the channel",
+            )
+            return
+        if channel.get("role") == "setpoint":
+            yield stop(
+                "seed-invalid",
+                "a setpoint carries `frame`",
+                "remove `frame`; a setpoint holds the value written to it",
+            )
+            return
+        for beside in _FRAME_REPLACES:
+            if beside in seed:
+                yield stop(
+                    "seed-invalid",
+                    f"`frame` beside `{beside}`",
+                    f"remove `{beside}`; a frame is computed at each post",
+                )
+                return
+        if not isinstance(seed.get("stream"), dict):
+            yield stop(
+                "seed-invalid",
+                "`frame` on a channel whose seed states no `stream`",
+                "state `stream` beside `frame`; a frame is computed at each post",
+            )
+            return
+        shape = [int(size) for size in channel.get("shape") or ()]
+        stated = element_type(channel)
+        if len(shape) != 2 or is_float_type(stated):
+            whole = [name for name in ELEMENT_BYTES if not is_float_type(name)]
+            yield stop(
+                "value-invalid",
+                f"`frame` on a waveform of shape {shape} and element type {stated}; a frame "
+                "has two dimensions and an integer element type",
+                f"state a `shape` of two sizes and an `{ELEMENT_TYPE}` of "
+                f"{', '.join(whole[:-1])} or {whole[-1]} on the channel",
+            )
+            return
+        if address in self.broken:
+            return
+        background = frame.get("background")
+        alternatives: list[Any] = []
+        if isinstance(background, dict):
+            alternatives = [a for a in background.get("alternatives") or [] if isinstance(a, dict)]
+            named = [("frame.background.file", background.get("file"))]
+            named += [
+                (f"frame.background.alternatives[{index}].file", alternative.get("file"))
+                for index, alternative in enumerate(alternatives)
+            ]
+            for slot, relative in named:
+                refusal = self._frame_file(slot, relative, shape, stated)
+                if refusal is not None:
+                    yield stop(*refusal)
+                    return
+        spot = frame.get("spot")
+        conditions = [
+            (f"frame.background.alternatives[{index}].used_while", alternative.get("used_while"))
+            for index, alternative in enumerate(alternatives)
+        ]
+        if isinstance(spot, dict) and "shown_while" in spot:
+            conditions.append(("frame.spot.shown_while", spot["shown_while"]))
+        for slot, condition in conditions:
+            problem = self._frame_condition(slot, condition)
+            if problem is not None:
+                yield stop(
+                    "value-invalid",
+                    problem,
+                    f"state `{slot}` as `{{<address>: <label>}}`, one bool or enum channel "
+                    "with one of its labels",
+                )
+                return
+        if isinstance(spot, dict):
+            unfit = self._frame_spot(spot)
+            if unfit is not None:
+                yield stop("value-invalid", *unfit)
+                return
+        noise = frame.get("noise")
+        if noise is not None and not (_finite(noise) and noise >= 0):
+            yield stop(
+                "value-invalid",
+                f"`frame.noise` is {noise}, not a number at or above 0",
+                "state `frame.noise` at or above 0, in counts",
+            )
+            return
+        ceiling = frame.get("ceiling")
+        most = _element_most(stated)
+        if ceiling is not None and not (_finite(ceiling) and 1 <= ceiling <= most):
+            yield stop(
+                "value-invalid",
+                f"`frame.ceiling` is {ceiling}, and a pixel of {stated} holds {most} at most",
+                f"state `frame.ceiling` from 1 to {most}, or remove it for the most the "
+                "element type holds",
+            )
+
+    def _frame_file(
+        self, slot: str, relative: Any, shape: list[int], stated: str
+    ) -> tuple[str, str, str] | None:
+        """Why the file a ``frame`` names at ``slot`` is no background: ``(code, detail, remedy)``."""
+        if self.facility_dir is None:
+            return None
+        path = tree_file(self.facility_dir, relative)
+        if path is None:
+            return (
+                "seed-invalid",
+                f"`{slot}` names {relative}, which is not a path inside the facility tree",
+                "name a file by its path relative to the facility tree",
+            )
+        if not is_array_file(str(relative)):
+            return (
+                "seed-invalid",
+                f"`{slot}` names {relative}, which is no NumPy array file",
+                "name a file saved with NumPy, its name ending in .npy",
+            )
+        if not path.is_file():
+            return (
+                "seed-invalid",
+                f"`{slot}` names {relative}, which is no file of the facility tree",
+                f"add {relative} or correct `{slot}`",
+            )
+        problem, remedy = _array_file_problem(path, shape, stated)
+        if problem is None:
+            return None
+        return "value-invalid", f"`{slot}` {relative}: {problem}", remedy
+
+    def _frame_condition(self, slot: str, condition: Any) -> str | None:
+        """Why ``condition`` is not one bool or enum channel with one of its labels."""
+        stated = condition if isinstance(condition, dict) else {}
+        if len(stated) != 1:
+            return f"`{slot}` states {len(stated)} channels, not one"
+        ((source, label),) = stated.items()
+        source = str(source)
+        if isinstance(label, dict):
+            label = label.get("label")
+        if source not in self.index.channels:
+            return None
+        if self._type(source) not in LABELLED_TYPES:
+            return f"`{slot}` {source} is {self._type(source)}, not bool or enum"
+        if source in self.broken:
+            return None
+        refusal = self._label_refusal(source, label)
+        return None if refusal is None else f"`{slot}` {source} label `{label}`: {refusal}"
+
+    def _frame_spot(self, spot: Mapping[str, Any]) -> tuple[str, str] | None:
+        """Why a ``frame``'s ``spot`` cannot be drawn: ``(detail, remedy)``."""
+        for dotted in _FRAME_SPOT_CHANNELS:
+            source = _dotted(spot, dotted)
+            if source is None or str(source) not in self.index.channels:
+                continue
+            held = self._type(str(source))
+            if held not in _NUMBER_TYPES:
+                return (
+                    f"`frame.spot.{dotted}` {source} is {held}, not float or int",
+                    f"take `frame.spot.{dotted}` from a float or int channel",
+                )
+        for dotted in ("counts_per_unit", "length_per_pixel.x", "length_per_pixel.y"):
+            factor = _dotted(spot, dotted)
+            if not (_finite(factor) and factor > 0):
+                return (
+                    f"`frame.spot.{dotted}` is {factor}, not a number above 0",
+                    f"state `frame.spot.{dotted}` above 0",
+                )
+        for dotted in ("centre_pixel.x", "centre_pixel.y"):
+            pixel = _dotted(spot, dotted)
+            if pixel is not None and not _finite(pixel):
+                return (
+                    f"`frame.spot.{dotted}` is {pixel}, not a finite number",
+                    f"state `frame.spot.{dotted}` as a pixel counted from 0",
+                )
+        return None
 
     def _topoff(
         self, address: str, seed: Mapping[str, Any], files: list[str]
@@ -2809,14 +3088,14 @@ class _Records:
                 "remove `topoff`, or make the channel a float",
             )
             return
-        if "nominal" in seed:
+        if "start" in seed:
             yield self._error(
                 "seed-invalid",
                 "channel",
                 address,
                 files,
-                "carries `nominal` beside `topoff`",
-                "remove `nominal`; a `topoff` channel holds the level its decay averages to",
+                "carries `start` beside `topoff`",
+                "remove `start`; a `topoff` channel holds the level its decay averages to",
             )
         topoff = seed["topoff"]
         problems = [
@@ -2958,7 +3237,8 @@ class _Records:
                 elif slot.startswith("gate."):
                     reason = f"a `gate` input of {address}"
                 else:
-                    # A stream's switch and a counted waveform shape no history.
+                    # A stream's switch, a counted waveform and what a frame reads
+                    # shape no history.
                     continue
                 refused.setdefault(source, reason)
         return refused
@@ -3124,18 +3404,18 @@ class _Records:
     def _paired_seed(self, setpoint: str, readback: str) -> Iterator[FacilityBuildError]:
         """At start a paired readback holds its setpoint's value."""
         seed = self.index.channels[readback].get("simulation")
-        if not isinstance(seed, dict) or "nominal" not in seed:
+        if not isinstance(seed, dict) or "start" not in seed:
             return
         if setpoint in self.index.wired or readback in self.index.wired:
             return
         if setpoint in self.broken or readback in self.broken:
             return
-        mine, refused = self._coerce(readback, seed["nominal"])
+        mine, refused = self._coerce(readback, seed["start"])
         if refused is not None:
             return
         setpoint_seed = self.index.channels[setpoint].get("simulation")
-        if isinstance(setpoint_seed, dict) and "nominal" in setpoint_seed:
-            theirs, refused = self._coerce(setpoint, setpoint_seed["nominal"])
+        if isinstance(setpoint_seed, dict) and "start" in setpoint_seed:
+            theirs, refused = self._coerce(setpoint, setpoint_seed["start"])
             if refused is not None:
                 return
         else:
@@ -3146,7 +3426,7 @@ class _Records:
         if mine != theirs:
             yield paired_nominal_error(
                 readback,
-                seed["nominal"],
+                seed["start"],
                 setpoint,
                 theirs,
                 self._seed_files(self.index.channels[readback]),
@@ -3156,8 +3436,8 @@ class _Records:
     def _start_value(self, address: str) -> tuple[Any, bool]:
         """A channel's start value from its seed, else its type's zero; and whether it was read."""
         seed = self.index.channels[address].get("simulation")
-        if isinstance(seed, dict) and "nominal" in seed:
-            value, refused = self._coerce(address, seed["nominal"])
+        if isinstance(seed, dict) and "start" in seed:
+            value, refused = self._coerce(address, seed["start"])
             return value, refused is None
         from osprey_connectors.simulation.values import zero
 
@@ -3189,11 +3469,11 @@ class _Records:
             )
             return
         seed = self.index.channels[readback].get("simulation")
-        if not isinstance(seed, dict) or "nominal" not in seed:
+        if not isinstance(seed, dict) or "start" not in seed:
             return
-        own, refused = self._coerce(readback, seed["nominal"])
+        own, refused = self._coerce(readback, seed["start"])
         if refused is None and own != labels[index]:
-            yield paired_nominal_error(readback, seed["nominal"], setpoint, labels[index], files)
+            yield paired_nominal_error(readback, seed["start"], setpoint, labels[index], files)
 
     # --- tolerance -----------------------------------------------------------------
 
@@ -3227,16 +3507,16 @@ class _Records:
             yield self._error("value-invalid", "channel", address, files, problem, remedy)
             return
         seed = channel.get("simulation")
-        nominal = seed.get("nominal") if isinstance(seed, dict) else None
+        nominal = seed.get("start") if isinstance(seed, dict) else None
         if stated == [_RELATIVE] and not _numeric(nominal):
             yield self._error(
                 "value-invalid",
                 "channel",
                 address,
                 files,
-                "a relative `tolerance` is taken of the setpoint's seed `nominal`, which it does "
+                "a relative `tolerance` is taken of the setpoint's seed `start`, which it does "
                 "not state",
-                "state `absolute`, or give the setpoint a seed `nominal`",
+                "state `absolute`, or give the setpoint a seed `start`",
             )
             return
         yield from self._seed_inside_tolerance(address, pair, str(unit), files)
@@ -3518,8 +3798,7 @@ class _Records:
             ):
                 yield from self._scenario_noise(name, files, str(address), entry)
             yield from self._still(name, files, scenario)
-            yield from self._channel_faults(name, files, scenario.get("channel_faults"))
-            yield from self._stopped_servers(name, files, scenario.get("stopped_servers"))
+            yield from self._channel_faults(name, files, scenario)
             if scenario.get("writes_per_step") is not None and scenario.get("clock") != "passes":
                 yield self._error(
                     "value-invalid",
@@ -3533,12 +3812,6 @@ class _Records:
                 yield self._error(
                     "value-invalid", "scenario", name, files, problem, f"write {START_SPELLINGS}"
                 )
-            faults = scenario.get("faults") or {}
-            for model, targets in sorted(faults.items(), key=lambda kv: str(kv[0])):
-                for address, value in sorted(targets.items(), key=lambda kv: str(kv[0])):
-                    if str(address) not in self.index.channels:
-                        continue
-                    yield from self._fault(name, files, str(model), str(address), value, records)
 
     def _archiver_events(
         self, name: str, files: list[str], entries: Any, refused: Mapping[str, str]
@@ -3614,112 +3887,106 @@ class _Records:
     def _still_selection(
         self, name: str, files: list[str], entry: Mapping[str, Any]
     ) -> Iterator[FacilityBuildError]:
-        """One selection of a scenario's ``still``: the read model's selection builds from it."""
-        keys = {field.name for field in dataclass_fields(ChannelSelection)}
-        unknown = sorted(str(key) for key in entry if key not in keys)
-        if unknown:
+        """One selection of a scenario's ``still``, in the scenario selection grammar."""
+        yield from self._selection(name, files, "still", entry)
+
+    def _selection(
+        self, name: str, files: list[str], slot: str, entry: Mapping[str, Any]
+    ) -> Iterator[FacilityBuildError]:
+        """One scenario selection: a place or a group, narrowed by the other facets."""
+        refused = selection_refusal(entry)
+        if refused is not None:
+            why, remedy = refused
             yield self._error(
                 "value-invalid",
                 "scenario",
                 name,
                 files,
-                f"`still` selection {entry!r} has no key `{unknown[0]}`",
-                f"use only {', '.join(field.name for field in dataclass_fields(ChannelSelection))}",
-            )
-            return
-        try:
-            ChannelSelection(**entry)
-        except ValueError as refusal:
-            yield self._error(
-                "value-invalid",
-                "scenario",
-                name,
-                files,
-                f"`still` selection {entry!r}: {refusal}",
-                "correct this selection in `still`",
+                f"`{slot}` selection {entry!r} {why}",
+                remedy,
             )
 
     def _channel_faults(
-        self, name: str, files: list[str], block: Any
+        self, name: str, files: list[str], scenario: Mapping[str, Any]
     ) -> Iterator[FacilityBuildError]:
-        """A scenario's ``channel_faults``: each a fault word on a channel of its roles."""
+        """A scenario's ``channel_faults``: each fault word listing addresses and selections.
+
+        The form keyed by address is refused at the schema stage; here a block
+        that is no mapping of words to lists, an unknown word and a malformed
+        selection stop, then what the block resolves to
+        (:func:`~osprey_facility.scenario_channels.channel_fault_stops`).
+        """
         from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS
 
+        block = scenario.get("channel_faults")
         if block is None:
             return
-        if not isinstance(block, dict) or not all(
-            isinstance(address, str) and isinstance(word, str) for address, word in block.items()
+        words = ", ".join(f"`{known}`" for known in CHANNEL_FAULTS)
+        if not isinstance(block, dict) or any(
+            str(word) not in CHANNEL_FAULTS and not isinstance(entries, list)
+            for word, entries in block.items()
         ):
+            if _address_keyed_faults(block):
+                return
             yield self._error(
                 "value-invalid",
                 "scenario",
                 name,
                 files,
-                f"`channel_faults` is {block!r}, not a mapping of address to fault",
-                "write `channel_faults: {<address>: stuck | frozen | disconnected}`",
+                f"`channel_faults` is {block!r}, not a mapping of fault word to a list",
+                f"write `channel_faults` keyed by {words}, each listing addresses and selections",
             )
             return
-        for address, word in sorted(block.items()):
-            slot = f"channel_faults.{address}"
-            fault = CHANNEL_FAULTS.get(word)
-            if fault is None:
-                yield self._error(
-                    "value-invalid",
-                    "scenario",
-                    name,
-                    files,
-                    f"`{slot}` is `{word}`",
-                    "write one of " + ", ".join(f"`{known}`" for known in CHANNEL_FAULTS),
-                )
-                continue
-            if address not in self.index.channels:
-                continue
-            role = self.index.channels[address].get("role", DEFAULT_ROLE)
-            if role not in fault.roles:
-                yield self._error(
-                    "value-invalid",
-                    "scenario",
-                    name,
-                    files,
-                    f"`{slot}` is `{word}` on a {role} channel",
-                    "`stuck` faults a setpoint, `frozen` a reading, `disconnected` any channel",
-                )
-
-    def _stopped_servers(
-        self, name: str, files: list[str], block: Any
-    ) -> Iterator[FacilityBuildError]:
-        """A scenario's ``stopped_servers``: each the name of a simulated IOC the facility can serve.
-
-        Which models a render serves is the render's to know, so a name of a
-        model it leaves unserved is refused there (``views/simulator.py``).
-        """
-        if block is None:
+        if _address_keyed_faults(block):
             return
-        if not isinstance(block, list) or not all(isinstance(ioc, str) for ioc in block):
+        unlisted = [
+            (str(word), entries)
+            for word, entries in block.items()
+            if str(word) in CHANNEL_FAULTS and not isinstance(entries, list)
+        ]
+        for word, entries in sorted(unlisted, key=lambda pair: pair[0]):
+            listed = entries if isinstance(entries, str) else "<address>"
             yield self._error(
                 "value-invalid",
                 "scenario",
                 name,
                 files,
-                f"`stopped_servers` is {block!r}, not a list of simulated IOC names",
-                f"write `stopped_servers: [sim-<model>, ...]` or `[{TEXTURE_SERVER}]`",
+                f"`channel_faults.{word}` is {entries!r}, not a list",
+                f"write `{word}: [{listed}]`, listing addresses and selections",
             )
+        if unlisted:
             return
-        known = served_servers(
-            model_name
-            for model_name, model in self.index.models.items()
-            if model.get("engine") not in (None, "texture")
-        )
-        for ioc in block:
-            if ioc not in known:
+        sound = True
+        for word, entries in sorted(block.items(), key=lambda kv: str(kv[0])):
+            slot = f"channel_faults.{word}"
+            if word not in CHANNEL_FAULTS:
+                sound = False
                 yield self._error(
                     "value-invalid",
                     "scenario",
                     name,
                     files,
-                    f"`stopped_servers` names `{ioc}`, which no simulated IOC is",
-                    "write one of " + ", ".join(f"`{served}`" for served in sorted(known)),
+                    f"`{slot}` is no channel fault",
+                    f"use one of {words}",
                 )
+                continue
+            for entry in entries:
+                if isinstance(entry, dict):
+                    refused = list(self._selection(name, files, slot, entry))
+                    sound = sound and not refused
+                    yield from refused
+                elif not isinstance(entry, str):
+                    sound = False
+                    yield self._error(
+                        "value-invalid",
+                        "scenario",
+                        name,
+                        files,
+                        f"`{slot}` lists {entry!r}, neither an address nor a selection",
+                        "list addresses and selections such as `{place: <place>}`",
+                    )
+        if sound:
+            yield from channel_fault_stops(self.records, scenario)
 
     def _scenario_noise(
         self, name: str, files: list[str], address: str, entry: Any
@@ -3756,7 +4023,7 @@ class _Records:
             )
             return
         seed = self.index.channels[address].get("simulation")
-        nominal = seed.get("nominal") if isinstance(seed, dict) else None
+        nominal = seed.get("start") if isinstance(seed, dict) else None
         if stated == [_RELATIVE] and not _numeric(nominal):
             yield self._error(
                 "seed-invalid",
@@ -3764,7 +4031,7 @@ class _Records:
                 name,
                 files,
                 f"`{slot}`: {_RELATIVE_NOMINAL}",
-                "state `absolute`, or give the seed a `nominal`",
+                "state `absolute`, or give the seed a `start`",
             )
 
     def _override(
@@ -3787,7 +4054,7 @@ class _Records:
                 name,
                 files,
                 f"`{slot}` names an output of model {models}",
-                f"fault model {models} instead",
+                f"state an error on it under `errors.channels`; model {models} simulates it",
             )
             return
         refused = list(self._value("scenario", name, files, slot, address, value))
@@ -3843,49 +4110,6 @@ class _Records:
             f"`{slot}` {exact_number(number)} lies {side} {exact_number(bound)}",
             "write a value inside [min_value, max_value], or widen the limits record",
         )
-
-    def _fault(
-        self,
-        name: str,
-        files: list[str],
-        model: str,
-        address: str,
-        value: Any,
-        records: Mapping[str, Mapping[str, Any]],
-    ) -> Iterator[FacilityBuildError]:
-        from osprey_connectors.simulation.channel_faults import STUCK
-
-        slot = f"faults.{model}.{address}"
-        if value == STUCK:
-            yield self._error(
-                "value-invalid",
-                "scenario",
-                name,
-                files,
-                f"`{slot}` is `{STUCK}`",
-                f"move it to `channel_faults: {{{address}: {STUCK}}}`",
-            )
-            return
-        if isinstance(value, dict):
-            roster = self._roster(model)
-            if roster is not None and roster.refusal is None:
-                yield from map_fault_errors(name, files, model, address, value, roster)
-            elif roster is None and model not in self.engine_missing:
-                missing = engine_missing(self.index.models[model])
-                if missing is not None:
-                    self.engine_missing.add(model)
-                    yield missing
-            return
-        refused = list(self._value("scenario", name, files, slot, address, value))
-        if refused:
-            yield from refused
-            return
-        yield from self._band(name, files, slot, address, value, records.get(address))
-
-    def _roster(self, model: str) -> FaultRoster | None:
-        if model not in self.rosters:
-            self.rosters[model] = fault_roster(self.index.models[model], self.index.channels)
-        return self.rosters[model]
 
 
 def check_measurement(validated: Validated) -> list[FacilityBuildError]:
@@ -4310,11 +4534,11 @@ def paired_nominal_error(
     *,
     derived: bool = False,
 ) -> FacilityBuildError:
-    """The stop for a paired readback whose ``nominal`` is not its setpoint's value.
+    """The stop for a paired readback whose ``start`` is not its setpoint's value.
 
     Args:
         readback: The readback's address.
-        nominal: The readback's stated ``nominal``.
+        nominal: The readback's stated ``start``.
         setpoint: The address of the setpoint it pairs with.
         theirs: The setpoint's start value.
         files: The files that state the readback's seed.
@@ -4324,7 +4548,7 @@ def paired_nominal_error(
     Returns:
         A ``seed-invalid`` line naming the readback.
     """
-    remedy = f"remove `nominal` from {readback}; a paired readback starts at its setpoint's value"
+    remedy = f"remove `start` from {readback}; a paired readback starts at its setpoint's value"
     if derived:
         remedy += _UNPAIR.format(address=setpoint)
     return FacilityBuildError(
@@ -4333,7 +4557,7 @@ def paired_nominal_error(
         files,
         remedy,
         record_kind="channel",
-        detail=f"`nominal` {nominal} differs from its setpoint {setpoint}'s {theirs}",
+        detail=f"`start` {nominal} differs from its setpoint {setpoint}'s {theirs}",
     )
 
 
@@ -4626,13 +4850,13 @@ def tolerance_bound(channel: Mapping[str, Any]) -> float | None:
     Returns:
         ``absolute``, or ``relative`` times ``|nominal|`` of the setpoint's
         seed; None when the channel states no tolerance or a relative one
-        without a numeric ``nominal``.
+        without a numeric ``start``.
     """
     record = channel.get("tolerance")
     if not isinstance(record, Mapping):
         return None
     seed = channel.get("simulation")
-    nominal = seed.get("nominal") if isinstance(seed, Mapping) else None
+    nominal = seed.get("start") if isinstance(seed, Mapping) else None
     if not _numeric(nominal):
         nominal = None
     if nominal is None:
@@ -4680,11 +4904,56 @@ def _usable_weight(weight: Any) -> bool:
     return _finite(weight) and weight != 0
 
 
+def _dotted(record: Mapping[str, Any], dotted: str) -> Any:
+    """The value at ``dotted`` under ``record``, a key per dot; ``None`` where a key is absent."""
+    value: Any = record
+    for key in dotted.split("."):
+        if not isinstance(value, dict) or key not in value:
+            return None
+        value = value[key]
+    return value
+
+
+def _element_most(stated: str) -> int:
+    """The most an element of the integer type ``stated`` holds."""
+    bits = 8 * ELEMENT_BYTES[stated]
+    return int(2 ** (bits if stated.startswith("u") else bits - 1) - 1)
+
+
+def _frame_inputs(frame: Any) -> list[tuple[str, str]]:
+    """``(slot, address)`` for each channel a seed's ``frame`` reads."""
+    if not isinstance(frame, dict):
+        return []
+    found: list[tuple[str, str]] = []
+    background = frame.get("background")
+    alternatives = background.get("alternatives") if isinstance(background, dict) else None
+    for alternative in alternatives or []:
+        condition = alternative.get("used_while") if isinstance(alternative, dict) else None
+        if isinstance(condition, dict):
+            found.extend(
+                ("frame.background.alternatives.used_while", str(source))
+                for source in sorted(condition, key=str)
+            )
+    spot = frame.get("spot")
+    if isinstance(spot, dict):
+        condition = spot.get("shown_while")
+        if isinstance(condition, dict):
+            found.extend(
+                ("frame.spot.shown_while", str(source)) for source in sorted(condition, key=str)
+            )
+        for dotted in _FRAME_SPOT_CHANNELS:
+            source = _dotted(spot, dotted)
+            if source is not None:
+                found.append((f"frame.spot.{dotted}", str(source)))
+    return found
+
+
 def _seed_inputs(seed: Any) -> list[tuple[str, str]]:
-    """``(slot, address)`` for each channel a seed's ``pulse``, ``stream``, ``counts`` and ``gate`` read."""
+    """``(slot, address)`` for each channel a seed's ``pulse``, ``stream``, ``counts``, ``frame`` and ``gate`` read."""
     if not isinstance(seed, dict):
         return []
     found: list[tuple[str, str]] = []
+    found.extend(_frame_inputs(seed.get("frame")))
     stream = seed.get("stream")
     if isinstance(stream, dict) and "enable" in stream:
         found.append(("stream.enable", str(stream["enable"])))

@@ -225,7 +225,6 @@ class TestProfileLoading:
         assert profile.env == EnvConfig()
         assert profile.dependencies == []
         assert profile.hooks == []
-        assert profile.rules == []
         assert profile.skills == []
         assert profile.agents == []
         assert profile.output_styles == []
@@ -1468,7 +1467,6 @@ class TestProfileExtends:
                 "provider": "cborg",
                 "model": "claude-opus-5",
                 "hooks": ["hook-a", "hook-b"],
-                "rules": ["rule-x"],
                 "config": {
                     "control_system.type": "virtual_accelerator",
                     "control_system.connector.virtual_accelerator.serving": "in_process",
@@ -1500,7 +1498,6 @@ class TestProfileExtends:
         profile = load_profile(child_path)
         assert profile.name == "Child Profile"
         assert profile.hooks == ["hook-a", "hook-b"]
-        assert profile.rules == ["rule-x"]
         assert profile.provider == "cborg"
 
     def test_scalar_override(self, tmp_path: Path):
@@ -1660,7 +1657,6 @@ class TestProfileExtends:
                 "extends": "grandparent.yml",
                 "name": "Parent",
                 "hooks": ["hook-b"],
-                "rules": ["rule-x"],
             },
         )
         child_path = _write_yaml(
@@ -1675,7 +1671,6 @@ class TestProfileExtends:
         profile = load_profile(child_path)
         assert profile.name == "Child"
         assert profile.hooks == ["hook-a", "hook-b", "hook-c"]
-        assert profile.rules == ["rule-x"]  # inherited from parent
         assert profile.provider == "cborg"  # inherited from grandparent
 
     def test_no_extends_unchanged(self, minimal_profile_yaml: Path):
@@ -2216,14 +2211,21 @@ def test_build_context_warns_when_remove_ask_overrides_gated_tool(tmp_path: Path
 # ---------------------------------------------------------------------------
 
 
-def test_lint_rejects_ungated_write_tool_when_memory_guard_absent(tmp_path: Path) -> None:
+def test_lint_rejects_ungated_write_tool_when_memory_guard_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A profile whose PreToolUse layer no longer gates the write-capable
     built-ins — e.g. the memory-guard hook dropped, leaving ``selected_hooks``
     empty — must be refused at build time with a BuildProfileError naming the
     ungated tool. Write/NotebookEdit are not in DENY_DEFAULTS (denying
     them outright would block legitimate memory writes), so with no memory-guard
     PreToolUse rule they are gated by nothing at all: exactly the ship-able
-    ungated-writer the lint exists to stop."""
+    ungated-writer the lint exists to stop.
+
+    The render puts the guard back on its own whenever ``Write`` is not denied
+    (``memory_guard_hook_selection``), so that selection is held to the
+    profile's own list here: the lint is the second line behind it and must
+    refuse on its own."""
     from osprey.cli.templates import claude_code
     from osprey.cli.templates.manager import TemplateManager
 
@@ -2241,9 +2243,13 @@ def test_lint_rejects_ungated_write_tool_when_memory_guard_absent(tmp_path: Path
     ctx = claude_code.build_claude_code_context(
         manager.template_root, manager.jinja_env, project, config
     )
-    # Drop every framework hook, so the memory-guard's 'Write|NotebookEdit'
-    # PreToolUse matcher is not rendered.
+    # Drop every framework hook, and keep the render from adding the guard
+    # back, so the memory-guard's 'Write|NotebookEdit' PreToolUse matcher is
+    # not rendered.
     ctx["selected_hooks"] = []
+    monkeypatch.setattr(
+        claude_code, "memory_guard_hook_selection", lambda hooks, _write_denied: list(hooks)
+    )
 
     with pytest.raises(claude_code.BuildProfileError) as excinfo:
         claude_code.create_claude_code_integration(

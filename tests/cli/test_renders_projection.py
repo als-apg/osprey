@@ -1,9 +1,10 @@
 """The build's render projection: ``modules.web_terminals.renders.<name>``.
 
-``osprey build`` writes one entry per login it renders into the root render's
-``build/config.yml`` — ``{kind, project, project_path}`` derived from the
-file's location and ``project_name``, plus ``extra_mounts``, ``seed_base``
-and ``image`` copied from the file's top level when it sets them. The retired
+``osprey build`` writes one entry per render group into the root render's
+``build/config.yml`` — ``{kind, tier, cards, build_profile, project,
+project_path}`` derived from the group, its tier file and ``project_name``, plus
+``extra_mounts``, ``seed_base`` and ``image`` copied from the tier file's top
+level when it sets them. The retired
 render catalog appears nowhere in the rendered config. The profile lint
 judges the same projection before any render exists, and a profile that spells
 it is refused.
@@ -16,9 +17,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from osprey.cli.build_profile_deploy import build_lint_view
+from osprey.cli.build_profile_deploy import build_lint_view, deployment_render_groups
 from osprey.cli.build_profile_emit import effective_web_terminals, emits_layer_profiles
 from osprey.cli.build_profile_model import render_key_errors
+from osprey.cli.profile_root import layer_files
+from osprey.deployment.web_terminals.render_groups import EffectiveResult, RenderGroup
 from osprey.deployment.web_terminals.render_images import _referenced_renders
 from osprey.deployment.web_terminals.render_naming import (
     derived_renders,
@@ -35,6 +38,9 @@ TIERS = ("admin", "readonly", "readwrite")
 APPS = ("channel-finder", "knowledge", "logbook")
 ENABLED = {"modules.web_terminals.enabled": True}
 
+#: The keys every entry carries, whatever its tier file sets.
+DERIVED_KEYS = {"kind", "tier", "cards", "build_profile", "project", "project_path"}
+
 #: Top-level knobs written into one tier file, to be carried verbatim.
 READWRITE_KNOBS = {
     "extra_mounts": ["/srv/beamline:/srv/beamline:ro"],
@@ -50,6 +56,16 @@ def _with_readwrite_knobs(repo: Path) -> Path:
         encoding="utf-8",
     )
     return repo
+
+
+def _base_groups(repo: Path) -> tuple[RenderGroup, ...]:
+    """One cardless base group per tier file of *repo*, its profiles left unread."""
+    return tuple(
+        RenderGroup(
+            path.stem, path.stem, True, EffectiveResult(path.stem, "never", "person", (), ()), ()
+        )
+        for _kind, path in layer_files(repo)
+    )
 
 
 def _rendered_web_terminals(repo: Path) -> dict:
@@ -101,12 +117,12 @@ def test_build_writes_one_projection_entry_per_login(built_repo):
 def test_projection_carries_the_layer_files_top_level_knobs(tmp_path: Path):
     repo = _with_readwrite_knobs(build_exemplar_repo(tmp_path / PROJECT))
 
-    renders = render_projection(repo, PROJECT)
+    renders = render_projection(repo, PROJECT, deployment_render_groups(repo))
 
     assert {key: renders["readwrite"][key] for key in READWRITE_KNOBS} == READWRITE_KNOBS
-    # A file that sets none of them carries only the derived three.
-    assert set(renders["readonly"]) == {"kind", "project", "project_path"}
-    assert set(renders["logbook"]) == {"kind", "project", "project_path"}
+    # A file that sets none of them carries only the derived keys.
+    assert set(renders["readonly"]) == DERIVED_KEYS
+    assert set(renders["logbook"]) == DERIVED_KEYS
 
 
 def test_built_entries_carry_only_the_derived_keys_when_no_file_sets_a_knob(built_repo):
@@ -114,7 +130,9 @@ def test_built_entries_carry_only_the_derived_keys_when_no_file_sets_a_knob(buil
     renders = _rendered_web_terminals(repo)["renders"]
 
     for name, entry in renders.items():
-        assert set(entry) == {"kind", "project", "project_path"}, name
+        assert set(entry) == DERIVED_KEYS, name
+        assert entry["tier"] == name
+        assert entry["build_profile"] == f"tiers/{name}.yml"
 
 
 def test_login_renders_carry_no_projection_of_their_own(built_repo):
@@ -166,18 +184,25 @@ def test_render_projection_lists_every_login_file(tmp_path: Path):
     (repo / "tiers" / "broken.yml").write_text(": : not yaml : [\n")
     (repo / "apps" / "knob" / "app.yml").write_text("name: knob\n")
 
-    projection = render_projection(repo, "site")
+    projection = render_projection(repo, "site", _base_groups(repo))
+
+    def derived(name: str) -> dict:
+        return {"kind": "tier", "tier": name, "cards": [], "build_profile": f"tiers/{name}.yml"}
 
     assert projection == {
-        "broken": {"kind": "tier", "project": "site-broken", "project_path": "build/site-broken"},
+        "broken": {
+            **derived("broken"),
+            "project": "site-broken",
+            "project_path": "build/site-broken",
+        },
         "logbook": {
-            "kind": "tier",
+            **derived("logbook"),
             "project": "site-logbook",
             "project_path": "build/site-logbook",
             "image": "reg/logbook:1",
         },
         "ops": {
-            "kind": "tier",
+            **derived("ops"),
             "project": "site-ops",
             "project_path": "build/site-ops",
             "seed_base": False,
@@ -190,12 +215,20 @@ def test_derived_renders_is_empty_for_a_render_without_a_terminal_stack(tmp_path
     (repo / "tiers").mkdir(parents=True)
     (repo / "tiers" / "ops.yml").write_text("name: ops\n")
 
-    assert derived_renders({"modules.web_terminals.enabled": False}, "site", repo) == {}
-    assert derived_renders({}, "site", repo) == {}
-    assert derived_renders(ENABLED, "site", None) == {}
-    assert derived_renders(ENABLED, "site", repo) == {
+    groups = _base_groups(repo)
+
+    assert (
+        derived_renders({"modules.web_terminals.enabled": False}, "site", repo, groups=groups) == {}
+    )
+    assert derived_renders({}, "site", repo, groups=groups) == {}
+    assert derived_renders(ENABLED, "site", None, groups=groups) == {}
+    assert derived_renders(ENABLED, "site", repo, groups=()) == {}
+    assert derived_renders(ENABLED, "site", repo, groups=groups) == {
         "modules.web_terminals.renders.ops": {
             "kind": "tier",
+            "tier": "ops",
+            "cards": [],
+            "build_profile": "tiers/ops.yml",
             "project": "site-ops",
             "project_path": "build/site-ops",
         }
@@ -210,18 +243,23 @@ def test_derived_renders_projects_for_a_dispatch_tier_without_a_terminal_stack(t
     (repo / "tiers" / "ops.yml").write_text("name: ops\n")
     disabled = {"modules.web_terminals.enabled": False}
 
-    assert derived_renders(disabled, "site", repo, dispatch_tier="ops") == {
+    groups = _base_groups(repo)
+
+    assert derived_renders(disabled, "site", repo, groups=groups, dispatch_tier="ops") == {
         "modules.web_terminals.renders.ops": {
             "kind": "tier",
+            "tier": "ops",
+            "cards": [],
+            "build_profile": "tiers/ops.yml",
             "project": "site-ops",
             "project_path": "build/site-ops",
         }
     }
-    assert derived_renders(disabled, "site", repo, dispatch_tier=None) == {}
+    assert derived_renders(disabled, "site", repo, groups=groups, dispatch_tier=None) == {}
 
 
 def test_lint_view_without_a_profile_root_projects_nothing():
-    view = build_lint_view(None, dict(ENABLED), "site")
+    view = build_lint_view(None, dict(ENABLED), "site", groups=())
 
     assert view["project_name"] == "site"
     assert not any(key.startswith("modules.web_terminals.renders") for key in view)
@@ -281,6 +319,7 @@ def test_image_build_units_read_project_path_and_source_file_from_the_projection
     assert units == [
         {
             "render": "ops",
+            "tier": "ops",
             "project": "s-ops",
             "project_path": "build/s-ops",
             "build_profile": "tiers/ops.yml",
@@ -288,6 +327,7 @@ def test_image_build_units_read_project_path_and_source_file_from_the_projection
         },
         {
             "render": "logbook",
+            "tier": "logbook",
             "project": "s-logbook",
             "project_path": "build/s-logbook",
             "build_profile": "tiers/logbook.yml",
@@ -306,7 +346,7 @@ def test_two_layer_files_with_one_name_are_refused_not_hidden(tmp_path: Path, ot
     (repo / other_dir / "ops.yml").write_text("name: ops\n")
 
     with pytest.raises(BuildProfileError, match="build/<project>-ops"):
-        render_projection(repo, "site")
+        render_projection(repo, "site", _base_groups(repo))
 
 
 def _web_terminals_with_renders(**extra) -> dict:
@@ -351,6 +391,8 @@ def test_a_tier_file_carrying_its_top_level_knobs_builds(tmp_path: Path):
         result = invoke_build(repo)
     assert result.exit_code == 0, result.output
     assert (
-        render_projection(repo, PROJECT)["readwrite"]["extra_mounts"]
+        render_projection(repo, PROJECT, deployment_render_groups(repo))["readwrite"][
+            "extra_mounts"
+        ]
         == (READWRITE_KNOBS["extra_mounts"])
     )

@@ -11,9 +11,14 @@ The write chain an application meets is the framework's own:
 :func:`check_approved_call` runs the login's tier, the execution verdict (the
 write verdict plus the session's hold) and the approval record for one call; :func:`command_write` fires commands under
 the run :func:`lock`; :func:`refusal_phrase` words a refusal.
+
+:mod:`osprey.apps.sdk.forge` is the one forge client: a GitLab project or a
+GitHub repository a change is proposed to, and the text sanitizers a request's
+description is written with.
 """
 
 from osprey import port_layout
+from osprey.apps.sdk import forge
 from osprey.apps.sdk._approval import (
     ApprovalRefused,
     BoundState,
@@ -44,16 +49,7 @@ from osprey.mcp_server.errors import make_error
 from osprey.mcp_server.http import web_terminal_url
 from osprey.mcp_server.startup import startup_timer
 from osprey.runtime import raw_put_block
-from osprey.runtime.guarded_run import (
-    ENV_CONTROL_IDENTITY,
-    ActionContext,
-    GuardedRunDirError,
-    OspreyRunBusy,
-    OspreyWriteRefused,
-    command_write,
-    guarded_run_dir,
-    lock,
-)
+from osprey.runtime.guarded_run import command_write
 from osprey.services.python_executor.execution.wrapper import armed_contract
 from osprey.utils.launch_token import LAUNCH_TOKEN_HEADER, verify_launch_token
 from osprey.utils.module_loading import load_by_path
@@ -61,6 +57,15 @@ from osprey.utils.owner_header import CALLER_HEADER, caller_from_header, owner_f
 from osprey.utils.seconds import non_negative_seconds, positive_seconds
 from osprey_connectors.posture_store import WriteVerdict, bind_owner, write_verdict
 from osprey_connectors.refusals import refusal_phrase
+from osprey_connectors.run_lock import (
+    ENV_CONTROL_IDENTITY,
+    ActionContext,
+    GuardedRunDirError,
+    OspreyRunBusy,
+    OspreyWriteRefused,
+    guarded_run_dir,
+    lock,
+)
 
 __all__ = [
     "CALLER_HEADER",
@@ -97,6 +102,7 @@ __all__ = [
     "corpus",
     "current_tool_use_id",
     "facility_file",
+    "forge",
     "guarded_run_dir",
     "input_digest",
     "launch_token_env",

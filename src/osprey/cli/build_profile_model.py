@@ -23,7 +23,6 @@ from osprey.agent_record.config import (
     AgentRecordConfig,
     agent_record_errors,
 )
-from osprey.agent_runner.build_artifacts.catalog import DEFAULT_CLAUDE_MD_TEMPLATE
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.deployment.graphdb_service import (
     GRAPHDB_SERVICE_NAME,
@@ -65,6 +64,7 @@ from .build_profile_schema import (
     AppEntry,
     BlueskyConfig,
     BlueskyWebConfig,
+    ChangeProposalsConfig,
     DispatchConfig,
     EnvConfig,
     EnvironmentConfig,
@@ -100,6 +100,7 @@ from .profile_conventions import library_selection, validate_convention_sources
 
 if TYPE_CHECKING:
     from osprey.apps.errors import Violation
+    from osprey.apps.rules import LoginSelection
 
 DISPATCH_PAIR_SERVICES = ("event_dispatcher", "dispatch_worker")
 """The two services the ``dispatch:`` block deploys as one unit. They share a
@@ -128,6 +129,9 @@ _GRAPHDB_CONFIG_PREFIX = f"services.{GRAPHDB_SERVICE_NAME}"
 
 _QMD_CONFIG_PREFIX = f"services.{QMD_SERVICE_NAME}"
 """Dotted-key spelling of the qmd sidecar's block on a profile's ``config:`` surface."""
+
+LIVE_SWITCHES_SERVICE = "live_switches"
+"""The live-switches service's key in ``services:`` and its layout slot's name."""
 
 _CHANNEL_FINDER_SERVER_ENABLED_KEY = "claude_code.servers.channel-finder.enabled"
 """The switch a render flips to take the channel finder out of its render."""
@@ -170,7 +174,7 @@ predicate that decides whether the band is published at all, and
 ``dispatch_bus`` is claimed from the same block, under that predicate and the
 bus transport. ``va_standin`` is
 the very port the ledger's consumer is testing — seeding it would make
-``live_standin: true``, which resolves to exactly that slot, collide with
+``standin: true``, which resolves to exactly that slot, collide with
 itself. ``bluesky_second_lane`` is opt-in and derived, and is claimed from the
 lane it is derived from. ``facility`` is the band a deployment spends on its
 own services, so the framework publishes nothing there to claim.
@@ -183,6 +187,7 @@ _SLOT_CLAIM_ALIASES: dict[str, tuple[str, ...]] = {
     "bluesky_web": ("bluesky_web.port",),
     "optimizer": ("optimizer.port",),
     "optimizer_web": ("optimizer_web.port",),
+    "change_proposals": ("change_proposals.port",),
     "mongo": ("va_archiver.port_host",),
 }
 """Ledger keys that move a layout slot under a name other than the slot's own.
@@ -488,7 +493,6 @@ class BuildProfile:
     )
     python_env: str = "project"  # "project" | "build" | absolute path to Python executable
     hooks: list[str] = field(default_factory=list)
-    rules: list[str] = field(default_factory=list)
     skills: list[str] = field(default_factory=list)
     agents: list[str] = field(default_factory=list)
     output_styles: list[str] = field(default_factory=list)
@@ -506,13 +510,6 @@ class BuildProfile:
     build time by :func:`panel_preset_errors`; the retired list-of-ids form is
     refused with the layout to write instead.
     """
-    claude_md_template: str = DEFAULT_CLAUDE_MD_TEMPLATE
-    """Bundled `templates/claude_code/<filename>` to render as CLAUDE.md;
-    "CLAUDE.md.j2" when the profile names none. Lets a preset pick an alternate render
-    (e.g. "CLAUDE.logbook.md.j2" for the logbook-research bundle). This is the
-    one channel for the rendered CLAUDE.md: the project copy is build-owned, so
-    the ``project/`` mirror rejects a hand-written one.
-    """
     artifact_server: dict[str, Any] = field(default_factory=dict)
     """Overrides merged into config.yml's ``artifact_server`` block (the
     artifacts-gallery server). Supported subkeys: ``host``, ``port``,
@@ -526,6 +523,7 @@ class BuildProfile:
     bluesky_web: BlueskyWebConfig | None = None
     optimizer: OptimizerConfig | None = None
     optimizer_web: OptimizerWebConfig | None = None
+    change_proposals: ChangeProposalsConfig | None = None
     nextcloud_bridge: NextcloudBridgeProfileConfig | None = None
     gchat_bridge: GChatBridgeProfileConfig | None = None
     teams_bridge: TeamsBridgeProfileConfig | None = None
@@ -550,12 +548,12 @@ class BuildProfile:
     """
     apps: dict[str, AppEntry] = field(default_factory=dict)
     """The applications this deployment runs (``apps:``), by the name of their
-    ``apps/<name>/`` directory. Listing one turns it on; a login render carries
-    the deployment's entries merged with the login's ``shown`` choices."""
+    ``apps/<name>/`` directory. Listing one turns it on; its line says which
+    renders show it. A login render carries the deployment's entries unchanged."""
     lists: ListsMode = DEFAULT_LISTS_MODE
     """How a login's selection lists relate to the deployment's (``lists:``);
-    spelled in a login file only. Decides whether a listed application is
-    shown by default (:meth:`app_shown`)."""
+    spelled in a login file only. Decides whether a listed application whose
+    line has no ``shown`` is shown on this login by default."""
     watchdogs: WatchdogsBlock = field(default_factory=dict)
     """The deployment's watchdogs (``watchdogs:``), as the author spelled them.
 
@@ -600,38 +598,6 @@ class BuildProfile:
         of raising.
         """
         self.inherited_preset: str | None = None
-
-    def app_shown(self, name: str) -> bool:
-        """Whether this render's card shows application *name*.
-
-        An unlisted application is never shown. A listed one is shown when its
-        entry says so, and otherwise by the ``lists:`` default: shown under
-        ``add``, hidden under ``own``.
-
-        Args:
-            name: The application's name.
-
-        Returns:
-            Whether the card shows it.
-        """
-        entry = self.apps.get(name)
-        if entry is None:
-            return False
-        if entry.shown is not None:
-            return entry.shown
-        return self.lists == "add"
-
-    def app_panel_hidden(self, name: str) -> bool:
-        """Whether this render keeps application *name*'s panel off the sidebar.
-
-        Args:
-            name: The application's name.
-
-        Returns:
-            True only when its entry says ``panel_hidden: true``.
-        """
-        entry = self.apps.get(name)
-        return entry is not None and entry.panel_hidden is True
 
     def _validate_apps(self, profile_dir: Path) -> tuple[list[str], tuple[Violation, ...]]:
         """Return validation errors for the ``apps:`` block, closed against the manifests.
@@ -689,8 +655,8 @@ class BuildProfile:
                     f"no installed package declares one (applications here: {known})."
                 )
                 continue
-            if entry.access is not None:
-                errors.extend(self._app_access_errors(name, entry.access))
+            for member, access in sorted((entry.access or {}).items(), key=lambda i: str(i[0])):
+                errors.extend(self._app_access_errors(name, member, access))
             if entry.config and not manifest.containers:
                 errors.append(
                     f"apps.{name}.config is read by no part of {name}: its app.yml declares "
@@ -803,15 +769,16 @@ class BuildProfile:
             )
         return FacilityRoots(machine=machine, content=content)
 
-    def _app_access_errors(self, name: str, access: Any) -> list[str]:
-        """Why ``apps.<name>.access`` cannot be read, through the roster's one parser.
+    def _app_access_errors(self, name: str, member: str, access: Any) -> list[str]:
+        """Why ``apps.<name>.access.<member>`` cannot be read, through the roster's one parser.
 
         Args:
             name: The application's name.
-            access: The authored value.
+            member: The member the access set is keyed by.
+            access: The authored access set.
 
         Returns:
-            One message naming the login, the application and the value, or none.
+            One message naming the application, the member and the value, or none.
         """
         from osprey.deployment.web_terminals.roster import (
             APP_ENTRY_KIND,
@@ -823,7 +790,7 @@ class BuildProfile:
                 {"kind": APP_ENTRY_KIND, "name": name, "login": self.name, "access": access}
             )
         except ValueError as exc:
-            return [str(exc)]
+            return [f"{exc} (the access set of member {member!r})"]
         return []
 
     def _is_known_panel_id(self, pid: str, app_panels: Collection[str] = ()) -> bool:
@@ -831,8 +798,8 @@ class BuildProfile:
 
         A panel is shown when the profile selects it (``web_panels``), it is
         universal (always served), or it is in ``app_panels``, the panels of the
-        applications this render's card shows (:meth:`_shown_app_panels`), which
-        the build adds to the selection. Not "built-in": a built-in the profile
+        applications the render shows (:meth:`shown_app_panels`), which the
+        build adds to the selection. Not "built-in": a built-in the profile
         does not select renders no tab, and a ``default_panel`` naming one would
         fall back to the workspace silently. Shared by the ``default_panel`` and
         ``panel_presets`` member validation so both reject the same ids with the
@@ -841,32 +808,47 @@ class BuildProfile:
         """
         return pid in UNIVERSAL_PANELS or pid in self.web_panels or pid in app_panels
 
-    def _shown_app_panels(self, profile_dir: Path) -> frozenset[str]:
-        """The panel ids of the applications this render's card shows.
+    def _listed_app_panels(self, profile_dir: Path) -> frozenset[str]:
+        """The panel ids of every application the deployment lists.
 
         Read from each manifest's ``panel.id``, the id the build's projection adds
-        to the selection. A ``door_only`` panel is no tab and is left out. A
+        to a render's tabs. A ``door_only`` panel is no tab and is left out. A
         manifest that does not load contributes none; its refusal is
-        :meth:`_validate_apps`'.
+        :meth:`_validate_apps`'. Which render shows which of them is decided per
+        render group, where the selection is known.
         """
         return frozenset(
             pid
-            for pid, (_app, _label, door_only) in self.shown_app_panels(profile_dir).items()
+            for pid, (_app, _label, door_only) in self._app_panels(
+                profile_dir, list(self.apps)
+            ).items()
             if not door_only
         )
 
-    def shown_app_panels(self, profile_dir: Path) -> dict[str, tuple[str, str, bool]]:
-        """The panels of the applications this render's card shows.
+    def shown_app_panels(
+        self, profile_dir: Path, selection: LoginSelection
+    ) -> dict[str, tuple[str, str, bool]]:
+        """The panels of the applications one render shows.
 
         Args:
             profile_dir: The profile root the applications are loaded from.
+            selection: The render's selection; an application it shows and
+                this profile lists contributes its panel.
 
         Returns:
             ``panel id -> (application name, panel label, door only)``, of the
             applications that load. A refused manifest contributes none; its
             refusal is :meth:`_validate_apps`'.
         """
-        shown = [name for name in self.apps if self.app_shown(name)]
+        shown = [
+            name
+            for name in self.apps
+            if (choice := selection.apps.get(name)) is not None and choice.shown
+        ]
+        return self._app_panels(profile_dir, shown)
+
+    def _app_panels(self, profile_dir: Path, shown: list[str]) -> dict[str, tuple[str, str, bool]]:
+        """The panels of the named applications, from their manifests."""
         if not shown:
             return {}
         from osprey.apps.errors import AppManifestError
@@ -1421,6 +1403,9 @@ class BuildProfile:
         if self.optimizer_web is not None:
             claimed["optimizer_web.port"] = self.optimizer_web.port
 
+        if self.change_proposals is not None:
+            claimed["change_proposals.port"] = self.change_proposals.port
+
         if self.dispatch is not None:
             d = self.dispatch
             claimed["dispatch.dispatcher_port"] = d.dispatcher_port
@@ -1599,7 +1584,29 @@ class BuildProfile:
             return self._renders_graphdb_block()
         if service == QMD_SERVICE_NAME:
             return self._renders_qmd_block()
+        if service == LIVE_SWITCHES_SERVICE:
+            return self._renders_live_switches_block()
         return self._renders_service_block(service)
+
+    def _renders_live_switches_block(self) -> bool:
+        """Whether the build may inject the live-switches service.
+
+        No profile key names it: the build injects it for a roster deployment
+        with an admin access level. The access levels live in their own files,
+        which this model does not read, so every roster deployment claims the
+        slot: a port that could be published is never left uncounted.
+        """
+        from osprey.deployment.web_terminals.roster import has_web_terminal_roster
+
+        from .build_profile_emit import effective_web_terminals
+
+        web_terminals = effective_web_terminals(self.config)
+        try:
+            return has_web_terminal_roster({"modules": {"web_terminals": web_terminals}})
+        except ValueError:
+            # A roster that does not read is validate's finding to raise; it
+            # renders no terminal, so no service and no port.
+            return False
 
     def _layout_seed(self, claimed: dict[str, int], base: int) -> dict[str, int]:
         """Return the layout ports this profile spends but never spells.
@@ -2290,10 +2297,12 @@ class BuildProfile:
         # like `default_panel: areil`, and a built-in the profile never selected,
         # both of which would silently fall back to the frontend
         # DEFAULT_PANEL_FALLBACK at runtime.
-        # A refused application's panel id is unknown (its manifest did not
-        # load); the id it defaults to, the application's name, is taken as
-        # known so the refusal is the one finding it draws.
-        app_panels = self._shown_app_panels(profile_dir) | {v.app for v in refused}
+        # Whether this render shows an application is decided per render
+        # group, against its selection; here any listed application's panel
+        # is a known tab. A refused application's panel id is unknown (its
+        # manifest did not load); the id it defaults to, the application's
+        # name, is taken as known so the refusal is the one finding it draws.
+        app_panels = self._listed_app_panels(profile_dir) | {v.app for v in refused}
 
         def known_panel(pid: str) -> bool:
             return self._is_known_panel_id(pid, app_panels)
@@ -2499,10 +2508,10 @@ class BuildProfile:
             # profile already spends and with the simulation's own gateways.
             # Its rules live beside the block (see build_profile_va_faults) and
             # are reported from here, the way the archiver's are.
-            if va.live_standin is not None:
+            if va.standin is not None:
                 errors.extend(
                     live_standin_errors(
-                        va.live_standin,
+                        va.standin,
                         va.port,
                         claimed,
                         self.config,
@@ -2537,6 +2546,11 @@ class BuildProfile:
                     "OPTIMIZER panel's sidecar relays to the optimizer service this "
                     "deployment runs"
                 )
+
+        if self.change_proposals is not None and not (1 <= self.change_proposals.port <= 65535):
+            errors.append(
+                f"change_proposals.port must be in 1..65535 (got {self.change_proposals.port})"
+            )
 
         # Validate the archiver store's knobs, and its agreement with the rest
         # of the profile — see va_archiver_errors for why the rules live beside

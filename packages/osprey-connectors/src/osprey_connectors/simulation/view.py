@@ -27,17 +27,20 @@ refuses either key when the command is not a setpoint of the view or is a
 further address, ``started_by`` on a setpoint a physics model serves, a
 ``responds`` that lacks ``to``, ``for_s`` or ``value`` or times nothing, and a
 ``responds`` on a readback a setpoint's write moves. A seed's ``momentary``
-states the seconds a command reads a written value before its nominal; the
+states the seconds a command reads a written value before its start value; the
 reader refuses one that is not ``{for_s}``, times nothing, or sits on a
 channel that is no setpoint of the view.
 
-A waveform's seed states its start value as ``nominal``, a list, or as
-``nominal_array``, the path under the view of a NumPy array file the build
-copied into :data:`ARRAYS_DIR`. A ``seeds.json`` that carries one states
-:data:`SEEDS_ARRAYS_SCHEMA`; one that carries none states :data:`SEEDS_SCHEMA`
-as before, and this OSPREY reads both. The reader refuses a ``nominal_array``
-that sits beside a ``nominal`` or names no file of the view's
-:data:`ARRAYS_DIR`.
+A waveform's behaviour states its start value as ``start``, a list, or as
+``start_array``, the path under the view of a NumPy array file the build
+copied into :data:`ARRAYS_DIR`. The reader refuses a ``start_array`` that
+sits beside a ``start`` or names no file of the view's :data:`ARRAYS_DIR`.
+A behaviour's ``frame`` names the array of its background, and of each
+alternative to it, as ``array`` in the same way, and the reader refuses one
+that names no file of the view's :data:`ARRAYS_DIR`.
+
+A view that holds ``seeds.json``, the name ``behaviours.json`` had before,
+and no ``behaviours.json`` is refused: rebuild it with ``osprey build``.
 
 The module imports only the standard library and ``osprey_connectors``, so a
 reader that must not load a model can open a view.
@@ -72,6 +75,8 @@ __all__ = [
     "ADDRESSES_FILE",
     "ADDRESSES_SCHEMA",
     "ARRAYS_DIR",
+    "BEHAVIOURS_FILE",
+    "BEHAVIOURS_SCHEMA",
     "COMMAND_MARK",
     "DECKS_DIR",
     "ENGINEER",
@@ -93,9 +98,6 @@ __all__ = [
     "SERVED_SIGNAL_PROPERTY",
     "SERVER_HEALTH_SIGNALS",
     "SCHEMAS",
-    "SEEDS_ARRAYS_SCHEMA",
-    "SEEDS_FILE",
-    "SEEDS_SCHEMA",
     "SERVED_MODELS_FILE",
     "SERVED_MODELS_SCHEMA",
     "SETPOINT",
@@ -110,6 +112,7 @@ __all__ = [
     "NoSimulatorView",
     "SimulatorView",
     "ViewSchemaError",
+    "retired_behaviours_spelling",
 ]
 
 #: The view's directory under a render.
@@ -123,14 +126,16 @@ ADDRESSES_FILE: Final = "addresses.json"
 ADDRESSES_SCHEMA = "osprey.facility.addresses/1"
 VARIABLES_FILE: Final = "variables.json"
 VARIABLES_SCHEMA = "osprey.facility.simulator/4"
-SEEDS_FILE: Final = "seeds.json"
-SEEDS_SCHEMA = "osprey.facility.seeds/2"
-#: The schema of a ``seeds.json`` in which a seed states ``nominal_array``. A
-#: reader from before array seeds refuses it; read as ``/2``, such a seed would
-#: start its channel at zeros.
-SEEDS_ARRAYS_SCHEMA = "osprey.facility.seeds/3"
+BEHAVIOURS_FILE: Final = "behaviours.json"
+BEHAVIOURS_SCHEMA = "osprey.facility.behaviours/1"
+#: The name ``behaviours.json`` had before; a view holding only it is refused.
+_RETIRED_BEHAVIOURS_FILE = "seeds.json"
 SCENARIOS_FILE: Final = "scenarios.json"
-SCENARIOS_SCHEMA = "osprey.facility.scenarios/3"
+#: Schema 4 states a scenario's errors under ``errors`` by error target; the
+#: ``faults`` of schema 3 is not read. Schema 5 states a channel that gives no
+#: answer as ``unreachable`` under ``channel_faults``; the ``stopped_servers``
+#: of schema 4 is not read.
+SCENARIOS_SCHEMA = "osprey.facility.scenarios/5"
 #: The view's directory holding a byte copy of each deck-bearing model's deck.
 #: An output name of the view, not the facility tree's decks source path.
 DECKS_DIR = "decks"
@@ -148,18 +153,17 @@ SCHEMAS: Mapping[str, str] = MappingProxyType(
         SERVED_MODELS_FILE: SERVED_MODELS_SCHEMA,
         ADDRESSES_FILE: ADDRESSES_SCHEMA,
         VARIABLES_FILE: VARIABLES_SCHEMA,
-        SEEDS_FILE: SEEDS_SCHEMA,
+        BEHAVIOURS_FILE: BEHAVIOURS_SCHEMA,
         SCENARIOS_FILE: SCENARIOS_SCHEMA,
     }
 )
 
 #: The schemas this OSPREY reads besides the one :data:`SCHEMAS` names, per
 #: file: a released ``/3`` facility file reads as one whose models declare no
-#: inputs, and a ``seeds.json`` with an array seed states its own schema.
+#: inputs.
 _ALSO_READ: Mapping[str, frozenset[str]] = MappingProxyType(
     {
         VARIABLES_FILE: frozenset({"osprey.facility.simulator/3"}),
-        SEEDS_FILE: frozenset({SEEDS_ARRAYS_SCHEMA}),
     }
 )
 
@@ -219,6 +223,39 @@ class NoSimulatorView(LookupError):
 
 class ViewSchemaError(ValueError):
     """A view file's ``schema`` is not the one this OSPREY reads, or its shape breaks that schema."""
+
+
+#: The keys of a ``behaviours.json`` document and of its records under their
+#: retired names, each with the name that replaced it.
+_RETIRED_BEHAVIOURS_KEY = ("seeds", "behaviours")
+_RETIRED_BEHAVIOUR_KEYS: Mapping[str, str] = MappingProxyType(
+    {"nominal": "start", "nominal_array": "start_array"}
+)
+
+
+def retired_behaviours_spelling(document: Mapping[str, object]) -> str | None:
+    """What a ``behaviours.json`` document still states under a retired name, or ``None``.
+
+    Args:
+        document: The document, as read.
+
+    Returns:
+        A clause naming the retired key and its successor, such as
+        ``the behaviour of 'X' states `nominal`, which is now `start```.
+    """
+    old, new = _RETIRED_BEHAVIOURS_KEY
+    if old in document:
+        return f"the document states `{old}`, which is now `{new}`"
+    behaviours = document.get(new)
+    if not isinstance(behaviours, Mapping):
+        return None
+    for address, record in behaviours.items():
+        if not isinstance(record, Mapping):
+            continue
+        for key, successor in _RETIRED_BEHAVIOUR_KEYS.items():
+            if key in record:
+                return f"the behaviour of {address!r} states `{key}`, which is now `{successor}`"
+    return None
 
 
 @overload
@@ -570,7 +607,7 @@ class SimulatorView:
     @overload
     def document(self, name: Literal["variables.json"]) -> VariablesDocument: ...
     @overload
-    def document(self, name: Literal["seeds.json"]) -> SeedsDocument: ...
+    def document(self, name: Literal["behaviours.json"]) -> SeedsDocument: ...
     @overload
     def document(self, name: Literal["scenarios.json"]) -> ScenariosDocument: ...
     @overload
@@ -596,10 +633,16 @@ class SimulatorView:
                     document = self._parsed(name)
                     if name == VARIABLES_FILE:
                         self._check_started_by()
-                    elif name == SEEDS_FILE:
+                    elif name == BEHAVIOURS_FILE:
+                        retired = retired_behaviours_spelling(document)
+                        if retired is not None:
+                            raise ViewSchemaError(
+                                f"{self.path / BEHAVIOURS_FILE}: {retired}: rebuild with osprey build"
+                            )
                         self._check_responds(document)
                         self._check_momentary(document)
-                        self._check_nominal_array(document)
+                        self._check_start_array(document)
+                        self._check_frame_arrays(document)
                     self._documents[name] = _freeze(document)
         return self._documents[name]
 
@@ -652,7 +695,7 @@ class SimulatorView:
 
     def _check_responds(self, document: Mapping[str, object]) -> None:
         """Refuse a seed whose ``responds`` lacks a part, times nothing, or follows no command."""
-        seeds = document.get("seeds")
+        seeds = document.get("behaviours")
         if not isinstance(seeds, Mapping):
             return
         followed: frozenset[str] | None = None
@@ -680,13 +723,13 @@ class SimulatorView:
                     refusal = "a setpoint's write moves it"
             if refusal is not None:
                 raise ViewSchemaError(
-                    f"{self.path / SEEDS_FILE}: the seed of {address!r} states `responds`, "
+                    f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `responds`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
 
     def _check_momentary(self, document: Mapping[str, object]) -> None:
         """Refuse a seed whose ``momentary`` is not ``{for_s}``, times nothing, or is on no setpoint."""
-        seeds = document.get("seeds")
+        seeds = document.get("behaviours")
         if not isinstance(seeds, Mapping):
             return
         for address, seed in seeds.items():
@@ -706,44 +749,69 @@ class SimulatorView:
                 refusal = self._command_refusal(address)
             if refusal is not None:
                 raise ViewSchemaError(
-                    f"{self.path / SEEDS_FILE}: the seed of {address!r} states `momentary`, "
+                    f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `momentary`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
 
-    def _check_nominal_array(self, document: Mapping[str, object]) -> None:
-        """Refuse a seed whose ``nominal_array`` sits beside a ``nominal`` or names no array of the view."""
-        seeds = document.get("seeds")
+    def _check_start_array(self, document: Mapping[str, object]) -> None:
+        """Refuse a behaviour whose ``start_array`` sits beside a ``start`` or names no array of the view."""
+        seeds = document.get("behaviours")
         if not isinstance(seeds, Mapping):
             return
         for address, seed in seeds.items():
-            if not isinstance(seed, Mapping) or "nominal_array" not in seed:
+            if not isinstance(seed, Mapping) or "start_array" not in seed:
                 continue
-            named = seed["nominal_array"]
-            refusal: str | None = None
-            if "nominal" in seed:
-                refusal = "it states `nominal` too"
-            elif (
-                not isinstance(named, str)
-                or PurePosixPath(named).parent != PurePosixPath(ARRAYS_DIR)
-                or PurePosixPath(named).name in ("", ".", "..")
-            ):
-                refusal = f"{named!r} is no file of the view's {ARRAYS_DIR}/"
-            elif not (self.path / named).is_file():
-                refusal = f"the view holds no {named}"
+            named = seed["start_array"]
+            refusal = "it states `start` too" if "start" in seed else self._array_refusal(named)
             if refusal is not None:
                 raise ViewSchemaError(
-                    f"{self.path / SEEDS_FILE}: the seed of {address!r} states `nominal_array`, "
+                    f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `start_array`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
+
+    def _array_refusal(self, named: object) -> str | None:
+        """Why ``named`` is no array file of the view; ``None`` when it is one."""
+        if (
+            not isinstance(named, str)
+            or PurePosixPath(named).parent != PurePosixPath(ARRAYS_DIR)
+            or PurePosixPath(named).name in ("", ".", "..")
+        ):
+            return f"{named!r} is no file of the view's {ARRAYS_DIR}/"
+        if not (self.path / named).is_file():
+            return f"the view holds no {named}"
+        return None
+
+    def _check_frame_arrays(self, document: Mapping[str, object]) -> None:
+        """Refuse a behaviour whose ``frame`` names a background that is no array of the view."""
+        seeds = document.get("behaviours")
+        if not isinstance(seeds, Mapping):
+            return
+        for address, seed in seeds.items():
+            frame = seed.get("frame") if isinstance(seed, Mapping) else None
+            background = frame.get("background") if isinstance(frame, Mapping) else None
+            if not isinstance(background, Mapping):
+                continue
+            alternatives = background.get("alternatives") or ()
+            for stated in (background, *alternatives):
+                refusal = (
+                    self._array_refusal(stated.get("array"))
+                    if isinstance(stated, Mapping)
+                    else f"{stated!r} is no background"
+                )
+                if refusal is not None:
+                    raise ViewSchemaError(
+                        f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `frame`, "
+                        f"but {refusal}: rebuild with osprey build"
+                    )
 
     def seed_array(self, address: str) -> Path | None:
         """The NumPy array file the seed of the channel at ``address`` starts from.
 
         Returns:
             The file, under the view's :data:`ARRAYS_DIR`, or ``None`` when
-            the channel has no seed or its seed states no ``nominal_array``.
+            the channel has no seed or its seed states no ``start_array``.
         """
-        named = (self.seed(address) or {}).get("nominal_array")
+        named = (self.seed(address) or {}).get("start_array")
         return None if named is None else self.path / named
 
     @classmethod
@@ -807,6 +875,15 @@ class SimulatorView:
             with self._reading:
                 if name not in self._raw:
                     path = self.path / name
+                    if (
+                        name == BEHAVIOURS_FILE
+                        and not path.is_file()
+                        and (self.path / _RETIRED_BEHAVIOURS_FILE).is_file()
+                    ):
+                        raise ViewSchemaError(
+                            f"{self.path}: the view holds {_RETIRED_BEHAVIOURS_FILE}, which is "
+                            f"now {BEHAVIOURS_FILE}: rebuild with osprey build"
+                        )
                     parsed: object = json.loads(path.read_text(encoding="utf-8"))
                     expected = SCHEMAS[name]
                     if not isinstance(parsed, dict):
@@ -1010,16 +1087,30 @@ class SimulatorView:
 
     def seed(self, address: str) -> SeedRecord | None:
         """The seed record of the channel at ``address``, or ``None``."""
-        return self.document(SEEDS_FILE)["seeds"].get(address)
+        return self.document(BEHAVIOURS_FILE)["behaviours"].get(address)
 
     def scenarios(self) -> tuple[ScenarioRecord, ...]:
         """Every scenario of ``scenarios.json``, sorted by name.
 
         Raises:
-            ViewSchemaError: A scenario's ``still`` is not a list of addresses.
+            ViewSchemaError: A scenario's ``still`` is not a list of addresses,
+                or a scenario states ``faults`` or ``stopped_servers``, which
+                an OSPREY from before schema 4 or 5 writes.
         """
         scenarios = tuple(self.document(SCENARIOS_FILE)["scenarios"])
         for scenario in scenarios:
+            if "faults" in scenario:
+                raise ViewSchemaError(
+                    f"{self.path / SCENARIOS_FILE}: scenario {scenario.get('name')!r} states "
+                    "`faults`, which this OSPREY does not read; errors are stated under "
+                    "`errors`: run osprey build"
+                )
+            if "stopped_servers" in scenario:
+                raise ViewSchemaError(
+                    f"{self.path / SCENARIOS_FILE}: scenario {scenario.get('name')!r} states "
+                    "`stopped_servers`, which this OSPREY does not read; a channel that gives "
+                    "no answer is `unreachable` under `channel_faults`: run osprey build"
+                )
             still = scenario.get("still")
             if still is not None and not (
                 isinstance(still, tuple) and all(isinstance(address, str) for address in still)
@@ -1050,7 +1141,7 @@ class SimulatorView:
         key = tuple(resolve_active_scenarios(active))
         if key not in self._envelopes:
             self._envelopes[key] = active_envelopes(
-                self.document(SEEDS_FILE)["seeds"],
+                self.document(BEHAVIOURS_FILE)["behaviours"],
                 {str(scenario["name"]): scenario for scenario in self.scenarios()},
                 key,
             )

@@ -115,13 +115,16 @@ retired = [
     # 2026.11.1: deliberate break. The target vocabulary renames refuse the old
     # spellings with no alias (`types.baseline_target` is `default_target`,
     # `types.SERVED` is `CONTAINER`, the kind `simulator` is `virtual`), and
-    # 2026.11.1 imports `baseline_target` across its MCP servers.
+    # 2026.11.1 imports `baseline_target` across its MCP servers. Its view
+    # also states scenario `faults` by model in scenarios.json schema 3, and
+    # its engine declares `fault_variables`; the connectors read schema 4, with
+    # errors resolved by where each sits, and name `error_variables`.
     "2026.11.1",
 ]
-# The framework at HEAD imports names no connectors release carries yet, so it
+# The framework at HEAD needs what no connectors release carries yet, so it
 # cannot run on its floor; the two ship together in the next release, which
 # raises the floor and ends this (R4 in scripts/ci/compat_matrix.py).
-floor-pending = "the target vocabulary renames: the framework imports default_target and target_kind from osprey_connectors.types"
+floor-pending = "the scenario errors, the behaviours names and channel faults: the framework writes scenarios.json schema 5, which the floor reads as schema 3, its engines declare error_variables, its scenarios name the unreachable channel fault, and it reads the simulator view's behaviours.json and start, which the floor names seeds.json and nominal"
 # Tests of the framework (Lane B) that read the connectors' source tree as
 # text rather than drive the connectors: the tree they read is HEAD's
 # checkout, never the connectors under test, so they prove nothing about the
@@ -148,6 +151,10 @@ source-text-tests = [
 # accepted change retired, each with its reason. Node ids at the contract tag;
 # every other parameter of the same test still runs.
 [tool.osprey-connectors.compat.retired-contract-tests]
+"tests/osprey_connectors_tests/contract_v1/simulator_render.py" = "imports SEEDS_FILE, which is now BEHAVIOURS_FILE"
+"tests/osprey_connectors_tests/contract_v1/test_public_only.py::test_the_package_has_the_files_this_guard_reads" = "requires test_write_va_in_process.py, which is retired above"
+"tests/osprey_connectors_tests/contract_v1/test_simulator_view.py" = "imports SEEDS_FILE through simulator_render, which is now BEHAVIOURS_FILE"
+"tests/osprey_connectors_tests/contract_v1/test_write_va_in_process.py" = "imports SEEDS_FILE through simulator_render, which is now BEHAVIOURS_FILE"
 "tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_channel_confirms_the_value_the_ioc_now_holds[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
 "tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_multiple_channels_writes_and_confirms_every_channel[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
 "tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_a_target_the_deployment_does_not_resolve_is_refused_target_unknown[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"

@@ -32,11 +32,13 @@ pytestmark = pytest.mark.slow
 #: The plan directory the base profile states, in the profile's own spelling.
 BASE_PLAN_DIR = "plans/"
 
-#: The plan directory one login file states under its ``config:`` block.
-LOGIN_PLAN_DIR = "login_plans"
+#: The display file one login file states under its ``config:`` block. A
+#: protected path a login states is a login-scoped key: a deployment-scoped
+#: one such as ``bluesky.plan_dirs`` is the deployment's alone.
+LOGIN_PANEL_FILE = "login_displays/main.bob"
 
 #: The login file that states it.
-LOGIN_WITH_PLANS = "readwrite"
+LOGIN_WITH_PANELS = "readwrite"
 
 #: The application the deployment installs.
 APP: dict[str, Any] = with_contract(
@@ -63,16 +65,16 @@ def _dump(path: Path, document: dict[str, Any]) -> None:
 
 
 def _deployment(dest: Path, *, base_plan_dir: str = BASE_PLAN_DIR) -> Path:
-    """The exemplar with a plan directory in its profile and one in a login, and an app."""
+    """The exemplar with a plan directory in its profile, a panel file in a login, and an app."""
     repo = build_exemplar_repo(dest)
     profile = _load(repo / "profile.yml")
     profile["bluesky"]["plan_dir"] = base_plan_dir
     profile["apps"] = {APP["name"]: {}}
     _dump(repo / "profile.yml", profile)
 
-    login_path = repo / "tiers" / f"{LOGIN_WITH_PLANS}.yml"
+    login_path = repo / "tiers" / f"{LOGIN_WITH_PANELS}.yml"
     login = _load(login_path)
-    login.setdefault("config", {})["bluesky.plan_dirs"] = [LOGIN_PLAN_DIR]
+    login.setdefault("config", {})["phoebus.panels"] = {"main": {"file": LOGIN_PANEL_FILE}}
     _dump(login_path, login)
 
     app_dir = repo / "apps" / APP["name"]
@@ -80,7 +82,8 @@ def _deployment(dest: Path, *, base_plan_dir: str = BASE_PLAN_DIR) -> Path:
     _dump(app_dir / "app.yml", APP)
 
     (repo / base_plan_dir).mkdir(parents=True, exist_ok=True)
-    (repo / LOGIN_PLAN_DIR).mkdir(parents=True, exist_ok=True)
+    (repo / LOGIN_PANEL_FILE).parent.mkdir(parents=True, exist_ok=True)
+    (repo / LOGIN_PANEL_FILE).touch()
     return repo
 
 
@@ -114,7 +117,7 @@ def _sets(repo: Path) -> dict[str, tuple[str, ...]]:
 def test_the_build_writes_every_render_and_copy(built: Path) -> None:
     """The shape of the build this module reads: logins, a worker, an app, image copies."""
     logins = sorted(path.stem for path in (built / "tiers").glob("*.yml"))
-    assert len(logins) >= 2 and LOGIN_WITH_PLANS in logins
+    assert len(logins) >= 2 and LOGIN_WITH_PANELS in logins
     documents = _sets(built)
     assert "config.yml" in documents
     for login in logins:
@@ -132,7 +135,7 @@ def test_every_config_carries_the_identical_set(built: Path) -> None:
 def test_the_set_is_the_union_of_profile_and_logins(built: Path) -> None:
     entries = _sets(built)["config.yml"]
     assert BASE_PLAN_DIR in entries
-    assert LOGIN_PLAN_DIR in entries
+    assert LOGIN_PANEL_FILE in entries
     # The inputs the build already enumerates: the login files, the triggers.
     for login in (built / "tiers").glob("*.yml"):
         assert f"tiers/{login.name}" in entries

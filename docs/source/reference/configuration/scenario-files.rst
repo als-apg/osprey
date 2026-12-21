@@ -25,18 +25,14 @@ Every key is optional.
      - ``{<address>: <value>}``, the value each channel reads live while the
        scenario is active. On an injection chain's setpoint it is the value
        the chain starts at, and an override of the request starts no shot.
-   * - ``faults``
-     - ``{<model>: {<address or engine variable>: <value>}}``, faults written
-       into a physics model. A value is a scalar or a map
-       ``{<fault field>: <value>}`` such as ``{polarity: -1}``.
+   * - ``errors``
+     - What is physically wrong in the simulated machine, by where it sits:
+       ``channels``, ``devices``, ``elements`` and ``places``. `Errors`_ says
+       what each block takes.
    * - ``channel_faults``
-     - ``{<address>: stuck | frozen | disconnected}``, faults of the channel
-       itself. They work on any simulated channel, wired to a model or not.
-       `Channel faults`_ says what each does.
-   * - ``stopped_servers``
-     - ``[sim-<model>, ...]``, the simulated servers stopped while the
-       scenario is active. ``sim-texture`` serves every channel no served
-       model wires. No channel of a stopped server answers a read or a write.
+     - Faults of the channel itself, keyed by the fault word (``stuck``,
+       ``frozen``, ``disconnected``, ``unreachable``), each listing addresses
+       and selections. `Channel faults`_ says what each does.
    * - ``archiver``
      - ``[{channel, events}]``, the history each channel's archive shows.
        `Archive events`_ describes the events.
@@ -62,14 +58,14 @@ Every key is optional.
      - Slow shared signals, and the channels that follow them.
    * - ``noise``
      - Per-channel noise while the scenario is active, replacing the noise
-       the channel's record in ``simulation/seeds.yaml`` states.
+       the channel's record in ``simulation/behaviours.yaml`` states.
        Write ``{<address>: {absolute: <sigma>}}`` for a sigma in the
        channel's unit. Write ``{<address>: {relative: <fraction>}}`` for a
        sigma that is a fraction of the reading.
    * - ``still``
      - ``all``, or a list of addresses and selections (see
-       `Select readings to still`_). While the scenario is active, those
-       readings serve without drift, couplings or noise; readout faults
+       `Select channels`_). While the scenario is active, those
+       readings serve without drift, couplings or noise; readout errors
        still apply.
    * - ``clock``
      - ``wall`` (the default) or ``passes``. On ``passes`` the motion of the
@@ -104,24 +100,97 @@ Every key is optional.
        facility channels, and ``logbook_ids`` entries of ``nominal`` or the
        scenario itself, or the build stops. The scenario must also state the
        events its sessions tell of, under ``archiver`` and ``logbook``. A
-       resumed session that reads the archive then sees the same story.
+       resumed session that reads the archive then sees the same story. The
+       first deploy and every ``osprey sim apply`` on ``va`` lay down the
+       sessions of the active set, in place of those an earlier set laid
+       down; sessions the operators started are kept.
 
-Select readings to still
-========================
+.. _scenario-errors:
 
-Any scenario can still a family of readings by selecting it from the facility
-file's own records. Each selection names a model or a place, and the build
-resolves it to plain addresses:
+Errors
+======
+
+An error is stated where it physically sits, so a scenario reads like the
+machine and names no model. The build finds the model that simulates each
+error and stops on one it cannot place, naming the fix.
+
+.. code-block:: yaml
+
+   errors:
+     channels:                      # an error of one channel's readout or supply
+       SR:DIAG:BPM:17:POSITION:X: {polarity: -1}
+       SR:MAG:HCM:01:CURRENT:SP: {cal_factor: 0.5}
+     devices:                       # every lattice element of the device
+       BR/QD01: {dx: 5.0e-5}
+       SR/BPM17: {roll: 0.002}
+     elements:                      # one element, by name, under a place
+       BR: {QD3: {dy: 3.0e-5}}
+     places:                        # an error of the whole lattice at a place
+       SR: {circumference_error: 1.0e-4}
+
+Every error is a map of fields to values. A bare value is refused: a start
+value is an override, so state it under ``overrides``.
+
+- ``channels``: a readout error on a reading (``offset``, ``gain``, ``noise``,
+  ``polarity``) or a supply error on a setpoint (``cal_factor``, ``cal_offset``,
+  ``polarity``). A setpoint's supply error and its element's misalignment are
+  different errors and can both be stated.
+- ``devices``: a misalignment (``dx``, ``dy``, ``roll``) or a field error
+  (``dB<n>``, ``dA<n>``) of the device's element, or of each of its elements.
+  A monitor takes ``roll`` alone, since its offset is a readout error; one
+  read only turn by turn takes no roll either.
+- ``elements``: the same errors on one lattice element, such as one of a
+  device's several elements. The place says which lattice the name is in. A
+  monitor's ``roll`` is not stated here; it goes on the monitor's device.
+- ``places``: an error of a whole lattice, such as ``circumference_error``,
+  under a place that holds every channel the lattice's model wires.
+
+The fields a model takes are its engine's. The build stops on a field the
+element or channel does not take, and lists the ones it does.
+
+An error on a model the deployment does not simulate is accepted and has no
+effect; one that names nothing on the facility stops the build. ``osprey sim
+apply``, ``sim status`` and ``sim list`` name such errors of the active
+scenarios by count and model, listing up to three by where they are stated:
+
+.. code-block:: text
+
+   (line-gone: errors at 1 location have no effect (model LTB not simulated): devices.LTB/Q1)
+
+Such an error still conflicts as any other does.
+
+A scenario reaches each channel or element once: a device error and an error
+on one of the device's elements stop the build.
+
+Two scenarios of one active set conflict when they state the same field on
+the same channel or element: both set ``offset`` on one reading, or a device
+error and an error on one of its elements both set ``dx``. Different fields
+compose, and both are applied: one scenario's ``polarity`` and another's
+``gain`` or ``offset`` on one reading, or a ``polarity`` and a ``cal_factor``
+on one setpoint. A monitor's readout error and its roll do not conflict.
+
+An override and an error on the same channel compose too: the override sets
+the value, and the error acts on what the supply or the readout does with it.
+A ``noise`` or a ``couple`` on a reading composes with a readout error on it
+as well: the motion is added to the reading, and the readout error acts on the
+moved reading. The ``noise`` block and the error field ``noise`` are two
+quantities. A channel fault holds its channel whole, so a set with a channel
+fault and an error on that channel is refused.
+
+Select channels
+===============
+
+``still`` and ``channel_faults`` name channels by address or by selection. A
+selection picks channels by where they sit, so a scenario need not know which
+model simulates them; the build resolves it to plain addresses:
 
 .. code-block:: yaml
 
    still:
-     - {model: <model>, engine_role: monitor}
-     - {place: <place>, signal: <signal>}
+     - {place: <place>, engine_role: monitor}
+     - {group: <group>, signal: <signal>}
      - <address>
 
-- ``model``: channels a wiring record of that model names, or on a device of
-  that model.
 - ``place``: channels on that place or on a place under it.
 - ``group``: channels on a device of that group.
 - ``signal``: channels stating that ``signal``.
@@ -130,9 +199,9 @@ resolves it to plain addresses:
 - ``plane``: channels whose wiring record has that plane.
 
 A channel must match every key of a selection. The build stops on a
-selection that names neither a model nor a place. It also stops on a
-selection that matches no float channel. A matched channel that is not a
-float is left out.
+selection that names neither a place nor a group, and on one that names a
+model. Under ``still`` it also stops on a selection that matches no float
+channel, and a matched channel that is not a float is left out.
 
 Archive events
 ==============
@@ -174,6 +243,17 @@ does not end.
 Channel faults
 ==============
 
+A channel fault breaks the channel, not the machine behind it. Each fault word
+lists the channels it breaks, as addresses and selections (`Select channels`_):
+
+.. code-block:: yaml
+
+   channel_faults:
+     unreachable:
+       - {place: BTS, signal: current_setpoint}
+     stuck:
+       - SR:MAG:HCM:01:CURRENT:SP
+
 .. list-table::
    :header-rows: 1
    :widths: 14 14 18 18 22 14
@@ -204,13 +284,37 @@ Channel faults
      - float: not-a-number; any other type: the value served when the fault
        became active
      - ``udf`` on the disconnected reading
+   * - ``unreachable``
+     - any channel
+     - no answer
+     - no answer
+     - no answer
+     - n/a
 
 A disconnected setpoint's readback is the disconnected reading. A setpoint
 that is its own readback reads its demand and reports ``udf`` itself.
 
-A channel fault holds in both venues of the simulator
-(:ref:`va-two-venues`). ``offline``, a read that never answers, is not one of
-these faults.
+An unreachable channel behaves like one whose server is down, and answers with
+its current value once the fault is cleared. Every other channel keeps
+answering: a scenario can silence a line's magnet currents, not its statuses.
+
+A channel fault works on any simulated channel, wired to a model or not, and
+holds in both venues of the simulator (:ref:`va-two-venues`). The build stops,
+naming the fix, on an empty list, a word that holds no list, a selection that
+matches no channel, a channel of a role its word does not fault, a channel two
+words reach (through its own address or another address of its wiring record),
+the form ``{<address>: <word>}`` and ``stopped_servers``.
+
+A fault on a channel of a model the deployment does not simulate is accepted
+and has no effect. ``osprey sim apply``, ``sim status`` and ``sim list`` name
+such faults of the active scenarios by word and count, and the model; three
+or fewer are listed by address:
+
+.. code-block:: text
+
+   (line-gone: 2 unreachable channel faults have no effect (model LTB not simulated): LTB:Q1:SP, LTB:Q2:SP)
+
+Such a fault still holds its channel whole when sets are checked for conflicts.
 
 On an injection chain (:ref:`va-injection-chain`) a ``stuck`` or
 ``disconnected`` request starts no shot, and a ``frozen`` reading raises no
@@ -244,12 +348,12 @@ current ones.
        models may each hold a variable of one name.
      - model, served model, physics model
    * - errors
-     - What is wrong inside a machine, stated per model: a misalignment, a
+     - What is wrong inside a machine, stated where it sits: a misalignment, a
        field error, a wrong polarity.
-     - ``faults``, fault write, fault seed, engine variable, ``writes``
+     - ``errors``, error target, error seed, engine variable
    * - channel fault
-     - A channel that is stuck, frozen or disconnected. The only meaning of
-       "fault".
+     - A channel that is stuck, frozen, disconnected or unreachable. The only
+       meaning of "fault".
      - ``channel_faults``
    * - active set
      - The scenarios switched on in one simulator.
@@ -261,9 +365,10 @@ current ones.
      - The simulated machine with no scenario active.
      - the scenario ``nominal``, baseline scenario, clean model
    * - conflict
-     - Two scenarios of one active set change the same thing: one channel, or
-       one variable of one model. Such a set is refused. A conflict names the
-       channel, or the variable and its model.
+     - Two scenarios of one active set change the same thing: the value or
+       the behaviour of one channel, or one error field of one channel or
+       element of one model. Such a set is refused. A conflict names the
+       channel, or the channel or element and the field.
      - overlap, collision, "does not compose", "touch", ``Overlap``
    * - target
      - The control target only, the machine a session talks to: ``live``,

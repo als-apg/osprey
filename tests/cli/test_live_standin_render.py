@@ -19,7 +19,7 @@ that is the sharpest thing a whole-build test can pin. ``live`` is the machine
 the facility authored under ``epics:``; the build adds a
 ``control_system.connector.live_standin`` block beside it and touches nothing
 else in ``control_system``. So the module builds the exemplar for real, twice —
-once with ``virtual_accelerator.live_standin`` set and once with the key removed
+once with ``virtual_accelerator.standin`` set and once with the key removed
 — and reads the finished artifacts back the way the things that consume them do:
 parsed YAML for the values, raw text for the claims that are about comments and
 ordering, and the ``containers`` health category for the row ``osprey health``
@@ -123,7 +123,7 @@ _ruamel = YAML(typ="rt")
 
 
 def _set_live_standin(repo: Path, port: int | None) -> None:
-    """Set or clear ``virtual_accelerator.live_standin`` in the repo's profile.
+    """Set or clear ``virtual_accelerator.standin`` in the repo's profile.
 
     Written through ruamel rather than by string surgery so this keeps working
     whichever way the shipped preset spells the block once it carries a
@@ -134,9 +134,9 @@ def _set_live_standin(repo: Path, port: int | None) -> None:
     profile = _ruamel.load(profile_path)
     block = profile["virtual_accelerator"]
     if port is None:
-        block.pop("live_standin", None)
+        block.pop("standin", None)
     else:
-        block["live_standin"] = port
+        block["standin"] = port
     _ruamel.dump(profile, profile_path)
 
 
@@ -726,7 +726,7 @@ class TestTheBuildRefusesAnIncoherentStandIn:
         text = self._refuse(repo, caplog)
 
         assert (
-            f"virtual_accelerator.live_standin ({BLUESKY_PORT}) collides with "
+            f"virtual_accelerator.standin ({BLUESKY_PORT}) collides with "
             f"bluesky.port ({BLUESKY_PORT})" in text
         )
         assert not (repo / "build" / "config.yml").exists()

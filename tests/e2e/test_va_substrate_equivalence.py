@@ -290,7 +290,7 @@ def _seed_nominal(repo: Path, address: str) -> float:
     from osprey_connectors.simulation.view import SimulatorView
 
     seed = SimulatorView.of_project(repo).seed(address) or {}
-    return float(seed.get("nominal") or 0.0)
+    return float(seed.get("start") or 0.0)
 
 
 def _select_sp_echo_pairs(repo: Path, count: int) -> list[tuple[str, str, float]]:
@@ -336,7 +336,7 @@ def _select_sp_echo_pairs(repo: Path, count: int) -> list[tuple[str, str, float]
         str(channel["id"]): float(nominal)
         for channel in facility.get("channels") or []
         if channel.get("value_type", "float") == "float"
-        and isinstance(nominal := (channel.get("simulation") or {}).get("nominal"), int | float)
+        and isinstance(nominal := (channel.get("simulation") or {}).get("start"), int | float)
         and nominal > 0
     }
     document = bluesky_document(FacilityRecords(facility))
@@ -418,7 +418,7 @@ def _author_stuck_scenario(repo: Path, setpoint: str) -> None:
     """
     scenario = {
         "description": "One corrector setpoint takes writes and forwards none to the model.",
-        "channel_faults": {setpoint: "stuck"},
+        "channel_faults": {"stuck": [setpoint]},
     }
     path = (
         repo

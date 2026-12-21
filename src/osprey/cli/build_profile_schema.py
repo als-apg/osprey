@@ -332,33 +332,33 @@ class AppServiceAxes:
 
 @dataclass
 class AppEntry:
-    """One application in a profile's ``apps:`` block.
+    """One application in the deployment's ``apps:`` block.
 
     Listing an application turns it on; there is no ``enabled`` key. Its tool
     server is projected by the build from its manifest, so no tool-server key
-    is written here. A login file spells only ``shown``, ``access`` and ``panel_hidden``;
-    ``config`` and ``services`` are the deployment's.
+    is written here. The entry is the application's one line: who sees it
+    (``shown``), whose panel stays off the sidebar (``panel_hidden``) and who
+    opens it (``access``), each keyed by members — ``host``, ``tier:<t>``,
+    ``user:<id>``, ``roster`` or a card name. Only ``profile.yml`` spells it; a
+    login file carries no ``apps:``.
     """
 
     config: dict[str, Any] = field(default_factory=dict)
     """Free-form settings, handed to the application as a rendered file."""
     services: dict[str, AppServiceAxes] = field(default_factory=dict)
     """Per-container axes, keyed by the manifest's container keys."""
-    shown: bool | None = None
-    """Whether the card shows the application; ``None`` takes the default its
-    ``lists:`` mode gives (shown under ``add``, hidden under ``own``)."""
-    access: list[str] | str | None = None
-    """Who on the login sees and opens the application's panel, authored in the
-    words a shared roster card's ``access`` uses; ``None`` is every user of the
-    login. The tier alone decides writes."""
-    panel_hidden: bool | None = None
-    """Whether a card that shows the application keeps its panel off the
-    sidebar until someone adds it (the ``web.panels.<id>.hidden`` of a panel the
-    build projects); ``None`` gives the panel its sidebar row."""
-
-
-#: The keys a login may spell inside ``apps.<name>``.
-LOGIN_APP_ENTRY_KEYS = frozenset({"shown", "access", "panel_hidden"})
+    shown: tuple[str, ...] | None = None
+    """The members the application is shown to, as written; ``()`` is nobody.
+    ``None`` (no line) keeps the default: shown on the host render and on each
+    tier as its ``lists:`` mode gives (shown under ``add``, hidden under ``own``)."""
+    access: Mapping[str, list[str] | str] | None = None
+    """Who opens the application's panel, per member: each value is an access
+    set in the words a shared roster card's ``access`` uses. ``None`` is every
+    user of each render that shows it. The tier alone decides writes."""
+    panel_hidden: Mapping[str, bool] = field(default_factory=dict)
+    """Per member, whether a card that shows the application keeps its panel
+    off the sidebar until someone adds it (the ``web.panels.<id>.hidden`` of a
+    panel the build projects); a member not named gives the panel its row."""
 
 
 @dataclass
@@ -1267,7 +1267,7 @@ class VAConfig:
     Consumed by the build pipeline's VA-injection step to deploy the
     ``virtual_accelerator`` service (compose service ``virtual-accelerator``,
     container ``<project>-virtual-accelerator``), plus a second copy of it on
-    ``live_standin`` when that port is set. Ports are validated by
+    ``standin`` when that port is set. Ports are validated by
     :meth:`BuildProfile.validate`.
     """
 
@@ -1275,7 +1275,7 @@ class VAConfig:
     """Channel Access TCP port the soft-IOC serves PVs on (see
     src/osprey/services/virtual_accelerator/entrypoint.py's run contract)."""
 
-    live_standin: int | None = None
+    standin: int | None = None
     """Channel Access TCP port for a second copy of the soft-IOC, stood up as the
     deployment's THIRD control target (``standin``) so operators rehearse the
     write ritual against something that cannot move a magnet. ``live`` is
@@ -1283,7 +1283,7 @@ class VAConfig:
     names — so this key adds a target rather than replacing one. Absent (the
     default) means the deployment has no stand-in and only two targets.
 
-    A profile normally writes ``live_standin: true`` and lets the loader place
+    A profile normally writes ``standin: true`` and lets the loader place
     the stand-in at the layout's ``va_standin`` slot on the deployment's own
     base; the field stays an ``int | None`` because a facility may still name an
     absolute port, and every consumer downstream reads one number either way."""
@@ -1355,6 +1355,26 @@ class OptimizerWebConfig:
     """Host/container port the sidecar's uvicorn process binds and publishes,
     at the layout's ``optimizer_web`` slot — filled from the profile's resolved
     base when the key is left unspelled."""
+
+
+@dataclass
+class ChangeProposalsConfig:
+    """Change-proposals service configuration for a build profile (opt-in via the
+    ``change_proposals:`` key).
+
+    Consumed by the build pipeline's change-proposals-injection step
+    (``_inject_change_proposals`` in ``build_injectors.py``) to deploy the
+    service (compose service ``change-proposals``) that opens a deployment's
+    accepted settings changes as one pull request, and to declare its panel
+    entry in the admin access levels' renders only. Its forge is named in the
+    deployment's ``.env`` (``CHANGE_PROPOSALS_*``). Validated by
+    :meth:`BuildProfile.validate`.
+    """
+
+    port: int = layout_port_field("change_proposals")
+    """Host/container port the service's uvicorn process binds and publishes on
+    loopback, at the layout's ``change_proposals`` slot — filled from the
+    profile's resolved base when the key is left unspelled."""
 
 
 def optimizer_errors(optimizer: OptimizerConfig) -> list[str]:

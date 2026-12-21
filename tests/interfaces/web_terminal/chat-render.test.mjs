@@ -155,9 +155,9 @@ describe('renderMarkdownInto', () => {
   });
 
   test('renders fenced code even when the global marked singleton is polluted', () => {
-    // Regression: scaffold/utils.js calls `marked.use({ renderer, … })` on the
-    // shared UMD singleton (loaded on every hub page), and that custom renderer
-    // empties chat's fenced blocks to `<pre><code></code></pre>`. chat-render
+    // A page script calling `marked.use({ renderer, … })` on the shared UMD
+    // singleton (loaded on every hub page) can install a renderer that empties
+    // chat's fenced blocks to `<pre><code></code></pre>`. chat-render
     // must parse through its own isolated `Marked` instance so page-global
     // config can't reach it. This mock makes instance-vs-singleton behaviour
     // distinguishable: `use()` pollutes only the global `parse`, while the

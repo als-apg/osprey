@@ -15,14 +15,13 @@ makes these tests go red when the verb is renamed, even though the contract
 they exist to protect has not changed.
 """
 
-from pathlib import Path
-
 import pytest
 
 from osprey.mcp_server.workspace.tools.setup import (
     _HOT_CHANGE_PATHS,
     _classify_change,
 )
+from tests._skill_text import skill_template
 
 WRITES_ENABLED = "control_system.writes"
 
@@ -31,10 +30,7 @@ WRITES_ENABLED = "control_system.writes"
 #: is the whole edit, and every remedy assertion below moves with it.
 REBUILD_VERB = "osprey build"
 
-SKILL_TEMPLATE = (
-    Path(__file__).resolve().parents[2]
-    / "src/osprey/templates/claude_code/claude/skills/setup-mode/SKILL.md.j2"
-)
+SKILL_TEMPLATE = skill_template(None, "claude_code/claude/skills/setup-mode/SKILL.md.j2")
 
 
 def test_writes_enabled_is_not_a_hot_path():

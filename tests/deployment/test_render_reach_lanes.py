@@ -45,9 +45,7 @@ def _host_render(
     """The deploying project's config after the bluesky injector ran on it."""
     project = tmp_path / "host"
     _write_config(project, cs_type=cs_type)
-    _inject_bluesky(
-        BlueskyConfig(second_lane=second_lane), project, VAConfig(live_standin=STANDIN_PORT)
-    )
+    _inject_bluesky(BlueskyConfig(second_lane=second_lane), project, VAConfig(standin=STANDIN_PORT))
     return _read_config(project)
 
 

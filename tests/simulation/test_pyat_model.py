@@ -2,8 +2,8 @@
 
 These run against a small purpose-built periodic lattice: every element name,
 axis and engine attribute comes from the wiring records below, so what is
-under test is the model's own work -- the fault roster it derives from those
-variables, the fault seeds it writes onto elements, and the optics it computes
+under test is the model's own work -- the error roster it derives from those
+variables, the error seeds it writes onto elements, and the optics it computes
 once per solve.
 """
 
@@ -150,19 +150,21 @@ class TestImports:
         assert result.returncode == 0, result.stderr
 
 
-class TestFaultRoster:
-    def test_a_monitor_carries_its_readout_faults_per_address_and_one_roll(self, model):
+class TestErrorRoster:
+    def test_a_monitor_carries_its_readout_errors_per_address_and_one_roll(self, model):
         names = set(model.supported_variables)
         for field in ("offset", "gain", "noise", "polarity"):
             assert f"BPM:01:X/{field}" in names
             assert f"BPM:01:Y/{field}" in names
-        assert "BPM:01:X/roll" in names
+        assert "BPM_01/roll" in names
+        assert "BPM:01:X/roll" not in names
         assert "BPM:01:Y/roll" not in names
 
-    def test_a_monitor_with_one_readback_carries_its_roll_there(self):
+    def test_a_monitor_with_one_readback_carries_its_roll_on_the_element(self):
         records = [_monitor(cell, "y") for cell in range(1, N_CELLS + 1)]
         model = build(records=records)
-        assert "BPM:01:Y/roll" in model.supported_variables
+        assert "BPM_01/roll" in model.supported_variables
+        assert "BPM:01:Y/roll" not in model.supported_variables
 
     def test_a_kick_or_strength_setpoint_carries_its_calibration(self, model):
         for address in ("HCOR:01:SP", "VCOR:01:SP", "QF:01:SP"):
@@ -185,11 +187,11 @@ class TestFaultRoster:
         assert getattr(corrector, supply_attribute("HCOR:01:SP", "cal_factor")) == 1.0
         assert getattr(corrector, supply_attribute("HCOR:01:SP", "cal_offset")) == 0.0
 
-    def test_fault_units_follow_the_variable_they_perturb(self, model):
+    def test_error_units_follow_the_variable_they_perturb(self, model):
         variables = model.supported_variables
         assert variables["BPM:01:X/offset"].unit == "mm"
         assert variables["BPM:01:Y/noise"].unit == "mm"
-        assert variables["BPM:01:X/roll"].unit == "rad"
+        assert variables["BPM_01/roll"].unit == "rad"
         assert variables["BPM:01:X/gain"].unit is None
         assert variables["HCOR:01:SP/cal_offset"].unit == "A"
         assert variables["HCOR:01:SP/cal_factor"].unit is None
@@ -214,7 +216,7 @@ class TestFaultRoster:
         ("name", "value"),
         [
             ("BPM:01:X/gain", 20.0),
-            ("BPM:01:X/roll", 0.5),
+            ("BPM_01/roll", 0.5),
             ("BPM:01:X/noise", -1.0),
             ("BPM:01:X/polarity", 0.5),
             ("HCOR:01:SP/cal_factor", 6.0),

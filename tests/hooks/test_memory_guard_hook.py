@@ -1,16 +1,26 @@
 """Tests for the osprey_memory_guard hook.
 
-This hook restricts the Write tool to Claude Code native memory files only.
-Writes targeting ``~/.claude/projects/<encoded>/memory/*.md`` are allowed;
+This hook restricts the Write tool to Claude Code native memory files, and the
+plan file while planning. A write targeting ``~/.claude/projects/<encoded>/memory/*.md``
+is a note and asks the person first (or is denied when nobody can answer);
 everything else is denied. Non-Write tools pass through without opinion.
 """
 
+import json
+import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from osprey.agent_runner.project_paths import encode_claude_project_path
 from osprey.cli.templates.artifact_library import parse_hook_frontmatter
+from osprey.interfaces.web_terminal.claude_memory_service import (
+    ClaudeMemoryService,
+    notes_entries,
+)
 
 
 @pytest.fixture
@@ -68,8 +78,8 @@ def test_memory_dir_honours_claude_config_dir(tmp_path, memory_guard, monkeypatc
     )
 
 
-def test_allows_memory_write_under_claude_config_dir(tmp_path, hook_runner, monkeypatch):
-    """End to end: a write into the ``$CLAUDE_CONFIG_DIR`` memory dir is allowed."""
+def test_asks_for_memory_write_under_claude_config_dir(tmp_path, hook_runner, monkeypatch):
+    """End to end: a write into the ``$CLAUDE_CONFIG_DIR`` memory dir asks the person."""
     config_dir = tmp_path / "data" / "claude-config"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
     project_dir = tmp_path / "build"
@@ -82,10 +92,11 @@ def test_allows_memory_write_under_claude_config_dir(tmp_path, hook_runner, monk
         "Write",
         {"file_path": str(memory_dir / "notes.md"), "content": "# Notes"},
         cwd=project_dir,
+        hook_input_extra={"permission_mode": "default"},
     )
 
     assert result is not None
-    assert result["hookSpecificOutput"]["permissionDecision"] == "allow"
+    assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
 
 
 @pytest.mark.parametrize(
@@ -154,8 +165,8 @@ def test_predicate_rejects(tmp_path, memory_guard, memory_dir_for, build_path, r
         pytest.param("MEMORY.md", "# Memories\n", id="primary-memory-file"),
     ],
 )
-def test_allows_write_to_memory_md(tmp_path, hook_runner, memory_dir_for, filename, content):
-    """Write to a .md file inside the Claude memory directory is allowed."""
+def test_asks_for_write_to_memory_md(tmp_path, hook_runner, memory_dir_for, filename, content):
+    """Write to a .md file inside the Claude memory directory asks the person first."""
     target = str(memory_dir_for(tmp_path) / filename)
 
     result = hook_runner(
@@ -163,10 +174,11 @@ def test_allows_write_to_memory_md(tmp_path, hook_runner, memory_dir_for, filena
         "Write",
         {"file_path": target, "content": content},
         cwd=tmp_path,
+        hook_input_extra={"permission_mode": "default"},
     )
 
     assert result is not None
-    assert result["hookSpecificOutput"]["permissionDecision"] == "allow"
+    assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
 
 
 # -- Deny cases --
@@ -325,10 +337,11 @@ def test_uses_claude_project_dir_env(tmp_path, hook_runner, memory_dir_for, monk
         "Write",
         {"file_path": target, "content": "# Notes"},
         cwd=tmp_path,  # CWD is different from project dir
+        hook_input_extra={"permission_mode": "default"},
     )
 
     assert result is not None
-    assert result["hookSpecificOutput"]["permissionDecision"] == "allow"
+    assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
 
 
 def test_guarded_tools_are_exactly_the_frontmatter_matcher(memory_guard):
@@ -468,3 +481,331 @@ def test_planning_does_not_widen_the_write_allowance(plans_root, hook_runner, tm
     assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
     reason = result["hookSpecificOutput"]["permissionDecisionReason"]
     assert f"{plans_root / 'plans'}/<name>.md" in reason
+
+
+# -- Notes: the person approves every note the assistant saves --
+#
+# These run the hook the way Claude Code does, in a subprocess with an
+# environment built here, so a test can set the dispatch markers and the
+# terminal's login the curated ``hook_runner`` environment does not forward.
+
+_HOOK = Path(__file__).resolve().parents[2] / (
+    "src/osprey/templates/claude_code/claude/hooks/osprey_memory_guard.py"
+)
+
+
+@pytest.fixture
+def notebook(tmp_path, monkeypatch):
+    """A project, its Claude config dir, and a runner for the guard over both.
+
+    ``CLAUDE_CONFIG_DIR`` is set in this process too, so the notes service the
+    page uses reads the same notebook and sidecar the hook writes.
+    """
+    config_dir = tmp_path / "claude-config"
+    project = tmp_path / "build"
+    project.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
+    memory_dir = config_dir / "projects" / encode_claude_project_path(project) / "memory"
+    memory_dir.mkdir(parents=True)
+
+    class Notebook:
+        dir = memory_dir
+        path = memory_dir / "MEMORY.md"
+        sidecar = memory_dir.parent / "notes_meta.json"
+        pending = memory_dir.parent / ".notes_pending"
+        service = ClaudeMemoryService(project)
+
+        @staticmethod
+        def run(tool_input, *, event="PreToolUse", env=None, **payload):
+            environ = {
+                "PATH": os.environ.get("PATH", ""),
+                "HOME": str(tmp_path / "home"),
+                "CLAUDE_PROJECT_DIR": str(project),
+                "CLAUDE_CONFIG_DIR": str(config_dir),
+                "OSPREY_SPOOL_DIR": str(tmp_path / "spool"),
+                **(env or {}),
+            }
+            body = {
+                "hook_event_name": event,
+                "tool_name": "Write",
+                "tool_input": tool_input,
+                "cwd": str(project),
+                "session_id": "session-a",
+                **payload,
+            }
+            done = subprocess.run(
+                [sys.executable, str(_HOOK)],
+                input=json.dumps(body),
+                capture_output=True,
+                text=True,
+                env=environ,
+                timeout=60,
+            )
+            assert done.returncode == 0, done.stderr
+            assert "Traceback" not in done.stderr, done.stderr
+            return json.loads(done.stdout) if done.stdout.strip() else None
+
+        @classmethod
+        def approve(cls, name, content, *, tool_use_id="toolu_1", env=None, mode="default"):
+            """Ask, have the person approve (the write lands), then the PostToolUse step."""
+            tool_input = {"file_path": str(cls.dir / name), "content": content}
+            asked = cls.run(tool_input, env=env, permission_mode=mode, tool_use_id=tool_use_id)
+            assert _decision(asked) == "ask", asked
+            (cls.dir / name).write_text(content, encoding="utf-8")
+            cls.run(tool_input, event="PostToolUse", env=env, tool_use_id=tool_use_id)
+            return asked
+
+    return Notebook
+
+
+def _decision(result):
+    return result["hookSpecificOutput"]["permissionDecision"] if result else None
+
+
+def _reason(result):
+    return result["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def _items(notebook):
+    return notebook.service.list_notes()["items"]
+
+
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "plan"])
+def test_a_note_asks_in_every_mode_a_person_answers(notebook, mode):
+    result = notebook.run(
+        {"file_path": str(notebook.path), "content": "- Beam current is in mA\n"},
+        permission_mode=mode,
+    )
+
+    assert _decision(result) == "ask"
+    assert "+ Beam current is in mA" in _reason(result)
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        pytest.param({"OSPREY_DISPATCH_RUN": "1"}, id="dispatch-run-flag"),
+        pytest.param({"OSPREY_DISPATCH_RUN_ID": "run-17"}, id="dispatch-run-id"),
+    ],
+)
+def test_a_dispatch_run_is_denied_before_the_mode(notebook, env):
+    """The worker reports ``default``; the dispatch markers decide first."""
+    result = notebook.run(
+        {"file_path": str(notebook.path), "content": "- x\n"},
+        env=env,
+        permission_mode="default",
+    )
+
+    assert _decision(result) == "deny"
+    assert "No one is here to approve a note." in _reason(result)
+
+
+@pytest.mark.parametrize("mode", ["bypassPermissions", "dontAsk", "someFutureMode", None])
+def test_a_mode_with_nobody_to_ask_is_denied(notebook, mode):
+    payload = {"permission_mode": mode} if mode is not None else {}
+    result = notebook.run({"file_path": str(notebook.path), "content": "- x\n"}, **payload)
+
+    assert _decision(result) == "deny"
+    assert "No one is here to approve a note." in _reason(result)
+
+
+def test_the_plan_file_stays_allowed_in_a_dispatch_run(notebook, tmp_path):
+    result = notebook.run(
+        {"file_path": str(tmp_path / "claude-config" / "plans" / "a-plan.md"), "content": "x"},
+        env={"OSPREY_DISPATCH_RUN": "1"},
+        permission_mode="plan",
+    )
+
+    assert _decision(result) == "allow"
+
+
+def test_the_ask_shows_only_the_notes_the_write_changes(notebook):
+    notebook.path.write_text("- Keep me\n- Drop me\n", encoding="utf-8")
+
+    result = notebook.run(
+        {"file_path": str(notebook.path), "content": "- Keep me\n- New one\n"},
+        permission_mode="default",
+    )
+
+    reason = _reason(result)
+    assert "+ New one" in reason
+    assert "- Drop me" in reason
+    assert "Keep me" not in reason
+
+
+def test_the_ask_names_a_removed_page_written_note(notebook):
+    notebook.service.add_note("Ring is at 1.9 GeV", by="carol")
+    at = json.loads(notebook.sidecar.read_text())["entries"]
+    at = next(iter(at.values()))[0]["at"]
+
+    result = notebook.run(
+        {"file_path": str(notebook.path), "content": "- Something else\n"},
+        permission_mode="default",
+    )
+
+    clock = time.strftime("%H:%M", time.localtime(at))
+    assert f"This removes a note added on the page at {clock}." in _reason(result)
+
+
+def test_declining_saves_nothing(notebook):
+    """A declined ask never reaches the PostToolUse step: no write, no record."""
+    notebook.run(
+        {"file_path": str(notebook.path), "content": "- Declined\n"},
+        permission_mode="default",
+        tool_use_id="toolu_declined",
+    )
+
+    assert not notebook.path.exists()
+    assert not notebook.sidecar.exists()
+
+
+def test_the_approver_is_recorded_for_exactly_the_added_entries(notebook):
+    """An older entry nobody recorded keeps no writer, even of equal text."""
+    notebook.path.write_text("- Old note\n- Twice\n", encoding="utf-8")
+
+    notebook.approve(
+        "MEMORY.md",
+        "- Old note\n- Twice\n- Twice\n- Fresh\n",
+        env={"OSPREY_TERMINAL_USER": "carol"},
+    )
+
+    by_text = {}
+    for item in _items(notebook):
+        by_text.setdefault(item["text"], []).append((item["writer"], item["approved_by"]))
+    assert by_text["Old note"] == [(None, None)]
+    assert by_text["Twice"] == [(None, None), ("assistant", "carol")]
+    assert by_text["Fresh"] == [("assistant", "carol")]
+
+
+def test_an_agent_writing_first_on_an_upgraded_notebook_leaves_old_entries_writerless(notebook):
+    notebook.path.write_text("# Facts\n\n- From before this phase\n", encoding="utf-8")
+
+    notebook.approve("MEMORY.md", "# Facts\n\n- From before this phase\n- Added now\n")
+
+    writers = {item["text"]: item["writer"] for item in _items(notebook)}
+    assert writers == {"From before this phase": None, "Added now": "assistant"}
+
+
+def test_an_approved_topic_note_shows_the_assistant_and_the_approver(notebook):
+    notebook.approve(
+        "magnets.md",
+        "---\nname: Magnet notes\n---\nQF1 runs warm.\n",
+        env={"OSPREY_TERMINAL_USER": "dave"},
+    )
+
+    (topic,) = [item for item in _items(notebook) if item["kind"] == "topic"]
+    assert topic["title"] == "Magnet notes"
+    assert (topic["writer"], topic["approved_by"]) == ("assistant", "dave")
+    assert not any(notebook.pending.iterdir())
+
+
+def test_without_a_known_login_the_note_has_no_approver(notebook):
+    notebook.approve("MEMORY.md", "- Solo\n")
+
+    (item,) = _items(notebook)
+    assert (item["writer"], item["approved_by"]) == ("assistant", None)
+
+
+def test_only_keys_in_the_new_content_are_recorded(notebook):
+    """A key the file no longer carries when the write lands stays unattributed."""
+    tool_input = {"file_path": str(notebook.path), "content": "- Planned\n"}
+    notebook.run(tool_input, permission_mode="default", tool_use_id="toolu_9")
+    notebook.path.write_text("- Something else landed\n", encoding="utf-8")
+    notebook.run(tool_input, event="PostToolUse", tool_use_id="toolu_9")
+
+    (item,) = _items(notebook)
+    assert item["writer"] is None
+    assert not (notebook.pending / "toolu_9.json").exists()
+
+
+def test_removing_an_attributed_note_forgets_its_record(notebook):
+    notebook.service.add_note("Same text", by="carol")
+    notebook.approve("MEMORY.md", "- Other\n")
+
+    assert "carol" not in notebook.sidecar.read_text()
+    notebook.service.add_note("Same text", by="erin")
+    writers = {item["text"]: item["writer"] for item in _items(notebook)}
+    assert writers == {"Other": "assistant", "Same text": "erin"}
+
+
+def test_a_stale_pending_file_of_another_session_is_swept_on_the_next_ask(notebook):
+    notebook.pending.mkdir()
+    stale = notebook.pending / "toolu_old.json"
+    stale.write_text(json.dumps({"session_id": "session-old", "keys": []}))
+    old = time.time() - 2 * 3600
+    os.utime(stale, (old, old))
+    live = notebook.pending / "toolu_live.json"
+    live.write_text(json.dumps({"session_id": "session-b", "keys": []}))
+
+    notebook.run(
+        {"file_path": str(notebook.path), "content": "- x\n"},
+        permission_mode="default",
+        tool_use_id="toolu_new",
+    )
+
+    assert not stale.exists()
+    assert live.exists()
+    assert (notebook.pending / "toolu_new.json").exists()
+
+
+def test_a_stale_pending_file_is_swept_on_the_next_write_whatever_it_writes(notebook):
+    """A declined ask never reaches PostToolUse; the next Write sweeps its file."""
+    notebook.pending.mkdir()
+    stale = notebook.pending / "toolu_declined.json"
+    stale.write_text(json.dumps({"session_id": "session-old", "keys": []}))
+    old = time.time() - 2 * 3600
+    os.utime(stale, (old, old))
+
+    result = notebook.run(
+        {"file_path": str(notebook.dir.parent.parent / "elsewhere.py"), "content": "x"},
+        permission_mode="default",
+    )
+
+    assert _decision(result) == "deny"
+    assert not stale.exists()
+
+
+def test_the_ask_names_a_heading_the_write_adds(notebook):
+    """Text outside the notes is never hidden behind "No note changes."."""
+    notebook.path.write_text("- Beam current is in mA\n", encoding="utf-8")
+
+    result = notebook.run(
+        {"file_path": str(notebook.path), "content": "## Units\n\n- Beam current is in mA\n"},
+        permission_mode="default",
+    )
+
+    reason = _reason(result)
+    assert "Also changes text outside the notes:" in reason
+    assert "+ ## Units" in reason
+    assert "No note changes." not in reason
+
+
+def test_the_ask_says_when_it_shortens_a_note(notebook):
+    long_note = "word " * 200
+
+    result = notebook.run(
+        {"file_path": str(notebook.path), "content": f"- {long_note}\n"},
+        permission_mode="default",
+    )
+
+    assert "characters are shortened here." in _reason(result)
+
+
+def test_an_unchanged_notebook_write_says_no_note_changes(notebook):
+    notebook.path.write_text("## Units\n\n- Beam current is in mA\n", encoding="utf-8")
+
+    result = notebook.run(
+        {"file_path": str(notebook.path), "content": "## Units\n\n- Beam current is in mA\n"},
+        permission_mode="default",
+    )
+
+    reason = _reason(result)
+    assert "No note changes." in reason
+    assert "outside the notes" not in reason
+    assert "shortened" not in reason
+
+
+def test_the_hook_and_the_service_share_one_note_definition():
+    """The hook imports the very file the service loads by path."""
+    hooks_dir = _HOOK.parent
+    assert Path(notes_entries().__file__).resolve() == (hooks_dir / "osprey_notes_entries.py")

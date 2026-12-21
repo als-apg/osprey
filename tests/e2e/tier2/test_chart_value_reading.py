@@ -31,9 +31,10 @@ and attached files, its active-state line), so the plot's numbers are not one
 ``Read`` away in the agent's cwd; the recent scenario stays, being the live
 overlay, with the filesystem-search tools closed as in every scenario benchmark.
 
-Grading has three layers. A deterministic floor over the trace: a channel-finder
-tool ran, ``archiver_read`` ran on the DCCT, ``attachment_view`` ran on the
-seeded picture inside the ``logbook-search`` subagent, no ARIEL tool erred. A
+Grading has three layers. A deterministic floor over the trace:
+``archiver_read`` ran on the DCCT (the agent may take the address from the
+channel finder or from the plot, whose title is the channel),
+``attachment_view`` ran on the seeded picture inside the ``logbook-search`` subagent, no ARIEL tool erred. A
 number check: the judge extracts the two magnitudes and the stated direction
 without seeing the references, and code compares them with tolerances. A prose
 check: the judge rules whether the answer compares the two events coherently.
@@ -71,6 +72,7 @@ from tests.e2e import _orm_stack
 from tests.e2e._deploy_diagnostics import dead_container_logs
 from tests.e2e._deploy_support import (
     checkout_revision,
+    host_deploy_gate,
     host_stack_lock,
     images_built_for,
     record_images_built,
@@ -143,14 +145,13 @@ PROMPT = (
     "logbook, and how do the two compare in size?"
 )
 
-CHANNEL_FINDER_PREFIX = "mcp__channel-finder__"
 ARCHIVER_TOOL = "mcp__controls__archiver_read"
 
-#: The archive holds the planted depth exactly, under sample noise of about
-#: 0.05 mA (one sigma): plateau means give the depth itself, and max minus min
-#: over the samples overshoots it by a few tenths at most. So the archive value
-#: gets an absolute allowance for that noise and nothing for reading.
-RECENT_TOLERANCE_MA = 0.5
+#: The archive holds the planted depth under the DCCT's top-off sawtooth and its
+#: sample noise: plateau means give the depth itself, and max minus min over the
+#: samples overshoots it by up to one tooth plus the noise at both extremes. The
+#: fixture derives that allowance from the seed; nothing is added for reading.
+RECENT_TOLERANCE_MA = fixture.RECENT_ALLOWANCE_MA
 
 #: The plot-read value is a 24-pixel feature on a 350-pixel axis, so a quarter
 #: either way separates a reading from a guess.
@@ -236,7 +237,7 @@ def _profile_edits() -> dict[str, Any]:
             **_orm_stack.VA_ARCHIVER_CI_KNOBS["va_archiver"],
             "port_host": MONGO_PORT_HOST,
         },
-        "virtual_accelerator": {"live_standin": None},
+        "virtual_accelerator": {"standin": None},
         "bluesky": None,
         "bluesky_web": None,
         "dispatch": None,
@@ -399,9 +400,10 @@ def deployed_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Deploye
         osprey_bin = _orm_stack.find_osprey_console_script()
         try:
             try:
-                up = run_command(
-                    [str(osprey_bin), "up", "-d", "--dev"], repo, DEPLOY_UP_TIMEOUT_SEC
-                )
+                with host_deploy_gate():
+                    up = run_command(
+                        [str(osprey_bin), "up", "-d", "--dev"], repo, DEPLOY_UP_TIMEOUT_SEC
+                    )
             except subprocess.TimeoutExpired as exc:
                 pytest.fail(
                     f"osprey up -d --dev timed out after {DEPLOY_UP_TIMEOUT_SEC}s:\n"
@@ -418,7 +420,8 @@ def deployed_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Deploye
             yield DeployedWorld(repo=repo, attachment_id=attachment_id)
         finally:
             try:
-                down = run_command([str(osprey_bin), "down"], repo, DOWN_TIMEOUT_SEC)
+                with host_deploy_gate():
+                    down = run_command([str(osprey_bin), "down"], repo, DOWN_TIMEOUT_SEC)
                 if down.returncode != 0:
                     print(f"osprey down rc={down.returncode}\n{down.stdout}\n{down.stderr}")
             except (OSError, subprocess.SubprocessError) as exc:
@@ -486,9 +489,6 @@ async def test_agent_reads_a_loss_off_a_logbook_chart(
     traces = result.tool_traces
 
     # --- Floor: the road was travelled -----------------------------------------
-    assert any(t.name.startswith(CHANNEL_FINDER_PREFIX) for t in traces), (
-        f"no channel-finder tool ran; the DCCT was not discovered. Tools: {result.tool_names}"
-    )
     archiver_reads = [t for t in traces if t.name == ARCHIVER_TOOL]
     assert archiver_reads, f"archiver_read never ran. Tools: {result.tool_names}"
     assert any(fixture.DCCT_CHANNEL in json.dumps(t.input or {}) for t in archiver_reads), (

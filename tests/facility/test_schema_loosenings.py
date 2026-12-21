@@ -186,6 +186,7 @@ def test_scenario_record_shape(core: dict) -> None:
         "name",
         "description",
         "overrides",
+        "errors",
         "faults",
         "channel_faults",
         "stopped_servers",
@@ -202,17 +203,27 @@ def test_scenario_record_shape(core: dict) -> None:
         "clock",
         "writes_per_step",
     ]
+    errors = scenario["errors"]
+    assert errors["range"] == "Any" and not errors.get("multivalued")
+    for part in (
+        "`channels` `{<address>: {<field>: <value>}}`",
+        "`devices` `{<device>: {<field>: <value>}}`",
+        "`elements` `{<place>: {<element>: {<field>: <value>}}}`",
+        "`places` `{<place>: {<field>: <value>}}`",
+    ):
+        assert part in errors["description"]
+    assert "stuck" not in errors["description"]
     faults = scenario["faults"]
     assert faults["range"] == "Any" and not faults.get("multivalued")
-    for part in ("<model>", "<address or engine variable>", "{<fault field>: <value>}"):
-        assert part in faults["description"]
-    assert "stuck" not in faults["description"]
+    assert "Retired" in faults["description"] and "`errors`" in faults["description"]
     channel_faults = scenario["channel_faults"]
     assert channel_faults["range"] == "Any" and not channel_faults.get("multivalued")
-    for word in ("stuck", "frozen", "disconnected"):
+    for word in ("stuck", "frozen", "disconnected", "unreachable"):
         assert f"`{word}`" in channel_faults["description"]
     stopped_servers = scenario["stopped_servers"]
     assert stopped_servers["range"] == "string" and stopped_servers.get("multivalued")
+    assert "Retired" in stopped_servers["description"]
+    assert "`channel_faults.unreachable`" in stopped_servers["description"]
 
 
 def test_measurement_block(core: dict) -> None:
@@ -291,20 +302,19 @@ def _seed(**keys: object):
 
 
 def test_a_seed_with_a_pulse_loads() -> None:
-    seed = _seed(nominal=[0.0] * 4, pulse={"driver": "SEK:SP", "enable": "SEK:ON"})
+    seed = _seed(start=[0.0] * 4, pulse={"driver": "SEK:SP", "enable": "SEK:ON"})
     assert (seed.pulse.driver, seed.pulse.enable) == ("SEK:SP", "SEK:ON")
 
 
-def test_a_seed_with_a_gate_beside_nominal_loads() -> None:
-    seed = _seed(nominal=1.0, gate={"inputs": {"STOP:A": "Closed", "STOP:B": "In"}, "gated": 0.1})
+def test_a_seed_with_a_gate_beside_start_loads() -> None:
+    seed = _seed(start=1.0, gate={"inputs": {"STOP:A": "Closed", "STOP:B": "In"}, "gated": 0.1})
     inputs = seed.gate.inputs
     assert list(inputs) == ["STOP:A", "STOP:B"]
     labels = [term if isinstance(term, str) else term.blocking_label for term in inputs.values()]
     assert labels == ["Closed", "In"]
     assert seed.gate.gated == 0.1
     assert (
-        _seed(nominal="On", gate={"inputs": {"STOP:A": "Closed"}, "gated": "Off"}).gate.gated
-        == "Off"
+        _seed(start="On", gate={"inputs": {"STOP:A": "Closed"}, "gated": "Off"}).gate.gated == "Off"
     )
 
 
@@ -323,7 +333,7 @@ def test_unknown_or_missing_pulse_and_gate_keys_are_refused(keys: dict) -> None:
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
-        _seed(nominal=1.0, **keys)
+        _seed(start=1.0, **keys)
 
 
 @pytest.mark.parametrize(

@@ -255,12 +255,15 @@ The config block
          Edit it in the **source profile** — the ``modules.web_terminals.users``
          entry under ``config:`` in ``profile.yml`` — and rebuild. A roster change
          made directly in the built ``build/config.yml`` deploys, but the next
-         build overwrites it. Rebuilding also seeds an empty
-         ``agent/context/<user>/`` slot for each new operator, which is
-         where their per-user context goes.
+         build overwrites it. An operator's own text goes in
+         ``agent/context/<user>/extra.md``. It is built into that person's own
+         login and needs a :ref:`person file <multi-user-person-file>` for
+         them, ``users/<user>.yml``, which may be empty; a shared login cannot
+         have one, and the build says to put that text in the shared baseline
+         instead. A change to it takes effect at the next rebuild.
 
-         Beside those slots sits ``agent/context/base.md`` — the shared
-         baseline every seeded user's context starts from. ``osprey init``
+         Beside those directories sits ``agent/context/base.md`` — the shared
+         baseline every terminal's text starts from. ``osprey init``
          materializes it from the preset so the text is visible and editable in
          your repo; edit it there and rebuild, and every terminal picks up the
          change. A profile without one falls back to a generic framework
@@ -371,6 +374,10 @@ What ``osprey build`` and ``osprey up`` do for the web tier
    picks the change up. A start renders none of this — ``build/`` is the
    whole account of what will run — so a render missing at start time is
    reported as a stale or partial build, with a rebuild as the remedy.
+   A person with a file of their own, ``users/<name>.yml``, gets one more
+   render, ``build/demo-<name>``: their tier with that file laid over it
+   (see :ref:`multi-user-person-file`). Editing the file marks the
+   deployment as drifted; the rebuild changes that person's render alone.
 
 #. **The start builds each image.** In the preset's local mode
    (``image_source: local``), ``osprey up`` builds one image per render
@@ -430,7 +437,8 @@ Pull the terminal images from a registry
 
 With ``image_source: registry`` (the value whenever the key is unset),
 ``osprey up`` builds no terminal image. It pulls one image per render (each
-login the roster or ``shared:`` uses), under names it derives itself.
+login the roster or ``shared:`` uses, and each card's own render), under names
+it derives itself.
 
 .. list-table::
    :header-rows: 1
@@ -439,13 +447,19 @@ login the roster or ``shared:`` uses), under names it derives itself.
      - Image
    * - The ``default_tier``
      - ``<registry.url>/web-terminal:<tag>``
-   * - Every other login, shared ones included
+   * - Every other render, shared logins and cards' own renders included
      - ``<registry.url>/web-terminal-<render>:<tag>``
+   * - A person with a file in ``users/``
+     - ``<registry.url>/web-terminal-<name>:<tag>``
    * - The auth sidecar, when login is on
      - ``<registry.url>/<project_name>-auth:<tag>``
 
 ``<render>`` is the login's file name (``tiers/<name>.yml``), not its
-``project``. The build derives the ``project`` as
+``project``. A card's own render is named after the tier and the
+application, such as ``readonly-corrector-trim`` (:ref:`how-to-apps-logins`),
+and takes the suffixed image even on the ``default_tier``. A person's
+``<name>`` is their person file's, which is their roster name. The build
+derives the ``project`` as
 ``<project_name>-<render>`` from the profile's ``project_name:``.
 A login whose image is built elsewhere states its ``project``, the
 project the image was built from, in its own file (and may state its
@@ -473,24 +487,45 @@ Setting ``registry.url`` in the profile's ``config:`` block
 else, and that value wins.
 
 The scaffolded pipeline builds only the facility's own service images, not
-these, so the facility's pipeline must push them.
+these, so the facility's pipeline must push them — one more for each person
+file.
 Put that job in ``ops/ci-extra.yml`` (see :doc:`../../deploy-a-facility`).
 Build the deployment's image first, from ``build/.image/<project_name>``, then
 each login's image from its own context, ``build/.image/<project_name>-<render>``,
 naming the deployment's image in a build argument. These are the same builds
 ``image_source: local`` runs as ``<project_name>:local`` and
-``<project_name>-<render>:local``:
+``<project_name>-<render>:local``.
+
+``osprey profile renders --json`` lists every render with its ``project`` and
+the ``registry_image`` to push it under, the host first. It reads the
+repository only, so the pipeline can take the list before ``osprey build``;
+set every variable ``image_tag`` names first, or the command refuses:
 
 .. code-block:: bash
 
-   docker build -t "$DEPLOYMENT_IMAGE" \
+   export TAG=2026.09.1                      # each variable image_tag names
+   osprey profile renders --json > renders.json
+   osprey build
+   deployment_image=$(jq -r '.[] | select(.kind == "host") | .registry_image' renders.json)
+   docker build -t "$deployment_image" \
      -f build/.image/demo/build/Dockerfile build/.image/demo
-   docker build -t "$REGISTRY/web-terminal-readwrite:$TAG" \
-     --build-arg OSPREY_DEPLOYMENT_IMAGE="$DEPLOYMENT_IMAGE" \
-     -f build/.image/demo-readwrite/build/Dockerfile build/.image/demo-readwrite
+   docker push "$deployment_image"
+   jq -r '.[] | select(.kind != "host") | "\(.project) \(.registry_image)"' renders.json |
+     while read -r project image; do
+       docker build -t "$image" \
+         --build-arg OSPREY_DEPLOYMENT_IMAGE="$deployment_image" \
+         -f "build/.image/$project/build/Dockerfile" "build/.image/$project"
+       docker push "$image"
+     done
+
+The list follows the roster and the ``shown`` lines, so a render added for a
+named card is built and pushed without a pipeline edit.
 
 A login's image holds only its own render on top of the deployment's, so the
 registry stores the shared layers once per build rather than once per login.
+A person's image is built the same way as a login's, from
+``build/.image/<project_name>-<name>``, and one missing at start time is
+refused the same way.
 
 The pipeline pushes the auth sidecar under its name too, unless
 ``modules.web_terminals.auth.image`` pins a published one; see :doc:`login`.

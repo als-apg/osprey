@@ -51,6 +51,10 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("src/osprey/agent_record/writer.py", "write_batch"): (
         "seals a fresh spool segment under a new name, never over an existing file"
     ),
+    ("src/osprey/interfaces/web_terminal/scenario_sessions.py", "_claim"): (
+        "takes the scenario-session seed under a claimed name so a file written "
+        "meanwhile is not deleted unread; the newer seed replaces a stale claim whole"
+    ),
     ("src/osprey/cli/app_cmd.py", "_toolchain"): "moves a finished install directory into place",
     ("src/osprey/cli/app_cmd.py", "_rename"): (
         "renames a freshly copied entry to the new application's name, never over an existing file"
@@ -108,9 +112,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ),
     ("src/osprey/integrations/canopy/stage.py", "stage"): (
         "swaps the staged payload directory, setting the previous one aside"
-    ),
-    ("src/osprey/interfaces/web_terminal/ownership.py", "OwnershipStore._quarantine"): (
-        "sets a corrupt index aside"
     ),
     ("src/osprey/interfaces/web_terminal/routes/chat_attachments.py", "upload_chat_attachment"): (
         "moves a streamed upload into place; atomic_replace takes bytes"

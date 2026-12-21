@@ -169,6 +169,17 @@ declares; any other role stops the build. A declaration that re-sorts a
 shipped role, or sorts a role differently from another registered kind, is
 refused at registration.
 
+A group role stands for channels of the member devices of the groups it
+names: the channels on a member device and those naming one as an endpoint.
+``bpm`` holds the readbacks the model wires as monitors. The four magnet
+roles, ``hcor``, ``vcor``, ``quad`` and ``sext``, hold the setpoints that set a
+magnet: the setpoints the model wires to a lattice element, by ``element`` or
+by ``slices``, ``hcor`` and ``vcor`` each those of its plane. A written input
+the model wires with no element, such as an input a supply sums into its
+setpoint, is a member of no magnet role, whatever device it is on. A role a
+kind declares with the sort ``setpoints`` holds every setpoint the model wires
+on its devices, with or without an element.
+
 The kind's sub-block
 ====================
 
@@ -241,9 +252,9 @@ the build. A channel is a command (``command: true``) when it is a setpoint
 whose signal is a command word, or a channel some model's engine marks
 ``command``.
 
-**Scenario stops.** An engine's optional ``scenario_stops(wiring, faults)``
-refuses a scenario fault it cannot honour, as ``(fault, detail, remedy)``;
-``fixture_ring`` refuses a fault on a record it fires, since a scenario holds
+**Scenario stops.** An engine's optional ``scenario_stops(wiring, errors)``
+refuses a scenario error it cannot honour, as ``(target, detail, remedy)``;
+``fixture_ring`` refuses an error on a record it fires, since a scenario holds
 no command. The engine contract is in :doc:`/contributing/extending-osprey`.
 
 Stability

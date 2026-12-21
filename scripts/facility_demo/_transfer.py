@@ -515,7 +515,7 @@ def seeds() -> dict[str, dict[str, Any]]:
     for row in rows():
         value = row.nominal_value()
         if value is not None and not row.wired and row.demo_name not in paired:
-            out[row.demo_name] = {"nominal": value}
+            out[row.demo_name] = {"start": value}
     return out
 
 
@@ -695,7 +695,7 @@ def strip_nominals(path: Path, addresses: set[str]) -> None:
     for address in sorted(committed):
         entry = dict(committed[address])
         if address in addresses:
-            entry.pop("nominal", None)
+            entry.pop("start", None)
         if entry:
             document[address] = {key: entry[key] for key in reseed.KEY_ORDER if key in entry}
     text = _tree.origin_line() + yaml.safe_dump(document, sort_keys=False)
@@ -727,7 +727,7 @@ def write_sources(tree: Path) -> None:
         if record["id"] in SECTIONS
     ]
     _tree.merge(places_path, spanned, "id", ordered=False)
-    strip_nominals(tree / source_tree.path("seeds"), wired_addresses())
+    strip_nominals(tree / source_tree.path("behaviours"), wired_addresses())
 
 
 if __name__ == "__main__":

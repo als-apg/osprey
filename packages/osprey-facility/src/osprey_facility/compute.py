@@ -43,8 +43,8 @@ wired by two models or a wired element repeated in its deck
 IOC health address (``model-conflict``), a model input that cannot be delivered
 (see ``check_model_inputs``), a nominal or a wired start value outside its limits band
 (``seed-invalid``), an unseeded setpoint whose limits band excludes 0
-(``seed-missing``), and a scenario fault keyed by a name that is neither a
-channel nor a variable of the model's engine (``engine-invalid``); a wired
+(``seed-missing``), and a scenario error that resolves to no target on the
+error roster of its model (:mod:`osprey_facility.scenario_errors`); a wired
 element missing from its deck is ``engine-invalid`` naming the wiring record.
 ``texture`` is then listed last among the models.
 
@@ -72,9 +72,9 @@ from osprey_facility.relations import (
     coarse_reasons,
     end_identity,
 )
+from osprey_facility.scenario_errors import check_scenario_errors
 from osprey_facility.scenarios import (
     check_scenario_attachments,
-    check_scenario_engines,
     check_scenario_events,
 )
 from osprey_facility.served import CONFIG_SOURCE, SIMULATION_MODELS_KEY
@@ -235,7 +235,7 @@ def _compute(run: _Run, validated: Validated) -> list[FacilityBuildError]:
     _places(run, positions, spans)
     _project_places(document)
     _nominal_band(run)
-    run.errors.extend(check_scenario_engines(document))
+    run.errors.extend(check_scenario_errors(document))
     run.errors.extend(check_scenario_attachments(document, validated.facility_dir))
     run.errors.extend(check_scenario_events(document))
     for check in validated.extra_checks:
@@ -1070,11 +1070,9 @@ def _nominal_band(run: _Run) -> None:
         held = topoff.held_value(own, seed)
         if held is not None:
             return held, stating_files(channel, "simulation", _MODELS_FILE)
-        if "nominal" in own:
+        if "start" in own:
             value_type = channel.get("value_type")
-            coerced = coerce(
-                own["nominal"], value_type, channel.get("options"), channel.get("shape")
-            )
+            coerced = coerce(own["start"], value_type, channel.get("options"), channel.get("shape"))
             return coerced, stating_files(channel, "simulation", _MODELS_FILE)
         setpoint = setpoint_of.get(address)
         if setpoint is not None:
@@ -1084,7 +1082,7 @@ def _nominal_band(run: _Run) -> None:
 
     for readback, setpoint in sorted(setpoint_of.items()):
         own = seed(readback)
-        if readback in defaults or setpoint not in defaults or "nominal" not in own:
+        if readback in defaults or setpoint not in defaults or "start" not in own:
             continue
         mine, _stating = nominal(readback)
         theirs = defaults[setpoint][0]
@@ -1092,7 +1090,7 @@ def _nominal_band(run: _Run) -> None:
             run.errors.append(
                 paired_nominal_error(
                     readback,
-                    own["nominal"],
+                    own["start"],
                     setpoint,
                     theirs,
                     stating_files(channels[readback], "simulation", _MODELS_FILE),
@@ -1110,7 +1108,7 @@ def _nominal_band(run: _Run) -> None:
             channels[address].get("role") == "setpoint"
             and not low <= 0 <= high
             and address not in defaults
-            and "nominal" not in seed(address)
+            and "start" not in seed(address)
             and derived(address) is None
         ):
             run.stop(
@@ -1119,7 +1117,7 @@ def _nominal_band(run: _Run) -> None:
                 address,
                 sorted({*files, _LIMITS_FILE}),
                 f"limits band [{low:g}, {high:g}] excludes 0 and the channel has no seed",
-                f"add a nominal for it in {source_tree.display_path(source_tree.path('seeds'))}",
+                f"add a `start` for it in {source_tree.display_path(source_tree.path('behaviours'))}",
             )
             continue
         if value < low:

@@ -87,7 +87,7 @@ VIEW_FILES: dict[str, tuple[str, ...]] = {
         "simulator/decks/StorageRing.json",
         "simulator/follows.json",
         "simulator/scenarios.json",
-        "simulator/seeds.json",
+        "simulator/behaviours.json",
         "simulator/served_models.json",
         "simulator/variables.json",
     ),

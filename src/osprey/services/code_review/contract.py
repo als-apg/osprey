@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from dataclasses import dataclass
 
 #: The ``surface`` of a review of code about to execute.
@@ -122,10 +123,38 @@ class ReviewSwitchedOff:
     Attributes:
         off_by: Who switched it off, as the web terminal names them.
         off_at: When, in epoch seconds.
+        until: When it comes back on by itself, in epoch seconds; ``None`` while it stays
+            off until someone turns it back on.
+        reason: Why, in the admin's words; ``None`` when none was given.
     """
 
     off_by: str | None = None
     off_at: float | None = None
+    until: float | None = None
+    reason: str | None = None
+
+    def phrase(self, now: float | None = None) -> str:
+        """Who switched code review off, when, until when and why, in the words every surface uses.
+
+        The end time is named only when there is one, with its date when it is not today
+        (by local time at *now*, the current time when ``None``); the reason only when one
+        was given, kept to one line.
+        """
+        by = f" by {self.off_by}" if self.off_by else ""
+        at = (
+            f" at {time.strftime('%Y-%m-%d %H:%M', time.localtime(self.off_at))}"
+            if self.off_at
+            else ""
+        )
+        until = ""
+        if self.until is not None:
+            end = time.localtime(self.until)
+            today = time.localtime(time.time() if now is None else now)
+            same_day = (end.tm_year, end.tm_yday) == (today.tm_year, today.tm_yday)
+            until = f" until {time.strftime('%H:%M' if same_day else '%Y-%m-%d %H:%M', end)}"
+        reason = " ".join(self.reason.split()) if self.reason else ""
+        because = f" (reason: {reason})" if reason else ""
+        return f"switched off in this terminal{by}{at}{until}{because}"
 
 
 def code_digest(code: str) -> str:

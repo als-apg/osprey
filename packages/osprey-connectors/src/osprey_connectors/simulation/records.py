@@ -135,7 +135,7 @@ class RespondsRecord(TypedDict):
 
 
 class MomentaryRecord(TypedDict):
-    """A ``momentary`` seed: the seconds a command reads a written value before its nominal."""
+    """A ``momentary`` seed: the seconds a command reads a written value before its start value."""
 
     for_s: float
 
@@ -148,16 +148,16 @@ class AlarmLimitsRecord(TypedDict, total=False):
 
 
 class SeedRecord(TypedDict, total=False):
-    """One channel's seed in ``seeds.json``.
+    """One channel's behaviour in ``behaviours.json``.
 
-    A waveform's start value is ``nominal``, a list, or ``nominal_array``, the
-    path under the view of a NumPy array file; a seed states at most one.
+    A waveform's start value is ``start``, a list, or ``start_array``, the
+    path under the view of a NumPy array file; a behaviour states at most one.
     ``stream`` is on a waveform that is posted at a rate, and ``counts`` on the
     int channel that counts the posts of the waveform it names.
     """
 
-    nominal: object
-    nominal_array: str
+    start: object
+    start_array: str
     noise: NoiseRecord
     drift: _WanderRecord
     clamp: Sequence[float | None]
@@ -291,15 +291,39 @@ class _ArchiverEntry(TypedDict):
     events: NotRequired[Sequence[ArchiverEvent]]
 
 
-class _FaultRecord(TypedDict):
-    """One model's fault in a scenario's ``faults`` block."""
+class _ErrorRecord(TypedDict):
+    """One model's errors in a scenario's ``errors`` block.
 
-    writes: Mapping[str, object]
+    ``targets`` maps each error target, a record address, an element name or
+    ``lattice``, to its fields; ``stated`` names where the scenario stated
+    them; ``inactive`` says why they have no effect, as on a model the deployment does
+    not simulate.
+    """
+
+    targets: Mapping[str, Mapping[str, float]]
+    stated: Sequence[str]
     inactive: NotRequired[str]
 
 
+class _InactiveChannelFault(TypedDict):
+    """A scenario's channel fault that has no effect, and why.
+
+    ``fault`` is the fault word; ``inactive`` says why it has no effect, as on
+    a channel of a model the deployment does not simulate; ``model`` names
+    that model.
+    """
+
+    fault: str
+    inactive: str
+    model: str
+
+
 class ScenarioRecord(TypedDict, total=False):
-    """One scenario of ``scenarios.json``."""
+    """One scenario of ``scenarios.json``.
+
+    ``channel_faults`` holds the faults the simulator applies;
+    ``inactive_channel_faults`` those it does not, by address.
+    """
 
     name: Required[str]
     description: str
@@ -311,9 +335,9 @@ class ScenarioRecord(TypedDict, total=False):
     couple: Mapping[str, Sequence[CouplingTerm]]
     noise: Mapping[str, NoiseRecord]
     channel_faults: Mapping[str, str]
-    stopped_servers: Sequence[str]
+    inactive_channel_faults: Mapping[str, _InactiveChannelFault]
     still: Sequence[str]
-    faults: Mapping[str, _FaultRecord]
+    errors: Mapping[str, _ErrorRecord]
 
 
 class ServedModelsDocument(TypedDict):
@@ -349,10 +373,10 @@ class VariablesDocument(TypedDict):
 
 
 class SeedsDocument(TypedDict):
-    """``seeds.json``: each seeded channel's seed, by address."""
+    """``behaviours.json``: each simulated channel's behaviour, by address."""
 
     schema: str
-    seeds: Mapping[str, SeedRecord]
+    behaviours: Mapping[str, SeedRecord]
 
 
 class ScenariosDocument(TypedDict):

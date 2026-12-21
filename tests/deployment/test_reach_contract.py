@@ -102,7 +102,7 @@ def _injected_services() -> set[str]:
     injector beside lane 1's block, reusing lane 1's service template — so
     neither scan above sees it, and without this it could never be missing.
 
-    The live stand-in (``virtual_accelerator.live_standin``) is the same case:
+    The live stand-in (``virtual_accelerator.standin``) is the same case:
     the VA injector writes a second ``services.live_standin`` block beside
     ``services.virtual_accelerator``, and the second container renders from the
     virtual_accelerator template, so no scan above names it either.
@@ -296,6 +296,14 @@ def test_every_projected_key_lives_under_a_known_prefix():
         for projected in contract.projected:
             if projected.panel is not None:
                 assert projected.key.startswith(f"web.panels.{projected.panel}."), projected
+            elif projected.key.startswith("web.panels."):
+                # A panel entry no profile selects (a door-only one) is gated
+                # instead, and still belongs to a panel this contract consumes.
+                assert projected.gate is not None, projected
+                assert any(
+                    projected.key.startswith(f"{consumer.switch_key}.")
+                    for consumer in contract.consumers
+                ), projected
             else:
                 assert projected.key.startswith(f"services.{contract.service}."), projected
 

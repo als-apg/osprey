@@ -12,7 +12,9 @@ Bounds:
       the runs whose answers this dispatch's own history replayed shortened.
       Any other run id is refused before the record is asked, and the read
       itself is narrowed to that set, so the record serves no other run.
-    * Outside a dispatched run the set is empty, so every call is refused.
+    * The tool is served only to a process whose set names a run
+      (``register_optional_tools``); outside a dispatched run that replayed a shortened
+      answer it is absent, and a call that reaches it there is refused.
     * Read-only: it never writes, and it needs no approval.
 
 Contract:
@@ -30,6 +32,7 @@ import asyncio
 import json
 import logging
 import os
+from typing import Any
 
 from fastmcp.exceptions import ToolError
 
@@ -40,7 +43,6 @@ from osprey.mcp_server.dispatch_worker.prior_answers import (
     parse_run_ids,
 )
 from osprey.mcp_server.errors import make_error
-from osprey.mcp_server.workspace.server import mcp
 
 logger = logging.getLogger("osprey.mcp_server.tools.prior_answer")
 
@@ -55,7 +57,6 @@ def record_client() -> RecordClient:
     return RecordClient.from_env(os.environ)
 
 
-@mcp.tool()
 async def prior_answer_read(run_id: str, offset: int = 0) -> str:
     """Read the full text of an earlier answer in this conversation.
 
@@ -134,3 +135,8 @@ async def prior_answer_read(run_id: str, offset: int = 0) -> str:
             f"Failed to read the earlier answer: {exc}",
             ["Work from the answer's shortened opening."],
         )
+
+
+def register(server: Any) -> None:
+    """Add :func:`prior_answer_read` to ``server``; nothing else is touched."""
+    server.tool(prior_answer_read)

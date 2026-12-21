@@ -5,8 +5,7 @@
  * Boot order is load-bearing: frame kind and theme role first, capabilities
  * once, the facility time zone before anything renders a time, then the
  * panes and their hosts, and the router last so the initial hash reaches
- * every store subscriber. `initSettings` runs before `initLayout` because it
- * may remove `#settings-drawer`.
+ * every store subscriber.
  *
  * The reader is store-free, so its wiring lives here: it reads `sel` and
  * `att`, writes `att` from the lightbox callbacks, `sel` from thread links and
@@ -22,7 +21,6 @@ import { applyEmbedded } from '/design-system/js/frame-params.js';
 import '/design-system/js/components/osprey-drawer.js';
 import { capabilitiesApi } from './api.js';
 import { applyFacilityTimezone, renderLoading, setEnhancementModules } from './components.js';
-import { initSettings } from './settings.js';
 import { initLayout } from './layout.js';
 import { initRail } from './rail.js';
 import { initFacets } from './facets.js';
@@ -168,7 +166,6 @@ async function init() {
   try {
     applyFacilityTimezone(capabilities);
     setEnhancementModules(capabilities?.enhancement_modules);
-    initSettings(capabilities);
     initLayout(document);
 
     const rail = document.getElementById('ariel-rail');

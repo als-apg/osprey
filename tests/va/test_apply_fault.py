@@ -245,7 +245,7 @@ def _write_view(data_dir: Path) -> Path:
             ],
             "channels": channels,
         },
-        "seeds.json": {"seeds": {}},
+        "behaviours.json": {"behaviours": {}},
         "scenarios.json": {
             "scenarios": [
                 {"name": "nominal"},

@@ -22,7 +22,7 @@ deployment's own profile:
   the EVENTS/BLUESKY panels.
 * ``admin`` — readwrite's MACHINE and operator panels at the ceiling above it,
   ``control_system.writes: allowed``, plus the privileges the deployment floors off: the ``setup_patch``
-  tool, the web Config panel, the scaffold gallery's editors, and the
+  tool, the admin login's switches, the raw terminal, and the
   ``setup-mode`` skill that drives them.
 
 Three shared logins ship in ``presets/tiers/`` (``lists: own``), each a complete agent definition that
@@ -39,7 +39,7 @@ than key-by-key. The MACHINE axes separate readonly from readwrite: enforcement
 write-oriented panels (EVENTS + BLUESKY, added by every write-armed tier and
 absent from readonly). The DEPLOYMENT axes separate admin from both:
 ``claude_code.permissions.remove_deny`` for the ``setup_patch`` tool,
-``web.config_panel.enabled``, ``web.scaffold_gallery.write_enabled``, and the
+``web.config_panel.enabled``, ``web.terminal``, and the
 ``setup-mode`` skill. The deployment pins the restricted side of every
 deployment axis, so a new tier inherits the floor and has to ask for a
 privilege by name.
@@ -61,8 +61,9 @@ import pytest
 import yaml
 
 from osprey.cli.build_cmd import _profile_data_bundle
-from osprey.cli.build_persistence import _apply_config_overrides
+from osprey.cli.build_persistence import _apply_config_overrides, read_pieces_record
 from osprey.cli.build_profile import BuildProfile, resolve_build_profile
+from osprey.cli.build_profile_deploy import deployment_render_groups
 from osprey.cli.build_profile_document import retired_write_answer
 from osprey.cli.build_profile_load import _KNOWN_PROFILE_KEYS, load_profile
 from osprey.cli.build_profile_presets import _presets_dir, list_presets, list_tiers
@@ -85,7 +86,6 @@ from osprey.port_layout import (
 from osprey.registry.mcp import FRAMEWORK_SERVERS
 from osprey.utils.config_writer import config_update_fields
 from osprey_connectors.types import configured_targets, tier_writes
-from tests._preset_data import create_project_as_built
 from tests._renders import tier_render
 from tests._scoped_stdlib import scoped
 from tests.cli._lifecycle_build import invoke_build, rendered_config
@@ -226,18 +226,47 @@ def test_readwrite_tier_adds_the_write_panels_only() -> None:
     assert set(config) == _posture_keys(config)
 
 
-def test_admin_tier_lifts_the_three_deployment_privileges() -> None:
+def test_admin_tier_lifts_the_deployment_privileges() -> None:
     document = _load_tier("admin")
     config = document["config"]
     assert document["web_panels"] == ["events", "bluesky"]
     assert document["skills"] == ["setup-mode"]
     assert config["claude_code.permissions.remove_deny"] == ["mcp__osprey_workspace__setup_patch"]
     assert config["web.config_panel.enabled"] is True
-    assert config["web.scaffold_gallery.write_enabled"] is True
+    assert config["web.terminal"] is True
 
 
 def test_tier_files_are_not_listed_as_deployment_presets() -> None:
     assert not (set(TIER_NAMES) & set(list_presets()))
+
+
+def _shown_values(node: Any) -> list[Any]:
+    """Every value under an ``apps.<name>.shown`` key anywhere in *node*."""
+    found: list[Any] = []
+    if isinstance(node, dict):
+        apps = node.get("apps")
+        if isinstance(apps, dict):
+            found.extend(e["shown"] for e in apps.values() if isinstance(e, dict) and "shown" in e)
+        for value in node.values():
+            found.extend(_shown_values(value))
+    elif isinstance(node, list):
+        for value in node:
+            found.extend(_shown_values(value))
+    return found
+
+
+@pytest.mark.parametrize("tier", list_tiers())
+def test_bundled_login_names_no_application(tier: str) -> None:
+    """Who sees an application is its line in profile.yml; a login file names none."""
+    raw = yaml.safe_load(_tier_path(tier).read_text(encoding="utf-8"))
+    assert "apps" not in raw
+
+
+def test_demo_preset_writes_no_boolean_shown() -> None:
+    """The demo's application lines need no rewrite: none says ``shown: true|false``."""
+    raw = yaml.safe_load((_presets_dir() / "demo.yml").read_text(encoding="utf-8"))
+    assert "apps" in raw
+    assert not [v for v in _shown_values(raw) if isinstance(v, bool)]
 
 
 # ── Bundled app presets ──────────────────────────────────────────────────────
@@ -269,13 +298,11 @@ APP_KIND_KEYS = frozenset(
     {
         "name",
         "hooks",
-        "rules",
         "skills",
         "agents",
         "output_styles",
         "web_panels",
         "default_panel",
-        "claude_md_template",
         "channel_finder_mode",
         "config",
         "mcp_servers",
@@ -291,20 +318,18 @@ APP_REQUIRED_KEYS = frozenset(
     {
         "name",
         "hooks",
-        "rules",
         "skills",
         "agents",
         "output_styles",
         "web_panels",
         "default_panel",
-        "claude_md_template",
         "channel_finder_mode",
         "config",
         "mcp_servers",
         "lists",
     }
 )
-_APP_LIST_KEYS = ("hooks", "rules", "skills", "agents", "output_styles", "web_panels")
+_APP_LIST_KEYS = ("hooks", "skills", "agents", "output_styles", "web_panels")
 _APP_FORBIDDEN_KEYS = frozenset(
     {"extends", "exclude", "services", "deployed_services", "provider", "deploy_services"}
 )
@@ -406,22 +431,6 @@ def test_app_default_panel_is_one_of_its_panels(app: str) -> None:
 
 
 @pytest.mark.parametrize("app", APP_NAMES)
-def test_app_brief_template_ships(app: str) -> None:
-    from osprey.agent_runner.build_artifacts.catalog import BuildArtifactCatalog
-
-    template = _load_app(app)["claude_md_template"]
-    assert template == f"CLAUDE.{app}.md.j2"
-    shipped = Path(__file__).resolve().parents[2] / "src/osprey/templates/claude_code" / template
-    assert shipped.is_file(), f"tiers/{app}.yml names a brief that does not ship: {template}"
-    names = {
-        a.canonical_name
-        for a in BuildArtifactCatalog.default()._by_name.values()
-        if a.template_path == template
-    }
-    assert names == {f"claude-md-{app}"}
-
-
-@pytest.mark.parametrize("app", APP_NAMES)
 def test_app_config_is_dotted_and_free_of_attachment_facts(app: str) -> None:
     config = _load_app(app)["config"]
     assert isinstance(config, dict)
@@ -451,11 +460,6 @@ def test_app_pins_every_write_key_off_and_lists_no_write_hooks(app: str) -> None
     assert _stated_writes(document["config"]) == "never"
     assert not ({"writes-check", "limits"} & set(document["hooks"]))
     assert not ({"events", "bluesky"} & set(document["web_panels"]))
-
-
-@pytest.mark.parametrize("app", APP_NAMES)
-def test_app_keeps_the_safety_rule(app: str) -> None:
-    assert "safety" in _load_app(app)["rules"]
 
 
 def test_logbook_app_keeps_the_graph_and_the_logbook_surface() -> None:
@@ -502,7 +506,6 @@ def test_app_selections_name_shipped_artifacts(app: str) -> None:
     document = _load_app(app)
     selections = (
         ("hooks", "hooks"),
-        ("rules", "rules"),
         ("skills", "skills"),
         ("agents", "agents"),
         ("output_styles", "output-styles"),
@@ -541,20 +544,18 @@ EXEMPLAR_TIERS_DIR = (
 SETUP_PATCH_TOOL = "mcp__osprey_workspace__setup_patch"
 DENY_KEY = "claude_code.permissions.deny"
 REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
-# The two browser-side halves of the same privilege: editing the running
-# deployment's configuration, and writing to the shared prompt/skill gallery.
+# The admin login's marker: it shows and changes the safety switches.
 CONFIG_PANEL_KEY = "web.config_panel.enabled"
-GALLERY_WRITE_KEY = "web.scaffold_gallery.write_enabled"
 # The raw terminal: a shell on the deployment's host, so the same privilege.
 TERMINAL_KEY = "web.terminal"
-# The three browser-side floor keys, which the deployment pins false and the
+# The two browser-side floor keys, which the deployment pins false and the
 # admin tier flips true. They differ from the tool axis in HOW they differ:
 # every tier carries these keys (they are inherited), so the admin delta is a
 # value, not a presence. `REMOVE_DENY_KEY` is the opposite — no other tier
 # declares it at all — and `DENY_KEY` is neither: the deployment's deny reaches
 # every tier verbatim, admin included, which is exactly why the admin tier has
 # to subtract it.
-ADMIN_LIFTED_FLOOR_KEYS = (CONFIG_PANEL_KEY, GALLERY_WRITE_KEY, TERMINAL_KEY)
+ADMIN_LIFTED_FLOOR_KEYS = (CONFIG_PANEL_KEY, TERMINAL_KEY)
 # The skill that drives those surfaces from the agent side.
 ADMIN_ONLY_SKILL = "setup-mode"
 # The write-oriented panels: added by every write-armed tier's `web_panels`
@@ -696,7 +697,10 @@ def _render_deployable_config(tmp_path: Path, repo: Path, preset: str = "demo") 
     config_update_fields(config_path, resolved.config)
     config_update_fields(
         config_path,
-        {"project_name": preset, **derived_renders(resolved.config, preset, repo)},
+        {
+            "project_name": preset,
+            **derived_renders(resolved.config, preset, repo, groups=deployment_render_groups(repo)),
+        },
     )
     return yaml.safe_load(config_path.read_text(encoding="utf-8"))
 
@@ -1100,7 +1104,7 @@ class TestDemoTiersAndApps:
     (``writes_enabled``) and the write-oriented panels
     (write-armed tiers only). Over the DEPLOYMENT, admin differs from readwrite
     on the three keys the deployment floors off — ``remove_deny`` for
-    ``setup_patch``, the Config panel, the gallery's write surfaces — plus the
+    ``setup_patch``, the admin login's switches, the raw terminal — plus the
     ``setup-mode`` skill that drives them.
 
     Any difference OUTSIDE those two lists would turn the multi-user story into
@@ -1158,7 +1162,7 @@ class TestDemoTiersAndApps:
         assert profile.config.get(DENY_KEY) == [SETUP_PATCH_TOOL]
         assert profile.config.get(REMOVE_DENY_KEY) == [SETUP_PATCH_TOOL]
         assert profile.config.get(CONFIG_PANEL_KEY) is True
-        assert profile.config.get(GALLERY_WRITE_KEY) is True
+        assert profile.config.get(TERMINAL_KEY) is True
 
         # A full operator desk plus editing: the admin tier adds the same
         # write-oriented panels the readwrite tier does, on top of the profile's.
@@ -1170,14 +1174,14 @@ class TestDemoTiersAndApps:
 
         This is what makes a privilege something a tier has to ask for by
         name: a new tier that says nothing inherits no ``setup_patch`` tool, no
-        Config panel and no gallery editors. Both control-system tiers are
+        admin switches and no raw terminal. Both control-system tiers are
         checked too — a floor that only held on the deployment while a tier
         quietly re-enabled a surface would pass a deployment-only assertion and
         still be broken. Every app inherits the same floor."""
         base = resolve_preset("demo")
         assert base.config.get(DENY_KEY) == [SETUP_PATCH_TOOL]
         assert base.config.get(CONFIG_PANEL_KEY) is False
-        assert base.config.get(GALLERY_WRITE_KEY) is False
+        assert base.config.get(TERMINAL_KEY) is False
         # The floor is a deny, never a deployment-level `remove_ask`: an
         # inherited `remove_ask` would strip the approval prompt from EVERY
         # tier, admin included, because string lists cannot be subtracted
@@ -1191,7 +1195,7 @@ class TestDemoTiersAndApps:
             assert SETUP_PATCH_TOOL in layer.config.get(DENY_KEY), key
             assert REMOVE_DENY_KEY not in layer.config, key
             assert layer.config.get(CONFIG_PANEL_KEY) is False, key
-            assert layer.config.get(GALLERY_WRITE_KEY) is False, key
+            assert layer.config.get(TERMINAL_KEY) is False, key
             assert ADMIN_ONLY_SKILL not in layer.skills, key
 
     def test_admin_differs_from_readwrite_only_on_the_ceiling_and_the_deployment_axis(
@@ -1295,7 +1299,6 @@ class TestDemoTiersAndApps:
             layers[f"tiers/{n}"] for n in ("readonly", "readwrite", "admin")
         )
         for tier in (readonly, readwrite, admin):
-            assert tier.rules == base.rules
             assert tier.hooks == base.hooks
             assert tier.agents == base.agents
             assert tier.output_styles == base.output_styles
@@ -1571,7 +1574,7 @@ class TestDemoTiersAndApps:
         the graph server render. So the store's bolt address is projected into
         this render beside its own corpus key, the server is in ``.mcp.json``
         and its read tools are allowed, the graph subagent and the ``safety``
-        rule come with the app, and nothing that reaches the machine does: no
+        rule piece (composed into ``CLAUDE.md``) come with the app, and nothing that reaches the machine does: no
         controls, python, bluesky or health server, no JUPYTER tab, no
         control-target picker, and every write switch off.
         """
@@ -1591,8 +1594,15 @@ class TestDemoTiersAndApps:
 
         agents = sorted(p.stem for p in (project / ".claude" / "agents").glob("*.md"))
         assert "facility-knowledge-graph" in agents
-        rules = sorted(p.stem for p in (project / ".claude" / "rules").glob("*.md"))
-        assert "safety" in rules
+        record = read_pieces_record(project)
+        assert record is not None
+        composed = {
+            row["name"]: row["body"]
+            for row in record["pieces"]
+            if row["present"] and any(r["home"] == "claude-md" for r in row["readers"])
+        }
+        assert "safety" in composed
+        assert composed["safety"].strip() in (project / "CLAUDE.md").read_text(encoding="utf-8")
 
         assert "jupyter" not in config["web"]["panels"]
         assert config["web"]["control_target_picker"] is False
@@ -1916,94 +1926,43 @@ class TestControlTargetPicker:
 
 
 class TestWebTerminalContextShipped:
-    """Every built project — not just the ``demo`` bundle —
-    carries the ``docker/web-terminal-context/base.md`` that seeding
-    requires. The framework ships a generic FALLBACK from its template root:
-    ``modules.web_terminals.enabled`` is a config key any profile can turn
-    on, so any bundle may end up seeding a user, and without a baseline
-    ``osprey up`` brings up the whole stack and then aborts at the seed step.
-    A profile's own ``web-terminal-context/base.md`` overrides the fallback.
-
-    The path is PROJECT-relative (``seeding._CONTEXT_RELPATH``), and in a
-    deployment repo the rendered project is the ``build/`` zone — which is why
-    the seeding test below places the render there rather than treating it as
-    the repo root."""
-
-    def test_built_project_ships_base_md(self, tmp_path: Path) -> None:
-        from osprey.cli.templates.manager import TemplateManager
-        from osprey.deployment.web_terminals import seeding
-
-        project_dir = create_project_as_built(
-            TemplateManager(),
-            project_name="ctx-ship-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-        )
-        base_md = project_dir / seeding._CONTEXT_RELPATH / "base.md"
-        assert base_md.is_file()
-        assert base_md.read_text(encoding="utf-8").strip() != ""
+    """The shared web-terminal base text ships as a bundled instruction piece,
+    ``web-terminal-base``, placed into every web-terminal login's ``CLAUDE.md``
+    at build time. No built project carries a ``docker/web-terminal-context/``
+    copy of it, and seeding a running container needs none: it only clears
+    what earlier seeds left there."""
 
     def test_base_md_is_package_data(self) -> None:
         """The template source is reachable through ``importlib.resources``, so
         it is packaged rather than only present in a source checkout — a build
-        from an installed wheel has nothing to copy otherwise."""
+        from an installed wheel has no text to place otherwise."""
         from importlib.resources import files
 
         base_md = files("osprey.templates").joinpath("claude_code/web-terminal-context/base.md")
         assert base_md.is_file()
         assert base_md.read_text(encoding="utf-8").strip() != ""
 
-    def test_non_demo_bundle_ships_base_md(self, tmp_path: Path) -> None:
-        """A bundle that ships no render content of its own still gets the
-        framework baseline."""
-        from osprey.cli.templates.manager import TemplateManager
-        from osprey.deployment.web_terminals import seeding
+    def test_the_shared_base_is_a_bundled_piece(self) -> None:
+        """Every bundle's web-terminal logins read the same bundled piece."""
+        from osprey.agent_runner.build_artifacts.catalog import instruction_pieces, piece_readers
 
-        project_dir = create_project_as_built(
-            TemplateManager(),
-            project_name="ctx-ship-hello",
-            output_dir=tmp_path,
-            data_bundle="hello_world",
-        )
-        base_md = project_dir / seeding._CONTEXT_RELPATH / "base.md"
-        assert base_md.is_file()
-        assert base_md.read_text(encoding="utf-8").strip() != ""
+        piece = instruction_pieces().get("web-terminal-base")
+        assert piece is not None
+        assert piece.source == "web-terminal-context/base.md"
+        assert piece.readers == piece_readers("everyone", "always", ("claude-md",))
 
     def test_non_demo_bundle_seeds_successfully(self, tmp_path: Path, monkeypatch) -> None:
-        """A seeded roster on a non-demo bundle reaches the
-        CLAUDE.md write instead of aborting on a missing base.md — the
-        pre-flight ``RuntimeError`` such a project hit before base.md became
-        framework-layer.
-
-        The render is placed where a deployment repo keeps it — as the repo's
-        ``build/`` zone — because that is where seeding resolves the overlay
-        tree. Seeding from the repo root is the deploy verbs' working
-        directory, so this exercises the real pairing rather than a bare
-        project directory no deployment has.
-        """
-        import shutil
+        """A seeded roster on a non-demo bundle reconciles its container with no
+        overlay tree at all: it removes the retired context rule and writes
+        no context of its own."""
         import subprocess
 
-        from osprey.cli.templates.manager import TemplateManager
         from osprey.deployment.web_terminals import seeding
 
-        rendered = create_project_as_built(
-            TemplateManager(),
-            project_name="ctx-seed-hello",
-            output_dir=tmp_path,
-            data_bundle="hello_world",
-        )
         repo = tmp_path / "repo"
         repo.mkdir()
-        project_dir = repo / "build"
-        shutil.move(str(rendered), str(project_dir))
-        base_content = (project_dir / seeding._CONTEXT_RELPATH / "base.md").read_text(
-            encoding="utf-8"
-        )
-
         container = web_container_name("ctx-seed-hello", "alice")
-        seeded: list[bytes | None] = []
+        scripts: list[str] = []
 
         def _fake_run(argv, capture_output=True, text=False, env=None, check=False, input=None):  # noqa: ARG001 - the keywords subprocess.run is called with
             if argv[1] == "inspect":
@@ -2013,8 +1972,8 @@ class TestWebTerminalContextShipped:
                 return subprocess.CompletedProcess(
                     argv, returncode=0, stdout="1000:1000\n", stderr=""
                 )
-            if len(argv) >= 9 and "cat >" in argv[8]:
-                seeded.append(input)
+            if len(argv) >= 9:
+                scripts.append(argv[8])
             return subprocess.CompletedProcess(argv, returncode=0, stdout=b"", stderr=b"")
 
         scoped(monkeypatch, seeding, "subprocess", run=_fake_run)
@@ -2040,4 +1999,6 @@ class TestWebTerminalContextShipped:
             }
         )
 
-        assert seeded == [base_content.encode("utf-8")]
+        (script,) = scripts
+        assert 'rm -f "$2"' in script
+        assert "cat >" not in script

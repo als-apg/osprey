@@ -453,7 +453,7 @@
       "sector"
     ],
     "identity": {
-      "code": "ca",
+      "code": "erf",
       "description": "A fictional multi-purpose user facility bundled with OSPREY as its example.",
       "name": "Example Research Facility"
     },
@@ -936,9 +936,9 @@
       },
       "SR": {
         "files": {
-          "crm.json": "9dfd8f364ddc7295b9a9fd1dbc141ea5fe621b43a3d3c1f36f8f1317da461a9b",
+          "crm.json": "fef0d462a5d4e8c4dd48d8f4b8976e345863b2269616a7cb7efd4c3cf6a120eb",
           "lattice.json": "1c1184e570e40787268a53a7b6a36ef83bc99ce29cd8d43adfa0f9502a3f7010",
-          "trm.json": "c687adb2bc9cf7de8c33ff5e41b044a3a996c1ebdd87fe7381161f2d153e18c7"
+          "trm.json": "d688220297865514d50b0a8ca956039fbd8e775d6415fd65639a32dac44fc262"
         },
         "instruments": {
           "rf": "SR:RF:CAVITY:01:FREQUENCY:SP",

@@ -253,7 +253,7 @@ code) and add the name:
 
 .. code-block:: yaml
 
-   code: ca
+   code: erf
    name: Demo Facility
 
 This name is what the agent prompts, the web landing page and the dispatcher

@@ -12,7 +12,7 @@
 
 ``supported_variables`` is the channel addresses of ``addresses.json`` and its
 status addresses, ``<code>:SIM:<model>:STATUS``, one per physics child. Each
-child's own variables that no channel names (faults, optics) are reached as
+child's own variables that no channel names (errors, optics) are reached as
 ``<model>/<name>`` through :meth:`Composite.model_get` and
 :meth:`Composite.model_set` only.
 
@@ -54,7 +54,9 @@ scenario became active. A ``disconnected`` reading reads not-a-number when it
 is a float, else the value it served when its scenario became active; a
 disconnected setpoint's readback is that reading, and a setpoint that is its
 own readback reads its demand. :meth:`Composite.output_severity` names every
-disconnected reading with the ``udf`` condition. A channel fault acts on live
+disconnected reading with the ``udf`` condition. An ``unreachable`` channel,
+and every further address of its record, is listed by :meth:`Composite.stopped`:
+a reader gets no answer from it. A channel fault acts on live
 reads, writes and severity only; :meth:`Composite.readings` serves history
 without it.
 
@@ -93,7 +95,7 @@ the condition and the status stays the child's own.
 
 **Scenarios.** The active set is the ``active_scenarios`` file of the state
 directory, re-read when its modification time changes. A change rebuilds every
-physics child with the active scenarios' writes and fault seeds as its start
+physics child with the active scenarios' writes and error seeds as its start
 state, and hands the texture the active writes it owns and the active drivers,
 couplings and noise replacements; session writes are dropped. The readings
 any active scenario's ``still`` list names, ``nominal`` included, are stilled.
@@ -161,7 +163,6 @@ from osprey_connectors.simulation.alarms import LimitAlarm, limit_alarm
 from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS, ChannelFault
 from osprey_connectors.simulation.engine_runtime import lookup_engine
 from osprey_connectors.simulation.engines import ENGINE_GROUP
-from osprey_connectors.simulation.servers import server_addresses
 from osprey_connectors.simulation.state import (
     ACTIVE_SCENARIOS_FILENAME,
     composed_set,
@@ -179,10 +180,10 @@ from osprey_connectors.simulation.texture import (
     is_float_channel,
 )
 from osprey_connectors.simulation.view import (
+    BEHAVIOURS_FILE,
     ENGINEER,
     HEARTBEAT,
     MONITOR,
-    SEEDS_FILE,
     SETPOINT,
     UPTIME,
     VARIABLES_FILE,
@@ -227,7 +228,7 @@ _UDF = "udf"
 _DEMO_ENGINEER = "demo engineer"
 
 _ELLIPSIS = "…"
-_FAULT_SEPARATOR = "/"
+_ERROR_SEPARATOR = "/"
 _MODEL_SEPARATOR = "/"
 _LOG_MODE = 0o664
 _MS_PER_S = 1000.0
@@ -409,7 +410,7 @@ class _Child:
     inputs: dict[str, values.StoredValue] = field(default_factory=dict)
     last_good: dict[str, object] = field(default_factory=dict)
     starts: dict[str, object] = field(default_factory=dict)
-    #: The active scenarios that fault this child or override one of its
+    #: The active scenarios that state errors on this child or override one of its
     #: setpoints, in activation order.
     scenarios: tuple[str, ...] = ()
     #: The model inputs: each declared ``{address, engine}`` record with the
@@ -505,10 +506,11 @@ class Composite(LUMEModel):
         physics = sorted(models)
 
         self._texture = TextureModel(
-            variables, view.document(SEEDS_FILE), clock=clock, view_dir=view.path
+            variables, view.document(BEHAVIOURS_FILE), clock=clock, view_dir=view.path
         )
         if read_clock is not None:
             self._texture._read_motion_at(read_clock)
+        self._texture._read_others_with(self._model_value)
         #: Each further address a served record states, mapped to the record's
         #: address, and each such record's further addresses.
         self._record_of: dict[str, str] = {}
@@ -542,13 +544,6 @@ class Composite(LUMEModel):
             for signals in view.server_health_by_model().values()
             for signal, address in signals.items()
         }
-        #: Every address of the view, by the simulated server serving it.
-        self._server_addresses: dict[str, frozenset[str]] = server_addresses(
-            physics,
-            {address: str(record.get("owner")) for address, record in self._channels.items()},
-            view.status_addresses(),
-            view.server_health_by_model(),
-        )
 
         self._variables: dict[str, Variable] = {}
         for address in view.channels():
@@ -672,7 +667,7 @@ class Composite(LUMEModel):
     def _fail(self, child: _Child, exc: BaseException) -> None:
         """Mark a child failed with the text its engine gives for ``exc``.
 
-        A child some active scenario faults or overrides names those
+        A child some active scenario states errors on or overrides names those
         scenarios first, so a seed with no solve says which scenario seeded it.
         """
         error_text = getattr(child.engine, "error_text", None)
@@ -776,6 +771,19 @@ class Composite(LUMEModel):
         if read is None:
             return False, None
         return True, read[address]
+
+    def _model_value(self, address: str) -> object:
+        """What a channel a physics model serves reads now, ``None`` when none serves it.
+
+        The texture reads through this the channels a ``frame`` names that it
+        does not hold. A failed model's float reads NaN.
+        """
+        name = self._record_of.get(address, address)
+        owner = self._owner.get(name)
+        if owner is None or owner == TEXTURE_OWNER:
+            return None
+        t_s = self._read_instant(float(self._clock()))
+        return self._read(self._children[owner], [name], t_s)[name]
 
     def _deliver(self, child: _Child, t_s: float) -> None:
         """Hand a built child its producers' values through ``take_inputs``.
@@ -939,13 +947,12 @@ class Composite(LUMEModel):
         self._active = list(active)
 
         overrides: dict[str, object] = {}
-        faults: dict[str, dict[str, object]] = {}
+        errors: dict[str, dict[str, dict[str, float]]] = {}
         drivers: dict[str, DriveRecord] = {}
         couple: dict[str, list[CouplingTerm]] = {}
         noise: dict[str, NoiseRecord] = {}
         still: set[str] = set()
         channel_faults: dict[str, str] = {}
-        stopped_servers: set[str] = set()
         faulted_by: dict[str, set[str]] = {}
         overridden_by: dict[str, set[str]] = {}
         for name in active:
@@ -955,9 +962,13 @@ class Composite(LUMEModel):
                 continue
             overrides.update(scenario.get("overrides") or {})
             overridden_by[str(name)] = {str(a) for a in scenario.get("overrides") or {}}
-            for model, fault in (scenario.get("faults") or {}).items():
-                if not fault.get("inactive"):
-                    faults.setdefault(str(model), {}).update(fault.get("writes") or {})
+            for model, error in (scenario.get("errors") or {}).items():
+                if not error.get("inactive"):
+                    # Field by field: two scenarios that each state a field of one
+                    # target are both applied.
+                    of_model = errors.setdefault(str(model), {})
+                    for target, fields in (error.get("targets") or {}).items():
+                        of_model.setdefault(str(target), {}).update(fields)
                     faulted_by.setdefault(str(model), set()).add(str(name))
             drivers.update(scenario.get("drivers") or {})
             for address, terms in (scenario.get("couple") or {}).items():
@@ -965,7 +976,6 @@ class Composite(LUMEModel):
             noise.update(scenario.get("noise") or {})
             still.update(str(address) for address in scenario.get("still") or ())
             channel_faults.update(scenario.get("channel_faults") or {})
-            stopped_servers.update(str(server) for server in scenario.get("stopped_servers") or ())
 
         resolved: dict[str, list[ResolvedCoupling]] = {}
         for address, terms in couple.items():
@@ -993,7 +1003,7 @@ class Composite(LUMEModel):
         )
 
         for child in self._children.values():
-            child.active = self._child_active(child, overrides, faults)
+            child.active = self._child_active(child, overrides, errors)
             child.scenarios = tuple(
                 str(name)
                 for name in active
@@ -1003,38 +1013,20 @@ class Composite(LUMEModel):
             child.last_good = {}
             self._build(child)
         self._apply_channel_faults(channel_faults)
-        self._apply_stopped_servers(stopped_servers)
-
-    def _apply_stopped_servers(self, stopped_servers: set[str]) -> None:
-        """Stop the named simulated servers: none of their addresses answers a reader."""
-        stopped: set[str] = set()
-        for server in sorted(stopped_servers):
-            addresses = self._server_addresses.get(server)
-            if addresses is None:
-                logger.warning(
-                    f"Ignoring stopped server {server!r}: the view serves no such server"
-                )
-                continue
-            stopped.update(addresses)
-        self._stopped = frozenset(stopped)
-        self._moving = self._moving - self._stopped
 
     def _child_active(
         self,
         child: _Child,
         overrides: Mapping[str, object],
-        faults: Mapping[str, Mapping[str, object]],
+        errors: Mapping[str, Mapping[str, Mapping[str, float]]],
     ) -> dict[str, object]:
-        """A child's active writes and fault seeds."""
-        active = {
+        """A child's active writes and error seeds, each error ``<target>/<field>``."""
+        active: dict[str, object] = {
             address: value for address, value in overrides.items() if address in child.setpoints
         }
-        for key, value in (faults.get(child.name) or {}).items():
-            if isinstance(value, Mapping):
-                for name, seed in value.items():
-                    active[f"{key}{_FAULT_SEPARATOR}{name}"] = seed
-            else:
-                active[str(key)] = value
+        for target, fields in (errors.get(child.name) or {}).items():
+            for name, seed in fields.items():
+                active[f"{target}{_ERROR_SEPARATOR}{name}"] = seed
         return dict(sorted(active.items()))
 
     def _apply_channel_faults(self, channel_faults: Mapping[str, str]) -> None:
@@ -1046,6 +1038,7 @@ class Composite(LUMEModel):
         as served, unfaulted, at this instant.
         """
         held: set[str] = set()
+        stopped: set[str] = set()
         faulted: dict[str, ChannelFault] = {}
         derived: dict[str, ChannelFault] = {}
         severity: dict[str, str] = {}
@@ -1054,6 +1047,9 @@ class Composite(LUMEModel):
             channel = self._channels.get(str(address))
             if fault is None or channel is None:
                 logger.warning(f"Ignoring channel fault {word!r} on {address!r}")
+                continue
+            if not fault.answers:
+                stopped.update((str(address), *self._further.get(str(address), ())))
                 continue
             if channel.get("role") != SETPOINT:
                 faulted[str(address)] = fault
@@ -1075,7 +1071,8 @@ class Composite(LUMEModel):
         self._held_writes = frozenset(held)
         self._faulted = dict(sorted(faulted.items()))
         self._fault_severity = severity
-        self._moving = self._moving - frozenset(faulted)
+        self._stopped = frozenset(stopped)
+        self._moving = self._moving - frozenset(faulted) - self._stopped
         self._snapshot = self._served(list(self._faulted), self._read_instant(self._clock()))
         self._texture_demands = {}
 
@@ -1119,12 +1116,12 @@ class Composite(LUMEModel):
         return self._with_further(self._moving)
 
     def stopped(self) -> frozenset[str]:
-        """The addresses of the simulated servers the active scenarios stop.
+        """The addresses the active scenarios make ``unreachable``, with their further addresses.
 
         A reader of one of them gets no answer: the in-process connector
         raises, the served virtual accelerator withholds its reply. The
         composite itself still computes them, so a channel answers with its
-        current value, never a frozen one, once its server is no longer stopped.
+        current value, never a frozen one, once it is reachable again.
         """
         self._refresh()
         return self._stopped

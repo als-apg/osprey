@@ -276,7 +276,7 @@ attaches to its logbook entry, so it stays in step with the model it shows.
 
 **What it does**: Reads the example facility's simulator view: `scenarios.json`
 (the scenario's polarity faults), `variables.json` (the model's deck, settings
-and wiring), `seeds.json` (each monitor's absolute noise) and
+and wiring), `behaviours.json` (each monitor's absolute noise) and
 `decks/<model>.json`. It draws one panel per monitor of the lattice segment
 holding the reversed monitor, the reading against a kick of the corrector
 upstream of it, and writes

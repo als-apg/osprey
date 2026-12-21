@@ -33,7 +33,7 @@ from osprey.services.bluesky_bridge.devices._specs_from_file import (
 from osprey_facility.build import build_facility
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
-from tests._facility_file import FACILITY_V4
+from tests._facility_file import FACILITY_V5
 from tests.facility.test_cf_view_parity import load_golden, served_fingerprint_rows
 
 if TYPE_CHECKING:
@@ -170,7 +170,7 @@ def test_a_seeded_readback_writes_its_motion_band_for_its_settable() -> None:
                     _channel("A:SP", "setpoint", "A:RB"),
                     readback,
                     _channel("B:SP", "setpoint", "B:RB"),
-                    {**_channel("B:RB", "readback"), "simulation": {"nominal": 1.0}},
+                    {**_channel("B:RB", "readback"), "simulation": {"start": 1.0}},
                 ]
             }
         )
@@ -388,7 +388,7 @@ def _toleranced(scenarios: list[dict[str, Any]] | None = None) -> dict[str, Any]
             {
                 **_channel("A:RB", "readback"),
                 "unit": "A",
-                "simulation": {"nominal": 1.0, "noise": {"absolute": 0.001}},
+                "simulation": {"start": 1.0, "noise": {"absolute": 0.001}},
             },
             _channel("B:SP", "setpoint", "B:RB"),
             _channel("B:RB", "readback"),
@@ -686,7 +686,7 @@ def test_a_build_names_the_omitted_view_once_over_all_its_renders(
         render_dir.mkdir()
         render_facility_outputs(
             render_dir,
-            {"schema": FACILITY_V4, "channels": []},
+            {"schema": FACILITY_V5, "channels": []},
             {"services": {}},
             tmp_path / "facility",
             omitted_reported=reported,

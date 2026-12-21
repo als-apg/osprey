@@ -240,8 +240,10 @@ the bridge has accepted the start behind your approval prompt. The queue is
 draining from that moment. There is no other shape — this call either arms the
 queue or refuses, and every refusal carries a code you branch on (see below).
 
-The approval prompt is the whole gate. One human sees one start, says yes, and
-the queue runs; there is no second confirmation anywhere. If the start is
+`queue_start` follows the switch position of the lane's machine: at asked a
+person approves it and that approval starts the queue; at allowed the login's
+switch position approves it and the queue starts without a prompt. There is no
+second confirmation anywhere. If the start is
 refused with `launch_token_invalid` or `launch_token_required`, that is not a
 step you can complete —
 never hunt for a token, edit configuration, or enter a setup mode. Hand the
@@ -273,7 +275,7 @@ them apart is what lets you explain a blocked plan instead of retrying it.
 ### Layer 1: the write posture of the machine the lane drives, applied before the tool runs
 
 Write posture is per control target, not one switch for the deployment.
-`control_system.writes` is the tier's ceiling, `allowed` or `never`, for every
+`control_system.writes` is the tier's ceiling, `never`, `asked` or `allowed`, for every
 machine; the owner's switch, turned on per machine from the chip, picks which
 — so a deployment can be armed on its virtual accelerator and left unarmed on
 the live machine. Each queue lane is bound at build time to one

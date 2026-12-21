@@ -41,6 +41,7 @@ from starlette.testclient import TestClient
 from osprey.interfaces.common_middleware import (
     EXTERNAL_ORIGIN_ENV,
     TERMINAL_USER_ENV,
+    URL_PREFIX_ENV,
     WebAuthMiddleware,
     _exchange_query_token,
     session_cookie_name,
@@ -265,6 +266,113 @@ def test_exchanged_cookie_clears_a_gated_api_route(app):
 
 
 # --------------------------------------------------------------------------- #
+# The cookie under an explicit prefix: scoped to the mount, named for it
+# --------------------------------------------------------------------------- #
+
+_HUB_PREFIX = "/jupyter/user/alice/proxy/8899"
+
+
+def _cookie_path(response) -> str:
+    """The one ``Path`` attribute the exchange's Set-Cookie carries."""
+    paths = [
+        attribute.strip().partition("=")[2]
+        for attribute in _set_cookie_header(response).split(";")[1:]
+        if attribute.strip().lower().startswith("path=")
+    ]
+    assert len(paths) == 1, paths
+    return paths[0]
+
+
+def _prefixed_app(monkeypatch: pytest.MonkeyPatch, prefix: str):
+    monkeypatch.setenv("OSPREY_WEB_PORT", WEB_PORT)
+    monkeypatch.delenv(TERMINAL_USER_ENV, raising=False)
+    monkeypatch.setenv(URL_PREFIX_ENV, prefix)
+    application = create_app(shell_command="echo")
+    application.state.web_credentials = WebCredentials(
+        operator_secret=OPERATOR_SECRET, panel_token=PANEL_TOKEN
+    )
+    return application
+
+
+def test_without_an_explicit_prefix_the_cookie_is_the_ports_at_the_root(app):
+    response = _client(app).get(f"/?token={OPERATOR_SECRET}", follow_redirects=False)
+
+    assert _cookie_pair(response)[0] == f"osprey_terminal_session_{WEB_PORT}"
+    assert _cookie_path(response) == "/"
+
+
+def test_the_multi_user_mount_leaves_the_cookie_as_nginx_forwards_it(monkeypatch):
+    """``/u/<user>`` keeps ``Path=/`` and the port's name: nginx forwards it by that name."""
+    monkeypatch.setenv("OSPREY_WEB_PORT", WEB_PORT)
+    monkeypatch.setenv(TERMINAL_USER_ENV, "alice")
+    application = create_app(shell_command="echo")
+    application.state.web_credentials = WebCredentials(
+        operator_secret=OPERATOR_SECRET, panel_token=PANEL_TOKEN
+    )
+
+    response = _client(application).get(f"/?token={OPERATOR_SECRET}", follow_redirects=False)
+
+    assert _cookie_pair(response)[0] == f"osprey_terminal_session_{WEB_PORT}"
+    assert _cookie_path(response) == "/"
+
+
+def test_an_explicit_prefix_scopes_the_cookie_to_the_mount(monkeypatch):
+    """On a shared hub origin the session goes to this server's mount and nowhere else."""
+    application = _prefixed_app(monkeypatch, f"{_HUB_PREFIX}/")
+
+    response = _client(application).get(f"/?token={OPERATOR_SECRET}", follow_redirects=False)
+
+    assert _cookie_path(response) == f"{_HUB_PREFIX}/"
+    assert response.headers["location"] == f"{_HUB_PREFIX}/"
+
+
+def test_an_explicit_prefix_names_the_cookie_apart_from_another_on_the_same_port(monkeypatch):
+    """Two users' servers on one hub, both on port 8899, hold two cookies, not one."""
+    alice = _cookie_pair(
+        _client(_prefixed_app(monkeypatch, _HUB_PREFIX)).get(
+            f"/?token={OPERATOR_SECRET}", follow_redirects=False
+        )
+    )[0]
+    bob = _cookie_pair(
+        _client(_prefixed_app(monkeypatch, "/jupyter/user/bob/proxy/8899")).get(
+            f"/?token={OPERATOR_SECRET}", follow_redirects=False
+        )
+    )[0]
+
+    assert alice != bob
+    for name in (alice, bob):
+        stem, _, digest = name.rpartition("_")
+        assert stem == f"osprey_terminal_session_{WEB_PORT}"
+        assert len(digest) == 12 and all(c in "0123456789abcdef" for c in digest)
+
+
+def test_the_gate_reads_the_cookie_by_the_name_it_handed_out_under_a_prefix(monkeypatch):
+    application = _prefixed_app(monkeypatch, _HUB_PREFIX)
+    exchange = _client(application).get(f"/?token={OPERATOR_SECRET}", follow_redirects=False)
+    name, value = _cookie_pair(exchange)
+
+    with _client(application) as authenticated:
+        authenticated.cookies.set(name, value)
+        assert authenticated.get("/api/session").status_code == 200
+
+    # The port's bare name is not this server's cookie any more.
+    with _client(application) as stale:
+        stale.cookies.set(f"osprey_terminal_session_{WEB_PORT}", value)
+        assert stale.get("/api/session").status_code == 401
+
+
+def test_a_caller_stating_no_prefix_gets_the_ports_name_whatever_the_environment(monkeypatch):
+    """The render names another host's container: this process's prefix is not its."""
+    from osprey.deployment.web_terminals.render import _session_cookie_name
+
+    monkeypatch.setenv(URL_PREFIX_ENV, _HUB_PREFIX)
+
+    assert session_cookie_name(8899, prefix="") == "osprey_terminal_session_8899"
+    assert _session_cookie_name(8899) == "osprey_terminal_session_8899"
+    assert session_cookie_name(8899) != "osprey_terminal_session_8899"
+
+
+# --------------------------------------------------------------------------- #
 # Where the exchange sends the browser
 # --------------------------------------------------------------------------- #
 
@@ -295,6 +403,28 @@ def test_exchange_redirect_carries_the_multi_user_url_prefix(monkeypatch):
 
     assert response.status_code == 303
     assert response.headers["location"] == "/u/alice/"
+
+
+def test_exchange_redirect_carries_an_explicit_url_prefix(monkeypatch):
+    """A JupyterHub ``jupyter-server-proxy`` mount is put back the same way.
+
+    The proxy serves the app at ``<JUPYTERHUB_SERVICE_PREFIX>proxy/<port>/``
+    and strips it, so the exchange's ``Location`` must name the whole mount.
+    """
+    monkeypatch.setenv("OSPREY_WEB_PORT", WEB_PORT)
+    monkeypatch.delenv(TERMINAL_USER_ENV, raising=False)
+    monkeypatch.setenv(URL_PREFIX_ENV, "/jupyter/user/alice/proxy/8899/")
+    application = create_app(shell_command="echo")
+    application.state.web_credentials = WebCredentials(
+        operator_secret=OPERATOR_SECRET, panel_token=PANEL_TOKEN
+    )
+
+    response = _client(application).get(
+        f"/?token={OPERATOR_SECRET}&theme=dark", follow_redirects=False
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/jupyter/user/alice/proxy/8899/?theme=dark"
 
 
 def test_session_html_exchanges_a_valid_token(app):

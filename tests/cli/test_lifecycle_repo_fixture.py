@@ -18,7 +18,7 @@ import pytest
 
 from osprey import __version__
 from osprey.cli.build_profile import resolve_build_profile
-from osprey.cli.build_profile_deploy import deploy_aware_config_errors
+from osprey.cli.build_profile_deploy import deploy_aware_config_errors, deployment_render_groups
 from osprey.cli.build_profile_merge import compute_preset_hash
 from osprey.cli.profile_root import ProfileKind, layer_files
 from osprey.cli.repo_resolver import find_repo_root
@@ -233,7 +233,13 @@ def test_profile_resolves_and_validates(lifecycle_repo: Path) -> None:
     # as both commands pass it: the catalog names `tiers/<name>.yml` deltas,
     # which are relative to the profile and not to wherever pytest is running.
     assert (
-        deploy_aware_config_errors(profile.deploy, profile.config, profile_root=profile_dir) == []
+        deploy_aware_config_errors(
+            profile.deploy,
+            profile.config,
+            groups=deployment_render_groups(profile_dir),
+            profile_root=profile_dir,
+        )
+        == []
     )
 
     assert profile.name == "Als Exemplar"
@@ -251,7 +257,13 @@ def test_ci_variant_resolves_and_validates(lifecycle_repo_factory, tmp_path: Pat
 
     profile.validate(profile_dir)
     assert (
-        deploy_aware_config_errors(profile.deploy, profile.config, profile_root=profile_dir) == []
+        deploy_aware_config_errors(
+            profile.deploy,
+            profile.config,
+            groups=deployment_render_groups(profile_dir),
+            profile_root=profile_dir,
+        )
+        == []
     )
 
     assert profile.deploy is not None
@@ -270,7 +282,13 @@ def test_layer_delta_resolves_over_the_repo_profile(lifecycle_repo: Path, render
 
     profile.validate(profile_dir)
     assert (
-        deploy_aware_config_errors(profile.deploy, profile.config, profile_root=profile_dir) == []
+        deploy_aware_config_errors(
+            profile.deploy,
+            profile.config,
+            groups=deployment_render_groups(profile_dir),
+            profile_root=profile_dir,
+        )
+        == []
     )
 
     assert profile_dir == lifecycle_repo

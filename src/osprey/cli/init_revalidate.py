@@ -43,6 +43,10 @@ in place, with the round-trip writer so every comment the operator kept survives
    current one, a commented retired-key example is dropped, and any other
    prose about them, or a connector block the rewrite empties, is printed as a
    step left to do by hand.
+   In the same files, ``approval.tools.<tool>`` for a switch-governed tool and
+   the retired gallery write switch ``web.scaffold_gallery.write_enabled`` (any
+   spelling, its bare block included) are deleted with their own comments;
+   each file that lost one is reported. Neither leaves a step by hand.
 6. What the presets changed since the repo last took them is applied
    (:mod:`osprey.cli.build_profile_updates`): the delta between the saved copy
    under ``.osprey/preset-base/`` and what the presets produce today, in
@@ -52,6 +56,8 @@ in place, with the round-trip writer so every comment the operator kept survives
    leaf ``profile.yml`` lacks is filled once, as before, and whatever else the
    file lacks or states differently is listed. Each added ``config:`` leaf comes
    with the preset's comment; the retired ``app_template:`` key is dropped.
+   A saved copy records what the presets produced then, so a key retired
+   since is read, not refused.
    The deployment's own selections (the keys the manifest marks
    ``deployment-data`` or ``data-map``) are never written, and neither is
    ``control_system.writes``: the output names each. A change the operator
@@ -85,6 +91,24 @@ in place, with the round-trip writer so every comment the operator kept survives
    repository (a mounted machine repository, a submodule) is not touched: the
    commands that move it are printed as steps left to do by hand. A file at
    both a retired path and its successor stops the rewrite.
+11. Nothing is kept in a render's ``.claude/rules/``. Each rule file there
+   that ``build/`` or a login render holds as the deployment's own (an edited
+   facility description, a claimed copy) moves into ``agent/rules/<name>.md``;
+   a copy of an OSPREY rule is written in piece form, its body under
+   ``based_on``, the base fact of the bundled source. A profile file already
+   at that slot is kept: one with the same text takes the move's place, and
+   one that differs leaves the render's file where it is, listed to merge by
+   hand. Every other ``agent/rules/`` copy of an OSPREY rule that states no
+   ``based_on`` is given one. The ``rules/*`` and ``claude-md*`` ownership
+   entries of each render's ``config.yml`` and manifest are dropped, so the
+   next regen clears the directory.
+12. A person's text in the retired flat layout, ``agent/context/<user>.md``
+   for a person with a person file ``users/<user>.yml``, moves to
+   ``agent/context/<user>/extra.md``. A file already at that slot with the
+   same text takes the move's place; one that differs leaves both where they
+   are, listed to merge by hand. Text the build refuses for any other reason
+   (a name with no person file, a ``<user>/skills/`` directory) needs a
+   decision and is left to the build's refusal, which names the fix.
 
 Every file is read and rewritten in memory before the repo is touched, so a
 file that cannot be read leaves the repo as it was. The result is reported as
@@ -130,12 +154,14 @@ from osprey.utils.workspace import (
     LAYER_DIRNAMES,
     PROFILE_FILENAME,
     RETIRED_LAYER_DIRS,
+    STATE_DIR_NAME,
     TIERS_DIRNAME,
     layer_dir_kind,
 )
 from osprey_connectors.errors import BuildProfileError
 from osprey_facility.retired import (
     Clash,
+    KeyRename,
     LineDelete,
     LineEdit,
     Move,
@@ -151,6 +177,7 @@ from .build_profile_document import (
     _WT_LABEL,
     RENDER_KEYS,
     RETIRED_CATALOG_KEY,
+    RETIRED_GALLERY_WRITE_KEY,
     RETIRED_WRITES_LEAF,
     WRITES_KEY_LEAF,
     _catalog_knobs,
@@ -164,6 +191,7 @@ from .build_profile_document import (
     governed_policy_spellings,
     governed_policy_tools,
     retired_approval_policy_message,
+    retired_gallery_write_spellings,
     retired_write_answer,
     write_spellings_conflict,
 )
@@ -299,6 +327,8 @@ class RevalidateResult:
     """The operator's own ``providers.yml`` entries carried over."""
     retired_policies: list[str] = field(default_factory=list)
     """One line per file that lost ``approval.tools.<tool>`` for a governed tool, naming them."""
+    retired_keys: list[str] = field(default_factory=list)
+    """One line per file that lost a retired key nothing reads, naming it."""
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -326,8 +356,30 @@ def _last_slot(container: Any, key: Any) -> tuple[dict, Any, int]:
     if isinstance(value, CommentedMap) and len(value):
         return _last_slot(value, list(value.keys())[-1])
     if isinstance(value, CommentedSeq) and len(value):
+        _end_to_last_item(value)
         return _last_slot(value, len(value) - 1)
     return container.ca.items, key, 0 if isinstance(container, CommentedSeq) else 2
+
+
+def _end_to_last_item(seq: Any) -> None:
+    """Move the comments after a block list into its last item's trailing slot.
+
+    ruamel keeps the comment lines that follow a block list whose last item is a
+    flow collection (``- {source: a}``) in the list's ``ca.end``, which it writes
+    after whatever comes next in the parent; every other list keeps them in the
+    last item's slot, where a key added after the list is placed after them.
+    """
+    end = getattr(seq.ca, "end", None)
+    if not end:
+        return
+    text = "".join(
+        " " * token.column + token.value if token.value.startswith("#") else token.value
+        for token in end
+    )
+    slot = (seq.ca.items, len(seq) - 1, 0)
+    own, column = _get_tail(slot)
+    _set_tail(slot, (own or "\n") + text, column)
+    seq.ca.end = []
 
 
 def _is_flow(value: Any) -> bool:
@@ -1037,6 +1089,58 @@ def _rewrite_write_keys(document: Any, rel: str, steps: list[str], *, shared: bo
     return True
 
 
+def _move_tier_type(document: Any, rel: str, steps: list[str]) -> bool:
+    """Move a tier's ``control_system.type`` to its start, in place.
+
+    The type is the deployment's; a tier that set one to start its logins on
+    another machine now names that machine as the start, which the login asks
+    for at its first open through the gated switch. Only the flat spelling a
+    tier file carries under ``config:`` is moved, keeping its line and comment.
+    A type that names no single target, a nested spelling and a file that
+    already names its start are left and printed in *steps*; the build refuses
+    the type until they are resolved.
+
+    Returns:
+        Whether the document was changed.
+    """
+    from .build_profile_start import TYPE_KEY, TYPE_TO_START
+
+    config = document.get("config") if isinstance(document, dict) else None
+    if not isinstance(config, dict):
+        return False
+    start_key = "control_system.target_switch.start"
+    if TYPE_KEY not in config:
+        nested = config.get("control_system")
+        if isinstance(nested, dict) and "type" in nested:
+            steps.append(
+                f"{rel} sets `control_system.type`, which is the deployment's; remove it, "
+                f"or set `{start_key}` to `live`, `va` or `standin`"
+            )
+        return False
+    connector = config[TYPE_KEY]
+    if start_key in config:
+        steps.append(
+            f"{rel} sets both `{TYPE_KEY}: {connector}` and "
+            f"`{start_key}: {config[start_key]}`; delete the type line"
+        )
+        return False
+    target = TYPE_TO_START.get(str(connector))
+    if target is None:
+        steps.append(
+            f"{rel} sets `{TYPE_KEY}: {connector}`, which is the deployment's and names no "
+            f"start target; remove it, or set `{start_key}` to `live`, `va` or `standin`"
+        )
+        return False
+    _rename_key(config, TYPE_KEY, "target_switch.start")
+    config[start_key] = target
+    steps.append(
+        f"{rel} set `{TYPE_KEY}: {connector}`, which is the deployment's; it now reads "
+        f"`{start_key}: {target}`, which its logins ask for at their first open "
+        f"through the target switch"
+    )
+    return True
+
+
 def _drop_governed_policies(document: Any, rel: str, report: list[str]) -> bool:
     """Remove ``approval.tools.<tool>`` for every governed tool of one document, in place.
 
@@ -1073,6 +1177,45 @@ def _drop_governed_policies(document: Any, rel: str, report: list[str]) -> bool:
             node = parent
     tools = sorted({tool for _c, _k, tool, _p in hits})
     report.append(f"{rel}: {retired_approval_policy_message(tools)}")
+    return True
+
+
+def _drop_gallery_write_key(document: Any, rel: str, report: list[str]) -> bool:
+    """Remove ``web.scaffold_gallery.write_enabled`` from one document, in place.
+
+    Every spelling the parse point refuses
+    (:func:`~osprey.cli.build_profile_document.retired_gallery_write_spellings`),
+    the bare block included, goes with its own comment; a mapping the removal
+    empties goes too. The gallery writes nothing, so the key switched nothing
+    and nothing is left to do by hand. Each document that lost it is reported
+    in *report* (:attr:`RevalidateResult.retired_keys`).
+
+    Returns:
+        Whether anything was removed.
+    """
+    config = document.get("config") if isinstance(document, dict) else None
+    chains = retired_gallery_write_spellings(config)
+    if not chains:
+        return False
+    for chain in chains:
+        container, key = chain[-1]
+        if key not in container:
+            continue
+        _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+        node = container
+        for parent, parent_key in reversed(chain[:-1]):
+            if len(node) or parent.get(parent_key) is not node:
+                break
+            _drop_node(
+                parent,
+                parent_key,
+                _predecessor(parent, parent_key),
+                _key_column(parent, parent_key, 0),
+            )
+            node = parent
+    report.append(
+        f"{rel}: `{RETIRED_GALLERY_WRITE_KEY}` deleted: the scaffold gallery no longer writes"
+    )
     return True
 
 
@@ -1747,6 +1890,7 @@ class _FacilityPlan:
     Attributes:
         moves: The moves made here, in the deployment's own repository.
         deck_edits: The ``deck:`` values rewritten here, after the moves.
+        key_edits: The behaviour keys renamed here, after the moves and deck edits.
         trees: Each facility root the moves or edits touch, relative to the
             deployment, whose files the diff covers.
         manual_steps: The commands for every tree in another repository.
@@ -1754,6 +1898,7 @@ class _FacilityPlan:
 
     moves: tuple[Move, ...] = ()
     deck_edits: tuple[LineEdit, ...] = ()
+    key_edits: tuple[KeyRename, ...] = ()
     trees: tuple[str, ...] = ()
     manual_steps: tuple[str, ...] = ()
 
@@ -1826,6 +1971,9 @@ def _plan_facility(
     there: list[Move] = []
     edits_here: list[LineEdit] = []
     edits_there: list[LineEdit] = []
+    keys_here: list[KeyRename] = []
+    keys_there: list[KeyRename] = []
+    seen_keys: set[tuple[Path, str]] = set()
     clashes: list[Clash] = []
     trees: list[str] = []
     elsewhere: list[str] = []
@@ -1855,6 +2003,17 @@ def _plan_facility(
             else:
                 edits_there.append(edit)
                 _append_once(elsewhere, str(roots.machine.resolve()))
+        for rename in found.key_edits:
+            key = (rename.file.resolve(), rename.old)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            if is_ours(roots.machine):
+                keys_here.append(rename)
+                _append_tree(trees, roots.machine, deployment)
+            else:
+                keys_there.append(rename)
+                _append_once(elsewhere, str(roots.machine.resolve()))
     if clashes:
         named = "; ".join(
             f"{_shown(clash.old, deployment)} and {_shown(clash.new, deployment)}"
@@ -1872,9 +2031,11 @@ def _plan_facility(
             f"and still holds facility sources at retired paths; nothing there was moved. "
             f"Run these commands to move them:"
         )
-        elsewhere_layout = RetiredLayout(tuple(there), tuple(edits_there), ())
+        elsewhere_layout = RetiredLayout(tuple(there), tuple(edits_there), (), tuple(keys_there))
         manual.extend(move_script(elsewhere_layout, after=root_elsewhere))
-    return _FacilityPlan(tuple(here), tuple(edits_here), tuple(trees), tuple(manual))
+    return _FacilityPlan(
+        tuple(here), tuple(edits_here), tuple(keys_here), tuple(trees), tuple(manual)
+    )
 
 
 def _then(first: dict[str, str], second: dict[str, str]) -> dict[str, str]:
@@ -1905,13 +2066,17 @@ def _shown(path: Path, deployment: Path) -> str:
 
 
 def _apply_facility(root: Path, plan: _FacilityPlan) -> dict[str, str]:
-    """Make *plan*'s moves (:func:`_make_moves`) and deck edits; every moved file's old → new path."""
+    """Make *plan*'s moves (:func:`_make_moves`), deck edits and key edits; every moved file's old → new path."""
     renamed = _make_moves(root, plan.moves)
     by_file: dict[Path, list[LineEdit]] = {}
     for edit in plan.deck_edits:
         by_file.setdefault(edit.file, []).append(edit)
     for path, edits in by_file.items():
         _splice_deck_values(path, edits)
+    for rename in plan.key_edits:
+        rename.file.write_text(
+            rename.apply(rename.file.read_text(encoding="utf-8")), encoding="utf-8"
+        )
     return renamed
 
 
@@ -1968,7 +2133,8 @@ def _snapshot(root: Path) -> dict[str, str]:
     ]
     # `apps/` is not a layer directory, but its login files are moved from it.
     context_dir = convention_source(PER_USER_CONTEXT_DIRNAME)
-    for dirname in (*LAYER_DIRNAMES, APPS_DIRNAME, VARIANT_DIRNAME, context_dir):
+    rules_dir = convention_source("rules")
+    for dirname in (*LAYER_DIRNAMES, APPS_DIRNAME, VARIANT_DIRNAME, context_dir, rules_dir):
         base = root / dirname
         if base.is_dir():
             candidates.extend(p for p in base.rglob("*") if p.is_file())
@@ -3220,6 +3386,78 @@ class _Layer:
     text: str
 
 
+def _rename_standin_key(document: Any) -> bool:
+    """Respell ``virtual_accelerator.live_standin`` as ``virtual_accelerator.standin``, in place.
+
+    The loader refuses the retired key; its value and comments carry over.
+
+    Returns:
+        Whether a key was renamed.
+    """
+    found = list(_locate(document, ("virtual_accelerator", "live_standin")))
+    for container, key in found:
+        _rename_key(container, key, "standin")
+    return bool(found)
+
+
+def _drop_retired_instruction_keys(document: Any) -> list[str]:
+    """Delete the retired instruction-selection keys from one profile document, in place.
+
+    ``rules:``, ``claude_md_template:`` and ``exclude.rules`` each go with the
+    comment block that explains them; an ``exclude:`` left empty goes too.
+    OSPREY places its own instruction texts by what a login enables, so none of
+    them selects anything any more.
+
+    Returns:
+        The dotted keys deleted, in document order.
+    """
+    from .build_profile_document import RETIRED_INSTRUCTION_KEYS
+
+    if not isinstance(document, CommentedMap):
+        return []
+    dropped: list[str] = []
+    for key in RETIRED_INSTRUCTION_KEYS:
+        if key in document:
+            _drop_key_and_its_comment(document, key)
+            dropped.append(key)
+    exclude = document.get("exclude")
+    if isinstance(exclude, CommentedMap) and "rules" in exclude:
+        _drop_key_and_its_comment(exclude, "rules")
+        dropped.append("exclude.rules")
+        if not exclude:
+            _drop_key_and_its_comment(document, "exclude")
+    return dropped
+
+
+def _drop_key_and_its_comment(cm: CommentedMap, key: str) -> None:
+    """Delete *key* with the comment block directly above it, in place.
+
+    Only the lines after the last blank line above the key are its own: what a
+    blank line sets apart (a commented-out tail of the list before it) belongs
+    to the predecessor and stays.
+    """
+    from .build_profile_emit import _append_trailing, _take_trailing
+
+    keys = list(cm.keys())
+    index = keys.index(key)
+    kept: list[str] | None = None
+    if index > 0:
+        above = _take_trailing(cm, keys[index - 1])
+        lines = (above or "").splitlines(keepends=True)
+        blanks = [n for n, line in enumerate(lines) if not line.strip()]
+        if blanks:
+            kept = lines[: blanks[-1] + 1]
+        elif above:
+            _append_trailing(cm, keys[index - 1], above)
+    _drop_key_and_pre_comment(cm, key)
+    if kept is not None:
+        successor = _take_trailing(cm, keys[index - 1]) or ""
+        if successor[:1] == "\n":
+            # The successor's block opens with its own blank line.
+            kept = kept[:-1]
+        _append_trailing(cm, keys[index - 1], "".join(kept) + successor)
+
+
 def _drop_helper_selections(document: Any) -> list[str]:
     """Remove every helper file a ``hooks:`` list names, in place.
 
@@ -3513,6 +3751,22 @@ def _name_convention_artifacts(document: Any, artifacts: list[str]) -> list[str]
     return added
 
 
+def _retired_rule_entries(documents: Iterable[Any]) -> list[str]:
+    """The entries of every retired ``rules:`` list in *documents*, in order.
+
+    Only a list selects anything; a scalar or other value names no rule.
+    """
+    return [
+        entry
+        for document in documents
+        if isinstance(document, dict)
+        for value in (document.get("rules"),)
+        if isinstance(value, list)
+        for entry in value
+        if isinstance(entry, str)
+    ]
+
+
 def _names_artifacts_by_path(documents: Iterable[Any]) -> bool:
     """Whether a list in *documents* (``profile.yml``, its overlays) names an own artifact by path.
 
@@ -3756,12 +4010,24 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
         overlay_catalogs[rel] = _rewrite_roster_keys(overlay, rel)
         overlays[rel] = overlay
     documents = {PROFILE_FILENAME: document, **overlays}
-    for doc in documents.values():
-        _drop_helper_selections(doc)
     # The files the profile extends inside the repo carry its keys too.
     parents = _extends_parents(root, documents)
+    # Read before the retired keys go: a `rules/<name>` path entry puts the
+    # profile under the by-name rule.
+    retired_rules = _retired_rule_entries(
+        [*documents.values(), *(parent for _text, parent in parents.values())]
+    )
+    rules_named_by_path = any(entry.startswith("rules/") for entry in retired_rules)
+    for doc in documents.values():
+        _drop_helper_selections(doc)
+        _drop_retired_instruction_keys(doc)
+        _rename_standin_key(doc)
+    retired_in_parents: set[str] = set()
     for rel, (text, _parent) in parents.items():
         before.setdefault(rel, text)
+        instructions_dropped = _drop_retired_instruction_keys(_parent)
+        if _rename_standin_key(_parent) or instructions_dropped:
+            retired_in_parents.add(rel)
 
     # ── Root entries at retired root paths: planned before every other pass ──
     root_plan, facility = _plan_retired(root, documents)
@@ -4028,6 +4294,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     # must see the tier key where the retired one stood rather than add it.
     for rel, doc in list(documents.items()):
         _drop_governed_policies(doc, rel, result.retired_policies)
+        _drop_gallery_write_key(doc, rel, result.retired_keys)
         rewrote = _rewrite_write_keys(doc, rel, steps)
         dumped = _dump_text(doc)
         text = _rewrite_write_prose(dumped, rel, steps, rewrote=rewrote)
@@ -4042,6 +4309,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
                 f"{TIERS_DIRNAME}/{name}.yml"
             )
         _drop_governed_policies(parent, rel, result.retired_policies)
+        _drop_gallery_write_key(parent, rel, result.retired_keys)
         rewrote = _rewrite_write_keys(parent, rel, steps)
         dumped = _dump_text(parent)
         if dumped != unchanged:
@@ -4076,9 +4344,14 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
                 )
             continue
         dropped = _drop_governed_policies(layer_doc, rel, result.retired_policies)
+        dropped = _drop_gallery_write_key(layer_doc, rel, result.retired_keys) or dropped
         rewrote = _rewrite_write_keys(layer_doc, rel, steps, shared=rel in shared_files)
+        moved_type = _move_tier_type(layer_doc, rel, steps)
         rewritten = _rewrite_write_prose(
-            _dump_text(layer_doc) if rewrote or dropped else text, rel, steps, rewrote=rewrote
+            _dump_text(layer_doc) if rewrote or dropped or moved_type else text,
+            rel,
+            steps,
+            rewrote=rewrote,
         )
         if rewritten != text:
             writes[rel] = rewritten
@@ -4110,36 +4383,14 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     # listed, and each `lists: own` login declares the host's non-guard hooks
     # it used to inherit. A profile whose lists already name an artifact by
     # path is under the rule already: what it leaves unnamed stays unnamed.
-    from .build_persistence import (
-        FACILITY_RULE_NAME,
-        FACILITY_RULE_PATH_ENTRY,
-        FACILITY_RULE_RELPATH,
-        FACILITY_RULE_RENDER_RELPATH,
-    )
     from .profile_conventions import (
-        BUILD_OUTPUT_DIR,
         CONVENTION_DIRS,
         unselected_convention_artifacts,
     )
 
-    by_name = _names_artifacts_by_path(documents.values())
+    by_name = rules_named_by_path or _names_artifacts_by_path(documents.values())
     with _reading(root, root_plan, [c.source for c in CONVENTION_DIRS]) as reading:
         shipped = _listed_artifacts(unselected_convention_artifacts(reading, frozenset()))
-    # A repo from before the facility description moved into the profile keeps
-    # its only, edited copy in build/; the bare `facility` it selects now means
-    # OSPREY's rule, so that copy is moved into the profile (below, with the
-    # other writes) and named by its path like every shipped shadow.
-    rescued_facility_rule = (
-        root / BUILD_OUTPUT_DIR / ".claude" / FACILITY_RULE_RENDER_RELPATH
-        if not by_name
-        and not (root / root_plan.source(FACILITY_RULE_RELPATH.as_posix())).exists()
-        and FACILITY_RULE_NAME in (document.get("rules") or [])
-        and (root / BUILD_OUTPUT_DIR / ".claude" / FACILITY_RULE_RENDER_RELPATH).is_file()
-        else None
-    )
-    if rescued_facility_rule is not None:
-        shipped = sorted({*shipped, FACILITY_RULE_PATH_ENTRY})
-        writes[FACILITY_RULE_RELPATH.as_posix()] = rescued_facility_rule.read_text(encoding="utf-8")
     session_hooks = _host_session_hooks(document.get("config"))
     if not by_name and (shipped or session_hooks):
         if shipped:
@@ -4160,6 +4411,38 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             named = _carry_host_hooks_text(named, rel, session_hooks)
             if named != text:
                 writes[rel] = named
+
+    # ── App lines: tier `apps:` and retired spellings, carried to the root ──
+    # Before the preset pass, which parses every file and refuses both.
+    layer_texts = {layer.rel: layer.text for layer in layers.values()}
+    tiers_dir = root / TIERS_DIRNAME
+    on_disk_tiers = (
+        [f"{TIERS_DIRNAME}/{p.name}" for p in sorted(tiers_dir.glob("*.yml"))]
+        if tiers_dir.is_dir()
+        else []
+    )
+    tier_rels = {
+        rel
+        for rel in (*writes, *layer_texts, *on_disk_tiers)
+        if PurePosixPath(rel).parent.as_posix() == TIERS_DIRNAME and rel.endswith(".yml")
+    }
+    tier_rels -= deletes | {layer.origin for layer in layers.values() if layer.origin != layer.rel}
+
+    def _tier_text(rel: str) -> str:
+        if rel in writes:
+            return writes[rel]
+        if rel in layer_texts:
+            return layer_texts[rel]
+        return (root / rel).read_text(encoding="utf-8")
+
+    parent_docs = {
+        rel: _load_text(writes.get(rel, text), rel) for rel, (text, _parent) in parents.items()
+    }
+    parent_texts = {rel: _dump_text(doc) for rel, doc in parent_docs.items()}
+    _carry_app_lines(root, documents, parent_docs, tier_rels, _tier_text, writes, result)
+    for rel, doc in parent_docs.items():
+        if _dump_text(doc) != parent_texts[rel]:
+            writes[rel] = _dump_text(doc)
 
     # ── What the presets changed, providers.yml, provenance ─────────────────
     resolved = _resolve_preset(document, preset, root / PROFILE_FILENAME)
@@ -4213,11 +4496,35 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     deletes |= set(old_base) - set(base_texts)
     writes.update(base_texts)
 
+    # ── Retired instruction-selection keys, in every login file kept ────────
+    login_rels = {
+        rel
+        for rel in writes
+        if rel.endswith(".yml") and rel.startswith((f"{TIERS_DIRNAME}/", f"{APPS_DIRNAME}/"))
+    }
+    tiers_dir = root / TIERS_DIRNAME
+    if tiers_dir.is_dir():
+        login_rels |= {f"{TIERS_DIRNAME}/{path.name}" for path in tiers_dir.glob("*.yml")}
+    for rel in sorted(retired_in_parents - set(writes)):
+        writes[rel] = _dump_text(parents[rel][1])
+    for rel in sorted(login_rels - deletes - renamed_away):
+        if rel not in writes and not (root / rel).is_file():
+            continue
+        login = _load_text(writes.get(rel) or (root / rel).read_text(encoding="utf-8"), rel)
+        if _drop_retired_instruction_keys(login):
+            writes[rel] = _dump_text(login)
+
     _restamp_floor(document)
     for rel, doc in documents.items():
         writes[rel] = _dump_text(doc)
     if resolved is not None:
         writes[PROFILE_FILENAME] = _restamp_header(writes[PROFILE_FILENAME], resolved, preset_hash)
+
+    # ── A render's rule files: the deployment's own move into the profile ───
+    _plan_rule_moves(root, root_plan, writes, deletes, steps)
+
+    # ── A person's text in the retired flat layout moves to its own slot ────
+    _plan_context_moves(root, root_plan, writes, deletes, steps)
 
     # ── Apply: nothing above touched the repo ───────────────────────────────
     root_moved = _make_moves(root, root_plan.moves)
@@ -4261,6 +4568,243 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     }
     result.diff, result.changed = _diff(before, after, renamed)
     return result
+
+
+#: The ownership entries no render honours any more: a rule is a piece of the
+#: profile's ``agent/rules/``, and ``CLAUDE.md`` is composed from pieces.
+_RETIRED_OWNERSHIP_PREFIXES = ("rules/", "claude-md")
+
+#: Where, under the state zone, ``--revalidate`` keeps the text of a ``CLAUDE.md``
+#: a render held as the deployment's own, mirroring the render's path: the next
+#: regen composes that file from pieces and replaces it.
+_CLAUDE_MD_KEPT_DIR = "agent_data/claude-md"
+
+
+def _render_dirs(root: Path) -> list[Path]:
+    """``build/`` and every login render its ``config.yml`` names, each holding a ``config.yml``."""
+    from .profile_conventions import BUILD_OUTPUT_DIR
+
+    build = root / BUILD_OUTPUT_DIR
+    config_path = build / "config.yml"
+    if not config_path.is_file():
+        return []
+    dirs = [build]
+    try:
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return dirs
+    modules = config.get("modules") if isinstance(config, dict) else None
+    terminals = modules.get("web_terminals") if isinstance(modules, dict) else None
+    renders = terminals.get("renders") if isinstance(terminals, dict) else None
+    for spec in (renders or {}).values() if isinstance(renders, dict) else ():
+        project_path = spec.get("project_path") if isinstance(spec, dict) else None
+        if not isinstance(project_path, str):
+            continue
+        render = root / project_path
+        if render not in dirs and (render / "config.yml").is_file():
+            dirs.append(render)
+    return dirs
+
+
+def _bundled_rule_fact(name: str) -> str | None:
+    """The base fact of OSPREY's rule *name*, or ``None`` when OSPREY ships no such rule."""
+    from .profile_conventions import bundled_rule
+    from .templates.claude_code import bundled_base_fact
+
+    piece = bundled_rule(name)
+    return None if piece is None else bundled_base_fact(piece)
+
+
+def _plan_context_moves(
+    root: Path,
+    root_plan: Any,
+    writes: dict[str, str],
+    deletes: set[str],
+    steps: list[str],
+) -> None:
+    """Plan step 12: move each person's flat ``agent/context/<user>.md`` to ``<user>/extra.md``.
+
+    Args:
+        root: The repo root.
+        root_plan: The root moves, whose sources say where a profile file sits
+            before they are applied.
+        writes: The planned writes, extended in place.
+        deletes: The planned deletes, extended in place.
+        steps: The steps left to do by hand, extended in place.
+    """
+    from .profile_conventions import (
+        CONTEXT_BASELINE_FILENAME,
+        PER_USER_CONTEXT_DIRNAME,
+        PERSON_TEXT_FILENAME,
+        convention_source,
+    )
+    from .profile_root import USERS_DIRNAME
+
+    context = convention_source(PER_USER_CONTEXT_DIRNAME)
+
+    def existing(rel: str) -> Path | None:
+        for path in (root / rel, root / root_plan.source(rel)):
+            if path.is_file():
+                return path
+        return None
+
+    directory = next(
+        (d for d in (root / context, root / root_plan.source(context)) if d.is_dir()), None
+    )
+    if directory is None:
+        return
+    for entry in sorted(directory.iterdir(), key=lambda p: p.name):
+        name = entry.stem
+        if (
+            not entry.is_file()
+            or entry.suffix != ".md"
+            or entry.name.startswith(".")
+            or entry.name == CONTEXT_BASELINE_FILENAME
+        ):
+            continue
+        person_file = f"{USERS_DIRNAME}/{name}.yml"
+        if person_file not in writes and existing(person_file) is None:
+            continue
+        flat = f"{context}/{entry.name}"
+        slot = f"{context}/{name}/{PERSON_TEXT_FILENAME}"
+        text = entry.read_text(encoding="utf-8")
+        held = existing(slot)
+        there = writes.get(slot) or (held.read_text(encoding="utf-8") if held else None)
+        if there is None:
+            writes[slot] = text
+            deletes.add(flat)
+        elif there == text:
+            deletes.add(flat)
+        else:
+            steps.append(
+                f"{flat} is {name!r}'s text in a layout OSPREY no longer reads, and "
+                f"{slot} already holds other text: merge the two into {slot} by hand, "
+                f"delete {flat}, then run `osprey init --revalidate` again"
+            )
+
+
+def _plan_rule_moves(
+    root: Path,
+    root_plan: Any,
+    writes: dict[str, str],
+    deletes: set[str],
+    steps: list[str],
+) -> None:
+    """Plan step 11: move each render's own rule files into ``agent/rules/``, drop the entries.
+
+    Args:
+        root: The repo root.
+        root_plan: The root moves, whose sources say where a profile file sits
+            before they are applied.
+        writes: The planned writes, extended in place.
+        deletes: The planned deletes, extended in place.
+        steps: The steps left to do by hand, extended in place.
+    """
+    from osprey.build.manifest import MANIFEST_FILENAME
+
+    from .profile_conventions import convention_source, ownership_name
+    from .templates.claude_code import (
+        RETIRED_RULES_DIR,
+        _manifest_user_owned,
+        base_fact,
+        owned_rule_files,
+        piece_form,
+        rule_piece_slot,
+    )
+
+    def profile_text(slot: str) -> str | None:
+        if slot in writes:
+            return writes[slot]
+        for path in (root / slot, root / root_plan.source(slot)):
+            if path.is_file():
+                return path.read_text(encoding="utf-8")
+        return None
+
+    for render in _render_dirs(root):
+        config_rel = (render / "config.yml").relative_to(root).as_posix()
+        config_text = writes.get(config_rel) or (render / "config.yml").read_text(encoding="utf-8")
+        config = _load_text(config_text, config_rel)
+        scaffold = config.get("scaffold") if isinstance(config, dict) else None
+        listed = scaffold.get("user_owned") if isinstance(scaffold, dict) else None
+        user_owned = [n for n in listed if isinstance(n, str)] if isinstance(listed, list) else []
+        kept: set[str] = set()
+        for rel in owned_rule_files(render, user_owned):
+            render_rel = (render / rel).relative_to(root).as_posix()
+            slot = rule_piece_slot(rel)
+            name = PurePosixPath(rel).relative_to(RETIRED_RULES_DIR).as_posix().removesuffix(".md")
+            fact = _bundled_rule_fact(name)
+            text = piece_form((render / rel).read_text(encoding="utf-8"), fact)
+            existing = profile_text(slot)
+            if existing is None:
+                writes[slot] = text
+                deletes.add(render_rel)
+            elif (base_fact(existing) == base_fact(text)) if fact else existing == text:
+                # A copy of OSPREY's rule states nothing in its frontmatter but
+                # ``based_on``; a rule of the deployment's own is the same only
+                # when every line of it is.
+                deletes.add(render_rel)
+            else:
+                kept.add(ownership_name(rel, is_directory=False))
+                steps.append(
+                    f"{render_rel} is the deployment's own and differs from {slot}, which "
+                    f"was kept: merge the two into {slot} by hand, delete {render_rel}, then "
+                    "run `osprey init --revalidate` again"
+                )
+        claims = [*user_owned, *_manifest_user_owned(render)]
+        if any(n.startswith("claude-md") for n in claims) and (render / "CLAUDE.md").is_file():
+            claude_md = (render / "CLAUDE.md").relative_to(root).as_posix()
+            kept_copy = f"{STATE_DIR_NAME}/{_CLAUDE_MD_KEPT_DIR}/{claude_md}"
+            writes[kept_copy] = (render / "CLAUDE.md").read_text(encoding="utf-8")
+            steps.append(
+                f"{claude_md} was the deployment's own; OSPREY composes it from pieces now, so "
+                f"the next regen replaces it. Its text is kept in {kept_copy}: carry any of "
+                f"your own into {display_path('rules')}/<name>.md"
+            )
+        retired = [
+            n for n in user_owned if n.startswith(_RETIRED_OWNERSHIP_PREFIXES) and n not in kept
+        ]
+        if retired and isinstance(listed, list):
+            for entry in list(listed):
+                if entry in retired:
+                    listed.remove(entry)
+            writes[config_rel] = _dump_text(config)
+        manifest_path = render / MANIFEST_FILENAME
+        if manifest_path.is_file():
+            manifest_rel = manifest_path.relative_to(root).as_posix()
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                manifest = None
+            recorded = manifest.get("user_owned") if isinstance(manifest, dict) else None
+            if isinstance(recorded, dict):
+                dropped = [
+                    n
+                    for n in recorded
+                    if n.startswith(_RETIRED_OWNERSHIP_PREFIXES) and n not in kept
+                ]
+                for n in dropped:
+                    del recorded[n]
+                if not recorded:
+                    manifest.pop("user_owned", None)
+                if dropped:
+                    writes[manifest_rel] = json.dumps(manifest, indent=2) + "\n"
+
+    # Every other copy of an OSPREY rule the profile holds states what it was taken from.
+    rules_source = convention_source("rules")
+    for path in (root / rules_source, root / root_plan.source(rules_source)):
+        if not path.is_dir():
+            continue
+        for rule in sorted(path.rglob("*.md")):
+            name = rule.relative_to(path).as_posix().removesuffix(".md")
+            slot = display_path("rules", f"{name}.md")
+            fact = _bundled_rule_fact(name)
+            if fact is None or slot in writes:
+                continue
+            text = rule.read_text(encoding="utf-8")
+            head = re.match(r"\A---\n(.*?)^---$", text, re.DOTALL | re.MULTILINE)
+            if head and re.search(r"^based_on:", head.group(1), re.MULTILINE):
+                continue
+            writes[slot] = piece_form(text, fact)
 
 
 def _config_comments(text: str) -> dict[str, str]:
@@ -4540,3 +5084,389 @@ def _plan_providers(
         return _plan_provider_catalog(root, keep_values=True, deleted=deleted)
     except click.UsageError as e:
         raise BuildProfileError(e.message) from e
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# App lines: tier-file `apps:` and the retired root spellings, carried to the
+# deployment's one line per application
+#
+# Before, each render resolved an application by merging the root entry under
+# its own tier entry (string lists unioned) and taking the tier's `lists:`
+# default for an absent `shown`. The step computes that result per render from
+# the raw YAML, then writes the root line that reproduces it under the member
+# grammar: the selection is kept, not the spelling.
+# ─────────────────────────────────────────────────────────────────────────────
+
+_APP_LINE_KEYS = ("shown", "panel_hidden", "access")
+
+
+@dataclass(frozen=True)
+class _AppRender:
+    """One render an app line selects: the host, a person tier, a shared login."""
+
+    member: str
+    """The member that selects exactly this render: ``host``, ``tier:<t>``, a card name."""
+    person: bool
+    """A person tier, which ``roster`` covers."""
+    add: bool
+    """Whether an absent ``shown`` shows the app here (the ``lists:`` default)."""
+
+
+def _union_merge(base: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
+    """The merge every layer went through before: child wins, string lists union."""
+    merged = dict(base)
+    for key, value in child.items():
+        below = merged.get(key)
+        if isinstance(below, dict) and isinstance(value, dict):
+            merged[key] = _union_merge(below, value)
+        elif (
+            isinstance(below, list)
+            and isinstance(value, list)
+            and all(isinstance(x, str) for x in [*below, *value])
+        ):
+            merged[key] = list(dict.fromkeys([*below, *value]))
+        elif isinstance(below, list) and isinstance(value, list):
+            merged[key] = [*below, *value]
+        else:
+            merged[key] = value
+    return merged
+
+
+def _raw_apps(document: Any) -> dict[str, dict[str, Any]]:
+    apps = _plain(document.get("apps")) if isinstance(document, dict) else None
+    if not isinstance(apps, dict):
+        return {}
+    return {str(n): (e if isinstance(e, dict) else {}) for n, e in apps.items()}
+
+
+def _is_new_spelling(entry: dict[str, Any]) -> bool:
+    """Whether *entry* already spells a member-keyed line (nothing to carry)."""
+    return (
+        isinstance(entry.get("shown"), list)
+        or isinstance(entry.get("panel_hidden"), dict)
+        or isinstance(entry.get("access"), dict)
+    )
+
+
+def _old_render_result(
+    root_entry: dict[str, Any], tier_entry: dict[str, Any] | None, add: bool
+) -> tuple[bool, bool, Any]:
+    """``(shown, panel_hidden, access)`` one render carried before the migration."""
+    entry = _union_merge(root_entry, tier_entry or {})
+    shown = entry.get("shown")
+    if not isinstance(shown, bool):
+        shown = add
+    if not shown:
+        return (False, False, None)
+    return (True, entry.get("panel_hidden") is True, entry.get("access"))
+
+
+def _app_line(renders: list[_AppRender], results: dict[str, tuple[bool, bool, Any]]) -> dict:
+    """The shortest member-keyed line that gives every render its *results*.
+
+    Each render is selected by exactly one emitted key, so the line never relies
+    on precedence; a key is emitted only for a render the line shows.
+    """
+    persons = [r for r in renders if r.person]
+    shown = [r for r in renders if results[r.member][0]]
+    shown_persons = [r for r in shown if r.person]
+    line: dict[str, Any] = {}
+    if any(results[r.member][0] != r.add for r in renders):
+        members = ["host"] if any(r.member == "host" for r in shown) else []
+        if persons and len(shown_persons) == len(persons):
+            members.append("roster")
+        else:
+            members.extend(r.member for r in shown_persons)
+        members.extend(r.member for r in shown if not r.person and r.member != "host")
+        line["shown"] = members
+    for key, index, default in (("panel_hidden", 1, False), ("access", 2, None)):
+        mapping: dict[str, Any] = {}
+        host = [r for r in shown if r.member == "host"]
+        for r in host:
+            if results[r.member][index] != default:
+                mapping[r.member] = results[r.member][index]
+        values = [results[r.member][index] for r in shown_persons]
+        if values and all(v == values[0] for v in values) and values[0] != default:
+            mapping["roster"] = values[0]
+        else:
+            for r in shown_persons:
+                if results[r.member][index] != default:
+                    mapping[r.member] = results[r.member][index]
+        for r in shown:
+            if not r.person and r.member != "host" and results[r.member][index] != default:
+                mapping[r.member] = results[r.member][index]
+        if mapping:
+            line[key] = mapping
+    return line
+
+
+def _replace_merge(below: dict[str, Any], line: dict[str, Any]) -> dict[str, Any]:
+    """Two app lines merged as layers merge them now: ``shown`` replaces, keys merge."""
+    merged: dict[str, Any] = {}
+    shown = line.get("shown", below.get("shown"))
+    if shown is not None:
+        merged["shown"] = shown
+    for key in ("panel_hidden", "access"):
+        mapping = {**below.get(key, {}), **line.get(key, {})}
+        if mapping:
+            merged[key] = mapping
+    return merged
+
+
+def _same_line(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    def norm(line: dict[str, Any]) -> dict[str, Any]:
+        out = dict(line)
+        if "shown" in out:
+            out["shown"] = sorted(out["shown"])
+        return out
+
+    return norm(a) == norm(b)
+
+
+def _yaml_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        mapping = CommentedMap()
+        for key, item in value.items():
+            mapping[key] = _yaml_value(item)
+        return mapping
+    if isinstance(value, list):
+        seq = CommentedSeq(value)
+        seq.fa.set_flow_style()
+        return seq
+    return value
+
+
+def _set_line_value(container: Any, key: str, value: Any) -> None:
+    """Set ``container[key]``, keeping what trailed the old node or the last one."""
+    value = _yaml_value(value)
+    if key in container:
+        text, column = _get_tail(_last_slot(container, key))
+        old = container.ca.items.pop(key, None)
+        container[key] = value
+        if text:
+            _set_tail(_last_slot(container, key), text, column)
+        # The comment lines above the key (slot 1) belong to it, not to its value.
+        if old and len(old) > 1 and old[1]:
+            container.ca.items.setdefault(key, [None, None, None, None])[1] = old[1]
+        return
+    keys = list(container.keys())
+    if not keys:
+        container[key] = value
+        return
+    pred = _last_slot(container, keys[-1])
+    column = _key_column(container, keys[0], 0)
+    container[key] = value
+    _place_after(pred, container, key, column, [])
+
+
+def _drop_key(container: Any, key: str) -> None:
+    _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+
+
+def _describe_line(line: dict[str, Any]) -> str:
+    if not line:
+        return "no line (every render takes its `lists:` default)"
+    return "; ".join(
+        f"{key}: {json.dumps(line[key], separators=(', ', ': '))}"
+        for key in _APP_LINE_KEYS
+        if key in line
+    )
+
+
+def _extends_chain(root: Path, rel: str, documents: dict[str, Any]) -> list[str]:
+    """*rel* and its local ``extends:`` bases, deepest base first."""
+    chain = [rel]
+    seen = {rel}
+    anchor = root.resolve()
+    while True:
+        base = documents[chain[0]].get("extends") if chain[0] in documents else None
+        if not isinstance(base, str):
+            break
+        path = (anchor / PurePosixPath(chain[0]).parent / base).resolve()
+        if not path.is_relative_to(anchor):
+            break
+        parent = path.relative_to(anchor).as_posix()
+        if parent not in documents or parent in seen:
+            break
+        chain.insert(0, parent)
+        seen.add(parent)
+    return chain
+
+
+def _carry_app_lines(
+    root: Path,
+    documents: dict[str, Any],
+    parents: dict[str, Any],
+    tier_rels: Iterable[str],
+    text_of: Any,
+    writes: dict[str, str],
+    result: RevalidateResult,
+) -> None:
+    """Rewrite tier ``apps:`` and retired root app spellings into root app lines.
+
+    Reads ``profile.yml``, each variant overlay (*documents*), each local
+    ``extends:`` base (*parents*, round-trip documents changed in place) and each
+    tier file (*tier_rels*, read through *text_of*); computes every render's
+    selection the way the loader did before the migration, and writes in each
+    document the complete line reproducing it over the layers beneath. Each
+    carried line is reported in ``result.applied``; anything that cannot be
+    written is left in place and reported in ``result.manual_steps``.
+    Idempotent: a repo with no tier ``apps:`` and no retired spelling is left as is.
+    """
+    from .build_profile_document import retired_app_line_spellings
+    from .build_profile_emit import effective_web_terminals
+    from .build_profile_merge import shared_login_names
+
+    steps = result.manual_steps
+    tiers: dict[str, tuple[str, Any]] = {}
+    unwritable: set[str] = set()
+    for rel in sorted(set(tier_rels)):
+        text = text_of(rel)
+        try:
+            tier_doc = _load_text(text, rel)
+        except BuildProfileError:
+            # The round-trip reader is stricter than the build's (a key written
+            # twice, say): read it plainly, and leave its `apps:` to the operator.
+            tier_doc = _safe_load(text, rel)
+            tier_doc = tier_doc if isinstance(tier_doc, dict) else {}
+            unwritable.add(rel)
+        tiers[PurePosixPath(rel).stem] = (rel, tier_doc)
+    tier_apps = {stem: _raw_apps(doc) for stem, (_rel, doc) in tiers.items()}
+    all_docs = {**documents, **parents}
+    retired = any(retired_app_line_spellings(_plain(doc)) for doc in all_docs.values())
+    if not retired and not any("apps" in doc for _rel, doc in tiers.values()):
+        return
+
+    profile_chain = _extends_chain(root, PROFILE_FILENAME, all_docs)
+    chains = {rel: _extends_chain(root, rel, all_docs) for rel in parents}
+    chains[PROFILE_FILENAME] = profile_chain
+    for rel in documents:
+        if rel != PROFILE_FILENAME:
+            chains[rel] = [*profile_chain, rel]
+    # Bases first, then profile.yml, then each overlay over it.
+    order = [rel for rel in profile_chain if rel != PROFILE_FILENAME]
+    order += [rel for rel in parents if rel not in order]
+    order += [PROFILE_FILENAME, *sorted(rel for rel in documents if rel != PROFILE_FILENAME)]
+
+    # Read before any document is rewritten: every result is the old one.
+    raw = {rel: _plain(doc) for rel, doc in all_docs.items()}
+
+    def merged_root(chain: list[str]) -> dict[str, Any]:
+        merged: dict[str, Any] = {}
+        for rel in chain:
+            merged = _union_merge(merged, raw[rel] if isinstance(raw[rel], dict) else {})
+        return merged
+
+    # Apps already spelled the new way anywhere are not this step's to touch.
+    untouchable = {
+        name
+        for doc in [*all_docs.values(), *(d for _r, d in tiers.values())]
+        for name, entry in _raw_apps(doc).items()
+        if _is_new_spelling(entry)
+    }
+    carried = {
+        name
+        for doc in all_docs.values()
+        for name, entry in _raw_apps(doc).items()
+        if any(isinstance(entry.get(k), bool) for k in ("shown", "panel_hidden"))
+        or isinstance(entry.get("access"), list | str)
+    } | {name for apps in tier_apps.values() for name in apps}
+    for name in sorted(untouchable & carried):
+        steps.append(
+            f"apps.{name} mixes the member-keyed line with retired spellings or tier "
+            f"`apps:` entries, so it was not carried; write its one line in "
+            f"{PROFILE_FILENAME} by hand"
+        )
+
+    effective: dict[str, dict[str, dict[str, Any]]] = {}
+
+    def below_of(rel: str, name: str) -> dict[str, Any]:
+        chain = chains[rel]
+        for lower in reversed(chain[:-1]):
+            if name in effective.get(lower, {}):
+                return effective[lower][name]
+        return {}
+
+    for rel in order:
+        doc = all_docs[rel]
+        merged = merged_root(chains[rel])
+        root_apps = apps if isinstance(apps := merged.get("apps"), dict) else {}
+        config = merged.get("config")
+        web = effective_web_terminals(config if isinstance(config, dict) else {})
+        shared = shared_login_names(merged) if web.get("enabled") else frozenset()
+        renders = [_AppRender("host", False, True)]
+        for stem, (_trel, tdoc) in sorted(tiers.items()):
+            add = (tdoc.get("lists") or "add") == "add"
+            if stem in shared:
+                renders.append(_AppRender(stem, False, add))
+            else:
+                renders.append(_AppRender(f"tier:{stem}", True, add))
+        own = _raw_apps(doc)
+        effective[rel] = {}
+        for name in sorted(root_apps):
+            if name in untouchable:
+                continue
+            root_entry = root_apps[name] if isinstance(root_apps[name], dict) else {}
+            results = {"host": _old_render_result(root_entry, None, True)}
+            for render, stem in zip(renders[1:], sorted(tiers), strict=True):
+                results[render.member] = _old_render_result(
+                    root_entry, tier_apps[stem].get(name), render.add
+                )
+            target = _app_line(renders, results)
+            below = below_of(rel, name)
+            entry = own.get(name)
+            spelled = entry is not None and any(k in entry for k in _APP_LINE_KEYS)
+            if _same_line(target, below) and not spelled:
+                effective[rel][name] = below
+                continue
+            written = {} if _same_line(target, below) else target
+            if not isinstance(doc.get("apps"), CommentedMap):
+                _set_line_value(doc, "apps", {})
+            apps_map = doc["apps"]
+            if not isinstance(apps_map.get(name), CommentedMap):
+                _set_line_value(apps_map, name, {})
+            for key in _APP_LINE_KEYS:
+                if key in written:
+                    _set_line_value(apps_map[name], key, written[key])
+                elif key in apps_map[name]:
+                    _drop_key(apps_map[name], key)
+            got = _replace_merge(below, written)
+            effective[rel][name] = got
+            if _same_line(got, target):
+                result.applied.append(f"{rel}: apps.{name} carried as {_describe_line(written)}")
+            else:
+                steps.append(
+                    f"{rel}: apps.{name} could not be carried in this file alone: the layers "
+                    f"beneath it give {_describe_line(below)}, which its line cannot take back; "
+                    f"what every render saw before is {_describe_line(target)}"
+                )
+
+    for stem, (rel, tdoc) in sorted(tiers.items()):
+        if "apps" not in tdoc:
+            continue
+        if untouchable & set(tier_apps[stem]):
+            continue
+        if rel in unwritable:
+            steps.append(
+                f"{rel}: its `apps:` lines are carried in {PROFILE_FILENAME}, but the file "
+                "could not be rewritten in place; delete its `apps:` block by hand"
+            )
+            continue
+        for name, entry in tier_apps[stem].items():
+            extra = sorted(set(entry) - set(_APP_LINE_KEYS))
+            if name not in merged_root(profile_chain).get("apps", {}) or extra:
+                steps.append(
+                    f"{rel}: apps.{name} names "
+                    + (
+                        f"{', '.join(extra)}, which only profile.yml sets"
+                        if extra
+                        else "an application profile.yml does not list"
+                    )
+                    + "; it was dropped with the tier's `apps:`, so set it in "
+                    f"{PROFILE_FILENAME} by hand if it is still wanted"
+                )
+        _drop_key(tdoc, "apps")
+        writes[rel] = _dump_text(tdoc)
+        result.applied.append(
+            f"{rel}: `apps:` removed; its lines are carried in {PROFILE_FILENAME}"
+        )

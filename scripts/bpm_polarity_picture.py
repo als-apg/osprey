@@ -10,9 +10,9 @@ in-process; with it, it reads an existing one, such as the
 
 Inputs, all read through the simulator view's reader:
 
-* ``scenarios.json`` -- the scenario's polarity faults;
-* ``variables.json`` -- the faulted model's deck, settings and wiring;
-* ``seeds.json`` -- each monitor's absolute noise;
+* ``scenarios.json`` -- the scenario's polarity errors;
+* ``variables.json`` -- that model's deck, settings and wiring;
+* ``behaviours.json`` -- each monitor's absolute noise;
 * ``decks/<model>.json`` -- the lattice the model solves.
 
 Output: ``<FACILITY_DIR>/simulation/scenarios/bpm-polarity/plots/corrector_bump_test.png``,
@@ -132,10 +132,10 @@ def bump_test(view: SimulatorView, scenario: str = SCENARIO) -> BumpTest:
     reversed_by_model = {
         model: {
             address: -1
-            for address, fault in (faults.get("writes") or {}).items()
-            if fault.get("polarity") == -1
+            for address, error in (errors.get("targets") or {}).items()
+            if error.get("polarity") == -1
         }
-        for model, faults in (entry.get("faults") or {}).items()
+        for model, errors in (entry.get("errors") or {}).items()
     }
     reversed_by_model = {model: found for model, found in reversed_by_model.items() if found}
     if len(reversed_by_model) != 1:

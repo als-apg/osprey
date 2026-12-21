@@ -55,7 +55,10 @@ drive meet the first and the last:
 3. **Does a human approve?** (``osprey_approval``) --- for a governed write the switch's
    position decides: at *asked* the operator answers a prompt at the terminal, at *allowed*
    the write runs unprompted on a record naming the switch. Every other tool keeps its own
-   policy: ``always``, ``selective``, or ``skip``. When a Python run
+   policy: ``always``, ``selective``, ``skip``, or ``refuse``, which denies every call, in a
+   dispatch run as well. One person's file
+   (``users/<name>.yml``) may set that policy to ``always``, ``skip`` or ``refuse`` for their own login,
+   for a tool their tier serves other than a governed write or ``setup_patch``. When a Python run
    needs approval, the exact code is saved as an **Approval preview** notebook in the
    artifact gallery and linked from the prompt, so the operator can read what is about to run.
    The approval is the terminal prompt; the preview only shows the code.
@@ -79,7 +82,8 @@ application arms on a login whose tier is ``asked`` or ``allowed``. See :doc:`/h
 Which machine the deployment points at, and the login's switch position for it, come
 from the records the deployment keeps --- one per login --- read fresh on every call, so a
 flip reaches the agent's next tool call. The tier is rendered at build time and takes a
-rebuild to change. See :ref:`web-terminal-session-posture` for the switch and
+rebuild to change; a :ref:`person file <multi-user-person-file>` cannot move it. See
+:ref:`web-terminal-session-posture` for the switch and
 :doc:`/how-to/control-systems/switch-control-target` for the machine.
 
 .. _architecture-safety-chain-order:
@@ -358,7 +362,7 @@ script, a plan or a cell that stops half way leaves the machine where it stopped
 run* adds a lock around a run's writes. A run, which owns its target for a stretch of many
 writes, takes it; a single write does not. Three kinds of run take part: Python the agent
 wrote and a pyAML tool, both in the executor's sandbox, and a Bluesky plan that writes.
-Nothing puts back what any path moved.
+The lock puts back nothing a path moved.
 
 **One run per machine.** A read-write Python run and a pyAML tool run each hold a lock on
 their control target for as long as they run, from whichever terminal, job or container of
@@ -370,11 +374,13 @@ refused this way fails, and its queue stops. The lock is between these three kin
 only; it keeps no channel write, cell, panel write or optimizer run off the machine. A plan
 on an external-worker lane takes no lock.
 
-**What a stopped tool leaves.** Nothing is written back. A pyAML tool that stops, fails or is
-interrupted leaves the machine where it stopped, and its result lists each setpoint it moved
-with its value before the call; a run killed outright, at its time limit or otherwise, lists
-only the channels it attempted. :ref:`reference-guarded-run` has the lock and what a run
-reports.
+**What a stopped tool leaves.** OSPREY writes nothing back. A measurement pyAML's own tool
+runs writes the setpoint it was stepping back itself when it stops or fails; a measurement
+OSPREY steps itself (unipolar ``orm`` and ``dispersion``, ``trm`` and ``crm`` by group)
+leaves the machine where it stopped. The result lists each setpoint
+the tool moved with its value before the call and names those written back; a run killed
+outright, at its time limit or otherwise, lists only the channels it attempted.
+:ref:`reference-guarded-run` has the lock and what a run reports.
 
 .. _architecture-safety-chain-shared:
 

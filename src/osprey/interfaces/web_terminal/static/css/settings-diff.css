@@ -1,0 +1,105 @@
+/* OSPREY Web Terminal — Settings panel: a proposed text change as one column, changed words marked.
+ *
+ * Each row is a line number, a glyph column (minus for a removed line, plus
+ * for an added one, blank around them) and the line's words; a folded run
+ * of unchanged lines is one centred gap row. Glyphs live here so the drawn
+ * text holds only the file's own words. Colour comes from the diff tokens.
+ */
+
+#settings-drawer .settings-diff {
+  margin: 4px 0 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--surface-card);
+}
+
+#settings-drawer .settings-diff .diff-summary {
+  padding: 2px 8px;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-default);
+}
+
+#settings-drawer .settings-diff .diff-row {
+  display: flex;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+  color: var(--text-secondary);
+}
+
+#settings-drawer .settings-diff .n {
+  flex: none;
+  width: 26px;
+  padding-right: 6px;
+  text-align: right;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+#settings-drawer .settings-diff .g {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+#settings-drawer .settings-diff .b {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-left: 2ch;
+  padding-right: 8px;
+  text-indent: -2ch;
+}
+
+#settings-drawer .settings-diff .diff-add {
+  background: var(--diff-add-bg);
+}
+
+#settings-drawer .settings-diff .diff-add .b,
+#settings-drawer .settings-diff .diff-add .g {
+  color: var(--diff-add-text);
+}
+
+#settings-drawer .settings-diff .diff-add .g::before {
+  content: '+';
+}
+
+#settings-drawer .settings-diff .diff-del {
+  background: var(--diff-del-bg);
+}
+
+#settings-drawer .settings-diff .diff-del .b,
+#settings-drawer .settings-diff .diff-del .g {
+  color: var(--diff-del-text);
+}
+
+#settings-drawer .settings-diff .diff-del .g::before {
+  content: '\2212';
+}
+
+#settings-drawer .settings-diff .diff-add mark {
+  background: var(--diff-add-text);
+  color: var(--surface-card);
+  border-radius: var(--radius-xs);
+  padding: 0 1px;
+}
+
+#settings-drawer .settings-diff .diff-del mark {
+  background: var(--diff-del-text);
+  color: var(--surface-card);
+  border-radius: var(--radius-xs);
+  padding: 0 1px;
+}
+
+#settings-drawer .settings-diff .diff-gap {
+  justify-content: center;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+#settings-drawer .settings-diff .diff-gap::before {
+  content: '\22EF';
+}

@@ -47,7 +47,7 @@ if TYPE_CHECKING:
 
 T0 = 1_760_000_000.0
 
-SR_STATUS = "ca:SIM:SR:STATUS"
+SR_STATUS = "erf:SIM:SR:STATUS"
 BPM_X = "SR:DIAG:BPM:03:POSITION:X"
 QUADRUPOLE = "SR:MAG:QF:01:CURRENT:SP"
 
@@ -290,7 +290,7 @@ async def test_a_live_bts_corrector_write_that_loses_the_beam_is_refused(
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("contain_env_written_by_the_cli")
-def test_an_applied_bts_fault_that_loses_the_beam_fails_bts(
+def test_an_applied_bts_override_that_loses_the_beam_fails_bts(
     built_demo: BuiltProject, tmp_path: Path, losing_write: tuple[str, float]
 ) -> None:
     corrector, current = losing_write
@@ -299,7 +299,7 @@ def test_an_applied_bts_fault_that_loses_the_beam_fails_bts(
         view,
         {
             "name": "bts-loss",
-            "faults": {"BTS": {"writes": {corrector: current}}},
+            "overrides": {corrector: current},
         },
     )
     assert _composite(view).status("BTS") == "ok"
@@ -426,7 +426,7 @@ def _stub_view(root: Path, settings: Mapping[str, Any] | None = None, engine: st
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {"T:SP": {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {"T:SP": {"start": 5.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = root / "stub" / "data" / "simulator"

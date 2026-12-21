@@ -36,6 +36,8 @@ from tests._facility_file import demo_facility_document
 from tests.cli._lifecycle_build import stub_build
 from tests.cli._simulator_view import (
     IN_PROCESS_CONFIG,
+    NOMINAL,
+    SR_BROKEN,
     SR_ERROR,
     add_deck_models,
     register_stub_engine,
@@ -141,9 +143,9 @@ def test_a_failed_model_on_a_va_target_is_named_with_its_error(
     ring2_error = "scenario ring2-errors: FileNotFoundError: /data/simulator/decks/RING2.json"
     connector = _StatusChannels(
         {
-            "ca:SIM:RING2:STATUS": ring2_error,
-            "ca:SIM:BR:STATUS": "no deck",
-            "ca:SIM:SR:STATUS": "ok",
+            "erf:SIM:RING2:STATUS": ring2_error,
+            "erf:SIM:BR:STATUS": "no deck",
+            "erf:SIM:SR:STATUS": "ok",
         }
     )
 
@@ -251,7 +253,7 @@ def test_a_virtual_accelerator_target_reports_each_models_status_channel(
     from osprey_connectors.factory import ConnectorFactory
 
     write_simulator_view(stub_build(lifecycle_repo, config=config))
-    connector = _StatusChannels({"ca:SIM:SR:STATUS": SR_ERROR})
+    connector = _StatusChannels({"erf:SIM:SR:STATUS": SR_ERROR})
     asked: list[str | None] = []
 
     async def create(section: dict, control_target: str | None = None) -> _StatusChannels:
@@ -265,7 +267,7 @@ def test_a_virtual_accelerator_target_reports_each_models_status_channel(
 
     assert result.exit_code == 1, result.output
     assert f"SR: FAILED: {SR_ERROR}" in result.output.splitlines()
-    assert connector.read == ["ca:SIM:SR:STATUS"]
+    assert connector.read == ["erf:SIM:SR:STATUS"]
     assert connector.disconnected
     assert asked == [args[1] if args else None]
 
@@ -290,7 +292,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
     from osprey_connectors.factory import ConnectorFactory
 
     write_simulator_view(stub_build(lifecycle_repo, config=config))
-    connector = _StatusChannels({"ca:SIM:SR:STATUS": "ok"})
+    connector = _StatusChannels({"erf:SIM:SR:STATUS": "ok"})
     asked: list[str | None] = []
 
     async def create(section: dict, control_target: str | None = None) -> _StatusChannels:
@@ -467,7 +469,7 @@ def test_status_names_the_active_set_of_the_instance_it_reports_on(
 
     async def create(section: dict, control_target: str | None = None) -> _StatusChannels:
         del section, control_target
-        return _StatusChannels({"ca:SIM:SR:STATUS": "ok"})
+        return _StatusChannels({"erf:SIM:SR:STATUS": "ok"})
 
     monkeypatch.setattr(ConnectorFactory, "create_control_system_connector", create)
 
@@ -476,3 +478,140 @@ def test_status_names_the_active_set_of_the_instance_it_reports_on(
     assert result.exit_code == 0, result.output
     named = [text for text in result.output.splitlines() if text.startswith("active scenarios")]
     assert named == ([line] if line else [])
+
+
+def _leave_out(view: Path, *names: str) -> None:
+    """Mark ``names`` as models the facility declares and this deployment does not run."""
+    variables = json.loads((view / "variables.json").read_text(encoding="utf-8"))
+    for model in variables["models"]:
+        if model["name"] in names:
+            model["served"] = False
+    (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
+    served = json.loads((view / "served_models.json").read_text(encoding="utf-8"))
+    served["models"] = [name for name in served["models"] if name not in names]
+    (view / "served_models.json").write_text(json.dumps(served), encoding="utf-8")
+
+
+def test_status_lists_the_models_this_deployment_does_not_run(deployment: Path) -> None:
+    add_deck_models(_view(deployment))
+    _leave_out(_view(deployment), "RING2", "BR")
+
+    result = _status(deployment)
+
+    lines = result.output.splitlines()
+    assert result.exit_code == 0, result.output
+    assert "SR: ok" in lines
+    assert not [line for line in lines if line.startswith(("RING2: ", "BR: "))]
+    assert "not run here: BR, RING2 (their channels stay at their start values)" in lines
+
+
+def test_status_names_no_model_left_out_when_every_model_runs(deployment: Path) -> None:
+    result = _status(deployment)
+
+    assert result.exit_code == 0, result.output
+    assert not [line for line in result.output.splitlines() if line.startswith("not run here")]
+
+
+# --- what the active set states that has no effect ------------------------------------
+
+_NOT_SIMULATED = "model not simulated"
+
+#: A scenario stating an error and two channel faults on ``LTB``, which no render here serves.
+_LINE_GONE = {
+    "name": "line-gone",
+    "description": "LTB loses two magnets.",
+    "errors": {
+        "LTB": {
+            "targets": {"LTB:Q1": {"dx": 1.0e-4}},
+            "stated": ["devices.LTB/Q1"],
+            "inactive": _NOT_SIMULATED,
+        }
+    },
+    "channel_faults": {},
+    "inactive_channel_faults": {
+        address: {"fault": "unreachable", "inactive": _NOT_SIMULATED, "model": "LTB"}
+        for address in ("LTB:Q1:SP", "LTB:Q2:SP")
+    },
+}
+
+_NO_EFFECT_LINES = [
+    "(line-gone: errors at 1 location have no effect (model LTB not simulated): devices.LTB/Q1)",
+    "(line-gone: 2 unreachable channel faults have no effect (model LTB not simulated): "
+    "LTB:Q1:SP, LTB:Q2:SP)",
+]
+
+_VA_CONTAINER = (
+    "control_system:\n  type: virtual_accelerator\n"
+    "  connector:\n    virtual_accelerator:\n      host: localhost\n"
+)
+
+
+def _no_effect_lines(output: str) -> list[str]:
+    return [line.strip() for line in output.splitlines() if "no effect" in line]
+
+
+@pytest.mark.parametrize(
+    ("config", "target"),
+    [
+        (IN_PROCESS_CONFIG, "va"),
+        (_VA_CONTAINER, "va"),
+        (_STANDIN_BASELINE, "standin"),
+        (
+            _STANDIN_BASELINE + "deployed_services:\n  - virtual_accelerator\n  - live_standin\n",
+            "standin",
+        ),
+    ],
+    ids=["va-in-process", "va-container", "standin", "standin-beside-va"],
+)
+def test_status_names_what_the_active_set_states_without_effect(
+    lifecycle_repo: Path, monkeypatch: pytest.MonkeyPatch, config: str, target: str
+) -> None:
+    """Every target and venue reports the same lines, from the view and the instance's set."""
+    from osprey.simulation.apply import apply_scenarios
+    from osprey_connectors.factory import ConnectorFactory
+
+    write_simulator_view(
+        stub_build(lifecycle_repo, config=config), scenarios=(NOMINAL, SR_BROKEN, _LINE_GONE)
+    )
+    apply_scenarios(lifecycle_repo, ["line-gone"], target=target, seed_logbook=False)
+
+    async def create(section: dict, control_target: str | None = None) -> _StatusChannels:
+        del section, control_target
+        return _StatusChannels({"erf:SIM:SR:STATUS": "ok"})
+
+    # In process the status is the composite's own; every other venue reads a channel.
+    if config != IN_PROCESS_CONFIG:
+        monkeypatch.setattr(ConnectorFactory, "create_control_system_connector", create)
+
+    result = _status(lifecycle_repo)
+
+    assert result.exit_code == 0, result.output
+    assert _no_effect_lines(result.output) == _NO_EFFECT_LINES
+
+
+def test_status_names_nothing_for_a_set_whose_content_all_applies(deployment: Path) -> None:
+    write_simulator_view(deployment / "build", scenarios=(NOMINAL, SR_BROKEN, _LINE_GONE))
+    _activate(deployment, "nominal", "sr-broken")
+
+    result = _status(deployment)
+
+    assert "SR: FAILED" in result.output
+    assert _no_effect_lines(result.output) == []
+
+
+def test_list_names_under_an_active_scenario_what_it_states_without_effect(
+    deployment: Path,
+) -> None:
+    write_simulator_view(deployment / "build", scenarios=(NOMINAL, SR_BROKEN, _LINE_GONE))
+    _activate(deployment, "nominal", "line-gone")
+
+    result = CliRunner().invoke(sim_group, ["list", "--repo", str(deployment)])
+
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[:4] == [
+        "* line-gone  (logbook: no)",
+        "    LTB loses two magnets.",
+        f"    {_NO_EFFECT_LINES[0]}",
+        f"    {_NO_EFFECT_LINES[1]}",
+    ]
+    assert len(_no_effect_lines(result.output)) == 2

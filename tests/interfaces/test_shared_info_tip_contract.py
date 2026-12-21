@@ -57,6 +57,13 @@ INFO_TIP_HOSTS = [
         source=f"{_IFACE}/web_terminal/static/js/control-target-rows.js",
         styles=(f"{_IFACE}/web_terminal/static/css/terminal.css",),
     ),
+    # The settings page's "?" beside each detail title, Assistant tab and
+    # permission group: page.js builds the disc; the detail modules call it.
+    Host(
+        label="settings-page",
+        source=f"{_IFACE}/web_terminal/static/js/settings-page/page.js",
+        styles=(f"{_IFACE}/web_terminal/static/css/settings.css",),
+    ),
 ]
 
 

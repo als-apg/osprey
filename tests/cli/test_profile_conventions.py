@@ -63,7 +63,8 @@ from osprey.cli.profile_conventions import (
     warn_unknown_root_entries,
 )
 from osprey.repo_layout import display_path
-from osprey.utils.workspace import LAYER_DIRNAMES, RUNTIME_WRITE_PATH_KEYS, TIERS_DIRNAME
+from osprey.settings_registry import registry
+from osprey.utils.workspace import LAYER_DIRNAMES, TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 
 
@@ -170,12 +171,12 @@ def test_destination_for_rejects_a_non_convention_root():
     [
         ("config.yml", "`config:`"),
         (".osprey-manifest.json", "build"),
+        ("settings-sources.json", "build"),
         (".claude/settings.json", "claude_code.permissions"),
         (".mcp.json", "`mcp_servers:`"),
         (".env", "`env:`"),
         (".env.example", "`env:`"),
-        ("CLAUDE.md", "claude_md_template"),
-        ("docker/web-terminal-context/base.md", "`agent/context/base.md`"),
+        ("CLAUDE.md", "`agent/rules/`"),
     ],
 )
 def test_reserved_path_names_its_channel(reserved: str, channel_hint: str):
@@ -631,10 +632,10 @@ def test_loose_file_advice_offers_the_baseline_slot_too(profile_dir: Path):
     assert f"{convention_source(PER_USER_CONTEXT_DIRNAME)}/<user>/shift-notes.md" in message
 
 
-def test_base_md_at_the_convention_root_is_accepted_and_planned(profile_dir: Path):
-    """``base.md`` is the per-user convention's one loose file: the shared
-    baseline every seeded user starts from, overriding the framework's
-    fallback at the same destination."""
+def test_base_md_at_the_convention_root_is_accepted_and_never_copied(profile_dir: Path):
+    """``base.md`` is the per-user convention's one loose file: the shared base
+    text every web-terminal login reads, placed into ``CLAUDE.md`` as a piece
+    rather than copied into the render."""
     _write(
         profile_dir / convention_source(PER_USER_CONTEXT_DIRNAME) / CONTEXT_BASELINE_FILENAME,
         "# baseline\n",
@@ -642,41 +643,39 @@ def test_base_md_at_the_convention_root_is_accepted_and_planned(profile_dir: Pat
 
     validate_convention_sources(profile_dir)
 
-    copies = plan_convention_copies(profile_dir, context_users=["alice"])
-    baselines = [c for c in copies if c.destination == "docker/web-terminal-context/base.md"]
-    assert len(baselines) == 1
-    assert not baselines[0].is_directory
-    assert baselines[0].category == PER_USER_CONTEXT_DIRNAME
+    assert plan_convention_copies(profile_dir) == []
 
 
-def test_base_md_copies_even_without_a_roster(profile_dir: Path):
-    """The baseline is roster-independent: a render (no roster) still
-    carries the profile's text, like every other convention artifact."""
+def test_base_md_is_read_in_place_as_the_shared_base_piece(profile_dir: Path):
+    """The piece loader reads the slot where the profile keeps it."""
+    from osprey.cli.profile_conventions import WEB_TERMINAL_BASE_PIECE, load_deployment_pieces
+
     _write(
         profile_dir / convention_source(PER_USER_CONTEXT_DIRNAME) / CONTEXT_BASELINE_FILENAME,
         "# baseline\n",
     )
 
-    copies = plan_convention_copies(profile_dir, context_users=None)
-    assert any(c.destination == "docker/web-terminal-context/base.md" for c in copies)
+    pieces = load_deployment_pieces(profile_dir)
+
+    assert pieces.texts[WEB_TERMINAL_BASE_PIECE].target == "agent/context/base.md"
 
 
 def test_a_base_md_directory_is_not_read_as_the_baseline(profile_dir: Path):
     """Only the FILE is the baseline slot — a directory named ``base.md`` is
-    just a user directory naming nobody on the roster, skipped like any
-    other departed user."""
+    just a user directory naming nobody, and no shared base text."""
+    from osprey.cli.profile_conventions import WEB_TERMINAL_BASE_PIECE, load_deployment_pieces
+
     (profile_dir / convention_source(PER_USER_CONTEXT_DIRNAME) / CONTEXT_BASELINE_FILENAME).mkdir(
         parents=True
     )
 
     validate_convention_sources(profile_dir)
-    copies = plan_convention_copies(profile_dir, context_users=["alice"])
-    assert not any(c.destination == "docker/web-terminal-context/base.md" for c in copies)
+    assert WEB_TERMINAL_BASE_PIECE not in load_deployment_pieces(profile_dir).texts
 
 
-def test_mirrored_base_md_is_rejected_naming_the_slot(profile_dir: Path):
-    """The mirror may not write the baseline's destination: the slot is its one
-    channel, so two writers can never race on build ordering."""
+def test_the_retired_context_overlay_path_is_no_longer_reserved(profile_dir: Path):
+    """Nothing renders ``docker/web-terminal-context/`` any more, so the mirror
+    writing there races no build channel."""
     _write(
         profile_dir
         / convention_source(PROJECT_MIRROR_DIR)
@@ -685,14 +684,8 @@ def test_mirrored_base_md_is_rejected_naming_the_slot(profile_dir: Path):
         / "base.md"
     )
 
-    with pytest.raises(BuildProfileError) as excinfo:
-        validate_convention_sources(profile_dir)
-
-    message = str(excinfo.value)
-    assert (
-        f"`{convention_source(PER_USER_CONTEXT_DIRNAME)}/{CONTEXT_BASELINE_FILENAME}` slot"
-        in message
-    )
+    assert reserved_path_channel("docker/web-terminal-context/base.md") is None
+    validate_convention_sources(profile_dir)
 
 
 def test_the_other_directory_conventions_keep_their_move_advice(profile_dir: Path):
@@ -756,7 +749,8 @@ def test_plan_covers_each_category_with_the_right_granularity(profile_dir: Path)
 
     plan = {copy.destination: copy for copy in plan_convention_copies(profile_dir)}
 
-    assert plan[".claude/rules/facility-ops.md"].is_directory is False
+    # A rule is an instruction piece, read in place by the build: never copied.
+    assert not any(dest.startswith(".claude/rules") for dest in plan)
     assert plan[".claude/commands/ops/restart.md"].category == "commands"
     # A skill is claimed as a whole directory, not file by file.
     assert plan[".claude/skills/orbit-check"].is_directory is True
@@ -786,20 +780,12 @@ def test_plan_mirrors_dot_prefixed_files_but_skips_them_elsewhere(profile_dir: P
     assert not any(dest.endswith(".DS_Store") for dest in destinations)
 
 
-def test_plan_skips_per_user_context_without_a_roster(profile_dir: Path):
-    _write(profile_dir / "agent" / "context" / "alice" / "context.md")
-    assert plan_convention_copies(profile_dir) == []
-    assert plan_convention_copies(profile_dir, context_users=[]) == []
-
-
-def test_plan_copies_only_roster_users(profile_dir: Path):
+def test_plan_never_copies_per_user_context(profile_dir: Path):
+    """A person's text is a piece in that person's ``CLAUDE.md``, never a copy."""
     _write(profile_dir / "agent" / "context" / "alice" / "context.md")
     _write(profile_dir / "agent" / "context" / "departed" / "context.md")
 
-    plan = plan_convention_copies(profile_dir, context_users=["alice", "bob"])
-
-    assert [copy.destination for copy in plan] == ["docker/web-terminal-context/alice"]
-    assert plan[0].is_directory is True
+    assert plan_convention_copies(profile_dir) == []
 
 
 def test_plan_is_sorted_by_destination(profile_dir: Path):
@@ -1068,9 +1054,8 @@ def test_zone_remedy_names_the_repo_it_is_judging(
 
 # ── Protected set: reserved writes ───────────────────────────────────
 #
-# The protected set is what every framework writer (the scaffold gallery, the
-# Claude-setup panel, the `setup_patch` MCP tool) consults before it writes into
-# a built project. It is a *different* question from the `project/` mirror's
+# The protected set is what a framework writer (the `setup_patch` MCP tool)
+# consults before it writes into a built project. It is a *different* question from the `project/` mirror's
 # reservations above — that one asks which build channel owns a path, this one
 # asks whether a running agent may rewrite the safety configuration it lives
 # under — so the two tables are pinned separately.
@@ -1488,14 +1473,16 @@ def test_a_protected_key_is_protected_in_its_target_file(target_file: str, dotte
 
 
 def test_every_runtime_write_path_key_is_protected():
-    """The runtime-write keys are imported, not restated, so they cannot drift.
+    """The runtime-write keys are read from the registry, not restated, so they cannot drift.
 
     Each names a path something writes at run time; the safety layers derive
     their allow/deny zones from those paths, so repointing one moves the zone.
     """
-    for key in RUNTIME_WRITE_PATH_KEYS:
+    runtime_write_keys = registry().runtime_write_path_keys()
+    assert runtime_write_keys, "the registry marks no runtime-write key"
+    for key in runtime_write_keys:
         assert is_protected_key("config.yml", key) is True
-    assert set(RUNTIME_WRITE_PATH_KEYS) <= set(PROTECTED_CONFIG_KEYS["config.yml"])
+    assert set(runtime_write_keys) <= set(PROTECTED_CONFIG_KEYS["config.yml"])
 
 
 @pytest.mark.parametrize(
@@ -1506,7 +1493,6 @@ def test_every_runtime_write_path_key_is_protected():
         ("deployment.bind_address", "deployment.port_base"),
         ("web.terminal", "web.theme"),
         ("web.config_panel.enabled", "web.tour"),
-        ("web.scaffold_gallery.write_enabled", "web.default_panel"),
         ("web.allow_runtime_panels", "web.panels.ariel.enabled"),
         ("web.panels.lattice.access", "web.panels.lattice.label"),
         ("web.panels.lattice.agent_routes", "web.panels.lattice.url"),
@@ -1627,9 +1613,9 @@ def test_every_exemption_actually_subtracts_something():
 
 def _pattern_covers(pattern: str, key_path: tuple[str, ...]) -> bool:
     """Whether the family pattern would cover this key if it were not exempt."""
-    from osprey.cli.profile_conventions import _key_path_matches
+    from osprey.settings_registry import key_path_matches
 
-    return _key_path_matches(pattern, key_path)
+    return key_path_matches(pattern, key_path)
 
 
 # ── Protected set: the PUT diff primitive ────────────────────────────

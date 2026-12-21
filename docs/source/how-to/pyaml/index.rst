@@ -36,7 +36,10 @@ When the tools are there
 The build writes ``data/pyaml/<model>/configuration.yaml`` for each served
 model that names a deck and has a measurement file under
 ``facility/simulation/measurement/`` (see :doc:`/how-to/describe-your-facility`). This file
-is the model's *pyAML view*.
+is the model's *pyAML view*. The tools take and return channel addresses; a
+pyAML script of your own finds each magnet and BPM the view holds under its
+device's name (``SR/QF1`` is ``SR_QF1``; a corrector steering both planes is
+``<id>_h`` and ``<id>_v``), and one array per group.
 
 A render with at least one such view registers three things: the tools, the
 ``pyaml-tools`` skill, and the prompt section that teaches them. A render with
@@ -124,10 +127,14 @@ finite number refuses the measurement.
 Every write of one measurement runs under the control target's run lock:
 
 - A second read-write run on the target is refused while the measurement runs.
-- A measurement that stops part-way, fails or is interrupted leaves each
-  setpoint where it stopped.
+- A measurement pyAML's own tool runs writes the setpoint it was stepping back
+  to its value before the measurement when it stops part-way or fails. A
+  measurement OSPREY steps itself (unipolar ``orm`` and ``dispersion``, ``trm``
+  and ``crm`` by group) and every killed run leave each setpoint where it
+  stopped.
 - After such a stop, the result's ``moved`` lists each setpoint whose write may
-  have gone out, an unknown outcome included, with its value before the call.
+  have gone out, an unknown outcome included, with its value before the call,
+  and ``restored`` names those written back to that value.
   The ``pyaml-tools`` skill tells the agent to report these setpoints to the
   operator.
 - A measurement that reaches the execution timeout is killed like any other

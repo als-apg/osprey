@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from osprey_connectors.simulation.archive import build
-from osprey_connectors.simulation.view import SEEDS_FILE
+from osprey_connectors.simulation.view import BEHAVIOURS_FILE
 from osprey_connectors_tests.test_topoff_shape import (
     CEILING,
     CURRENT,
@@ -36,11 +36,11 @@ from tests.facility.test_compute import _ok, _run, _tree
 @pytest.fixture(scope="module")
 def topoff_view(tmp_path_factory):
     view = write_texture_view(
-        tmp_path_factory.mktemp("topoff"), {CURRENT: {}, LIFETIME: {}, "SR:OTHER": {"nominal": 1.0}}
+        tmp_path_factory.mktemp("topoff"), {CURRENT: {}, LIFETIME: {}, "SR:OTHER": {"start": 1.0}}
     )
-    seeds = json.loads((view / SEEDS_FILE).read_text())
-    seeds["seeds"].update(SEEDS)
-    (view / SEEDS_FILE).write_text(json.dumps(seeds))
+    seeds = json.loads((view / BEHAVIOURS_FILE).read_text())
+    seeds["behaviours"].update(SEEDS)
+    (view / BEHAVIOURS_FILE).write_text(json.dumps(seeds))
     return view
 
 

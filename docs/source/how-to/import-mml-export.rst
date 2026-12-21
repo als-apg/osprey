@@ -217,7 +217,7 @@ What the import writes
 A clean run prints one ``wrote <path>`` line per file. The record files under
 ``facility/imported/mml/`` are rewritten by every import; ``mapping.yaml``
 is yours and is only drafted when absent. The authored files beside them ---
-``limits.yaml``, ``simulation/seeds.yaml``, ``identity.yaml``,
+``limits.yaml``, ``simulation/behaviours.yaml``, ``identity.yaml``,
 ``simulation/measurement/<model>.yaml`` and ``simulation/scenarios/readout.yaml`` --- are created
 only when absent and never rewritten, so your edits to them survive a
 re-import. Beside an existing ``limits.yaml`` the import prints a

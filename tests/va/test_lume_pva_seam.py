@@ -77,7 +77,7 @@ if importlib.util.find_spec("aioca") is None:
 
 #: The served views, each in a process of its own: the three below, and the
 #: stub view again for a start-up pass that fails. ``stop`` and ``fleet`` are
-#: the servers of ``test_stopped_servers_live.py`` and ``test_server_fleet_live.py``,
+#: the servers of ``test_unreachable_channels_live.py`` and ``test_server_fleet_live.py``,
 #: which serve through this harness.
 SERVERS = ("names", "demo", "stub", "first_pass", "stop", "fleet", "ca_only")
 
@@ -187,14 +187,14 @@ NAMES_TREE: dict[str, Any] = {
             "id": SR_SETPOINT,
             "role": "setpoint",
             "pair": SR_READBACK,
-            "simulation": {"nominal": 12.5},
+            "simulation": {"start": 12.5},
         },
         {"id": SR_READBACK},
         {
             "id": BTS_SETPOINT,
             "role": "setpoint",
             "pair": BTS_READBACK,
-            "simulation": {"nominal": 0.25},
+            "simulation": {"start": 0.25},
         },
         {"id": BTS_READBACK},
     ],
@@ -213,8 +213,8 @@ CORRECTOR = "SR:MAG:HCM:01:CURRENT:SP"
 BPM_X = "SR:DIAG:BPM:03:POSITION:X"
 TUNES = ("SR:DIAG:TUNE:X", "SR:DIAG:TUNE:Y")
 CHROMATICITY = ("SR:DIAG:CHROM:X", "SR:DIAG:CHROM:Y")
-SR_STATUS = "ca:SIM:SR:STATUS"
-SR_ENGINEER = "ca:SIM:SR:ENGINEER"
+SR_STATUS = "erf:SIM:SR:STATUS"
+SR_ENGINEER = "erf:SIM:SR:ENGINEER"
 DEMO_ENGINEER = "demo engineer"
 
 #: BPM03's horizontal offset fault, as the model RPC names it.
@@ -339,7 +339,7 @@ def _write_stub_view(root: Path) -> Path:
     """A view of two stub children and the texture; returns its directory."""
     import numpy as np
 
-    from osprey_connectors.simulation.view import SCHEMAS, SEEDS_ARRAYS_SCHEMA, SEEDS_FILE
+    from osprey_connectors.simulation.view import BEHAVIOURS_FILE, BEHAVIOURS_SCHEMA, SCHEMAS
 
     channels = [
         _stub_channel(STUB_RANGE, "M", value_range=[0.0, 1.0], precision=STUB_PRECISION),
@@ -405,23 +405,23 @@ def _write_stub_view(root: Path) -> Path:
             "models": models,
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {
-            "seeds": {
-                STUB_COUNT: {"nominal": STUB_COUNT_NOMINAL},
-                STUB_WAVE: {"nominal": STUB_WAVE_NOMINAL},
+        "behaviours.json": {
+            "behaviours": {
+                STUB_COUNT: {"start": STUB_COUNT_NOMINAL},
+                STUB_WAVE: {"start": STUB_WAVE_NOMINAL},
                 STUB_PRESSURE: {
-                    "nominal": STUB_PRESSURE_NOMINAL,
+                    "start": STUB_PRESSURE_NOMINAL,
                     "alarm_limits": STUB_ALARM_LIMITS,
                 },
-                STUB_CALM: {"nominal": 1.0e-9, "alarm_limits": STUB_ALARM_LIMITS},
-                STUB_FRAME: {"nominal_array": STUB_FRAME_FILE},
+                STUB_CALM: {"start": 1.0e-9, "alarm_limits": STUB_ALARM_LIMITS},
+                STUB_FRAME: {"start_array": STUB_FRAME_FILE},
             }
         },
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = root / "data" / "simulator"
     view.mkdir(parents=True)
-    schemas = {**SCHEMAS, SEEDS_FILE: SEEDS_ARRAYS_SCHEMA}
+    schemas = {**SCHEMAS, BEHAVIOURS_FILE: BEHAVIOURS_SCHEMA}
     for name, document in documents.items():
         (view / name).write_text(
             json.dumps({"schema": schemas[name], **document}), encoding="utf-8"

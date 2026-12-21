@@ -13,13 +13,14 @@ license = {text = "BSD-3-Clause"}
 # package, so declaring it back would be a cycle. The package is not meant to be
 # installed without the framework, whose `osprey.runtime` it calls.
 dependencies = [
-    # pyAML (imports as `pyaml`): the staging distribution, upstream 0.4.0
-    # plus the trajectory tool; never installed beside `accelerator-middle-layer`.
-    "accelerator-middle-layer-apg==0.4.0.post1",
+    # pyAML (imports as `pyaml`): the staging distribution, upstream main after
+    # 0.4.0 (edeff93e) plus the trajectory tool and the Orbit tool taking a
+    # response-matrix instance; never installed beside `accelerator-middle-layer`.
+    "accelerator-middle-layer-apg==0.4.0.post2",
     # The backend raises and catches the connectors' own errors (device.py,
     # devices.py, _run.py, errors.py). The same floor as the framework's
     # `osprey-connectors` dependency (a test holds them together).
-    "osprey-connectors>=2026.12.3",
+    "osprey-connectors>=2026.12.4",
 ]
 
 [project.entry-points."pyaml.schemas"]

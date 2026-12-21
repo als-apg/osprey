@@ -78,20 +78,9 @@ The window has a sidebar on the left and two panes:
   On a fresh demo deployment the tree is not empty. Its first deploy lays down
   three past sessions from the ``demo-history`` scenario, with their
   transcripts and artifacts. You can open and resume them (see
-  :ref:`how-to-run-scenarios`).
-
-The settings drawer (**☰ More** › **Settings**) lets you read and edit the
-project's ``config.yml``, and the agent's own setup and memory files, from the
-browser. You rarely need to drop back to an editor. Changes prompt you to
-restart the terminal so the agent picks them up.
-
-.. _web-terminal-edit-switches:
-
-``config.yml`` and the setup files decide what the agent may do, so their
-editors are off unless the profile sets ``web.config_panel.enabled``; the
-scaffold gallery writes only with ``web.scaffold_gallery.write_enabled``. The
-``hello-world`` preset and the ``admin`` tier set both; a terminal without
-them has no Config tab and a read-only gallery.
+  :ref:`how-to-run-scenarios`). ``osprey sim apply`` replaces these with the
+  sessions of the set it applies, none for a set without ``demo-history``;
+  your own sessions are kept.
 
 Copying text works the way it does in a desktop terminal: drag over the
 agent's output and the selection is already on your clipboard, with no key to
@@ -104,6 +93,442 @@ Ctrl+C always interrupts the agent.
 Serve the terminal over HTTPS for copying to work in every browser. On a plain
 ``http://`` page, copying falls back to an older browser mechanism that Safari
 may refuse.
+
+.. _web-terminal-settings-page:
+
+The settings page
+-----------------
+
+The settings page (**☰ More** › **Settings**, or ``⌘,``) answers, without
+opening a file, what the assistant in this terminal may do and what watches
+it, and it is where you ask for a change. It shows the values this login's
+build runs with. Nothing on the page changes a setting by itself: a change you
+propose goes to the admin, the admin turns the changes they accept into a pull
+request against the deployment's files, and the change takes effect once that
+pull request is merged and OSPREY is rebuilt and restarted (see
+:doc:`../build-profiles`).
+
+The page has two panes. On the left is the tree of everything in Settings;
+on the right is what you selected. With nothing selected the right pane shows
+the overview: one row per part of the page, each with a one-line summary.
+
+.. figure:: /_static/screenshots/settings_overview_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The settings page: the tree on the left with Assistant unfolded to Instructions, Helpers and Skills, and the overview on the right with one row per part and its summary.
+
+   The overview Settings opens on, on the admin login. A dot on a folded row
+   says something below it has a change. Captured with OSPREY
+   |captured_settings_frame|.
+
+.. figure:: /_static/screenshots/settings_overview_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The settings page: the tree on the left with Assistant unfolded to Instructions, Helpers and Skills, and the overview on the right with one row per part and its summary.
+
+   The overview Settings opens on, on the admin login. A dot on a folded row
+   says something below it has a change. Captured with OSPREY
+   |captured_settings_frame|.
+
+The tree's top level holds these parts:
+
+- **Assistant** — what the assistant works from. It opens to the
+  **Instructions** (the text the assistant reads at the start of every
+  session), its **Helpers** (the helpers it can hand work to and what each
+  reaches) and its **Skills**. Each text opens to its parts and their headings
+  (:ref:`web-terminal-text-change-requests`).
+- **Channel limits** — every channel with a limit: its range, largest step and
+  unit, and the channels whose writes are refused. A line above the table says
+  what happens to a channel that is not listed.
+- **Permissions** — every action that can stop for your approval, with one of
+  three values: *Asks me first*, *Runs without asking* or *Never runs*. An
+  action that never runs is refused every time the assistant tries it, in a
+  background job as well, and the assistant tells you so. Channel writes,
+  Python runs and plan queueing follow the write switch on the control-target
+  chip instead.
+- **Checks** — the channel limits check, code review and, under
+  **Watchdogs**, each watchdog. Code review and each watchdog show one state:
+  *on*, *off in this build*, or *off for your login* with until when and who
+  set it. A check held off for your login is shown in amber. On the admin
+  login, a check that runs in this build has its own switch under it
+  (:ref:`web-terminal-live-switches`).
+- **Notes** — the notes the assistant reads at the start of every session,
+  each with its date and who wrote it. Notes and the admin's switches under
+  **Checks** are the two parts of the page that act at once, with no request
+  (:ref:`web-terminal-notes`).
+
+Below a rule come the change requests: **Your change requests**, the changes
+you have sent and where each one stands, once you have sent one; on the admin
+login, **Incoming change requests**, the requests waiting for an answer, how
+many of them loosen a protection, and how many accepted changes are not in a
+pull request yet. **Proposed changes** is the last row while you have any.
+
+The word **Settings** at the start of the path line above a detail takes you
+back to the overview. A **?** beside a title says in one sentence what that
+part is about and what changing it does. When the panel is too narrow for both
+panes, the tree folds behind **Browse**.
+
+The search field above the tree, *Find a channel, permission, helper, skill or
+heading*, replaces the tree with its answers while it holds text, grouped
+under Channels, Permissions, Helpers, Skills and Headings in the texts.
+Channels include the ones the limits table does not list, so you can find a
+channel to give a limit to. Choosing an answer opens it and selects its row;
+clearing the field brings the tree back as it was.
+
+A value that comes from a :ref:`person file <multi-user-person-file>` rather
+than the login's tier is marked *this login only*.
+
+The admin login is the one ``web.config_panel.enabled`` marks, which the
+``hello-world`` preset and the ``admin`` tier set.
+
+.. _web-terminal-propose-change:
+
+Propose a change
+~~~~~~~~~~~~~~~~
+
+A row you may ask to change has controls of its own: a choice, a switch or a
+value. What you can propose, and where an accepted change is written:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 50
+
+   * - What you can propose
+     - Where it lands
+   * - Whether an action asks you first, runs without asking or never runs,
+       and adding a skill from OSPREY's library — for your login only
+     - Your login's :ref:`person file <multi-user-person-file>`,
+       ``users/<roster name>.yml``
+   * - Under **Checks**: what happens to a channel the limits do not list,
+       code review (on or off, what it does when it objects, its time limit),
+       and turning a watchdog on or off
+     - ``profile.yml``, for every login
+   * - Turning a skill off for every login (the admin login only)
+     - ``profile.yml``
+   * - **Channel limits**: one channel's entry changed, added or removed
+     - The deployment's channel limits file
+
+Where the deployment's channel limits live in its machine repository, a limits
+change is made there: a limits line can be proposed and accepted, but no pull
+request is prepared for it.
+
+A row you cannot ask to change offers no control and says who can. A
+per-login change needs a login that can keep choices of its own: a shared
+login, or one whose access level is decided at sign-in, cannot. An instruction
+text is changed in the text itself (:ref:`web-terminal-text-change-requests`).
+Turning the channel limits check off, changing many limits at once and letting
+the assistant change OSPREY's settings without asking are not offered on the
+page.
+
+Each change you make goes into **proposed changes** at the foot of the page,
+one line per setting:
+
+- The line is marked **LOOSENS** or **TIGHTENS**, and *acts outside OSPREY*
+  when the action reaches beyond it (publishing, registering a panel,
+  stopping or removing something, starting a job by hand). The page works the
+  mark out from the change; you do not choose it. Turning a watchdog on
+  tightens; turning one off loosens. Setting an action to *Never runs*
+  tightens; moving it away from *Never runs* loosens, and acts outside OSPREY
+  where that action does.
+- The line says whom it reaches: every login, or your login only.
+- A **Reason** box, marked *(optional)*, takes a note for the admin. No change
+  needs a reason. One you give is quoted in the pull request.
+- **Undo** drops one line; **Discard all** drops them all.
+
+Setting a value back to what it already is removes its line, and changing one
+setting twice leaves one line. Your proposed changes are kept when you reload
+the page. A value the setting does not take is refused on the spot, with a
+sentence that says why.
+
+.. _web-terminal-send-change-request:
+
+Send a change request
+~~~~~~~~~~~~~~~~~~~~~
+
+**Review and send** opens a review of your proposed changes. It names the
+admin they go to and whom each line reaches, and it says: *Nothing changes
+until the admin accepts, the pull request is merged and OSPREY is rebuilt and
+restarted.*
+**Send change request** sends them.
+
+**Your change requests** then lists each line as sent, withdrawn, accepted,
+declined (with the admin's reason, when they gave one), being prepared or in a
+pull request. While a line is unanswered, **Withdraw** takes it back. A sent
+request cannot be edited: withdraw it and send a new one.
+
+A request is recorded under the login you are signed in as; on a shared login
+that is the shared login. Every login sees only its own requests. They are
+kept on disk, through a restart or a rebuild.
+
+Where the deployment has no admin login, you can still propose changes, but
+the page offers no send and says that a request has no one to go to. A
+terminal run with ``osprey web`` straight on a host, outside a container, has
+no proposed changes at all, and the page says they are not available on this
+login.
+
+.. _web-terminal-accept-change-request:
+
+Accept a request and prepare the pull request
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+On the admin login, **Incoming change requests** lists every request waiting
+for an answer: who sent it and, for each line, its mark, the value running
+now, the value in the files, the value proposed, and the sender's reason when
+there is one. Every admin login sees the same list. For each line:
+
+- **Accept** moves it to the accepted list.
+- **Decline** closes it, with a reason for declining if you want to give one.
+- Some loosening changes are strict, among them removing a channel's limits
+  entry. Their button reads **Accept...** and asks you to type the setting's
+  name first.
+- **Accept all** accepts every waiting line except the ones to look at one by
+  one: lines that loosen or act outside OSPREY, strict lines, and lines whose
+  setting changed since the request. Those stay in the list.
+
+.. figure:: /_static/screenshots/settings_incoming_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: Incoming change requests on the admin login: one waiting request from alice, a line added to the safety text shown as its before and after, with Accept... and Decline.
+
+   **Incoming change requests**, with alice's change to the safety text
+   waiting. A safety text's button reads **Accept...**. Captured with OSPREY |captured_settings_frame|.
+
+.. figure:: /_static/screenshots/settings_incoming_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: Incoming change requests on the admin login: one waiting request from alice, a line added to the safety text shown as its before and after, with Accept... and Decline.
+
+   **Incoming change requests**, with alice's change to the safety text
+   waiting. A safety text's button reads **Accept...**. Captured with OSPREY |captured_settings_frame|.
+
+Each line's mark is worked out again against the deployment's current files
+when you accept it and when the pull request is prepared. A line whose setting
+changed since it was sent shows *changed since the request* with its new mark,
+and needs **Confirm again**. Two lines that change one setting are shown as
+conflicting.
+
+Your own changes as admin skip the request: **Add to pull request** puts them
+straight on the accepted list.
+
+**Prepare pull request** first shows each file the accepted lines land in,
+whether it is added or replaced, and flags a line the deployment would refuse.
+Confirm, and OSPREY runs the build's checks on those files; if they refuse
+them, nothing is opened and the lines are accepted again. Otherwise OSPREY
+opens one pull request on the deployment's repository, with one section per
+file and each reason quoted under its line. **Open pull request** takes you to
+it. Review and merge it on the forge, then rebuild and restart OSPREY for the
+changes to take effect.
+
+Accepting works on its own, but preparing a pull request needs the
+deployment's forge to be set up (:ref:`profile-change-proposals`). Until it
+is, **Prepare pull request** says that pull requests are not set up and the
+accepted lines wait.
+
+.. _web-terminal-text-change-requests:
+
+Ask for a change to the assistant's instructions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+**Read a text.** Under **Assistant**, the **Instructions** and each helper's
+and skill's text (**Read its text** on its row) open whole in the right pane,
+in reading order. Two lines above the text say what it does and who reads it
+when. **Formatted** shows it as the assistant's Markdown renders;
+**Markdown** shows it as written. The page remembers your choice for your
+login.
+
+.. figure:: /_static/screenshots/settings_text_formatted_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: A helper's text open in the right pane: two header lines, the Formatted and Markdown switch, and the text's parts, each with a caption saying where it comes from and when it is placed.
+
+   A helper's text, Formatted. The greyed box stands for parts this login
+   does not get. Captured with OSPREY |captured_settings_frame|.
+
+.. figure:: /_static/screenshots/settings_text_formatted_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: A helper's text open in the right pane: two header lines, the Formatted and Markdown switch, and the text's parts, each with a caption saying where it comes from and when it is placed.
+
+   A helper's text, Formatted. The greyed box stands for parts this login
+   does not get. Captured with OSPREY |captured_settings_frame|.
+
+A text is built from parts, and each part has a caption when there is
+something to say: where it comes from (*from OSPREY*, *this deployment's own*,
+*changed by this deployment*, *yours*), the settings its filled-in values come
+from, the condition it is placed under, and the other texts that read it.
+Parts placed only for other logins or other kinds of deployment are greyed,
+with the reason. A part *made from settings* is shaded and has no editor: it
+changes when those settings do.
+
+**Change a text in place.** On a part you may change, **Request a change**
+(or **Change the text** on the admin login) opens the part's Markdown in place,
+fill-ins as written. **Add to proposed changes** adds the edited part to your
+proposed changes, where you send it like any other line; on the admin login,
+**Add to pull request** puts it on the accepted list. The part then offers **Edit again**,
+**Before and after**, which marks the words that changed, and **Undo**, and its
+row in the tree reads *change waiting*. A safety part says that the admin types
+its name to accept the change.
+
+.. figure:: /_static/screenshots/settings_editor_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: A part of a helper's text open in its editor: the raw Markdown in a text box, with Cancel and Add to proposed changes below it.
+
+   The opening part of a helper's text, open in its editor on the admin
+   login. Captured with OSPREY |captured_settings_frame|.
+
+.. figure:: /_static/screenshots/settings_editor_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: A part of a helper's text open in its editor: the raw Markdown in a text box, with Cancel and Add to proposed changes below it.
+
+   The opening part of a helper's text, open in its editor on the admin
+   login. Captured with OSPREY |captured_settings_frame|.
+
+.. figure:: /_static/screenshots/settings_tree_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The tree unfolded to a part of a helper's text marked change waiting; on the right, the part with its before and after, one guideline's changed words marked.
+
+   A part with a change waiting, its before and after open. Captured with
+   OSPREY |captured_settings_frame|.
+
+.. figure:: /_static/screenshots/settings_tree_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The tree unfolded to a part of a helper's text marked change waiting; on the right, the part with its before and after, one guideline's changed words marked.
+
+   A part with a change waiting, its before and after open. Captured with
+   OSPREY |captured_settings_frame|.
+
+If you leave a text or close the panel with an edit you have not added, the
+page asks first: *You have an unsaved change to this text. Discard it?*
+
+Only the person a text belongs to can ask to change the text their login
+alone reads, and it needs a :ref:`person file <multi-user-person-file>` for
+that login. On the admin side a text line differs from a setting line:
+
+- It carries no **LOOSENS** or **TIGHTENS** mark.
+- **Accept all** never takes it; each text line is accepted one by one.
+- A change to a safety text needs its name typed before it is accepted.
+- If the text changed after the request was sent — an edit in the repository,
+  or an OSPREY upgrade that changed OSPREY's text — this is caught when the line
+  is accepted and again when the pull request is prepared, and the line must be
+  accepted again against the current text.
+
+An accepted text lands in the deployment's repository through the pull request:
+a rule in ``agent/rules/<name>.md``, the shared web-terminal text in
+``agent/context/base.md``, and a person's own text in
+``agent/context/<login>/extra.md``. A text that was OSPREY's becomes the
+deployment's own copy, so a later OSPREY change to it is reported by the build
+instead of replacing it (:ref:`profile-instruction-text`).
+
+.. _web-terminal-draft-change:
+
+Ask the assistant to draft a change
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In a container, you can ask your login's assistant for a change — say, to have
+an action run without asking you first, or to reword a rule. With its
+``draft_setting_change`` tool it can draft any change you could propose on the
+page yourself, and nothing else. For an instruction text it reads the text
+first and drafts the whole new text; a text made from settings it cannot
+draft, and it names the settings to propose instead.
+
+The line appears in your proposed changes tagged *drafted by the assistant*,
+and the tag stays with it on the admin's side. A drafted line changes nothing
+and is not sent: you review it like any other, and sending it is your step.
+
+.. _web-terminal-live-switches:
+
+Turn a check off for your login
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+On the admin login, open **Settings** › **Checks**. Under code review, and
+under **Watchdogs**, a line *Off for my login*, marked *live*, carries the
+check's **Turn off** or **Turn back on** button. The switch goes by the
+check's own name: *Code review*, or the watchdog's own name (*Watchdogs* when
+several run, as one switch pauses them all). Only a check that runs in this
+build has a switch, so a switch can take a check out but not turn on one the
+build leaves off; such a check reads *off in this build*. The channel limits
+check has no switch, and other logins have none.
+
+A live switch is not a proposed change. It acts at once, it adds no line to
+**proposed changes**, and it reaches your login only: every other login keeps
+its checks, and nobody else sees your switches.
+
+**Turn off** opens a dialog that says what goes unwatched meanwhile (with code
+review off, the assistant's Python and notebook code runs unreviewed; with the
+watchdog off, open holds stay open), and asks two things, both optional:
+
+- **Why**, marked *(optional)*. No switch move needs a reason. One you give is
+  shown in the banner and in the check's state.
+- **Hours**. Leave it empty and the check stays off until you turn it back on.
+  Give a number and the check comes back on by itself once that many hours
+  have passed.
+
+While a check is off, its state under **Checks** reads, for example, *off for
+your login until 16:00, set by carol*, followed by the reason when you gave
+one. A banner on the overview says it too, for example *Code review is
+off for your login until 16:00. Set by carol 14:02.* **Turn back on**, in the
+banner or under the check, turns the check on again. Every move is recorded in
+the audit trail.
+
+A move takes effect without a restart. When in doubt a check reads on: once
+its end time has passed, and whenever the switches cannot be read, in which
+case the banner says so. A move made with the assistant's own credentials is
+refused.
+
+In a multi-user deployment with an admin access level, the ``live-switches``
+service keeps the switches outside every terminal, so a switch-off with no end
+time lasts through a restart and a rebuild (:ref:`profile-live-switches` says
+how it is protected and what it does not cover). A single-user deployment,
+and a terminal started with ``osprey web`` straight on a host, keep them in
+the terminal process: there a switch-off ends when the terminal restarts, and
+the banner says so.
+
+.. _web-terminal-notes:
+
+Notes
+~~~~~
+
+**Notes** is your login's notebook: what the assistant reads at the start of
+every session, such as how you like a report laid out. Notes change no check
+and no limit.
+
+Each note shows its text, its date and who wrote it: *written by carol*, or
+*written by the assistant, approved by carol*. A note whose writer was not
+recorded shows only its date. A note marked *read when relevant* is kept on a
+page of its own, which the assistant opens only when it bears on the work.
+The assistant reads only the start of the notebook at session start; when
+your notes reach past that point, the detail says so and marks each note past
+it *not read at session start*.
+
+**Add a note**, **Edit** and **Delete** act at once, with no request. When a
+note changed after you opened it, in another window or by the assistant, the
+page reads the notebook again and says so, and nothing is overwritten. A login
+has one notebook: on a shared login, everyone signed in to it shares the same
+notes.
+
+**The assistant asks before it saves a note.** When it wants to remember
+something, the approval prompt shows only the notes it would add, change or
+remove, and says so when it would change or remove a note someone added on
+this page. Approve, and the note is saved as written by the assistant and
+approved by the person signed in, when the terminal knows who that is.
+Decline, and nothing is saved. Where nobody can answer, in a dispatched run or
+a session that runs without asking, the note is refused with *No one is here
+to approve a note.* No setting turns the question off;
+:ref:`profile-memory-guard` says what it does not cover.
 
 .. _web-terminal-tiles:
 

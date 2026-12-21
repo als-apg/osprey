@@ -136,7 +136,7 @@ _SERVICE_REMEDY_KEYS = {
     # configured port and resolved before this table (see `_is_va_pva_binding`).
     "virtual-accelerator": "services.virtual_accelerator.port",
     # The SECOND virtual accelerator, when a project asked for a live stand-in
-    # (``virtual_accelerator.live_standin``). It is the same image on its own
+    # (``virtual_accelerator.standin``). It is the same image on its own
     # Channel Access port, rendered from the same template as instance 1, so
     # its published port is contestable in the same way — and its own key is
     # what moves it: lowering ``services.virtual_accelerator.port`` moves the
@@ -145,6 +145,8 @@ _SERVICE_REMEDY_KEYS = {
     # The compose name is hyphenated; the key that moves its one published
     # port is the service's own, underscored.
     "model-solver": "services.model_solver.port",
+    "change-proposals": "services.change_proposals.port",
+    "live-switches": "services.live_switches.port",
     "qmd": QMD_PORT_CONFIG_KEY,
     # Fallback for a graphdb binding whose container port did not match the
     # per-port table below (an unrecognised published port). The bolt key is the
@@ -197,6 +199,8 @@ _SERVICE_LAYOUT_SLOTS = {
     "optimizer-web": ("optimizer_web",),
     "live-standin": ("va_standin",),
     "model-solver": ("model_solver",),
+    "change-proposals": ("change_proposals",),
+    "live-switches": ("live_switches",),
     "qmd": ("qmd",),
     GRAPHDB_SERVICE_NAME: ("graphdb_bolt", "graphdb_http"),
 }

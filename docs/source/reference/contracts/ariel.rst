@@ -139,11 +139,14 @@ The web panel's attachment display does not depend on this setting.
 the web terminal to bring the Logbook panel forward at
 ``#sel=<entry_id>``, with ``&att=<attachment_id>`` when that attachment is
 one of the entry's and is viewable. It returns ``entry_id``,
-``attachment_id``, ``opened`` (``entry`` or ``entry_and_picture``), the panel
-``url`` and a ``message``; without a web terminal the ``url`` is the link to
-follow. An unknown entry, or an attachment that is not the entry's, is
-``not_found``. Followed in a browser, the ``url`` opens the web terminal with
-ARIEL on that route. The web terminal relays each ARIEL tool call to the
+``attachment_id``, ``opened`` (``entry`` or ``entry_and_picture``),
+``shown``, the panel ``url`` and a ``message``. When the web terminal does
+not confirm the open, ``shown`` is ``false`` and the result has
+``status: "not_shown"``, a ``reason``, and the address as ``operator_link``
+in place of ``url``; the result describes that call only. An unknown entry,
+or an attachment that is not the entry's, is ``not_found``. Followed in a
+browser, the address opens the web terminal with ARIEL on that route. The
+web terminal relays each ARIEL tool call to the
 panel's iframe as ``osprey-agent-activity`` ``{tool, detail, ts}``; on
 ``entry_create`` and ``entry_publish`` the list refreshes or counts the new row.
 
@@ -400,12 +403,6 @@ The web interface discovers its search modes and tunable parameters dynamically 
               - ``/api/status``
               - Service health, module status, statistics and ``enhancement_coverage``
             * - GET
-              - ``/api/config``
-              - Read the current ARIEL configuration block
-            * - PUT
-              - ``/api/config``
-              - Update the ARIEL configuration block
-            * - GET
               - ``/api/publish-info``
               - Describe the configured logbook's write capability and its
                 declared entry fields (the create form adapts its credential
@@ -649,10 +646,8 @@ The web interface discovers its search modes and tunable parameters dynamically 
               - Shared UI components (list rows, banners, loading and error states)
             * - ``utils.js``
               - Small shared helpers
-            * - ``settings.js``
-              - Settings UI: read/write ARIEL config block via ``/api/config``
 
-         Side-drawer behavior (the Status and Settings drawers) comes
+         Side-drawer behavior (the Status drawer) comes
          from the shared ``<osprey-drawer>`` design-system component rather than
          a page-local module.
 
@@ -675,8 +670,6 @@ The web interface discovers its search modes and tunable parameters dynamically 
               - Header, rail | list | reader panes, stacked mode
             * - ``drawer.css``
               - Page-level styling around the shared drawer component
-            * - ``settings.css``
-              - Settings drawer styling (config form, YAML editor, save bar)
 
          Design tokens (colors, spacing, typography, transitions) are not
          defined per page — they come from the shared design system's

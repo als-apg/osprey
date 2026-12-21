@@ -32,7 +32,6 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
     setting_records,
 )
 from osprey_connectors.simulation.composite import Composite
-from osprey_connectors.simulation.servers import model_server
 from osprey_connectors.simulation.view import SCENARIOS_FILE, SimulatorView
 from osprey_facility.build import build_facility
 from tests._builds import FRAMEWORK_CHECKS
@@ -80,7 +79,7 @@ def _tree(*, also: bool = True) -> dict[str, Any]:
             for address in (SETPOINT, SETPOINT_ALSO)
         ]
     }
-    tree["simulation/seeds.yaml"] = {READING: {"noise": {"absolute": NOISE}}}
+    tree["simulation/behaviours.yaml"] = {READING: {"noise": {"absolute": NOISE}}}
     if also:
         for record in model(tree, "SR")["wiring"]:
             if record["address"] == READING:
@@ -174,7 +173,7 @@ def test_a_channel_fault_on_the_record_shows_under_both_addresses(tmp_path: Path
     tree = _tree()
     tree["simulation/scenarios/stuck.yaml"] = {
         "name": "stuck",
-        "channel_faults": {READING_ALSO: "frozen"},
+        "channel_faults": {"frozen": [READING_ALSO]},
     }
     clock = _Clock()
     composite = _composite(_view(tmp_path, tree), clock, state_dir=tmp_path / "state")
@@ -191,10 +190,11 @@ def test_a_channel_fault_on_the_record_shows_under_both_addresses(tmp_path: Path
     assert composite.get(READING_ALSO) == composite.get(READING) != live
 
 
-def test_a_stopped_server_stops_every_address_of_its_records(tmp_path: Path) -> None:
+def test_an_unreachable_channel_stops_every_address_of_its_record(tmp_path: Path) -> None:
     view = _view(tmp_path, _tree())
     scenarios = json.loads((view / SCENARIOS_FILE).read_text(encoding="utf-8"))
-    scenarios["scenarios"].append({"name": "outage", "stopped_servers": [model_server("SR")]})
+    outage = {"name": "outage", "channel_faults": {READING: "unreachable", SETPOINT: "unreachable"}}
+    scenarios["scenarios"].append(outage)
     (view / SCENARIOS_FILE).write_text(json.dumps(scenarios), encoding="utf-8")
     composite = _composite(view, state_dir=tmp_path / "state")
     assert {READING, READING_ALSO} <= composite.moving()

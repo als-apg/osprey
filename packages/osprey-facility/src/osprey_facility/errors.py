@@ -306,7 +306,7 @@ def refusal_ending(script: Sequence[str], repo: Path, *, finishes: bool) -> list
 
 
 class RetiredLayoutRefused(FacilityError):
-    """A facility tree still holds sources at retired paths, so nothing is read.
+    """A facility tree still holds sources at retired paths or under retired keys, so nothing is read.
 
     The message is ``# `` comment lines, then *script* (shell lines that run
     from any working directory), then one comment per clash, then
@@ -340,7 +340,12 @@ class RetiredLayoutRefused(FacilityError):
         if content_dir is not None and content_dir != machine_dir:
             where += f" (content at {content_dir})"
         finishes = not layout.clashes
-        lines = [f"{where} still holds sources at retired paths; nothing was read."]
+        held = (
+            "states behaviour keys under retired names"
+            if not (layout.moves or layout.deck_edits or layout.clashes)
+            else "holds sources at retired paths"
+        )
+        lines = [f"{where} still {held}; nothing was read."]
         if self.script:
             lines.append(PASTE_HEADER if finishes else MOVE_HEADER)
             lines.extend(self.script)

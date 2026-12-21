@@ -1,0 +1,13 @@
+{% set enabled = enabled_agents | default([]) -%}
+{% if "channel-finder" in enabled and ("logbook-search" in enabled or "logbook-deep-research" in enabled) -%}
+---
+name: reported-events
+description: >
+  How to investigate an event the operator reports ("we saw X", "Y dropped"):
+  consult both the logbook and the archived telemetry, and verify every
+  logbook lead against the measurements. Use when the operator reports an
+  incident or asks what caused one.
+summary: Investigating a reported event through both the logbook and the archived telemetry
+---
+
+{% endif -%}

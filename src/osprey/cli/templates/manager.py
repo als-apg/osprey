@@ -7,16 +7,22 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from jinja2 import Environment, FileSystemLoader, TemplateRuntimeError, select_autoescape
+from jinja2 import (
+    Environment,
+    FileSystemLoader,
+    TemplateRuntimeError,
+    pass_context,
+    select_autoescape,
+)
 
 from osprey import repo_layout
 from osprey.agent_runner.tool_names import DENY_DEFAULTS
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.cli.templates import claude_code, manifest, scaffolding
 from osprey.cli.templates._rendering import render_template as _render_template
-from osprey.facility.views.channel_finder import ABSENT
 from osprey.port_layout import DEFAULT_PORT_BASE, layout_ports
 from osprey.profiles.web_panels import BUILTIN_PANELS
+from osprey.registry.mcp import agent_brief, agent_description
 from osprey_connectors import yaml_loader
 from osprey_connectors.config import resolve_env_vars
 from osprey_connectors.errors import BuildProfileError
@@ -50,6 +56,15 @@ def _enable_flags(channel_finder_mode: str) -> dict[str, bool]:
     return {f"enable_{mode}": channel_finder_mode == mode for mode in VALID_CHANNEL_FINDER_MODES}
 
 
+@pass_context
+def _agent_brief(context, agent: Mapping[str, Any]) -> str:
+    """The roster entry of *agent*, its delegation rendered over this template's context."""
+    variables = context.get_all()
+    return agent_brief(
+        agent, lambda text: context.environment.from_string(text).render(**variables)
+    )
+
+
 def _fail(message: str) -> None:
     """Abort the render from inside a template.
 
@@ -75,7 +90,7 @@ _FACILITY_TREE_NOTES: Mapping[str, str] = {
     "models": "Each simulated model, its engine and wiring",
     "decks": "The deck each model runs",
     "measurement": "The measurement kinds each model offers",
-    "seeds": "Simulated channels' nominal values and noise",
+    "behaviours": "How each simulated channel starts, moves and responds",
     "scenarios": "Simulation scenarios, one YAML file each",
     "knowledge": "Markdown knowledge bundle",
     "benchmark_queries": "Benchmark query sources, one per channel-finder pipeline",
@@ -176,7 +191,8 @@ class TemplateManager:
             keep_trailing_newline=True,
         )
         self.jinja_env.globals["fail"] = _fail
-        self.jinja_env.globals["absent_node"] = ABSENT
+        self.jinja_env.globals["agent_brief"] = _agent_brief
+        self.jinja_env.globals["agent_description"] = agent_description
 
     def _get_template_root(self) -> Path:
         """Get path to osprey templates directory.
@@ -284,7 +300,7 @@ class TemplateManager:
                 that is the declared sources under *repo_root*.
             context: Additional template context variables
             force: If True, skip existence check (used when caller already handled deletion)
-            artifacts: Profile-driven artifact selection (hooks, rules, skills, agents, etc.)
+            artifacts: Profile-driven artifact selection (hooks, skills, agents, etc.)
             facility_roots: The deployment's resolved facility roots. When they
                 are mounted, the machine root's facts are copied into the
                 project's ``data/facility`` beside the deployment's own content,
@@ -388,20 +404,9 @@ class TemplateManager:
             shutil.copytree(machine_data_src, machine_data_dst, dirs_exist_ok=True)
             logger.debug("Copied machine data to %s", machine_data_dst)
 
-        # 6a'. Install the web-terminal context baseline. This base.md is the
-        # framework FALLBACK: seeding hard-requires one for any project that
-        # seeds a user, so every bundle gets a generic copy — and a profile
-        # that ships its own `agent/context/base.md` overrides it when
-        # the convention copies apply after this render. Per-user
-        # extra.md/skills stay user-authored under the same tree.
-        context_src = self.template_root / "claude_code" / "web-terminal-context"
-        context_dst = project_dir / "docker" / "web-terminal-context"
-        shutil.copytree(context_src, context_dst, dirs_exist_ok=True)
-        logger.debug("Installed web-terminal context to %s", context_dst)
-
         # 7. Create Claude Code integration files
         # Load rendered config.yml so conditional sections (confluence, etc.)
-        # are available to Claude Code templates (mcp.json.j2, CLAUDE.md.j2).
+        # are available to Claude Code templates (mcp.json.j2 and the instruction texts).
         config_file = project_dir / "config.yml"
         cc_cfg = {}
         rendered_config: dict = {}
@@ -498,8 +503,9 @@ class TemplateManager:
         # bundle, so the bundle manifest is the HOST's selection, and a render
         # that drops an artifact by name would still have it allowed. Skills are
         # where that shows, being the one family copied on the strength of this set
-        # alone (hooks and rules gate inside their own templates, agents are
-        # filtered just below), so the leak was silent everywhere else.
+        # alone (hooks gate inside their own templates, instruction pieces on
+        # their conditions, agents are filtered just below), so the leak was
+        # silent everywhere else.
         #
         # `is not None`, not truthiness: an empty selection is the deliberate
         # "this render selects nothing" of the fallback above, and must resolve to
@@ -721,6 +727,7 @@ class TemplateManager:
         project_root_override: Path | str | None = None,
         runtime_venv_dir: Path | str | None = None,
         runtime_interpreter: str | None = None,
+        pieces: Any = None,
     ) -> dict:
         """Regenerate Claude Code artifacts from current config.yml.
 
@@ -743,6 +750,9 @@ class TemplateManager:
                 launch with, for a render destined for a machine this one cannot
                 probe — a container image. Overrides the filesystem-derived
                 answer; see :func:`osprey.cli.templates.claude_code.build_claude_code_context`.
+            pieces: The deployment's instruction pieces, loaded once by the build
+                for the login it renders; read from the repo when omitted — see
+                :func:`osprey.cli.templates.claude_code.regenerate_claude_code`.
 
         Returns:
             Dict with 'changed' and 'unchanged' keys. Unless *dry_run*, the
@@ -795,6 +805,7 @@ class TemplateManager:
             project_root_override=project_root_override,
             runtime_venv_dir=runtime_venv_dir,
             runtime_interpreter=runtime_interpreter,
+            pieces=pieces,
         )
         if not dry_run:
             # Every regen rewrites `.claude/` and `.mcp.json`; the manifest's

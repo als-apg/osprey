@@ -688,7 +688,7 @@ def test_the_standin_beside_a_mock_archiver_invents_history_too() -> None:
 
 
 def test_switching_to_the_standin_needs_no_operator_acknowledgment() -> None:
-    """``virtual_accelerator.live_standin`` is the stand-in's acknowledgment: the
+    """``virtual_accelerator.standin`` is the stand-in's acknowledgment: the
     operator already said which machine this is, at build time."""
     verdict = _eligibility(_standin_config(limits="strict", ack=False), STANDIN)
 

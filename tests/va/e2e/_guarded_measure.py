@@ -152,7 +152,7 @@ def isolation_settings(port: int, pva_port: int, probe: str, *, approval: bool) 
         f"config.control_system.connector={json.dumps(connector)}",
         f"virtual_accelerator.port={port}",
         f"virtual_accelerator.pva_port={pva_port}",
-        "virtual_accelerator.live_standin=null",
+        "virtual_accelerator.standin=null",
         "config.channel_directory.fleet=null",
         f"config.simulation.default_scenarios=[{STILL}]",
         f"config.approval.enabled={'true' if approval else 'false'}",
@@ -252,7 +252,7 @@ class Deployment:
 
     def lock(self, target: str = VA_TARGET) -> Path:
         """The run lock of ``target``: deployment-wide, under the repo's state zone."""
-        from osprey.runtime.guarded_run import GUARDED_RUN_DIR, LOCK_FILE_NAME
+        from osprey_connectors.run_lock import GUARDED_RUN_DIR, LOCK_FILE_NAME
 
         return self.repo / "var" / GUARDED_RUN_DIR / target / LOCK_FILE_NAME
 

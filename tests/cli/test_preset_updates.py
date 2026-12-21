@@ -566,7 +566,7 @@ def test_a_tier_from_before_the_saved_copy_whose_login_moved_on_is_listed(repo: 
     shutil.rmtree(repo / ".osprey")
     tier = repo / "tiers" / "admin.yml"
     _edit(tier, "  preset_hash: sha256:", "  preset_hash: sha256:0ld")
-    _edit(tier, "  web.scaffold_gallery.write_enabled: true\n", "")
+    _edit(tier, "  web.terminal: true\n", "")
     _edit(tier, "  web.config_panel.enabled: true\n", "  web.config_panel.enabled: false\n")
     _edit(tier, "  - bluesky ", "  - bluesky-removed ")
     before = yaml.safe_load(tier.read_text(encoding="utf-8"))
@@ -574,7 +574,7 @@ def test_a_tier_from_before_the_saved_copy_whose_login_moved_on_is_listed(repo: 
     first = _revalidate(repo)
 
     left = _left(first.output)
-    assert "tiers/admin.yml: config.web.scaffold_gallery.write_enabled" in left
+    assert "tiers/admin.yml: config.web.terminal" in left
     assert "tiers/admin.yml: config.web.config_panel.enabled" in left
     assert "tiers/admin.yml: web_panels: bluesky:" in left
     assert "tiers/readonly.yml" not in first.output
@@ -653,6 +653,34 @@ def test_a_provider_missing_from_before_the_saved_copy_is_listed_not_added(repo:
     second = _revalidate(repo)
     assert catalog.read_text(encoding="utf-8") == before
     assert LEFT not in second.output
+
+
+#: A key OSPREY has retired, which every profile is refused for spelling.
+RETIRED_KEY = "web.scaffold_gallery.write_enabled"
+
+
+def _preset_once_set_the_retired_key(document: dict[str, Any]) -> None:
+    document["config"][RETIRED_KEY] = False
+
+
+def test_revalidate_reads_a_saved_copy_that_holds_a_key_retired_since(repo: Path) -> None:
+    """The saved copy says what the preset produced then, retired keys included."""
+    _older_preset(repo, ROOT_BASE, _preset_once_set_the_retired_key)
+
+    _revalidate(repo)
+
+    saved = yaml.safe_load((repo / PRESET_BASE_DIR / ROOT_BASE).read_text(encoding="utf-8"))
+    assert RETIRED_KEY not in saved["config"]
+    assert RETIRED_KEY not in _profile(repo)["config"]
+
+
+def test_validate_reads_a_saved_copy_that_holds_a_key_retired_since(repo: Path) -> None:
+    _older_preset(repo, ROOT_BASE, _preset_once_set_the_retired_key)
+
+    output = _validate(repo).output
+
+    assert "cannot be read" not in output
+    assert NOTE in output
 
 
 def test_revalidate_refuses_an_unreadable_saved_copy_and_says_how_to_recover(repo: Path) -> None:

@@ -733,7 +733,6 @@ def _web_terminals_config(image_source: str, **web_terminals_overrides) -> dict:
         "web": {
             "terminal": True,
             "config_panel": {"enabled": True},
-            "scaffold_gallery": {"write_enabled": True},
         },
         "modules": {"web_terminals": web_terminals},
     }
@@ -3942,6 +3941,10 @@ def test_reapply_anchors_on_the_persisted_t0_not_a_fresh_one(monkeypatch, tmp_pa
     # The logbook is a knob change's business only if the narrative changed, and
     # it did not — purging ARIEL here would destroy history nobody asked to touch.
     assert forwarded["seed_logbook"] is False
+    # The base was just rebuilt by this deploy: only the set's event windows go
+    # onto it, and the past sessions are not this deploy's to replace.
+    assert forwarded["rebuild"] is False
+    assert forwarded["seed_sessions"] is False
     # The deploy states its own time for a store open and hands it down here too.
     assert forwarded["store_deadline_s"] == container_lifecycle._ARIEL_STORE_DEADLINE_S
 
@@ -3963,7 +3966,7 @@ def test_the_seed_state_is_the_channel_set_of_the_render_s_simulator_view(tmp_pa
     from osprey.simulation import archive_job
     from tests._simulator_view import write_texture_view
 
-    write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"nominal": 0.5}})
+    write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"start": 0.5}})
     (tmp_path / "build" / "config.yml").write_text("{}\n")
 
     addresses, names, anchor_s = container_lifecycle._archive_seed_state({}, tmp_path)
@@ -3982,17 +3985,17 @@ def test_the_seed_state_leaves_out_the_channel_that_counts_a_stream(tmp_path):
 
     view = write_texture_view(
         tmp_path / "build",
-        {"CAM1:image": {}, "CAM1:count": {"value_type": "int"}, "SR:BPM1:X": {"nominal": 0.5}},
+        {"CAM1:image": {}, "CAM1:count": {"value_type": "int"}, "SR:BPM1:X": {"start": 0.5}},
     )
     variables = json.loads((view / "variables.json").read_text(encoding="utf-8"))
     for channel in variables["channels"]:
         if channel["address"] == "CAM1:image":
             channel.update(value_type="waveform", shape=[4])
     (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
-    seeds = json.loads((view / "seeds.json").read_text(encoding="utf-8"))
-    seeds["seeds"]["CAM1:image"] = {"nominal": [1.0, 2.0, 3.0, 4.0], "stream": {"rate_hz": 1.0}}
-    seeds["seeds"]["CAM1:count"] = {"counts": "CAM1:image"}
-    (view / "seeds.json").write_text(json.dumps(seeds), encoding="utf-8")
+    seeds = json.loads((view / "behaviours.json").read_text(encoding="utf-8"))
+    seeds["behaviours"]["CAM1:image"] = {"start": [1.0, 2.0, 3.0, 4.0], "stream": {"rate_hz": 1.0}}
+    seeds["behaviours"]["CAM1:count"] = {"counts": "CAM1:image"}
+    (view / "behaviours.json").write_text(json.dumps(seeds), encoding="utf-8")
     (tmp_path / "build" / "config.yml").write_text("{}\n")
 
     addresses, names, anchor_s = container_lifecycle._archive_seed_state({}, tmp_path)
@@ -4015,7 +4018,7 @@ def test_the_start_solves_no_model_to_decide_the_seed(tmp_path, monkeypatch):
     from osprey_connectors.simulation import archive
     from tests._simulator_view import write_texture_view
 
-    write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"nominal": 0.5}})
+    write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"start": 0.5}})
     (tmp_path / "build" / "config.yml").write_text("{}\n")
 
     def _no_model(*args, **kwargs):

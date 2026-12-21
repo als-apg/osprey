@@ -66,7 +66,7 @@ def test_each_shipped_facility_answers_the_e2e_lanes_channel_questions(
     assert view.seed(reading) is not None
     # A lane compares what it reads with the seed's nominal as a number.
     assert view.channel(reading).value_type == "float"
-    assert isinstance(view.seed(reading).get("nominal", 0.0), int | float)
+    assert isinstance(view.seed(reading).get("start", 0.0), int | float)
 
     setpoint, value = bounded_setpoint(view)
     channel = view.channel(setpoint)
@@ -245,6 +245,28 @@ def test_graph_probe_device_takes_the_smallest_class() -> None:
     assert device.class_count_in_model == 2
     assert device.previous == ("A2", 2.0, "Common")
     assert device.next == ("B2", 4.0, "Rare")
+
+
+def test_graph_probe_device_names_its_neighbours_of_its_own_class() -> None:
+    document = _document(
+        [
+            _device("M/A1", "Common", 1.0),
+            _device("M/B1", "Rare", 2.0),
+            _device("M/A2", "Common", 3.0),
+            _device("M/B2", "Rare", 4.0),
+            _device("M/A3", "Common", 5.0),
+            _device("M/B3", "Rare", 6.0),
+            _device("M/A4", "Common", 7.0),
+        ]
+    )
+    device = graph_probe_device(document, model="M")
+    assert device.device_id == "M/B1"
+    # Across classes the device next door is a Common; among the Rares it is B2.
+    assert device.next == ("A2", 3.0, "Common")
+    assert device.next_in_class == ("B2", 4.0)
+    assert device.previous == ("A1", 1.0, "Common")
+    assert device.previous_in_class is None
+    assert device.last_in_class == ("B3", 6.0)
 
 
 def test_graph_probe_device_skips_shared_positions() -> None:

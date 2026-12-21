@@ -165,9 +165,11 @@ _Q2 = ExampleQuery(
         "Lists the devices in a single section in the order the beam meets "
         "them, which is the sequence operators reason in when they talk about a "
         "region of the machine. Rows are ordered by longitudinal position "
-        "(``sPositionM``), ties broken by the device's ordinal within its place "
-        "(``ordinalInPlace``). A device the corpus gives no position comes last, "
-        "with both columns empty.\n"
+        "(``sPositionM``), ties broken by device id. The ``ordinal`` column "
+        "(``ordinalInPlace``) numbers a device among the devices of its own "
+        "class in its place, so it restarts for each class and does not order "
+        "the walk. A device the corpus gives no position comes last, with both "
+        "columns empty.\n"
         "\n"
         "$section — the section code to walk, exactly as the corpus spells it "
         "(a transfer line, a sector). Values come from the ``section`` column "
@@ -181,7 +183,7 @@ RETURN d.deviceId AS device,
        [l IN labels(d) WHERE l <> "Resource"][0] AS device_class,
        d.sPositionM AS s_m,
        d.ordinalInPlace AS ordinal
-ORDER BY s_m, ordinal, device
+ORDER BY s_m, device
 LIMIT 200
 """.strip(),
     parameters={"section": "SECT1"},

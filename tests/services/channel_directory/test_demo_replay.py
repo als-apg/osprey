@@ -38,7 +38,7 @@ EXAMPLE_FACILITY = REPO_ROOT / "src/osprey/templates/facilities/example"
 
 LATCHED = "SR:RF:CAVITY:01:TEMPERATURE:RB"
 ACKNOWLEDGED = "SR:VAC:GAUGE:SR03:PRESSURE:RB"
-CLEARED = "ca:SIM:SR:HEARTBEAT"
+CLEARED = "erf:SIM:SR:HEARTBEAT"
 
 
 def _messages() -> list[dict[str, Any]]:

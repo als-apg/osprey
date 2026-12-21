@@ -190,7 +190,7 @@ Rehearsing against a live target
 
 A deployment usually has nothing to rehearse the real-machine procedure on: the
 ``epics`` connector points at a facility gateway that may not exist yet, or not
-from this laptop. Setting ``virtual_accelerator.live_standin: true`` in the build
+from this laptop. Setting ``virtual_accelerator.standin: true`` in the build
 profile gives it a machine to rehearse on — a **second** simulator container,
 deployed as a control target of its own, ``standin``. The ``demo``
 preset ships it on; delete the line to run one machine again.
@@ -219,8 +219,9 @@ correct with on one side, the machine that disagrees with it on the other.
 
 - ``osprey sim apply --target standin <names>`` replaces the stand-in's set,
   ``--target va`` the simulator's. Without ``--target`` the command acts on
-  the deployment's own target when the deployment runs that instance, else on
-  ``va``, and its output names the instance.
+  the default target when that is one of the two, else on ``va``, and its
+  output names the instance. A default target of ``standin`` on a deployment
+  that runs no stand-in is refused, with ``--target va`` as the fix.
 - ``osprey sim list --target standin`` marks the stand-in's active set, and
   ``osprey sim status`` prints the active set of the target it reports on.
 - A scenario file states where it starts: ``start: true`` on every instance,
@@ -388,10 +389,10 @@ Scenarios
 =========
 
 A scenario is one way the simulated machine departs from its baseline. It can
-set values in the machine's models, write faults into a physics model, shape
+set values in the machine's models, state its errors, shape
 the history the archive shows, and add logbook entries that narrate it.
 
-Scenarios give tests, demos and rehearsals a known machine state: a fault for
+Scenarios give tests, demos and rehearsals a known machine state: an error for
 the agent to find, with the archive history and logbook entries that go with
 it.
 
@@ -403,7 +404,7 @@ on them; :ref:`cli-osprey-sim` has their options.
 The scenarios the demo ships
 ----------------------------
 
-The demo preset ships eight scenarios in
+The demo preset ships seven scenarios in
 ``facility/simulation/scenarios/``:
 
 .. list-table::
@@ -433,27 +434,26 @@ The demo preset ships eight scenarios in
        14:32:08 local time, recurring daily in the archive.
    * - ``bpm-polarity``
      - BPM 17 reports an inverted reading in both planes. No single channel
-       is out of range; the fault shows only as an orbit correction that does
+       is out of range; the error shows only as an orbit correction that does
        not converge.
-   * - ``orm-dual-fault``
+   * - ``orm-dual-error``
      - The BPM 17 inversion and corrector HCM01 at half its nominal gain at
        once, both visible only through an orbit-response measurement.
    * - ``demo-history``
      - Three past agent sessions (a sector-7 beam loss, an approved corrector
        nudge, an orbit review), with the archive events and logbook entries
        behind them.
-   * - ``bts-server-stopped``
-     - The BTS transfer-line IOC ``sim-BTS`` stops. The BTS magnet currents
-       and BPM positions give no answer; every other channel keeps
-       answering.
 
 The preset starts a fresh deployment in ``rf-thermal`` and ``demo-history``,
 as the profile key ``simulation.default_scenarios`` names (see
 :doc:`/reference/configuration/config`).
 
-A scenario's sessions are laid down only by a deployment's first deploy, from
-its default set. ``osprey sim apply`` never adds or removes sessions: a set
-without ``demo-history`` drops its archive events and logbook entries only.
+A scenario's sessions are laid down by a deployment's first deploy, from its
+default set, and by every ``osprey sim apply`` on ``va``. An apply replaces the
+past sessions earlier scenarios laid down with the ones the applied set states:
+a set without ``demo-history`` leaves none. Sessions the operators started are
+kept. The Web Terminal lays the new ones down when it next lists sessions; a
+session still open goes at a later listing, once nothing holds it.
 
 A session's plots are drawn from the machine's model, whose engines are
 installed in the Virtual Accelerator's image, so that deploy draws them in a
@@ -473,10 +473,11 @@ simulated machine shows now. ``nominal`` is always in the active set.
    entries you or the agent wrote since the last apply, and reseeds the
    logbook from the active scenarios. A logbook that holds entries ingested
    from a facility logbook is left as it is, and the command says so. It also
-   rewrites windows of the stored archive. On a virtual-accelerator
-   deployment, those windows can hold samples recorded from the running
-   machine. The command asks before each of these, unless you pass
-   ``--yes``. To leave both stores untouched, pass ``--no-seed``.
+   rebuilds the stored archive, deleting every sample recorded from the
+   running machine, and replaces the past sessions of earlier scenarios. The
+   command asks before the purge and before rebuilding a seeded archive,
+   unless you pass ``--yes``.
+   To leave the stores and the past sessions untouched, pass ``--no-seed``.
 
 To switch the simulated machine to the ``vacuum-burst`` scenario, run these
 commands in order:
@@ -491,14 +492,21 @@ commands in order:
    with ``*`` and says which scenarios carry a logbook narrative.
 #. Apply the scenario with ``osprey sim apply vacuum-burst``. The command
    replaces the active set with the names you give it, plus ``nominal``. It
-   then purges and reseeds the logbook and rewrites the affected windows of
-   the archive. A stored archive has to be up for that rewrite (``osprey up``).
-   Live values, history and narrative now tell one story.
+   then purges and reseeds the logbook, rebuilds the archive and replaces the
+   past sessions. A stored archive has to be up for that rebuild (``osprey
+   up``). Live values, history and narrative now tell one story. Errors and
+   channel faults the set states on a model this deployment does not simulate
+   have no effect; the command names them.
 #. Check the simulator with ``osprey sim status``. It shows each served
-   physics model's status and the log it writes.
+   simulated model's status and the log it writes, and names the models the
+   facility declares that this deployment does not run. It names again what
+   the active set states that has no effect.
 
 Several scenarios apply together only when no two of them write the same
-target, a channel or a model's fault. A set that breaks this rule is refused
+target: a channel, or one field of an error on a channel or an element. Two
+scenarios that state different fields of one error compose, such as a
+``polarity`` and an ``offset`` on one reading, and so do an override, a
+``noise`` or a ``couple`` beside an error on one channel. A set that breaks this rule is refused
 before anything is written, and the refusal names the target. Archive events
 are not a target: events of several scenarios on one channel combine, so
 ``[vacuum-burst, rf-thermal]`` composes.
@@ -532,7 +540,7 @@ reading: the reading serves without drift, couplings or noise. Run
 ``simulation.default_scenarios: [still]``.
 
 A scenario file may define its own ``still``, which replaces the built-in one.
-``still`` composes with overrides and faults. It is refused beside a scenario
+``still`` composes with overrides and errors. It is refused beside a scenario
 that sets the same reading's ``noise`` or ``couple``.
 
 ``still`` holds in both venues.
@@ -633,7 +641,7 @@ invented addresses, for a ring whose RF wavelength is 0.6 m:
   is off is delivered when it is switched on, and a voltage of ``0`` is not
   a switched-off RF.
 
-Each RF setpoint carries one fault (:ref:`how-to-run-scenarios`), in the
+Each RF setpoint carries one error (:ref:`scenario-errors`), in the
 setpoint's own unit: ``cal_offset`` on a frequency (a frequency offset) and on
 a time lag (a phase offset), ``cal_factor`` on a voltage (a scale error). The
 cavity gets the faulty value; the setpoint and its readback show what was
@@ -641,8 +649,8 @@ commanded.
 
 .. code-block:: yaml
 
-   faults:
-     RING:
+   errors:
+     channels:
        RING:RF:PHASE:SP: {cal_offset: 30.0}
        RING:RF:VOLT:SP: {cal_factor: 1.02}
        RING:RF:FREQ:SP: {cal_offset: 1.0e-4}
@@ -769,6 +777,30 @@ its channel:
 - ``busy``: the cycle signal, high for ``width_s`` every ``period_s`` whether
   or not a shot runs.
 
+**What blocks a stage.** A screen or a stopper driven into the path stops
+the beam there. Each of the model's ``inputs`` names a channel the chain does
+not wire (another model's record, or one no model wires, which a scenario or
+a client sets), the ``stage`` it blocks by its index in ``stages``, and, as
+``blocked_while``, a label or a number:
+
+.. code-block:: yaml
+
+   - name: INJECTOR
+     engine: injection
+     inputs:
+       - {address: INJ:TL:SCREEN:POSITION, engine: {stage: 1, blocked_while: In}}
+       - {address: INJ:TL:STOPPER:OPEN, engine: {stage: 1, blocked_while: 0}}
+
+A shot that starts while any of a stage's channels reads that value passes no
+charge through the stage. The stage's ``efficiency`` reading and its
+``charge`` read 0 for that shot, so does the charge after every later stage,
+and the stored current does not rise; the counters step as on any shot, and
+the stages before it read as usual. The efficiency setpoint keeps its value
+and acts again on the first shot that starts unblocked. Like the parameters,
+a block is latched when the shot starts: a channel that changes during a shot
+shows in the next one. A value the channel never reads blocks nothing, and a
+chain that states no such input runs as before.
+
 What scenarios and channel faults do to a chain is in
 :ref:`scenario-channel-faults`.
 
@@ -812,7 +844,8 @@ container.
 A waveform whose seed states ``stream`` is posted at its rate by the container
 alone. In process, with or without ``evolve``, it holds its value, a
 subscription to it fires when the value changes, and a channel that ``counts``
-it reads 0.
+it reads 0. One whose seed states ``frame`` reads, in process, the picture of
+the grid point of its rate before the read.
 
 .. _va-state-ladder:
 
@@ -1279,24 +1312,25 @@ element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot's charge times the share of the bunch still alive times
 ``sum_per_charge``, plus, with the RF on, the stored current held before the
 shot times ``sum_per_stored``, the whole times the monitor's own sum gain
-(its known level times its fault), plus noise, floored at ``sum_floor``. Positions
+(its known level times its error), plus noise, floored at ``sum_floor``. Positions
 are the sum-weighted mix of the stored beam, at zero, and the bunch's
 centroid, plus ``position_noise``; where the sum is at the floor they are
 ``floor_noise``.
 
-A monitor reads that position through its own read-out faults: the
-``offset``, ``gain``, ``polarity``, ``noise`` and ``roll`` a scenario states
-on the monitor's orbit reading (``<orbit address>/offset`` and so on) act on
-its ``turn_x`` and ``turn_y`` arrays too, in the orbit reading's order: the
+A monitor reads that position through its own read-out errors: the
+``offset``, ``gain``, ``polarity`` and ``noise`` a scenario states on the
+monitor's orbit reading under ``errors.channels``, and the ``roll`` it states
+on the monitor's device under ``errors.devices``, act on its ``turn_x`` and
+``turn_y`` arrays too, in the orbit reading's order: the
 roll turns the (x, y) pair, then the offset is subtracted, the polarity
-applied, the noise added and the gain multiplied in. A fault is stated once,
+applied, the noise added and the gain multiplied in. An error is stated once,
 in the unit the orbit reading publishes, and is converted to the arrays'
 metres through that reading's calibration; a monitor with no orbit reading
-wired has no fault to state. None of them reaches the sum, and a sample with
+wired has no error to state, roll included. None of them reaches the sum, and a sample with
 no beam reads ``floor_noise`` alone. The model's trajectory response, below, is
-the deck's and shows no read-out fault, as its orbit response shows none.
+the deck's and shows no read-out error, as its orbit response shows none.
 
-The sum has one fault of its own, the monitor's sum gain: ``gain`` on the
+The sum has one error of its own, the monitor's sum gain: ``gain`` on the
 monitor's ``turn_sum`` record, ``1`` when unstated and between 0.1 and 10.
 It multiplies what that monitor's sum reads of the beam, the injected bunch
 and the stored beam alike, before the sum's noise and floor, so two monitors
@@ -1308,14 +1342,14 @@ sum of a monitor with a gain of 1. A scenario states it per monitor:
 
 .. code-block:: yaml
 
-   faults:
-     RING:
+   errors:
+     channels:
        SIM:RING:BPM01:TBT:SUM: {gain: 0.93}
        SIM:RING:BPM02:TBT:SUM: {gain: 1.08}
 
-As a fault of the running model its name is
+As an error of the running model its name is
 ``SIM:RING:BPM01:TBT:SUM/gain``. Where two records read one monitor's sum,
-the first carries the gain. A ``turn_sum`` record takes no other fault field,
+the first carries the gain. A ``turn_sum`` record takes no other error field,
 and a ``turn_x`` or ``turn_y`` record none at all.
 
 **Known levels.** Part of what a monitor's sum reads is no error. The
@@ -1341,17 +1375,17 @@ gain. ``buttons`` is the base value of its button gains: one number for
 every button, or one number per button in the pickup's button order. A base
 left out is ``1``.
 
-A monitor reads the beam with the base times the fault: its sum gain is
-``sum`` times the fault ``gain``, and the gain of button ``n`` is its base
-times the fault ``button_<n>``. The faults keep their names, their identity
+A monitor reads the beam with the base times the error: its sum gain is
+``sum`` times the error ``gain``, and the gain of button ``n`` is its base
+times the error ``button_<n>``. The errors keep their names, their identity
 of ``1`` and their bounds, so a scenario states a deviation from the known
-level and not the level itself: on a monitor with ``sum: 0.861`` a fault
+level and not the level itself: on a monitor with ``sum: 0.861`` an error
 ``gain`` of ``1.04`` reads the beam sum times 0.895. A dead button is the
-fault ``0``, whatever its base.
+error ``0``, whatever its base.
 
-A level is part of the model and no fault. It is there with no scenario
+A level is part of the model and no error. It is there with no scenario
 active and under every scenario set, ``osprey sim apply`` does not change
-it, and it is not in the fault roster. It changes with the model's settings,
+it, and it is not in the error roster. It changes with the model's settings,
 when the deployment is built again.
 
 The build stops ``engine-invalid``, naming the model, on a ``levels`` item
@@ -1488,7 +1522,7 @@ With a pickup stated, a monitor's three arrays are formed in this order:
 1. The injected weight of a sample is the shot's charge times the share of
    the bunch alive times ``sum_per_charge``; the stored weight is, with the
    RF on, the stored current times ``sum_per_stored``.
-2. Each button's signal is its gain (its known level times its fault) times
+2. Each button's signal is its gain (its known level times its error) times
    the sum of the injected weight
    times its response at the bunch's centroid and the stored weight times its
    response at zero. The injected bunch and the stored beam so add at the
@@ -1499,10 +1533,10 @@ With a pickup stated, a monitor's three arrays are formed in this order:
 4. There is beam to read where that beam sum, button gains included and the
    monitor's sum gain not, exceeds ``sum_floor``.
 5. The positions take ``position_noise``, then the monitor's read-out
-   faults, ``floor_noise`` where there is no beam, and the pilot tone, as
+   errors, ``floor_noise`` where there is no beam, and the pilot tone, as
    without a pickup.
 6. The sum array is the beam sum times the monitor's sum gain (its known
-   level times its fault), plus
+   level times its error), plus
    ``sum_noise``, floored at ``sum_floor``, plus the pilot tone, as without
    a pickup.
 
@@ -1510,7 +1544,7 @@ The responses to a centred beam sum to 1, so a centred beam on buttons of
 gain 1 reads the sum it reads without a pickup; the two agree to floating-
 point rounding, not bit for bit.
 
-Each button has a gain of its own, a fault on the monitor's ``turn_sum``
+Each button has a gain of its own, an error on the monitor's ``turn_sum``
 record beside the sum gain: ``button_1`` to ``button_<N>``, ``1`` when
 unstated and between 0 and 10. A facility states the button gains it knows
 of its pickups as ``levels`` of the model, above, and a scenario weakens or
@@ -1518,8 +1552,8 @@ kills a button:
 
 .. code-block:: yaml
 
-   faults:
-     RING:
+   errors:
+     channels:
        SIM:RING:BPM01:TBT:SUM: {button_1: 0.95}
        SIM:RING:BPM02:TBT:SUM: {button_3: 0.0, gain: 1.08}
 
@@ -1527,7 +1561,7 @@ Uneven buttons show as an offset in both positions with no offset stated: a
 button that is weaker by a small share :math:`d` moves each plane it adds to
 by about ``-scale * d / N`` for ``N`` buttons, and each plane it subtracts
 from by as much the other way. With every button at 0 the monitor reads no
-beam. As a fault of the running model the name is
+beam. As an error of the running model the name is
 ``SIM:RING:BPM01:TBT:SUM/button_1``. A monitor with no pickup carries no
 button gain, and one with a pickup but no ``turn_sum`` record wired has none
 to state.
@@ -1540,10 +1574,10 @@ The limits of the model:
 - The buttons read the bunch at its centroid, not particle by particle, so a
   bunch as wide as the chamber reads as a point.
 - The stored beam is read at zero, not at its closed orbit.
-- A monitor's ``roll`` fault turns the pair of readings, as before; it does
+- A monitor's ``roll`` error turns the pair of readings, as before; it does
   not turn the buttons.
 - The orbit readings of the same monitor do not use the pickup: they read the
-  closed orbit as it is, through the monitor's read-out faults alone.
+  closed orbit as it is, through the monitor's read-out errors alone.
 - The trajectory response, below, is the deck's and shows no pickup.
 
 With the pilot tone on, every sample whose index is a
@@ -1831,8 +1865,10 @@ it already covers them.
 
 Every seeded value is read from the machine's model, and the model's engines
 are installed in the Virtual Accelerator's image. So ``osprey up`` writes the
-seed in a one-shot job in that image. ``osprey sim apply`` rewrites the affected
-windows of the archive through the same job, and needs the store up to do it.
+seed in a one-shot job in that image. ``osprey sim apply`` rebuilds the archive
+through the same job, and needs the store up to do it. The rebuild generates
+the history again under the applied set, up to the apply time, and deletes the
+recorded history: after an apply, everything in the archive is the set's.
 
 **The recorded present.** From then on the recorder samples the machine every
 10 seconds and stores what answered. A setpoint you write is readable out of the

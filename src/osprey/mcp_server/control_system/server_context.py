@@ -80,7 +80,7 @@ import os
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from osprey.mcp_server.control_system.connector_host_manager import (
     ConnectorHostManager,
@@ -103,6 +103,9 @@ from osprey_connectors.errors import ConfigurationError, ConnectorUnavailableErr
 from osprey_connectors.ipc import DEFAULT_PING_TIMEOUT_S, ChildUnresponsiveError, ConnectorHostProxy
 from osprey_connectors.recovery import RecoveryAction
 from osprey_connectors.types import configured_targets, tier_allows
+
+if TYPE_CHECKING:
+    from osprey.services.channel_directory.service import DirectoryService
 
 __all__ = [
     "ConnectorEntry",
@@ -147,7 +150,11 @@ def launch_target_from_record() -> str | None:
 
 
 def claim_control_context(
-    *, baseline: str, targets: Collection[str], server_pid: int | None = None
+    *,
+    baseline: str,
+    targets: Collection[str],
+    server_pid: int | None = None,
+    config: Any = None,
 ) -> control_context.ControlContext | None:
     """Own the control-context record when nothing alive already owns it.
 
@@ -169,6 +176,11 @@ def claim_control_context(
     A record that is absent or too degraded to read at all starts one, at
     *baseline*, generation 0, every switch off.
 
+    A claim opens the login's record, so it is where a login's own start is
+    asked for (:func:`~osprey.mcp_server.control_system.login_start.request_login_start`):
+    one switch request, answered like any other, when *config* names a start
+    and the record has never been switched. A follower asks for nothing.
+
     The write is read-verified: two servers starting together can both find the
     record ownerless, and the one that lost the race has to find that out
     rather than go on believing it owns a file somebody else is writing.
@@ -183,6 +195,8 @@ def claim_control_context(
         targets: The targets the deployment configures, *baseline* among them.
         server_pid: The PID to claim as. Defaults to this process, which is the
             only value production uses.
+        config: The rendered config the start is read from; ``None`` asks for
+            no start.
 
     Returns:
         The record this server works from afterwards — the one it claimed, the
@@ -224,6 +238,10 @@ def claim_control_context(
             confirmed.target,
             confirmed.generation,
         )
+        if config is not None:
+            from osprey.mcp_server.control_system.login_start import request_login_start
+
+            request_login_start(confirmed, config)
         return confirmed
     except Exception:
         logger.warning(
@@ -359,6 +377,8 @@ class ControlSystemContext:
         self._recoveries: dict[str, tuple[Any, asyncio.Task[Recovery | None]]] = {}
         #: The creation each in-process connector is being built by, by key, while it runs.
         self._creating: dict[str, asyncio.Task[ControlSystemConnector | ArchiverConnector]] = {}
+        #: The channel directory service, once an envelope asked for it.
+        self._channel_directory: DirectoryService | None = None
 
     def initialize(self) -> None:
         """Load config and register connector types.
@@ -424,6 +444,22 @@ class ControlSystemContext:
         if self._connector_hosts is None:
             self._connector_hosts = ConnectorHostManager(self.config)
         return self._connector_hosts
+
+    @property
+    def channel_directory(self) -> DirectoryService:
+        """The server's one channel directory service, built on first use.
+
+        It reads the directory of the session's control target and never a
+        channel; an error envelope asks it whether a name is listed.
+        """
+        if self._channel_directory is None:
+            from osprey.services.channel_directory.service import DirectoryService
+
+            path = self.config.config_path
+            self._channel_directory = DirectoryService(
+                self.config.raw, project_dir=path.parent if path else None
+            )
+        return self._channel_directory
 
     def get(self, key: str, default: Any = None) -> Any:
         """Dot-path access into raw config: registry.get('archiver.type')."""
@@ -962,6 +998,9 @@ class ControlSystemContext:
             await self._connector_hosts.shutdown()
         for name in list(self._connectors):
             await self.invalidate_connector(name)
+        directory, self._channel_directory = self._channel_directory, None
+        if directory is not None:
+            await directory.aclose()
         logger.info("ControlSystemContext: shutdown complete")
 
 

@@ -304,6 +304,12 @@ class TestAskCapable:
         rendered = _rendered(approval={**_approval(), "enabled": False})
         assert not ask_capable(rendered, "phoebus_drive")
 
+    def test_a_refuse_policy_is_ask_capable(self) -> None:
+        # Fail-closed: a refused call the hook should have denied still finds
+        # no approval record at run time, so the server refuses it too.
+        rendered = _rendered(approval=_approval(phoebus_drive="refuse"))
+        assert ask_capable(rendered, "phoebus_drive")
+
     def test_a_skip_policy_is_not_ask_capable(self) -> None:
         rendered = _rendered(approval=_approval(phoebus_drive="skip"))
         assert not ask_capable(rendered, "phoebus_drive")
@@ -480,6 +486,18 @@ class TestApprovalHookSelected:
             "guarded tool `phoebus_drive` is put to a human under `approval.tools.phoebus_drive`"
         ) in stop.value.format_message()
         check_approval_hook_selected(rendered, [APPROVAL_HOOK])
+
+    def test_a_refused_tool_on_an_enabled_server_stops_and_says_refused(self) -> None:
+        skipped = dict.fromkeys((*GUARDED_TOOLS, *STAGE1_TOOLS), "skip")
+        rendered = _rendered(
+            approval=_approval(**{**skipped, "phoebus_drive": "refuse"}),
+            claude_code={"servers": {**_NO_GOVERNED_SERVERS, "phoebus": {"enabled": True}}},
+        )
+        with pytest.raises(FacilityBuildError) as stop:
+            check_approval_hook_selected(rendered, ["error-guidance"])
+        assert (
+            "guarded tool `phoebus_drive` is refused under `approval.tools.phoebus_drive`"
+        ) in stop.value.format_message()
 
     @pytest.mark.parametrize(
         ("tool", "server"),

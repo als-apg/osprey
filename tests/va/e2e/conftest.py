@@ -280,8 +280,8 @@ def stage_demo_data_dir(root: Path) -> Path:
                     "description": "e2e-only synthetic scenario: one monitor's readout offset "
                     "and gain, so a container booted with it reads that monitor differently "
                     "from one booted without it.",
-                    "faults": {
-                        LANE_MODEL: {
+                    "errors": {
+                        "channels": {
                             SEEDED_READOUT_BPM: {
                                 "offset": SEEDED_READOUT_OFFSET,
                                 "gain": SEEDED_READOUT_GAIN,
@@ -315,8 +315,8 @@ def stage_demo_data_dir(root: Path) -> Path:
                     ]
                 )
             )
-        with (facility / "simulation" / "seeds.yaml").open("a", encoding="utf-8") as seeds:
-            seeds.write(yaml.safe_dump({STRING_CHANNEL: {"nominal": STRING_NOMINAL}}))
+        with (facility / "simulation" / "behaviours.yaml").open("a", encoding="utf-8") as seeds:
+            seeds.write(yaml.safe_dump({STRING_CHANNEL: {"start": STRING_NOMINAL}}))
         _, view = _render_view(facility, root)
     served_lane = lane_selection(view)
     assert served_lane == LANE, (
@@ -492,7 +492,7 @@ _echo_seed = PRESET_VIEW.seed(TEXTURE_ECHO_SETPOINT)
 assert _echo_seed is not None, f"{TEXTURE_ECHO_SETPOINT} carries no seed"
 #: The value a planted journal writes to the echo setpoint: four fifths of its
 #: seed, away from its start value.
-TEXTURE_PLANTED_VALUE = 0.8 * float(_echo_seed["nominal"])
+TEXTURE_PLANTED_VALUE = 0.8 * float(_echo_seed["start"])
 
 #: The operating point the substrate comparison is taken at: a horizontal and
 #: a vertical corrector of the lane model no lane drives, so the closed orbit

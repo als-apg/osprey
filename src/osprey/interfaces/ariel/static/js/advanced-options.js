@@ -74,7 +74,6 @@ import { escapeHtml } from '/design-system/js/dom.js';
  * @property {string[]} [config_errors]
  * @property {string|null} [remedy]
  * @property {VocabularyCapability} [vocabulary]
- * @property {boolean} [config_panel_enabled]
  * @property {string} [facility_timezone]
  * @property {Array<{name: string, label?: string, kind?: string}>|null} [filter_dimensions]
  * @property {Array<{name: string, label: string}>} [enhancement_modules]

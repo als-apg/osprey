@@ -40,14 +40,14 @@ control_system:
       serving: in_process
 """
 
-#: The error text ``SR`` fails with while a scenario seeds its ``poison`` fault.
+#: The error text ``SR`` fails with while a scenario seeds its ``poison`` error.
 SR_ERROR = "closed orbit is not finite at 3 monitors"
 
 #: A scenario that fails ``SR``.
 SR_BROKEN = {
     "name": "sr-broken",
     "description": "SR cannot find a closed orbit.",
-    "faults": {"SR": {"writes": {"poison": 1.0}}},
+    "errors": {"SR": {"targets": {"poison": {"dose": 1.0}}, "stated": ["places.SR"]}},
 }
 
 #: The scenario every view lists.
@@ -83,7 +83,7 @@ def _build(model: str, wiring: Any, deck: Any, settings: Any, active: Any = None
     del model, wiring, settings
     if deck is not None:
         Path(deck).read_bytes()
-    if (active or {}).get("poison"):
+    if (active or {}).get("poison/dose"):
         raise RuntimeError(SR_ERROR)
     return _StubModel()
 
@@ -124,10 +124,10 @@ def write_simulator_view(
         "served_models.json": {"models": ["SR", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
-            "status": ["ca:SIM:SR:STATUS"],
+            "status": ["erf:SIM:SR:STATUS"],
         },
         "variables.json": {
-            "code": "ca",
+            "code": "erf",
             "models": [
                 {
                     "name": "SR",
@@ -157,7 +157,7 @@ def write_simulator_view(
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {_TEXTURE_SP: {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {_TEXTURE_SP: {"start": 5.0}}},
     }
     view = build / "data" / "simulator"
     view.mkdir(parents=True, exist_ok=True)
@@ -213,7 +213,7 @@ def add_deck_models(view: Path) -> None:
     (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
     addresses = json.loads((view / "addresses.json").read_text(encoding="utf-8"))
     addresses["channels"] = sorted([*addresses["channels"], RING2_READBACK])
-    addresses["status"] = ["ca:SIM:RING2:STATUS", "ca:SIM:BR:STATUS", *addresses["status"]]
+    addresses["status"] = ["erf:SIM:RING2:STATUS", "erf:SIM:BR:STATUS", *addresses["status"]]
     (view / "addresses.json").write_text(json.dumps(addresses), encoding="utf-8")
     served = json.loads((view / "served_models.json").read_text(encoding="utf-8"))
     served["models"] = ["RING2", "BR", *served["models"]]

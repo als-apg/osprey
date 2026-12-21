@@ -186,6 +186,7 @@ def _lint(profile: dict[str, Any], repo: Path, extra_logins: tuple[str, ...] = (
         build_profile.project_name,
         profile_root=repo,
         dispatch_tier=profile_dispatch_tier(build_profile),
+        groups=(),
     )
     nested = _nest_dotted(view)
     codes = [finding.code for finding in lint_profile_config(view, profile_root=repo)]

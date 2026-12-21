@@ -205,7 +205,7 @@ types none of them.
    and run it again. A clean run prints one `wrote <path>` line per file: the records,
    models and decks under `facility/imported/mml/`, which every import rewrites,
    and — only where the file does not exist yet — `facility/limits.yaml` (the
-   export's write bands), `simulation/seeds.yaml`, `identity.yaml`, `vocabulary/classes.yaml`,
+   export's write bands), `simulation/behaviours.yaml`, `identity.yaml`, `vocabulary/classes.yaml`,
    `simulation/measurement/<model>.yaml` and `simulation/scenarios/readout.yaml`. The kinds a
    `simulation/measurement/<model>.yaml` lists come from a registry, and a deployment adds its own
    ([Register a measurement kind](https://als-apg.github.io/osprey/how-to/register-a-measurement-kind.html)).
@@ -365,7 +365,7 @@ the devil's advocate walks the same list against the ledger afterwards.
 | Path | Why it is the reference facility's |
 | --- | --- |
 | `facility/knowledge/*/` documents other than the user's stubs | the demo facility's 17 documents |
-| `facility/records/`, `simulation/seeds.yaml` and `identity.yaml` nobody replaced | the demo facility's channels |
+| `facility/records/`, `simulation/behaviours.yaml` and `identity.yaml` nobody replaced | the demo facility's channels |
 | `facility/limits.yaml` with records nobody ported | the demo facility's limits |
 | `facility/benchmarks/` | demo query sets |
 | `facility/simulation/models.yaml`, `simulation/decks/`, `simulation/measurement/`, `simulation/scenarios/` nobody replaced | demo machine model |

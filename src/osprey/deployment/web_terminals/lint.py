@@ -77,7 +77,11 @@ from osprey.deployment.web_terminals.render_images import (
     _canonical_delta_reference,
     render_build_profile_shape_problem,
 )
-from osprey.deployment.web_terminals.render_naming import RENDER_KIND_TIER
+from osprey.deployment.web_terminals.render_naming import (
+    RENDER_KIND_GROUP,
+    RENDER_KIND_PERSON,
+    RENDER_KIND_TIER,
+)
 from osprey.deployment.web_terminals.roster import (
     ALL_PRIVILEGES,
     APP_ENTRY_KIND,
@@ -130,7 +134,7 @@ from osprey.services.auth_sidecar.roster_env import (
     env_var_suffix,
     env_var_suffix_collisions,
 )
-from osprey.utils.workspace import LAYER_DIR_KINDS
+from osprey.utils.workspace import LAYER_DIR_KINDS, TIERS_DIRNAME
 from osprey_connectors.dotenv import parse_dotenv_file
 from osprey_connectors.types import (
     TARGET_LIVE,
@@ -167,18 +171,16 @@ _AUTH_ENV_FILENAME = ".env.auth"
 class Finding:
     """A single lint result.
 
-    ``severity`` is ``"error"`` (a config that must be rejected) or ``"warn"``
+    ``severity`` is ``"error"`` (a config that must be rejected), ``"warn"``
     (worth flagging, does not fail the check — e.g. a render whose
     ``project_path`` has not been rendered yet, which no start will run past but
-    an ``osprey build`` clears).
-
-    There is deliberately no third, purely informational level. Every check here
-    answers "will this config deploy", so a finding either blocks or names work
-    the operator has to do; a level that meant neither would be a way to report
-    a problem without owning whether it is one.
+    an ``osprey build`` clears) or ``"info"``: a fact about what the config
+    derives that is no problem, such as the render groups the app lines make or
+    an app-line member a single-user deployment does not match. ``info`` never
+    fails a command and never names work to do.
     """
 
-    severity: Literal["error", "warn"]
+    severity: Literal["error", "warn", "info"]
     code: str
     message: str
 
@@ -219,7 +221,9 @@ def lint_web_terminals(
     web_terminals = as_dict(modules.get("web_terminals"))
 
     if not web_terminals.get("enabled"):
-        return []
+        if rendered_project or profile_root is None:
+            return []
+        return _check_single_user_app_members(profile_root)
 
     if not rendered_project:
         root, web_terminals = _with_profile_renders(root, web_terminals, profile_root)
@@ -238,7 +242,7 @@ def lint_web_terminals(
     findings.extend(_check_user_password(web_terminals, users))
     findings.extend(_check_user_theme(users))
     findings.extend(_check_user_tour(users))
-    findings.extend(_check_user_access(users))
+    findings.extend(_check_user_access(users, web_terminals))
     findings.extend(_check_control_identities(web_terminals, users))
     findings.extend(_check_invalid_index(users))
     findings.extend(_check_duplicate_index(users, _app_slots(web_terminals)))
@@ -253,12 +257,19 @@ def lint_web_terminals(
             profile_root=profile_root,
         )
     )
+    findings.extend(_check_reserved_card_names(web_terminals, users))
     findings.extend(_check_shared_app_access(web_terminals))
+    findings.extend(
+        _check_app_lines(
+            web_terminals, rendered_project=rendered_project, profile_root=profile_root
+        )
+    )
     findings.extend(
         _check_app_entry_access(
             web_terminals, rendered_project=rendered_project, profile_root=profile_root
         )
     )
+    findings.extend(_render_groups_listed(web_terminals))
     findings.extend(_check_render_charset(web_terminals))
     findings.extend(_check_render_seed_base(web_terminals))
     findings.extend(_check_default_tier_exists(web_terminals))
@@ -758,7 +769,7 @@ def _check_control_identities(web_terminals: dict[str, Any], users: list[Any]) -
     return findings
 
 
-def _check_user_access(users: list[Any]) -> list[Finding]:
+def _check_user_access(users: list[Any], web_terminals: dict[str, Any]) -> list[Finding]:
     """An object-form entry's optional ``access`` must resolve to a principal set.
 
     ``access`` says who may open an entry's card, authored either as one of the
@@ -793,18 +804,39 @@ def _check_user_access(users: list[Any]) -> list[Finding]:
     the base and train operators to skip the WARN block; the key arms the moment
     the variant is selected, and the merged view is what both commands lint.
     """
+    from osprey.deployment.web_terminals.roster import check_card_members
+
+    cards = resolve_cards(web_terminals, {}, strict=False)
+    card_names = {str(c["name"]) for c in cards if isinstance(c.get("name"), str)}
     findings: list[Finding] = []
     for user in users:
         if not isinstance(user, dict) or "access" not in user:
             continue
         try:
-            resolve_access_principals(user)
+            principals = resolve_access_principals(user)
         except ValueError as refusal:
             findings.append(
                 Finding(
                     severity="error",
                     code="web_terminals.invalid_user_access",
                     message=str(refusal),
+                )
+            )
+            continue
+        # A bare word is a card name; one that names no card admits nobody, and
+        # the render's expander refuses it, so lint says it first.
+        try:
+            check_card_members(
+                principals,
+                card_names,
+                where=f"modules.web_terminals.users entry {user.get('name')!r} access",
+            )
+        except ValueError as exc:
+            findings.append(
+                Finding(
+                    severity="error",
+                    code="web_terminals.unknown_card_member",
+                    message=str(exc),
                 )
             )
     return findings
@@ -1185,7 +1217,10 @@ def _check_shared_app_access(web_terminals: dict[str, Any]) -> list[Finding]:
         return []
     context = _auth_context(web_terminals)
     method = context["auth_method"] if context is not None else None
+    from osprey.deployment.web_terminals.roster import check_card_members
+
     cards = resolve_cards(web_terminals, {}, strict=False)
+    card_names = {str(c["name"]) for c in cards if isinstance(c.get("name"), str)}
     findings: list[Finding] = []
     for item in raw:
         name = shared_app_name(item)
@@ -1204,6 +1239,20 @@ def _check_shared_app_access(web_terminals: dict[str, Any]) -> list[Finding]:
                 )
             )
             continue
+        try:
+            check_card_members(
+                principals, card_names, where=f"modules.web_terminals.shared app {name!r} access"
+            )
+        except ValueError as exc:
+            findings.append(
+                Finding(
+                    severity="error",
+                    code="web_terminals.unknown_card_member",
+                    message=str(exc),
+                )
+            )
+        # A bare card name is neither a claim-named identity nor unknown once
+        # its card exists: it admits that card's person under any method.
         for member in sorted(principals):
             if method == "password" and member.startswith(("user:", "domain:", "tier:")):
                 findings.append(
@@ -1240,83 +1289,393 @@ def _check_shared_app_access(web_terminals: dict[str, Any]) -> list[Finding]:
     return findings
 
 
-def _authored_app_access(profile_root: Path | None) -> list[tuple[str, str, Any]]:
-    """Every ``apps.<name>.access`` the profile and its login files spell, as written.
+def _root_app_lines(profile_root: Path | None) -> list[tuple[str, dict[str, Any]]]:
+    """Every ``apps.<name>`` line of the deployment's ``profile.yml``, as written.
 
-    Read raw rather than through the profile loader, which refuses an unreadable
-    value before lint could name it. The files are the build's own listing
-    (:func:`~osprey.cli.profile_root.layer_files`), each login named as the
-    build names it: the deployment's file by its filename, a layer by its stem.
+    Only the root spells app lines; a tier file carries none. Read raw rather
+    than through the profile loader, which refuses an unreadable value before
+    lint could name it.
 
     Returns:
-        ``(login, application, authored access)`` in file order; a file that
-        does not read as a mapping contributes nothing.
+        ``(application, line)`` in file order; a line that is not a mapping
+        (``{}`` spelled as nothing) reads as an empty one.
     """
-    from osprey.cli.profile_root import layer_files
     from osprey.utils.workspace import PROFILE_FILENAME
 
-    base = profile_root or Path(".")
-    files = [(PROFILE_FILENAME, base / PROFILE_FILENAME)]
-    files.extend((path.stem, path) for _kind, path in layer_files(base))
-    found: list[tuple[str, str, Any]] = []
-    for login, path in files:
-        try:
-            data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
-        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+    path = (profile_root or Path(".")) / PROFILE_FILENAME
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return []
+    apps = data.get("apps") if isinstance(data, dict) else None
+    return [
+        (str(name), entry if isinstance(entry, dict) else {})
+        for name, entry in (apps if isinstance(apps, dict) else {}).items()
+    ]
+
+
+def _authored_app_access(profile_root: Path | None) -> list[tuple[str, str, Any]]:
+    """Every ``apps.<name>.access.<member>`` value the root profile spells, as written.
+
+    Returns:
+        ``(application, member key, authored access)`` in file order. A list
+        ``access`` (the retired form, one set for every render) is returned
+        with the member key ``None``.
+    """
+    found: list[tuple[str, Any, Any]] = []
+    for name, line in _root_app_lines(profile_root):
+        if "access" not in line:
             continue
-        apps = data.get("apps") if isinstance(data, dict) else None
-        for name, entry in (apps if isinstance(apps, dict) else {}).items():
-            if isinstance(entry, dict) and "access" in entry:
-                found.append((login, str(name), entry["access"]))
+        access = line["access"]
+        if isinstance(access, dict):
+            found.extend((name, member, value) for member, value in access.items())
+        else:
+            found.append((name, None, access))
     return found
+
+
+def _member_logins(
+    member: str, cards: Sequence[Mapping[str, Any]], tiers: Sequence[str]
+) -> list[str]:
+    """The logins an access set keyed by *member* is expanded for, sorted.
+
+    ``host`` is the deployment's own file; ``tier:<t>`` the tier; ``roster``
+    every tier a person runs; a card name or ``user:`` the tier of each card it
+    names. ``self`` in the set then means that tier's people, as at build.
+    """
+    from osprey.deployment.web_terminals.roster import HOST_MEMBER, is_card_member
+    from osprey.utils.workspace import PROFILE_FILENAME
+
+    if member == HOST_MEMBER:
+        return [PROFILE_FILENAME]
+    if member.startswith(TIER_PRINCIPAL_PREFIX):
+        return [member[len(TIER_PRINCIPAL_PREFIX) :]]
+    people = [c for c in cards if not is_app_entry(c)]
+    if member == "roster":
+        picked = people
+    elif member.startswith("user:"):
+        ident = member[len("user:") :]
+        picked = [c for c in people if ident in (c.get("name"), c.get("oidc_subject"))]
+    elif is_card_member(member):
+        picked = [c for c in cards if c.get("name") == member]
+    else:
+        picked = []
+    logins = {c.get("tier") for c in picked}
+    return sorted(t for t in logins if isinstance(t, str) and (t in tiers or not tiers))
 
 
 def _check_app_entry_access(
     web_terminals: dict[str, Any], *, rendered_project: bool, profile_root: Path | None
 ) -> list[Finding]:
-    """A login's ``apps.<name>.access`` must parse and must admit a browser caller. ERROR.
+    """Each value of a root ``apps.<name>.access`` must parse and admit a browser caller. ERROR.
 
-    The twin of :func:`_check_shared_app_access` over every login file's
-    ``apps:`` block. ``invalid_app_access`` is the roster parser's refusal;
-    ``access_principal_without_idp`` and ``tier_principal_admits_nobody`` are
-    :func:`~osprey.deployment.web_terminals.roster.app_access_refusal`, the
-    predicate the build refuses on, asked of the set the build resolves. Profile
-    altitude only: a rendered config carries the resolved set, not the authored
-    one. An unknown ``auth.method`` skips the predicate, as every method-keyed
-    check does (:func:`_auth_context`).
+    The twin of :func:`_check_shared_app_access` over the root's app lines.
+    ``invalid_app_access`` is the roster parser's refusal (and the retired list
+    form); ``access_principal_without_idp`` and ``tier_principal_admits_nobody``
+    are :func:`~osprey.deployment.web_terminals.roster.app_access_refusal`, the
+    predicate the build refuses on, asked of the set the build resolves for
+    each login the member key selects. Profile altitude only: a rendered config
+    carries the resolved set, not the authored one. An unknown ``auth.method``
+    skips the predicate, as every method-keyed check does (:func:`_auth_context`).
     """
+    from osprey.deployment.web_terminals.roster import parse_shown_member
+
     if rendered_project:
         return []
     context = _auth_context(web_terminals)
     method = context["auth_method"] if context is not None else None
     claim = context["auth_oidc_claim"] if context is not None else None
     cards = resolve_cards(web_terminals, {}, strict=False)
+    tiers = sorted(
+        _known_logins(web_terminals, rendered_project=False, profile_root=profile_root) or ()
+    )
     findings: list[Finding] = []
-    for login, name, access in _authored_app_access(profile_root):
-        try:
-            principals = resolve_access_principals(
-                {"kind": APP_ENTRY_KIND, "name": name, "login": login, "access": access}
-            )
-        except ValueError as exc:
-            findings.append(
-                Finding(
-                    severity="error",
-                    code="web_terminals.invalid_app_access",
-                    message=str(exc),
-                )
-            )
-            continue
-        if context is None:
-            continue  # _check_auth_method names the unknown method on its own
-        resolved = expand_login_principals(
-            principals, cards, login=login, method=method, claim=claim
-        )
-        refusal = app_access_refusal(resolved, login=login, app=name, method=method)
-        if refusal is not None:
-            code, message = refusal
+    seen: set[str] = set()
+
+    def report(code: str, message: str) -> None:
+        if message not in seen:
+            seen.add(message)
             findings.append(
                 Finding(severity="error", code=f"web_terminals.{code}", message=message)
             )
+
+    for name, member, access in _authored_app_access(profile_root):
+        if member is None:
+            report(
+                "invalid_app_access",
+                f"apps.{name}.access is a list, the retired form. Key each access set by "
+                f"the member whose renders it applies to, e.g. apps.{name}.access: "
+                "{tier:admin: [self]}; `osprey init --revalidate` rewrites it",
+            )
+            continue
+        try:
+            key = parse_shown_member(member, f"apps.{name}.access")
+        except ValueError as exc:
+            report("invalid_app_access", str(exc))
+            continue
+        for login in _member_logins(key, cards, tiers):
+            try:
+                principals = resolve_access_principals(
+                    {"kind": APP_ENTRY_KIND, "name": name, "login": login, "access": access}
+                )
+                if context is None:
+                    continue  # _check_auth_method names the unknown method on its own
+                resolved = expand_login_principals(
+                    principals, cards, login=login, method=method, claim=claim
+                )
+            except ValueError as exc:
+                report("invalid_app_access", str(exc))
+                continue
+            refusal = app_access_refusal(resolved, login=login, app=name, method=method)
+            if refusal is not None:
+                report(*refusal)
+    return findings
+
+
+def _app_line_members(
+    name: str, line: Mapping[str, Any], findings: list[Finding]
+) -> tuple[frozenset[str] | None, dict[str, Any], dict[str, Any]] | None:
+    """*line*'s ``shown`` members and ``panel_hidden``/``access`` keyed by member.
+
+    A member the grammar refuses is reported as ``invalid_app_line`` and the
+    line is skipped (``None``).
+    """
+    from osprey.deployment.web_terminals.roster import parse_shown_member, resolve_shown_members
+
+    label = f"apps.{name}"
+    try:
+        shown = resolve_shown_members(line["shown"], f"{label}.shown") if "shown" in line else None
+        hidden_raw = line.get("panel_hidden") or {}
+        access_raw = line.get("access") or {}
+        if not isinstance(hidden_raw, dict):
+            raise ValueError(f"{label}.panel_hidden is not a mapping of member to true/false")
+        hidden = {parse_shown_member(m, f"{label}.panel_hidden"): v for m, v in hidden_raw.items()}
+        access = (
+            {parse_shown_member(m, f"{label}.access"): v for m, v in access_raw.items()}
+            if isinstance(access_raw, dict)
+            else {}  # the retired list form: _check_app_entry_access names it
+        )
+    except ValueError as exc:
+        findings.append(
+            Finding(severity="error", code="web_terminals.invalid_app_line", message=str(exc))
+        )
+        return None
+    return shown, hidden, access
+
+
+def _check_single_user_app_members(profile_root: Path) -> list[Finding]:
+    """With web terminals disabled, list each card or ``user:`` member of an app line. INFO.
+
+    The single-user render is the host render; there is no roster, so such a
+    member selects nothing and is not judged. The finding says the line does
+    nothing yet, once per member and line.
+    """
+    from osprey.deployment.web_terminals.roster import is_card_member
+
+    findings: list[Finding] = []
+    for name, line in _root_app_lines(profile_root):
+        members = _app_line_members(name, line, [])
+        if members is None:
+            continue
+        shown, hidden, access = members
+        findings.extend(
+            Finding(
+                severity="info",
+                code="web_terminals.app_member_single_user",
+                message=(
+                    f"apps.{name} names {member!r}, which selects nothing while "
+                    "modules.web_terminals is disabled: the one render is the host "
+                    "render, and there is no roster card to match"
+                ),
+            )
+            for member in sorted(set(shown or ()) | set(hidden) | set(access))
+            if member.startswith("user:") or is_card_member(member)
+        )
+    return findings
+
+
+def _tier_lists_shows(profile_root: Path | None, tier: str) -> bool:
+    """Whether tier file *tier*'s ``lists:`` shows an application its line leaves unsaid."""
+    from osprey.cli.build_profile_schema import DEFAULT_LISTS_MODE
+
+    path = (profile_root or Path(".")) / TIERS_DIRNAME / f"{tier}.yml"
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        data = None
+    lists = data.get("lists") if isinstance(data, dict) else None
+    return (lists or DEFAULT_LISTS_MODE) == "add"
+
+
+def _check_app_lines(
+    web_terminals: dict[str, Any], *, rendered_project: bool, profile_root: Path | None
+) -> list[Finding]:
+    """The root app lines, judged as the build derives render groups from them.
+
+    Every finding at once, where the build stops at the first:
+
+    * ``unknown_app_member`` (ERROR): a bare card name no card carries (a
+      misspelt keyword such as ``slef`` included), a ``user:`` no person card
+      matches, a ``tier:`` naming no tier file.
+    * ``app_member_shared_card`` (ERROR): ``tier:`` of a shared login, or a
+      ``user:`` matching only a shared card.
+    * ``app_access_conflict`` (ERROR): two equally specific members give one
+      render different ``panel_hidden`` or ``access`` values.
+    * ``app_key_unshown`` (ERROR): a ``panel_hidden``/``access`` key selecting
+      no render the ``shown`` line shows the app to.
+    * ``app_access_shadowed`` (WARN): a more specific ``access`` key overrides a
+      less specific one with a different set for some render, which can widen
+      the panel's access for those cards.
+
+    Profile altitude only: a rendered config carries the derived groups.
+    """
+    from osprey.deployment.web_terminals.render_groups import (
+        _conflict_problem,
+        _line_reach,
+        _member_problems,
+        _ranked,
+        _Roster,
+        _unshown_key_problems,
+    )
+
+    if rendered_project:
+        return []
+    context = _auth_context(web_terminals)
+    cards = resolve_cards(web_terminals, {}, strict=False)
+    roster = _Roster(
+        cards=tuple(cards),
+        method=context["auth_method"] if context is not None else None,
+        claim=context["auth_oidc_claim"] if context is not None else None,
+    )
+    shared = roster.shared
+    tiers = sorted(
+        _known_logins(web_terminals, rendered_project=False, profile_root=profile_root) or ()
+    )
+    # Shared cards too, as the build counts them: a line may name one.
+    people = [c for c in cards if c.get("tier") in tiers]
+    lists_shows = {tier: _tier_lists_shows(profile_root, tier) for tier in tiers}
+    findings: list[Finding] = []
+
+    def error(code: str, message: str) -> None:
+        findings.append(Finding(severity="error", code=f"web_terminals.{code}", message=message))
+
+    for name, line in _root_app_lines(profile_root):
+        parsed = _app_line_members(name, line, findings)
+        if parsed is None:
+            continue
+        shown, hidden, access = parsed
+        label = f"apps.{name}"
+        members = set(shown or ()) | set(hidden) | set(access)
+        problems = _member_problems(label, members, roster, tiers=tiers)
+        for code, message in problems:
+            error(code, message)
+        if problems:
+            continue  # selection over an unknown member would only repeat it
+
+        host_reach, tier_reach, card_reach = _line_reach(
+            members,
+            shown,
+            lists_shows=lists_shows,
+            people=people,
+            roster=roster,
+            shared=shared,
+        )
+        subjects = [host_reach, *(r for _t, r in tier_reach), *(r for _c, r in card_reach)]
+
+        reported: set[str] = set()
+        for key, mapping in (("panel_hidden", hidden), ("access", access)):
+            for message in _unshown_key_problems(name, key, mapping, subjects):
+                error("app_key_unshown", message)
+            for subject, on, ranks in subjects:
+                if not on:
+                    continue
+                hits, tops = _ranked(mapping, ranks)
+                if not hits:
+                    continue
+                top = hits[0][0]
+                conflict = _conflict_problem(name, key, subject, mapping, tops)
+                if conflict is not None:
+                    if conflict not in reported:
+                        reported.add(conflict)
+                        error("app_access_conflict", conflict)
+                    continue
+                if key != "access":
+                    continue
+                winner = mapping[tops[0]]
+                for rank, low in hits:
+                    if rank == top or repr(mapping[low]) == repr(winner):
+                        continue
+                    message = (
+                        f"{label}.access key {tops[0]!r} overrides {low!r} for {subject} "
+                        f"with a different set (app_access_shadowed): {subject} opens the "
+                        f"panel to {winner!r}, not {mapping[low]!r}. Check the wider set is "
+                        "meant"
+                    )
+                    if message not in reported:
+                        reported.add(message)
+                        findings.append(
+                            Finding(
+                                severity="warn",
+                                code="web_terminals.app_access_shadowed",
+                                message=message,
+                            )
+                        )
+    return findings
+
+
+def _check_reserved_card_names(web_terminals: dict[str, Any], users: list[Any]) -> list[Finding]:
+    """No card may be named ``self``, ``roster`` or ``host``. ERROR.
+
+    Those words are members of an app line and of an access set, so a card by
+    one of those names could never be named. A person card is refused by
+    ``normalize_users`` too; a ``shared:`` item only here.
+    """
+    from osprey.deployment.web_terminals.roster import RESERVED_CARD_NAMES
+
+    named: list[tuple[str, str]] = []
+    for entry in users:
+        name = entry.get("name") if isinstance(entry, Mapping) else entry
+        if isinstance(name, str):
+            named.append(("modules.web_terminals.users", name))
+    shared = web_terminals.get("shared")
+    for item in shared if isinstance(shared, list) else []:
+        name = shared_app_name(item)
+        if name is not None:
+            named.append(("modules.web_terminals.shared", name))
+    return [
+        Finding(
+            severity="error",
+            code="web_terminals.reserved_card_name",
+            message=(
+                f"{where} names a card {name!r}, a word app lines and access sets reserve "
+                f"({', '.join(sorted(RESERVED_CARD_NAMES))}). Rename the card"
+            ),
+        )
+        for where, name in named
+        if name in RESERVED_CARD_NAMES
+    ]
+
+
+def _render_groups_listed(web_terminals: dict[str, Any]) -> list[Finding]:
+    """Each render group the app lines derive, with its cards. INFO.
+
+    Read from the catalog's ``kind: group`` entries, the one persisted source.
+    """
+    findings: list[Finding] = []
+    for name, entry in sorted(_render_catalog(web_terminals).items()):
+        if entry.get("kind") != RENDER_KIND_GROUP:
+            continue
+        cards = entry.get("cards")
+        names = ", ".join(str(c) for c in cards) if isinstance(cards, list) and cards else "none"
+        findings.append(
+            Finding(
+                severity="info",
+                code="web_terminals.render_group",
+                message=(
+                    f"render group {name!r} renders tier {entry.get('tier')!r} for cards: {names}"
+                ),
+            )
+        )
     return findings
 
 
@@ -1469,37 +1828,50 @@ def _check_shared_apps(
 def _render_catalog(web_terminals: dict[str, Any]) -> dict[str, Any]:
     """Every render the projection lists, as catalog entries keyed by name.
 
-    Read from the render projection ``modules.web_terminals.renders``. Each
-    entry keeps its ``kind``, ``project``, ``project_path`` and file knobs and
-    states the file the build renders it from as ``build_profile``
-    (``tiers/<name>.yml``) unless the entry states one of its own, so the checks below judge the layer file exactly as
-    they judge any rendered-from-a-file entry. A rule whose question is about
-    the tiers a person can be given reads :func:`_tier_catalog` instead."""
+    Read from the render projection ``modules.web_terminals.renders``: the
+    ``kind: tier`` entries (each tier file's base group, and the shared logins)
+    and the ``kind: group`` entries (a group the app lines derive). Each entry
+    keeps its ``kind``, ``project``, ``project_path`` and file knobs and states
+    the file the build renders it from as ``build_profile``
+    (``tiers/<tier>.yml``, the entry's ``tier`` or else its name) unless the
+    entry states one of its own, so the checks below judge the layer file
+    exactly as they judge any rendered-from-a-file entry, and a group card is
+    judged by the render it runs. A rule whose question is about the tiers a
+    person can be given reads :func:`_tier_catalog` instead."""
     renders = web_terminals.get("renders")
     if not isinstance(renders, dict):
         return {}
     catalog: dict[str, Any] = {}
     for name, render in renders.items():
-        if not isinstance(render, dict) or render.get("kind") != RENDER_KIND_TIER:
+        if not isinstance(render, dict) or render.get("kind") not in (
+            RENDER_KIND_TIER,
+            RENDER_KIND_GROUP,
+        ):
             continue
         entry = dict(render)
-        entry.setdefault("build_profile", _canonical_delta_reference(name))
+        tier = entry.get("tier")
+        entry.setdefault(
+            "build_profile",
+            _canonical_delta_reference(tier if isinstance(tier, str) and tier else name),
+        )
         catalog[name] = entry
     return catalog
 
 
 def _tier_catalog(web_terminals: dict[str, Any]) -> dict[str, Any]:
-    """The tiers a person can be given: :func:`_render_catalog` minus the shared logins.
+    """The tiers a person can be given: the ``kind: tier`` entries of
+    :func:`_render_catalog` minus the shared logins.
 
     A shared login is sealed read-only for everyone on the roster, so its name
     never stands in for a person's tier — not as ``default_tier``, and not as
-    the catalog a roster needs."""
+    the catalog a roster needs. A derived group is no tier either: a role, a
+    pin or ``default_tier`` naming one is an unknown tier."""
     shared = web_terminals.get("shared")
     shared_names = {shared_app_name(item) for item in shared} if isinstance(shared, list) else set()
     return {
         name: entry
         for name, entry in _render_catalog(web_terminals).items()
-        if name not in shared_names
+        if name not in shared_names and entry.get("kind") == RENDER_KIND_TIER
     }
 
 
@@ -1516,8 +1888,19 @@ def _served_names(root: dict[str, Any], web_terminals: dict[str, Any]) -> dict[s
 
     Lenient: this is a reporting surface, and an entry whose binding does not
     resolve already has its own ERROR (``web_terminals.unknown_role_reference``
-    / ``web_terminals.conflicting_user_tier_and_role``)."""
-    return served_render_names(web_terminals, dispatch_tier_name(root), strict=False)
+    / ``web_terminals.conflicting_user_tier_and_role``).
+
+    A person render (``kind: person``) is left out: it is built from its
+    person's tier, which this set already names, and a person file cannot
+    change what that tier is granted or may do, so every per-render rule
+    judges it through its tier."""
+    return {
+        name: kind
+        for name, kind in served_render_names(
+            web_terminals, dispatch_tier_name(root), strict=False
+        ).items()
+        if kind != RENDER_KIND_PERSON
+    }
 
 
 def _default_tier(web_terminals: dict[str, Any]) -> Any:
@@ -2010,7 +2393,7 @@ def _deployment_declares_a_privilege_split(root: dict[str, Any]) -> bool:
 
     The precondition for the MIGRATION-SENSITIVE findings in this belt, asked
     without holding a render. A baseline that already grants the setup tool and
-    the Config panel leaves nothing for any render to rise above, so there is
+    the raw terminal leaves nothing for any render to rise above, so there is
     no split to protect and nothing to report that would not simply be "you have
     not adopted tiers yet" — see
     :func:`~osprey.deployment.web_terminals.roster.privileges_beyond_baseline`.
@@ -2542,7 +2925,7 @@ def lint_shared_render(render: Mapping[str, Any]) -> list[Finding]:
     anything but ``false``, ``writes-check`` is among its hooks, and every
     door in :data:`~osprey.deployment.web_terminals.roster.DEPLOYMENT_EDIT_DOORS`
     is closed — the setup tool denied (it rewrites the render's own config,
-    the tier key included), the Config panel, gallery writes and raw terminal
+    the tier key included), the admin-login marker and the raw terminal
     off. Every
     spelling of a write switch or a door switch counts — dotted, partly
     nested, nested, or under a custom connector's dotted type — each one is
@@ -2606,9 +2989,12 @@ def lint_shared_render(render: Mapping[str, Any]) -> list[Finding]:
             problems.append(f"{door.key} is not pinned to false")
         for path, value in declared:
             if path != door.key or value is not door.closed:
-                problems.append(
-                    f"{path} is {value!r}, so {door.privilege} could edit the deployment"
+                consequence = (
+                    "could edit the deployment"
+                    if door.edits
+                    else "would be open to everyone the login admits"
                 )
+                problems.append(f"{path} is {value!r}, so {door.privilege} {consequence}")
     if not problems:
         return []
     return [

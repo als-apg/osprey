@@ -55,7 +55,7 @@ Session-relativity
 Availability is not a property of a target alone; it is a property of a target
 *and the session asking*. FR-8 gates a switch **to** the live machine on an
 operator acknowledgment; the stand-in needs none — the acknowledgment it needs
-was already given at build time by the ``virtual_accelerator.live_standin``
+was already given at build time by the ``virtual_accelerator.standin``
 line that stood it up. The acknowledgment is waived when the target is the
 deployment's own baseline and the session is returning to it — stranding a session on the simulator is the less
 safe outcome, so coming home is never gated, and the baseline a deployment comes
@@ -460,7 +460,7 @@ def evaluate_eligibility(
        invented past;
     7. FR-8 posture, only for a switch *toward* ``live``: the operator
        acknowledgment. The stand-in's equivalent was said at build time by
-       ``virtual_accelerator.live_standin``
+       ``virtual_accelerator.standin``
        (:data:`REASON_OPERATOR_ACK_MISSING`).
 
     The archive is not a gate on any target. The deployment's own store is the
@@ -652,7 +652,7 @@ def evaluate_eligibility(
     # The acknowledgment is the live machine's alone. It is the operator saying
     # the configured gateways really are this facility's, and the stand-in's
     # equivalent was already said at build time by the profile line that stood
-    # it up: `virtual_accelerator.live_standin` names the port, and nothing about
+    # it up: `virtual_accelerator.standin` names the port, and nothing about
     # that endpoint is a gateway anyone could mistake for the facility's.
     if target == TARGET_LIVE and switching_away and not _acknowledged(config):
         return Eligibility(

@@ -114,7 +114,7 @@ def test_from_file_refuses_a_v3_document(tmp_path: Path) -> None:
 
     assert str(raised.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/4 -- rebuild with osprey build"
+        "osprey.facility.facility/5 -- rebuild with osprey build"
     )
 
 
@@ -301,10 +301,14 @@ def test_a_model_without_a_wiring_list_has_no_wiring_records() -> None:
 # --- selection ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("facets", [{}, {"signal": "x"}, {"group": "G"}])
-def test_a_selection_names_a_model_or_a_place(facets: dict[str, str]) -> None:
-    with pytest.raises(ValueError, match="model or a place"):
+@pytest.mark.parametrize("facets", [{}, {"signal": "x"}])
+def test_a_selection_names_a_model_a_place_or_a_group(facets: dict[str, str]) -> None:
+    with pytest.raises(ValueError, match="a model, a place or a group"):
         ChannelSelection(**facets)
+
+
+def test_a_group_alone_is_a_selection() -> None:
+    assert ChannelSelection(group="G").group == "G"
 
 
 def test_a_selection_value_must_be_a_string() -> None:
@@ -510,5 +514,5 @@ def test_an_engine_role_or_plane_outside_the_vocabulary_is_refused_by_name(
 
 
 def test_an_engine_role_alone_names_no_scope() -> None:
-    with pytest.raises(ValueError, match="model or a place"):
+    with pytest.raises(ValueError, match="a model, a place or a group"):
         ChannelSelection(engine_role="monitor")

@@ -32,7 +32,7 @@ These functions read a deck -- a lattice file pyAT loads with
   reports;
 * :func:`served_settings` names the files a model's settings state beside
   the deck, so a served view carries them with its copy of the deck.
-* :func:`fault_variables` names every fault a model built from a wiring and
+* :func:`error_variables` names every error a model built from a wiring and
   its settings declares, without building it.
 
 A wiring record is read by key or by attribute: ``id``, ``address``,
@@ -65,11 +65,11 @@ from osprey.simulation.engines.pyat_faults import (
     CIRCUMFERENCE_ERROR,
     ELEMENT_SCOPE,
     ERROR_ELEMENTS_KEY,
-    FAULT_SEPARATOR,
+    ERROR_SEPARATOR,
     MULTIPOLE_PREFIXES,
-    FaultSlot,
+    ErrorSlot,
     error_elements,
-    fault_variables,
+    error_variables,
     lengthen,
     multipole_attribute,
     multipole_field,
@@ -101,7 +101,7 @@ __all__ = [
     "deck_length",
     "element_index",
     "error_text",
-    "fault_variables",
+    "error_variables",
     "describe",
     "describe_input",
     "emitted",
@@ -201,8 +201,8 @@ _ATTRIBUTE_KINDS: dict[str, str] = {
     "TimeLag": "rf",
 }
 
-#: The kind :func:`describe` gives a sum's input: a written record naming no
-#: element, no engine attribute and no signal.
+#: The kind :func:`describe` gives a held input: a written record naming no
+#: element, no engine attribute and no signal, which a setpoint's ``sum`` names.
 INPUT_KIND = "input"
 
 Deck = str | os.PathLike[str]
@@ -899,7 +899,7 @@ def start_values(
     the simulation does not follow the pair) takes it through the setpoint's
     (a readback of a deck property takes that setpoint's start value itself).
     A waveform readback wired to a whole optics output starts as one zero per
-    plane. A sum's input (a record some record's ``sum`` names, naming no
+    plane. A held input (a record some record's ``sum`` names, naming no
     element, no engine attribute and no signal) starts at 0. Any other record
     that names no element has no start value in the deck and is left out.
 
@@ -1564,7 +1564,7 @@ def _summed(records: Iterable[Any]) -> frozenset[str]:
 
 
 def _is_input(record: Any) -> bool:
-    """Whether a record is a sum's input: naming no element, no engine attribute and no signal."""
+    """Whether a record is a held input: naming no element, no engine attribute and no signal."""
     return (
         not _names_element(record)
         and field(field(record, "engine"), "attribute") is None
@@ -1666,9 +1666,10 @@ def build(
       unless its attribute is a deck property such as ``energy``; a
       ``value_type: waveform`` record names neither and reads the whole
       output, read-only, its ``shape`` the deck's number of planes;
-    * a setpoint stating ``sum`` is a sum input: its elements take its own
-      value plus each term's input times its weight, and the readback paired
-      with it reads that sum; a written record a ``sum`` names that names no
+    * a setpoint's elements take the weighted sum of its inputs: its own
+      address at weight 1, then each entry of its ``sum`` times its weight;
+      the readback paired with it reads that sum, and the setpoint itself
+      what was written to it; a written record a ``sum`` names that names no
       element, no engine attribute and no signal is a held input
       (:class:`~osprey.simulation.engines.pyat_variables.InputVariable`),
       starting at its ``default``;
@@ -1701,7 +1702,7 @@ def build(
     is a fault seed, ``<address>/<field>``, written onto its element before the
     model adopts the variables, or an element error, ``<element>/<field>``,
     on an element the wiring binds or the settings' ``error_elements`` declare
-    (:func:`~osprey.simulation.engines.pyat_faults.fault_variables`): a
+    (:func:`~osprey.simulation.engines.pyat_faults.error_variables`): a
     misalignment (``dx``, ``dy``, ``roll``) becomes the element's entrance and
     exit transforms, a multipole error (``dB<n>``, ``dA<n>``) is added to the
     element's polynomial coefficient and held there across every later write
@@ -1867,7 +1868,7 @@ def build(
             channels.append(variable)
 
     faults = {name: float(value) for name, value in active.items() if name not in writes}
-    slots = fault_variables(entries, settings)
+    slots = error_variables(entries, settings)
     element_slots = {name: slot for name, slot in slots.items() if slot.scope == ELEMENT_SCOPE}
     errors = {name: faults.pop(name) for name in sorted(faults) if name in element_slots}
     misalignments, multipoles = _element_errors(errors, element_slots)
@@ -1911,7 +1912,7 @@ def build(
 
 
 def _element_errors(
-    errors: Mapping[str, float], slots: Mapping[str, FaultSlot]
+    errors: Mapping[str, float], slots: Mapping[str, ErrorSlot]
 ) -> tuple[dict[str, dict[str, float]], dict[str, dict[tuple[str, int], float]]]:
     """Split element errors into misalignments and multipole deltas, each held to its bounds.
 
@@ -1935,7 +1936,7 @@ def _element_errors(
     return misalignments, multipoles
 
 
-def _check_seed(name: str, value: float, slot: FaultSlot) -> None:
+def _check_seed(name: str, value: float, slot: ErrorSlot) -> None:
     """Hold one element or lattice error to its slot.
 
     Raises:
@@ -2007,7 +2008,7 @@ def _seed_multipoles(
 
 def _seeded_failure(model: str, exc: BaseException, errors: Mapping[str, float]) -> str:
     """The solve failure of a model built with element errors, naming them."""
-    elements = sorted({name.split(FAULT_SEPARATOR, 1)[0] for name in errors})
+    elements = sorted({name.split(ERROR_SEPARATOR, 1)[0] for name in errors})
     shown = ", ".join(elements[:5]) + (
         f" and {len(elements) - 5} more" if len(elements) > 5 else ""
     )

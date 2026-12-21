@@ -106,6 +106,7 @@ from osprey.agent_runner import (
 from osprey.agent_runner.launcher import project_agent_cli_path
 from osprey.agent_runner.primitives import (
     MCP_READY_TIMEOUT_S,
+    SDK_MESSAGE_MAX_BYTES,
     _ingest_tool_result,
     _resolve_project_spec,
 )
@@ -411,7 +412,7 @@ def init_project(
     image needs that image built from this checkout, which only a dev render
     can be.
 
-    ``virtual_accelerator.live_standin`` is nulled as the third of those pins,
+    ``virtual_accelerator.standin`` is nulled as the third of those pins,
     for presets that declare a virtual accelerator at all. The demo
     preset ships a live stand-in on, which is a second VA container this
     harness never starts — and, before any read of it times out, the build
@@ -496,7 +497,7 @@ def init_project(
     if connector == "virtual_accelerator":
         pins["config"]["control_system.connector.virtual_accelerator.serving"] = "in_process"
     if _preset_declares_virtual_accelerator(template):
-        pins["virtual_accelerator"] = {"live_standin": None}
+        pins["virtual_accelerator"] = {"standin": None}
     # These projects run host sessions and never a stack, so their record is the
     # host-local one, which keeps the embedded backend: a ClickHouse store runs
     # only in a stack.
@@ -1057,11 +1058,16 @@ def activate_scenarios(repo: Path, *names: str, now=None):
     active telemetry, against one clock). ``nominal`` is always implicit, so its
     ambient entries are present even for telemetry-only faults.
 
+    The past sessions are left alone, and a stored archive has only the set's
+    event windows rewritten rather than its whole history rebuilt: a lane is
+    judged on the set's evidence, and a rebuild per activation would cost each
+    lane a full seed of the archive.
+
     Returns the :class:`~osprey.simulation.apply.ApplyResult`.
     """
     from osprey.simulation.apply import apply_scenarios
 
-    return apply_scenarios(repo, list(names), seed_logbook=True, now=now)
+    return apply_scenarios(repo, list(names), seed_logbook=True, seed_sessions=False, now=now)
 
 
 # ---------------------------------------------------------------------------
@@ -1627,6 +1633,34 @@ def _harvest_subagent_traces(
                         matched.is_error = bool(block.get("is_error"))
 
 
+#: The tool names the main agent delegates to a subagent with.
+DELEGATION_TOOLS = frozenset({"Agent", "Task"})
+
+
+def subagent_tool_calls(
+    workflow: SDKWorkflowResult, subagent_type: str, tool: str
+) -> tuple[frozenset[str], list[ToolTrace]]:
+    """The main agent's delegations to *subagent_type*, and those subagents' *tool* calls.
+
+    A subagent's tool call carries the ``tool_use_id`` of the delegation that
+    started it as its ``parent_tool_use_id``, so calls made by other subagents
+    delegated in the same turn are left out. Returns the delegation ids and the
+    matching calls in the order they were recorded.
+    """
+    delegations = frozenset(
+        t.tool_use_id
+        for t in workflow.tool_traces
+        if t.name in DELEGATION_TOOLS
+        and t.parent_tool_use_id is None
+        and t.tool_use_id is not None
+        and (t.input or {}).get("subagent_type") == subagent_type
+    )
+    calls = [
+        t for t in workflow.tool_traces if t.name == tool and t.parent_tool_use_id in delegations
+    ]
+    return delegations, calls
+
+
 def print_run_summary(title: str, result: SDKWorkflowResult) -> None:
     """Print what a live run did, under ``title``: tools, turns, cost, approvals, results.
 
@@ -1755,6 +1789,7 @@ async def run_sdk_query(
         model=model if model is not None else resolve_default_model(render),
         cwd=str(render),
         cli_path=project_agent_cli_path(render),
+        max_buffer_size=SDK_MESSAGE_MAX_BYTES,
         permission_mode="bypassPermissions",
         max_turns=max_turns,
         max_budget_usd=e2e_budget_cap(max_budget_usd),
@@ -1993,6 +2028,7 @@ async def run_sdk_query_with_hooks(
         model=model if model is not None else resolve_default_model(render),
         cwd=str(render),
         cli_path=project_agent_cli_path(render),
+        max_buffer_size=SDK_MESSAGE_MAX_BYTES,
         permission_mode="default",
         max_turns=max_turns,
         max_budget_usd=e2e_budget_cap(max_budget_usd),

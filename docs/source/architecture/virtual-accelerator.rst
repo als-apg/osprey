@@ -115,6 +115,16 @@ start-up, the periodic passes, and the timed passes of a view holding a
   no pass compares its elements to decide whether to post it. Only the
   served virtual accelerator posts streams: the composite takes them as an
   option (``streams``) that the in-process connector does not set.
+- **What a frame is.** A stream whose seed states ``frame`` shows a picture
+  computed for a grid point of its rate: the point of its last post, and
+  where nothing posts it the point before the read. The texture computes the
+  picture at the first read after the post and holds it until the next post,
+  so no pass computes a picture nobody reads and every read of one post is
+  one array. It reads the channels the seed names as a client would, its own
+  directly and another model's through the composite, and a channel that
+  reads nothing draws no spot. The noise is drawn with the keyed draws of the
+  float channels, keyed by channel, grid instant and pixel. The posts, their
+  grid and their numbering are the stream's, unchanged.
 
 **When a put is acknowledged.** A put with callback completes when the
 write's own pass has: the model holds the value and the pass has posted. It
@@ -383,7 +393,7 @@ reach them, as ``<model>/<name>``.
 Where the line falls here is not a judgement call. The pyat engine names every
 variable it builds from a wiring record for the channel address that record
 claims, so the served half is exactly the model's wired addresses. Everything
-on the model-only half is something the model declares beside them: the faults
+on the model-only half is something the model declares beside them: the errors
 every wired monitor and magnet can carry, and the optics of the whole solved
 lattice.
 
@@ -423,11 +433,12 @@ against it; a call carrying no token, or a token that does not match, is
 refused before any model is touched, and a container started without the
 variable set refuses model writes outright. The read verbs are not gated.
 
-The model-only roster is the wiring's own. Each fault is named
-``<address>/<field>`` after the wired address it perturbs, so no fault name is
+The model-only roster is the wiring's own. A readout or supply error is named
+``<address>/<field>`` after the wired address it perturbs, so no error name is
 a channel address. A monitor reading carries ``offset``, ``gain``, ``noise``
-and ``polarity`` on its own axis, and a monitor one ``roll``, on its x-axis
-reading or its only one. A setpoint on ``PolynomB`` or ``KickAngle`` carries
+and ``polarity`` on its own axis. A monitor carries one ``roll``, named
+``<element>/roll`` after its element, since a roll turns both planes at once;
+a scenario states it on the monitor's device. A setpoint on ``PolynomB`` or ``KickAngle`` carries
 ``cal_factor``, ``cal_offset`` and ``polarity``; all three are the supply's, so
 where one element is driven by two setpoints, each is miscalibrated alone. The
 supply delivers ``(setpoint * cal_factor + cal_offset) * polarity``: a
@@ -441,20 +452,20 @@ conversion to the unit it publishes, and its offset, gain, noise and polarity
 then act on the published reading: the offset is subtracted, the polarity
 applied, the noise added and the gain multiplied in, in that order.
 
-A monitor's faults are the monitor's, not one record's. On a turn-by-turn
-ring (:ref:`va-turn-by-turn`) the faults stated on a monitor's orbit reading
+A monitor's errors are the monitor's, not one record's. On a turn-by-turn
+ring (:ref:`va-turn-by-turn`) the errors stated on a monitor's orbit reading
 act on its ``turn_x`` and ``turn_y`` arrays through the same chain in the
 same order, sample by sample, so an offset stated once shifts the orbit
 reading and every turn alike. The ``offset`` and ``noise`` values stay in the
 unit the orbit reading publishes; the arrays show them in metres. The
-monitor's ``turn_sum`` record carries one fault of its own, ``gain``: the
+monitor's ``turn_sum`` record carries one error of its own, ``gain``: the
 factor on the beam sum that monitor reads, so monitors read one charge
 differently. It acts on the sum array alone, before the sum's noise and
-floor, and the position faults never reach the sum. Where the ring's settings
+floor, and the position errors never reach the sum. Where the ring's settings
 state a button pickup for the monitor, the same record also carries one gain
 per button, ``button_1`` to ``button_<N>``: the factor on that button's
 signal, before the sum and the positions are formed from the buttons, so
-uneven buttons show as a position offset. The position faults then act on
+uneven buttons show as a position offset. The position errors then act on
 what the buttons read.
 
 Four read-only arrays sit beside them: ``tunes``, ``chromaticity``,
@@ -464,10 +475,12 @@ declares neither of the first two. They are computed when one of them is read
 and served from memory until the next solve, so a setpoint write never pays
 for them.
 
-The imperfections a machine starts from are scenario faults. A scenario under
-``facility/simulation/scenarios/`` names them in its ``faults`` block,
-keyed by model and then by address, each a value or a map of fault fields to values; the
-composite seeds them into its models when the scenario is active. Channel
+The imperfections a machine starts from are scenario errors. A scenario under
+``facility/simulation/scenarios/`` states them in its ``errors`` block, where
+each sits: on a channel, a device, an element under a place, or a place
+(:ref:`scenario-errors`). The build resolves each to its model and the target
+the model keys it by, and the composite seeds them into its models when the
+scenario is active. Channel
 faults, named in the scenario's ``channel_faults`` block, are faults of the
 composite's channel layer rather than of a model, and act on wired and
 texture channels alike. A ``stuck`` setpoint accepts a write, reads the value
@@ -475,7 +488,9 @@ written, and forwards none of it; its readback shows the machine where it
 was. A ``frozen`` reading serves the value it served when the scenario became
 active. A ``disconnected`` channel holds writes as ``stuck`` does, and its
 reading serves not-a-number, or for a non-float the value it served when the
-scenario became active, with the ``udf`` condition.
+scenario became active, with the ``udf`` condition. An ``unreachable`` channel
+gives no answer at all, as if its server were down, while every other channel
+keeps answering.
 
 Element errors are the magnets' own imperfections. One series supply address
 feeds many magnets, so these are keyed by the served deck element's name
@@ -483,8 +498,10 @@ rather than by an address: ``<element>/dx``, ``<element>/dy`` and
 ``<element>/roll`` on every element a setpoint or a non-monitor readback binds,
 and ``<element>/dB<n>`` and ``<element>/dA<n>`` (``n`` from 0 to 9, the index
 into ``PolynomB`` or ``PolynomA``) on every element bound on a polynomial. A
-scenario writes them under ``faults.<model>`` like any engine-named fault,
-either as ``{QF_01_1/dx: 1.0e-4}`` or as ``{QF_01_1: {dx: 1.0e-4, dB2: 0.3}}``.
+scenario states them on the magnet's device, ``errors.devices`` as
+``{SR/QF_01: {dx: 1.0e-4, dB2: 0.3}}``, which reaches every element of the
+device, or on one element, ``errors.elements`` as
+``{SR: {QF_01_1: {dx: 1.0e-4}}}``.
 Each takes an explicit value; ``dx`` and ``dy`` are bounded to 1 cm and
 ``roll`` to 0.1 rad, and a multipole delta must be finite. The engine draws
 nothing at random: a random realisation of errors is the scenario author's to
@@ -512,7 +529,7 @@ element that has both ``PolynomB`` and ``PolynomA``. Declaring an element the
 wiring already binds is allowed and can only add slots: it carries the union of
 the two. The build stops, naming the element, when a declared element is not in
 the deck or is in it more than once, and when the list names an element twice.
-A monitor's element takes readout faults instead, so declaring one is refused,
+A monitor's element takes readout errors instead, so declaring one is refused,
 with the same words by the scenario check of ``osprey build`` and when the
 model is built.
 
@@ -521,29 +538,28 @@ the element's entrance and exit transforms. A multipole delta is added to its
 coefficient and held there: a setpoint write on the same coefficient moves the
 nominal strength and keeps the delta, and the setpoint reads back what was
 written. Systematic multipoles are facts of the deck, written into the lattice
-file, not scenario faults. A scenario whose errors leave no closed orbit does
+file, not scenario errors. A scenario whose errors leave no closed orbit does
 not boot quietly wrong: its model fails with the solve error, which names the
 elements seeded, and the model's status names the scenario.
 
-One fault is the lattice's own: ``lattice/circumference_error``, the length
+One error is the lattice's own: ``lattice/circumference_error``, the length
 by which the ring as built differs from its design, in metres and bounded to
-10 cm. A scenario writes it under ``faults.<model>`` as
-``{lattice/circumference_error: 2.0e-4}`` or as
-``{lattice: {circumference_error: 2.0e-4}}``. It is seeded once, when the
+10 cm. A scenario states it on the place that holds the ring, as
+``errors.places`` ``{SR: {circumference_error: 2.0e-4}}``. It is seeded once, when the
 model is built, by scaling every drift of the model's copy of the deck by one
 factor; the magnets keep their lengths. The beam still makes its harmonic
 number of RF periods per turn, so a ring longer by ``dC`` is the design ring
 driven at a frequency higher by ``f * dC / C``: the closed orbit moves to the
 energy whose path has the design length, and the RF frequency that centres
 the beam is lower than the design one by that much. A ``single_pass`` model
-declares no such fault.
+declares no such error.
 
-Radiation is not a fault but a statement about the deck: ``pyat.radiation:
+Radiation is not an error but a statement about the deck: ``pyat.radiation:
 true`` in a model's settings gives the magnets of the model's copy their
 radiating pass methods before any error is seeded, for the build and for the
 response matrix alike (:ref:`va-radiation`).
 
-A readout fault never moves the orbit; it changes what a monitor reports.
+A readout error never moves the orbit; it changes what a monitor reports.
 ``diff`` is where it becomes visible, as a served reading that has parted from
 the composite's own value.
 

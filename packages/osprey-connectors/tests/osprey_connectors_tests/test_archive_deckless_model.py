@@ -43,7 +43,7 @@ def _view(path: Path) -> Path:
             ],
             "channels": [channel],
         },
-        "seeds.json": {"seeds": {"T:RB": {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {"T:RB": {"start": 5.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = path / "simulator"

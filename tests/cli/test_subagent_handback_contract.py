@@ -15,7 +15,7 @@ agent template is exercised:
 
 1. **Every agent whose frontmatter carries ``submit_response`` ships the shared
    hand-back section**, and none ships the open-ended ellipsis.
-2. **The orchestrator's artifact rule tells it what to do with a hand-back**:
+2. **The orchestrator's artifacts skill tells it what to do with a hand-back**:
    focus the artifact and relay the headline, read it only when the next step
    needs the detail.
 """
@@ -47,6 +47,13 @@ def rendered_project(tmp_path_factory) -> Path:
         output_dir=tmp_path_factory.mktemp("render"),
         data_bundle="demo",
         context={"channel_finder_mode": "graph"},
+    )
+
+
+def _artifacts_skill(project_dir: Path) -> str:
+    """The main session's on-demand artifact guidance, as rendered."""
+    return (project_dir / ".claude" / "skills" / "artifacts" / "SKILL.md").read_text(
+        encoding="utf-8"
     )
 
 
@@ -89,7 +96,7 @@ def test_every_submitting_agent_ships_the_handback_section(rendered_project):
 
 
 def test_orchestrator_focuses_a_handed_back_artifact(rendered_project):
-    rule = (rendered_project / ".claude" / "rules" / "artifacts.md").read_text(encoding="utf-8")
+    rule = _artifacts_skill(rendered_project)
     assert "## Subagent Hand-Backs" in rule
     tail = rule.split("## Subagent Hand-Backs", 1)[1]
     assert "artifact_focus" in tail
@@ -97,7 +104,7 @@ def test_orchestrator_focuses_a_handed_back_artifact(rendered_project):
 
 
 def test_orchestrator_relays_the_handed_back_identifiers_in_full(rendered_project):
-    rule = (rendered_project / ".claude" / "rules" / "artifacts.md").read_text(encoding="utf-8")
+    rule = _artifacts_skill(rendered_project)
     tail = " ".join(rule.split("## Subagent Hand-Backs", 1)[1].split("\n## ", 1)[0].split())
 
     assert "relay the headline and the identifiers the hand-back lists" in tail
@@ -122,12 +129,15 @@ def test_orchestrator_keeps_a_handed_back_answer(rendered_project):
     """A hand-back that answers the operator's question reaches the reply, with its source.
 
     What the parent measures itself stands beside that answer, never in its place.
+    The rule governs every hand-back, so it is read at start, not in a skill the
+    parent opens on demand, and it is said once.
     """
-    rule = (rendered_project / ".claude" / "rules" / "artifacts.md").read_text(encoding="utf-8")
-    tail = " ".join(rule.split("## Subagent Hand-Backs", 1)[1].split("\n## ", 1)[0].split())
+    brief = " ".join((rendered_project / "CLAUDE.md").read_text(encoding="utf-8").split())
+    skill = " ".join(_artifacts_skill(rendered_project).split())
 
-    assert "answers the operator's question" in tail
-    assert "beside it, not in its place" in tail
+    assert brief.count("When a hand-back answers the operator's question") == 1
+    assert "beside it, not in its place" in brief
+    assert "answers the operator's question" not in skill
 
 
 def test_diagnose_reads_every_session_and_the_cited_artifacts(rendered_project):
@@ -141,7 +151,7 @@ def test_diagnose_reads_every_session_and_the_cited_artifacts(rendered_project):
 
 
 def test_reuse_first_lists_this_conversation_and_widens_on_request(rendered_project):
-    rule = (rendered_project / ".claude" / "rules" / "artifacts.md").read_text(encoding="utf-8")
+    rule = _artifacts_skill(rendered_project)
     reuse = rule.split("## Reuse First", 1)[1].split("##", 1)[0]
     assert "`artifact_list()`" in reuse
     assert 'scope="all"' in reuse

@@ -63,7 +63,8 @@ Reading the facility file
 Code reads the built file through one read model,
 ``osprey_facility.records.FacilityRecords``: the records of a finished document
 by kind and id. A reference resolves to a channel or a device. A selection
-filters the file's own channel records and names a model or a place.
+filters the file's own channel records; one written in a scenario file names a
+place or a group, never a model.
 
 .. list-table::
    :header-rows: 1
@@ -331,8 +332,16 @@ The views
 **pyAML.** One configuration per measured model: its arrays, magnets, BPMs,
 RF plant and tools, read from the facility file and the model's measurement
 file, beside the deck its design simulator runs on; a model solved
-``single_pass`` has none. Each group role is one array, named after its group,
-or after the role when the role names several groups. A periodic model whose
+``single_pass`` has none. Each corrector, quadrupole, sextupole, octupole and
+BPM the model wires is an element, named after its device id with each run of
+characters pyAML does not take replaced by ``_`` (``SR/QF1`` is ``SR_QF1``),
+and typed by its class. A device with one steering setpoint per plane is two
+magnets, ``<id>_h`` and ``<id>_v``; a setpoint several devices share is one
+magnet per device; any other device with several strength setpoints stops the
+build. Every group holding an element is one array, named after the group; the
+array of a group one role names holds the role's members alone, a group both
+corrector roles name also gives ``<group>_h`` and ``<group>_v``, and a role
+naming several groups is one array named after the role. A periodic model whose
 measurement file allows ``trm`` or ``crm`` and names the instruments they read
 (``tune``, and ``rf`` for ``crm``) gets ``trm.json`` or ``crm.json``, the
 design response of its ``quad`` or ``sext`` group, whenever every member has a
@@ -340,7 +349,9 @@ finite modelled column; the tune or chromaticity correction tool that loads it
 is added only when the matrix has rank two. The build names on stderr each
 served model it gives no view (it names no deck, or has no measurement file)
 and each setpoint it leaves out, with the reason: pyAML has no magnet model
-for it, or its slices mix zero-length and thick elements.
+for its calibration, no channel reference for
+its address (one holding a comma, a bracket or a space), or its slices mix
+zero-length and thick elements.
 
 **Simulator.** The view lists every channel address of the facility and each
 served model's status address (``addresses.json``), every model with its wiring (``variables.json``), the
@@ -446,8 +457,9 @@ view. A model whose engine raises while building or reading it (over a deck
 that does not load, say) is left failed: its status channel carries the
 engine's error text, and every other model and every texture channel is still
 served. ``osprey sim status`` prints one ``<model>: <status>`` line per served
-model, ``ok`` or ``FAILED:`` and that text, exits 1 when a model failed, and
-names each model's log. ``osprey health`` reads the same channels on every
+model, ``ok`` or ``FAILED:`` and that text, then the simulated models the
+facility declares that the deployment does not run, exits 1 when a model
+failed, and names each model's log. ``osprey health`` reads the same channels on every
 simulator the deployment serves from a container (the ``va`` and ``standin``
 targets) and reports a failed model as an ``error`` row of its ``simulator``
 category, since the container itself keeps serving and stays healthy.

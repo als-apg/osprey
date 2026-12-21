@@ -98,7 +98,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-import yaml
 
 from osprey.repo_layout import display_path
 
@@ -230,20 +229,9 @@ hooks:
   # - edit-guard  # PreToolUse gate for the Edit tool: refuses the agent's own configuration and every path executed code may not write; ships whenever a profile lifts Edit from the deny floor
   # - watchdog-trigger  # UserPromptSubmit hook that hands each prompt to the deployment's watchdogs; ships whenever a watchdog is enabled
 
-rules:
-  - safety              # Core safety rules: never write without approval
-  - error-handling      # Standard error handling and retry guidance
-  - artifacts           # Rules for saving diagnostic and tuning artifacts
-  - rules/facility      # Facility-level conventions (naming, units, logbook)
-  - workflows           # Approved workflow patterns (scan, ramp, restore)
-  - timezone            # Always localise timestamps to facility timezone
-  - python-execution    # Rules governing Python executor sandbox usage
-  - data-visualization  # Rules for producing control-room-ready plots
-  - control-system-safety  # EPICS PV safety: alarm limits, soft-IOC guards
-  - test-ioc-safety     # Test-IOC port isolation (EPICS-family control systems only)
-
 skills:
   - diagnose        # Run a structured fault-diagnosis workflow
+  - control-system-connections  # Per-connection read/write detail (needs the controls server)
   # setup-mode is left out on purpose: it can edit config.yml and .mcp.json,
   # which is admin work. The `admin` tier in tiers/ adds it back,
   # which is where an admin-facing profile of your own should start too.
@@ -339,7 +327,7 @@ virtual_accelerator:
   # `true` serves the stand-in on this deployment's own stand-in port, so two
   # deployments on one host never collide over it. Write a Channel Access port
   # number instead only to pin it somewhere specific.
-  live_standin: true
+  standin: true
 
 # The block's presence is the switch, and its only key — `port:` — comes from
 # this deployment's port block, so there is nothing to write inside it.
@@ -999,14 +987,10 @@ config:
   # via `remove_deny`, which is the direction a floor has to work in.
   claude_code.permissions.deny:
     - mcp__osprey_workspace__setup_patch
-  # The web Config panel edits the running deployment's configuration from the
-  # browser. Same reasoning as the tool above: administration, so it is off
-  # here and turned back on by the admin tier alone.
+  # Marks the admin login, which shows and changes the safety switches and
+  # reads the audit list: administration, so it is off here and turned back
+  # on by the admin tier alone.
   web.config_panel.enabled: false
-  # The scaffold gallery stays READABLE at every tier — browsing the prompt and
-  # skill library is ordinary work. What this turns off is writing to it: the
-  # gallery's edit, create and delete surfaces are shared deployment state.
-  web.scaffold_gallery.write_enabled: false
   # The raw terminal beside the chat is a shell next to the agent, so it is a
   # privilege too: off here, on in the admin tier.
   web.terminal: false
@@ -1373,11 +1357,10 @@ config:
         tier: readonly
         display_name: "Read-Only View (Bob)"
         password: bob
-      # The one login that can change this deployment's configuration — the web
-      # Config panel, the scaffold gallery's editors, and the agent's own setup
-      # tool. Behind the login wall like every other person on this page: an
-      # admin card without one would hand deployment edits to anyone who opens
-      # it.
+      # The one login that can change this deployment — the agent's own setup
+      # tool, the raw terminal and the admin's safety switches. Behind the
+      # login wall like every other person on this page: an admin card without
+      # one would hand deployment edits to anyone who opens it.
       - name: carol
         index: 2
         tier: admin
@@ -1543,8 +1526,6 @@ provenance:
 deploy_services: true
 # Named web-terminal layouts, as label -> tiles of panel-id tabs.
 panel_presets: {}
-# Bundled template rendered as CLAUDE.md, the agent's instructions.
-claude_md_template: CLAUDE.md.j2
 @DEPLOY_BLOCK@
 # --- Facility MCP servers ----------------------------------------------------
 # Your own MCP servers, injected into the build's .mcp.json next to the
@@ -1613,6 +1594,16 @@ claude_md_template: CLAUDE.md.j2
 #
 # optimizer_web:
 #   port: <host port>
+
+# --- Settings pull requests --------------------------------------------------
+# Lets the admin turn accepted settings changes into one pull request on the
+# deployment's repository. The forge and its token are named in .env
+# (CHANGE_PROPOSALS_FORGE, CHANGE_PROPOSALS_FORGE_URL, CHANGE_PROPOSALS_PROJECT,
+# CHANGE_PROPOSALS_TOKEN) and reach this service's container only. The service
+# takes the change_proposals slot of this deployment's port block; a `port`
+# key in this block pins it outside that block.
+#
+# change_proposals: {}
 
 # --- Nextcloud bridge --------------------------------------------------------
 # Answers questions asked from a Nextcloud Talk room. The trigger name must
@@ -1839,8 +1830,8 @@ config:
   # What makes this the admin tier is the deployment-editing block below, not a
   # wider write surface.
   control_system.writes: allowed
-  # The axis this tier is defined by: the four privileges the deployment
-  # floors, all lifted here and nowhere else.
+  # The axis this tier is defined by: the privileges the deployment floors,
+  # all lifted here and nowhere else.
   #
   # The deployment-editing tool. `remove_deny` subtracts the deployment's deny
   # for this render alone, the direction a floor has to be lifted in, since
@@ -1848,15 +1839,11 @@ config:
   # server declares, which routes the call through the approval hook.
   claude_code.permissions.remove_deny:
     - mcp__osprey_workspace__setup_patch
-  # The same capability from the browser: the web Config panel edits the
-  # running deployment's configuration.
+  # Marks the admin login: it shows the safety switches and the audit list,
+  # and lets the admin change the switches. It edits no configuration.
   web.config_panel.enabled: true
-  # The gallery is readable at every tier; this turns its edit, create and
-  # delete surfaces back on. Its contents are shared deployment state, which is
-  # exactly what this tier is for.
-  web.scaffold_gallery.write_enabled: true
   # The raw terminal beside the chat: a shell next to the agent, so a
-  # privilege like the three above and lifted here alone.
+  # privilege like the setup tool above and lifted here alone.
   web.terminal: true
 
 # What this file was materialized from. Emitted, not hand-written: `osprey
@@ -1889,11 +1876,6 @@ name: Logbook Research
 # The whole selection is the lists below.
 lists: own
 
-# The logbook-research brief instead of the control-room operator one: the
-# agent's whole brief is written for searching, reading and synthesising
-# logbook entries through the ARIEL tools.
-claude_md_template: CLAUDE.logbook.md.j2
-
 # Open on the LOGBOOK (ARIEL search) tab. The always-on Workspace tab stays present (the
 # deep-research skill hands artifacts off through it); it is just not the one
 # you land on.
@@ -1915,17 +1897,6 @@ hooks:
   - workspace-delta   # Report web workspace changes since the agent's last turn
   - control-context   # Tell the agent the active control target and each target's write state
   - turn-state        # Tell the web terminal when a turn starts and ends
-
-rules:
-  # The safety rule governs no tool this login carries today. It stays because
-  # the login runs inside a deployment that does move hardware: if a control
-  # server is ever switched back on here, the rule is already in place.
-  - safety            # Core safety rules: never write without approval
-  - error-handling    # Standard error handling and retry guidance
-  - artifacts         # Rules for saving diagnostic artifacts
-  - rules/facility    # Facility-level conventions (naming, units, logbook)
-  - workflows         # Approved workflow patterns (plan, delegate, parallelize)
-  - timezone          # Always localise timestamps to facility timezone
 
 # Logbook search and deep research run as SKILLS from the main agent, with the
 # whole session's context, rather than through a subagent boundary that a
@@ -2011,10 +1982,6 @@ name: Facility Knowledge
 # The whole selection is the lists below.
 lists: own
 
-# The knowledge brief: answering "how is the machine built" from three
-# read-only sources and citing which one answered.
-claude_md_template: CLAUDE.knowledge.md.j2
-
 # Open on the KNOWLEDGE tab. The CHANNELS tab is the other one this login keeps.
 default_panel: okf
 
@@ -2034,15 +2001,6 @@ hooks:
   - workspace-delta   # Report web workspace changes since the agent's last turn
   - control-context   # Tell the agent the active control target and each target's write state
   - turn-state        # Tell the web terminal when a turn starts and ends
-
-rules:
-  # The safety rule governs no tool this login carries today. It stays because
-  # the login runs inside a deployment that does move hardware.
-  - safety            # Core safety rules: never write without approval
-  - error-handling    # Standard error handling and retry guidance
-  - artifacts         # Rules for saving diagnostic artifacts
-  - rules/facility    # Facility-level conventions (naming, units, logbook)
-  - timezone          # Always localise timestamps to facility timezone
 
 # No skills: every bundled skill either writes to the logbook, drives the
 # machine or needs the Python sandbox, and this login reaches none of them.
@@ -2122,9 +2080,6 @@ name: Channel Finder
 # The whole selection is the lists below.
 lists: own
 
-# The channel-finder brief: how to query, narrow and report channel addresses.
-claude_md_template: CLAUDE.channel-finder.md.j2
-
 # Open on the CHANNELS tab.
 default_panel: channel-finder
 
@@ -2144,16 +2099,6 @@ hooks:
   - workspace-delta   # Report web workspace changes since the agent's last turn
   - control-context   # Tell the agent the active control target and each target's write state
   - turn-state        # Tell the web terminal when a turn starts and ends
-
-rules:
-  # The safety rule governs no tool this login carries today. It stays because
-  # the login runs inside a deployment that does move hardware.
-  - safety            # Core safety rules: never write without approval
-  - error-handling    # Standard error handling and retry guidance
-  - artifacts         # Rules for saving diagnostic artifacts
-  - rules/facility    # Facility-level conventions (naming, units, logbook)
-  - workflows         # Approved workflow patterns (plan, delegate, parallelize)
-  - timezone          # Always localise timestamps to facility timezone
 
 # No skills: every bundled skill either writes to the logbook, drives the
 # machine or needs the Python sandbox, and this login reaches none of them.
@@ -2351,7 +2296,7 @@ ENV_EXAMPLE = """\
 # BLUESKY_VA_LAUNCH_TOKEN=  # bluesky_va — arms the plan-launch endpoint of the second Bluesky lane, the one serving the virtual accelerator (only on a deployment with `bluesky.second_lane`)
 # BLUESKY_LIVE_LAUNCH_TOKEN=  # bluesky_live — arms the plan-launch endpoint of the second Bluesky lane, the one serving the live machine (only on a deployment with `bluesky.second_lane`)
 # BLUESKY_STANDIN_LAUNCH_TOKEN=  # bluesky_standin — arms the plan-launch endpoint of the Bluesky lane serving the live stand-in soft IOC (only on a deployment with `bluesky.second_lane`)
-# OSPREY_TERMINAL_SECRET=  # bluesky_web, optimizer_web — the operator login secret for the bluesky-web and optimizer-web panels' web gates
+# OSPREY_TERMINAL_SECRET=  # bluesky_web, change_proposals, live_switches, optimizer_web — the operator login secret for the web gates of the bluesky-web, change-proposals, live-switches and optimizer-web services
 # OPTIMIZER_LAUNCH_TOKEN=  # optimizer, optimizer_web — arms the optimizer API's routes that start runs, write to the machine or load a model
 # ARIEL_DB_PASSWORD=  # postgresql — ARIEL Postgres password (also fills the agent's derived DSN)
 # ARIEL_DB_READONLY_PASSWORD=  # postgresql — password of the SELECT-only Postgres role the agent's SQL tool queries through
@@ -3288,16 +3233,15 @@ def expand_sentinels(text: str) -> str:
     return _PRESET_HASH_SENTINEL.sub(lambda m: _preset_hash(m.group(1)), text)
 
 
-def seeded_facility_rule(profile_text: str) -> str:
-    """The facility rule as ``osprey init`` seeds it beside *profile_text*."""
+def seeded_facility_rule() -> str:
+    """The facility rule as ``osprey init`` seeds it: the bundled source in piece form."""
     import tempfile
 
     from osprey.cli.build_persistence import ensure_profile_facility_rule
 
-    agents = (yaml.safe_load(expand_sentinels(profile_text)) or {}).get("agents") or []
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
-        ensure_profile_facility_rule(root, enabled_agents=agents)
+        ensure_profile_facility_rule(root)
         return (root / display_path("rules", "facility.md")).read_text(encoding="utf-8")
 
 
@@ -3440,7 +3384,7 @@ def _exemplar_source_texts(*, with_ci: bool = False) -> dict[str, str]:
     files["providers.yml"] = packaged_providers_yml()
     # The facility description `osprey init` seeds for a profile selecting the
     # facility rule, rendered from the package for the same reason.
-    files[display_path("rules", "facility.md")] = seeded_facility_rule(files["profile.yml"])
+    files[display_path("rules", "facility.md")] = seeded_facility_rule()
     if with_ci:
         files.update(CI_PIPELINE_FILES)
     return files

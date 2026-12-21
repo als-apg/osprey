@@ -1,14 +1,16 @@
-"""The profile ``apps:`` block and the login's application keys.
+"""The profile ``apps:`` block: one line per application.
 
 ``profile.yml`` lists the deployment's applications under ``apps:`` — one entry
 per application it runs, closed against that application's ``app.yml``: a
 free-form ``config`` and per-container ``services.<key>`` axes (``network``,
 ``env``). An application is on when it is listed and off when it is not, so
 there is no ``enabled`` key, and its tool server is projected by the build, so
-no tool-server key is written here. A login (``tiers/<name>.yml``) selects from
-those applications: ``apps.<name>.shown`` and ``lists: own | add`` are its only
-application keys, and its writes are armed by its own ``control_system.writes``
-tier, never by a per-application key.
+no tool-server key is written here. The entry is also the application's line:
+``shown`` lists the members it is shown to (``host``, ``tier:<t>``,
+``user:<id>``, ``roster``, card names), and ``panel_hidden`` and ``access`` are
+mappings keyed by those members. A login file (``tiers/<name>.yml``) carries no
+``apps:``; its ``lists: own | add`` decides the default of an absent line, and
+its writes are armed by its own ``control_system.writes`` tier.
 """
 
 from __future__ import annotations
@@ -21,10 +23,14 @@ import yaml
 
 from osprey.cli.build_profile_load import (
     _KNOWN_MCP_SERVER_KEYS,
+    ROOT_ONLY_KEYS,
+    TIER_KIND_KEYS,
     _parse_profile,
     load_profile_document,
     reject_unknown_kind_keys,
 )
+from osprey.cli.build_profile_merge import _deep_merge
+from osprey.cli.build_profile_resolve import resolve_build_profile
 from osprey.cli.profile_root import ProfileKind
 from osprey_connectors.errors import BuildProfileError
 from tests.apps._contract import with_contract
@@ -117,7 +123,7 @@ def test_an_unknown_entry_key_is_refused_naming_the_valid_keys() -> None:
     message = _parse_refusal({"knob": {"confg": {}}})
 
     assert "apps.knob.confg" in message
-    assert "config, panel_hidden, services, shown" in message
+    assert "access, config, panel_hidden, services, shown" in message
 
 
 @pytest.mark.parametrize("key", ["image", "ports", "volumes", "http"])
@@ -134,7 +140,7 @@ def test_a_service_carries_only_axis_keys(key: str) -> None:
         ({"config": ["a"]}, "apps.knob.config must be a mapping"),
         ({"services": ["knob"]}, "apps.knob.services must be a mapping"),
         ({"services": {"knob": "host"}}, "apps.knob.services.knob must be a mapping"),
-        ({"shown": "yes"}, "apps.knob.shown must be true or false"),
+        ({"shown": "yes"}, "apps.knob.shown is 'yes', which is not a list of members"),
     ],
 )
 def test_entry_shapes_are_checked(entry: dict[str, Any], words: str) -> None:
@@ -268,88 +274,6 @@ def test_an_image_container_states_its_binds_in_its_fragment(tmp_path: Path) -> 
     )
 
 
-# ---------------------------------------------------------------------------
-# The login's application keys
-# ---------------------------------------------------------------------------
-
-
-def test_a_login_selects_by_shown_and_lists() -> None:
-    reject_unknown_kind_keys(
-        {"name": "ro", "lists": "own", "apps": {"knob": {"shown": False}, "other": None}},
-        ProfileKind.TIER,
-        "tiers/ro.yml",
-    )
-
-
-@pytest.mark.parametrize("key", ["config", "services"])
-def test_a_login_may_not_configure_an_application(key: str) -> None:
-    message = _login_refusal({"apps": {"knob": {key: {}}}})
-
-    assert "tiers/ro.yml" in message
-    assert f"apps.knob.{key}" in message
-    assert "profile.yml" in message
-
-
-def test_a_login_may_not_spell_enabled() -> None:
-    message = _login_refusal({"apps": {"knob": {"enabled": False}}})
-
-    assert "tiers/ro.yml" in message
-    assert "apps.knob.enabled" in message
-    assert "remove the entry" in message
-    assert "profile.yml" in message
-
-
-def test_a_login_may_not_arm_an_application() -> None:
-    message = _login_refusal({"apps": {"knob": {"arm_writes": True}}})
-
-    assert "apps.knob.arm_writes" in message
-    assert "control_system.writes" in message
-
-
-def test_a_login_may_not_spell_a_tool_server_key() -> None:
-    message = _login_refusal({"apps": {"knob": {"writes": ["set"]}}})
-
-    assert "projects mcp_servers.knob" in message
-
-
-@pytest.mark.parametrize("key", ["exclude", "extends"])
-def test_a_login_never_subtracts_or_inherits(key: str) -> None:
-    message = _login_refusal({key: {"apps": ["knob"]}})
-
-    assert f"{key!r} (legal only in the deployment's profile.yml)" in message
-
-
-def test_a_login_lists_value_is_checked() -> None:
-    assert "lists must be one of own, add" in _login_refusal({"lists": "none"})
-
-
-def test_a_login_panel_hidden_is_a_boolean() -> None:
-    assert "apps.knob.panel_hidden must be true or false" in _login_refusal(
-        {"apps": {"knob": {"shown": True, "panel_hidden": "yes"}}}
-    )
-
-
-def test_a_login_shown_is_a_boolean() -> None:
-    assert "apps.knob.shown must be true or false" in _login_refusal(
-        {"apps": {"knob": {"shown": "no"}}}
-    )
-
-
-def test_validate_refuses_a_login_file_as_the_loader_does(tmp_path: Path, runner) -> None:
-    from osprey.cli.validate_cmd import validate
-
-    repo = _repo(tmp_path, {})
-    layer = _write_yaml(repo / "tiers" / "ro.yml", {"name": "ro", "apps": {"knob": {"config": {}}}})
-
-    result = runner.invoke(validate, [str(layer)])
-    with pytest.raises(BuildProfileError) as excinfo:
-        load_profile_document(layer)
-
-    assert result.exit_code == 2, result.output
-    assert "apps.knob.config" in result.output
-    assert "apps.knob.config" in str(excinfo.value)
-
-
 def test_a_manifest_refusal_reaches_validate_as_its_violations(tmp_path: Path, runner) -> None:
     from osprey.apps.errors import AppsRefusedError
     from osprey.cli.validate_cmd import validate
@@ -399,69 +323,6 @@ def test_a_manifest_refusal_is_reported_beside_the_other_profile_errors(tmp_path
     assert "channel_finder_mode" in str(excinfo.value)
 
 
-# ---------------------------------------------------------------------------
-# A login render: the root merged with the login
-# ---------------------------------------------------------------------------
-
-
-def test_a_merged_login_render_on_a_roster_deployment_loads(tmp_path: Path) -> None:
-    repo = _repo(
-        tmp_path,
-        {
-            "apps": {"knob": {"config": {"step": 1}}},
-            "config": {
-                "modules.web_terminals.users": [{"name": "alice", "index": 0, "tier": "ro"}],
-            },
-        },
-    )
-    layer = _write_yaml(
-        repo / "tiers" / "ro.yml", {"name": "ro", "lists": "own", "apps": {"knob": {"shown": True}}}
-    )
-
-    profile = load_profile_document(layer).profile
-
-    assert profile.lists == "own"
-    assert profile.apps["knob"].config == {"step": 1}
-    assert profile.apps["knob"].shown is True
-    assert profile.app_shown("knob") is True
-
-
-@pytest.mark.parametrize(
-    ("lists", "shown", "expected"),
-    [
-        ("add", None, True),
-        ("own", None, False),
-        ("add", False, False),
-        ("own", True, True),
-    ],
-)
-def test_shown_defaults_follow_lists(lists: str, shown: bool | None, expected: bool) -> None:
-    entry = {} if shown is None else {"shown": shown}
-    profile = _parse_profile({"name": "s", "lists": lists, "apps": {"knob": entry}})
-
-    assert profile.app_shown("knob") is expected
-
-
-def test_an_unlisted_application_is_never_shown() -> None:
-    assert _parse_profile({"name": "s"}).app_shown("knob") is False
-
-
-def test_a_login_selects_only_applications_the_profile_lists(tmp_path: Path) -> None:
-    repo = _repo(tmp_path, {"apps": {"knob": {}}})
-    _write_yaml(repo / "apps" / "other" / "app.yml", {**_MANIFEST, "name": "other"})
-    layer = _write_yaml(
-        repo / "tiers" / "ro.yml", {"name": "ro", "apps": {"other": {"shown": True}}}
-    )
-
-    with pytest.raises(BuildProfileError) as excinfo:
-        load_profile_document(layer)
-
-    message = str(excinfo.value)
-    assert "tiers/ro.yml" in message
-    assert "apps.other" in message
-    assert "profile.yml" in message
-
-
 def test_the_profile_may_not_spell_lists(tmp_path: Path) -> None:
     repo = _repo(tmp_path, {"lists": "own", "apps": {"knob": {}}})
 
@@ -481,15 +342,408 @@ def test_a_login_render_refuses_a_root_lists(tmp_path: Path) -> None:
         load_profile_document(layer)
 
 
-def test_a_login_reports_unknown_keys_and_application_problems_at_once() -> None:
-    message = _login_refusal({"port_base": 9000, "apps": {"knob": {"enabled": True}}})
+# ---------------------------------------------------------------------------
+# An application's line: who sees it, whose panel is hidden, who opens it
+# ---------------------------------------------------------------------------
 
-    assert "'port_base'" in message
-    assert "apps.knob.enabled" in message
+
+def test_a_member_list_naming_the_host_loads(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"apps": {"knob": {"shown": ["host", "tier:admin", "alice"]}}})
+
+    profile = load_profile_document(repo / "profile.yml").profile
+
+    assert profile.apps["knob"].shown == ("host", "tier:admin", "alice")
+
+
+def test_an_empty_member_list_shows_the_application_to_nobody() -> None:
+    profile = _parse_profile({"name": "site", "apps": {"knob": {"shown": []}}})
+
+    assert profile.apps["knob"].shown == ()
+
+
+def test_an_absent_line_keeps_the_default() -> None:
+    knob = _parse_profile({"name": "site", "apps": {"knob": {}}}).apps["knob"]
+
+    assert knob.shown is None
+    assert knob.panel_hidden == {}
+    assert knob.access is None
+
+
+def test_panel_hidden_and_access_are_keyed_by_members(tmp_path: Path) -> None:
+    line = {
+        "shown": ["host", "tier:admin", "alice"],
+        "panel_hidden": {"host": True, "tier:admin": False},
+        "access": {"tier:admin": ["self"], "alice": ["user:bob@example.org"]},
+    }
+    repo = _repo(tmp_path, {"apps": {"knob": line}})
+
+    knob = load_profile_document(repo / "profile.yml").profile.apps["knob"]
+
+    assert knob.panel_hidden == {"host": True, "tier:admin": False}
+    assert knob.access == {"tier:admin": ["self"], "alice": ["user:bob@example.org"]}
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_a_boolean_shown_is_refused_naming_the_member_list(value: bool) -> None:
+    message = _parse_refusal({"knob": {"shown": value}})
+
+    assert f"apps.knob.shown: {str(value).lower()}" in message
+    assert "[host, ...]" in message
+    assert "`host` to keep knob on the host render" in message
+    assert "`[]` for nobody" in message
+    assert "profile.yml" in message
+    assert "osprey init --revalidate" in message
+
+
+def test_a_boolean_panel_hidden_is_refused_naming_the_mapping() -> None:
+    message = _parse_refusal({"knob": {"panel_hidden": True}})
+
+    assert "apps.knob.panel_hidden: true" in message
+    assert "mapping from member to true or false" in message
+    assert "osprey init --revalidate" in message
+
+
+@pytest.mark.parametrize("access", [["roster"], "roster"])
+def test_a_single_access_set_is_refused_naming_the_mapping(access: Any) -> None:
+    message = _parse_refusal({"knob": {"access": access}})
+
+    assert "apps.knob.access" in message
+    assert "mapping from member to the access set" in message
+    assert "osprey init --revalidate" in message
+
+
+@pytest.mark.parametrize(
+    ("line", "words"),
+    [
+        pytest.param({"shown": "host"}, "apps.knob.shown is 'host'", id="shown-not-a-list"),
+        pytest.param({"shown": ["self"]}, "a member 'self'", id="shown-self"),
+        pytest.param({"shown": ["domain:example.org"]}, "'domain:' admits", id="shown-domain"),
+        pytest.param(
+            {"panel_hidden": ["host"]},
+            "apps.knob.panel_hidden must be a mapping",
+            id="panel-hidden-not-a-mapping",
+        ),
+        pytest.param({"panel_hidden": {"self": True}}, "a member 'self'", id="panel-hidden-self"),
+        pytest.param(
+            {"panel_hidden": {"host": "yes"}},
+            "apps.knob.panel_hidden['host'] must be true or false",
+            id="panel-hidden-not-a-boolean",
+        ),
+        pytest.param(
+            {"access": 3}, "apps.knob.access must be a mapping", id="access-not-a-mapping"
+        ),
+        pytest.param({"access": {"self": ["roster"]}}, "a member 'self'", id="access-key-self"),
+        pytest.param(
+            {"access": {"domain:example.org": ["roster"]}},
+            "'domain:' admits",
+            id="access-key-domain",
+        ),
+        pytest.param(
+            {"access": {"user:": ["roster"]}}, "no usable identity", id="access-key-empty-user"
+        ),
+    ],
+)
+def test_line_members_are_read_by_the_app_line_grammar(line: dict[str, Any], words: str) -> None:
+    assert words in _parse_refusal({"knob": line})
+
+
+@pytest.mark.parametrize(
+    "member", ["host", "roster", "tier:admin", "user:bob@example.org", "alice"]
+)
+def test_every_app_line_member_keys_access(member: str) -> None:
+    profile = _parse_profile({"name": "site", "apps": {"knob": {"access": {member: ["roster"]}}}})
+
+    assert profile.apps["knob"].access == {member: ["roster"]}
+
+
+def test_an_access_value_is_read_as_an_access_set(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"apps": {"knob": {"access": {"tier:admin": ["host"]}}}})
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        load_profile_document(repo / "profile.yml")
+
+    message = str(excinfo.value)
+    assert "apps.knob.access" in message
+    assert "names the host render" in message
+    assert "'tier:admin'" in message
 
 
 # ---------------------------------------------------------------------------
-# A login's default panel
+# A login file carries no apps:
+# ---------------------------------------------------------------------------
+
+
+def test_apps_is_a_deployment_key() -> None:
+    assert "apps" in ROOT_ONLY_KEYS
+    assert "apps" not in TIER_KIND_KEYS
+
+
+def test_a_login_file_spelling_apps_is_refused_naming_the_profile() -> None:
+    message = _login_refusal({"apps": {"knob": {"shown": ["tier:ro"]}}})
+
+    assert "tiers/ro.yml" in message
+    assert "'apps' (legal only in the deployment's profile.yml)" in message
+    assert "apps.knob" in message
+    assert "a login file no longer selects applications" in message
+    assert "apps.<app>.shown: [host, tier:<tier>]" in message
+    assert "osprey init --revalidate" in message
+
+
+def test_a_login_file_spelling_apps_is_refused_when_loaded(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"apps": {"knob": {}}})
+    layer = _write_yaml(repo / "tiers" / "x.yml", {"name": "x", "apps": {"knob": {"config": {}}}})
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        load_profile_document(layer)
+
+    message = str(excinfo.value)
+    assert "tiers/x.yml" in message
+    assert "profile.yml" in message
+    assert "apps.knob" in message
+
+
+def test_a_login_files_boolean_shown_is_refused_naming_the_profile(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"apps": {"knob": {}}})
+    layer = _write_yaml(repo / "tiers" / "x.yml", {"name": "x", "apps": {"knob": {"shown": True}}})
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        load_profile_document(layer)
+
+    message = str(excinfo.value)
+    assert "tiers/x.yml" in message
+    assert "apps.knob.shown: true" in message
+    assert "profile.yml" in message
+    assert "osprey init --revalidate" in message
+
+
+def test_validate_refuses_a_login_file_as_the_loader_does(tmp_path: Path, runner) -> None:
+    from osprey.cli.validate_cmd import validate
+
+    repo = _repo(tmp_path, {})
+    layer = _write_yaml(repo / "tiers" / "ro.yml", {"name": "ro", "apps": {"knob": {"config": {}}}})
+
+    result = runner.invoke(validate, [str(layer)])
+    with pytest.raises(BuildProfileError) as excinfo:
+        load_profile_document(layer)
+
+    assert result.exit_code == 2, result.output
+    assert "apps.knob" in result.output
+    assert "apps.knob" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("key", ["exclude", "extends"])
+def test_a_login_never_subtracts_or_inherits(key: str) -> None:
+    message = _login_refusal({key: {"apps": ["knob"]}})
+
+    assert f"{key!r} (legal only in the deployment's profile.yml)" in message
+
+
+def test_a_login_lists_value_is_checked() -> None:
+    assert "lists must be one of own, add" in _login_refusal({"lists": "none"})
+
+
+def test_a_login_reports_unknown_keys_and_its_apps_at_once() -> None:
+    message = _login_refusal({"port_base": 9000, "apps": {"knob": {}}})
+
+    assert "'port_base'" in message
+    assert "'apps' (legal only in the deployment's profile.yml)" in message
+
+
+def test_a_login_renders_the_deployments_lines(tmp_path: Path) -> None:
+    line = {"config": {"step": 1}, "shown": ["tier:ro"], "panel_hidden": {"tier:ro": True}}
+    repo = _repo(tmp_path, {"apps": {"knob": line}})
+    layer = _write_yaml(repo / "tiers" / "ro.yml", {"name": "ro", "lists": "own"})
+
+    knob = load_profile_document(layer).profile.apps["knob"]
+
+    assert knob.config == {"step": 1}
+    assert knob.shown == ("tier:ro",)
+    assert knob.panel_hidden == {"tier:ro": True}
+
+
+# ---------------------------------------------------------------------------
+# The same refusals in a variant overlay, an extends base and --set
+# ---------------------------------------------------------------------------
+
+
+def _resolve(repo: Path, *overlays: dict[str, Any], set_pairs: tuple[str, ...] = ()) -> Any:
+    paths = tuple(
+        _write_yaml(repo / "profiles" / f"v{index}.yml", overlay)
+        for index, overlay in enumerate(overlays)
+    )
+    profile, _ = resolve_build_profile(
+        repo / "profile.yml", None, overlays=paths, set_pairs=set_pairs
+    )
+    return profile
+
+
+def test_a_variant_overlays_boolean_shown_is_refused(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"apps": {"knob": {"shown": ["host"]}}})
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        _resolve(repo, {"apps": {"knob": {"shown": True}}})
+
+    message = str(excinfo.value)
+    assert "v0.yml" in message
+    assert "apps.knob.shown: true" in message
+    assert "osprey init --revalidate" in message
+
+
+def test_a_variant_overlays_list_access_is_refused(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"apps": {"knob": {}}})
+
+    with pytest.raises(BuildProfileError, match=r"apps\.knob\.access"):
+        _resolve(repo, {"apps": {"knob": {"access": ["roster"]}}})
+
+
+def test_an_extends_bases_boolean_shown_is_refused_even_when_replaced(tmp_path: Path) -> None:
+    _write_yaml(tmp_path / "base.yml", {"name": "base", "apps": {"knob": {"shown": True}}})
+    repo = _repo(tmp_path, {"extends": "./base.yml", "apps": {"knob": {"shown": ["host"]}}})
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        load_profile_document(repo / "profile.yml")
+
+    message = str(excinfo.value)
+    assert "base.yml" in message
+    assert "apps.knob.shown: true" in message
+
+
+def test_a_set_pair_spelling_a_boolean_shown_is_refused(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"apps": {"knob": {}}})
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        _resolve(repo, set_pairs=("apps.knob.shown=true",))
+
+    message = str(excinfo.value)
+    assert "--set" in message
+    assert "apps.knob.shown=[host, tier:<tier>]" in message
+
+
+# ---------------------------------------------------------------------------
+# The merge rule: a line's shown and each member's access replace
+# ---------------------------------------------------------------------------
+
+
+def test_an_overlays_empty_line_shows_the_application_to_nobody(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"apps": {"knob": {"shown": ["host", "tier:admin"]}}})
+
+    profile = _resolve(repo, {"apps": {"knob": {"shown": []}}})
+
+    assert profile.apps["knob"].shown == ()
+
+
+def test_an_overlay_narrows_a_line(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"apps": {"knob": {"shown": ["host", "tier:admin", "alice"]}}})
+
+    profile = _resolve(repo, {"apps": {"knob": {"shown": ["tier:admin"]}}})
+
+    assert profile.apps["knob"].shown == ("tier:admin",)
+
+
+@pytest.mark.parametrize(
+    ("child", "expected"),
+    [
+        pytest.param([], (), id="empty-is-nobody"),
+        pytest.param(["tier:admin"], ("tier:admin",), id="narrows"),
+    ],
+)
+def test_a_profile_over_its_extends_base_replaces_the_line(
+    tmp_path: Path, child: list[str], expected: tuple[str, ...]
+) -> None:
+    _write_yaml(
+        tmp_path / "base.yml",
+        {"name": "base", "apps": {"knob": {"shown": ["host", "tier:admin", "alice"]}}},
+    )
+    repo = _repo(tmp_path, {"extends": "./base.yml", "apps": {"knob": {"shown": child}}})
+
+    profile = load_profile_document(repo / "profile.yml").profile
+
+    assert profile.apps["knob"].shown == expected
+
+
+def test_an_overlay_replaces_one_members_access_and_keeps_the_rest(tmp_path: Path) -> None:
+    line = {
+        "config": {"step": 1},
+        "panel_hidden": {"host": True, "tier:admin": False},
+        "access": {"tier:admin": ["self", "alice"], "roster": ["roster"]},
+    }
+    repo = _repo(tmp_path, {"apps": {"knob": line}})
+
+    profile = _resolve(
+        repo,
+        {
+            "apps": {
+                "knob": {
+                    "panel_hidden": {"tier:admin": True},
+                    "access": {"tier:admin": ["bob"]},
+                    "config": {"limit": 2},
+                }
+            }
+        },
+    )
+
+    knob = profile.apps["knob"]
+    assert knob.access == {"tier:admin": ["bob"], "roster": ["roster"]}
+    assert knob.panel_hidden == {"host": True, "tier:admin": True}
+    assert knob.config == {"step": 1, "limit": 2}
+
+
+def test_an_overlay_without_a_line_keeps_the_roots(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"apps": {"knob": {"shown": ["host", "tier:admin"]}}})
+
+    profile = _resolve(repo, {"apps": {"knob": {"config": {"step": 1}}}})
+
+    assert profile.apps["knob"].shown == ("host", "tier:admin")
+
+
+def test_set_replaces_a_line(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"apps": {"knob": {"shown": ["host", "tier:admin", "alice"]}}})
+
+    profile = _resolve(repo, set_pairs=("apps.knob.shown=[tier:admin]",))
+
+    assert profile.apps["knob"].shown == ("tier:admin",)
+
+
+def test_set_replaces_one_members_access(tmp_path: Path) -> None:
+    line = {"access": {"tier:admin": ["self", "carol"], "roster": ["roster"]}}
+    repo = _repo(tmp_path, {"apps": {"knob": line}})
+
+    profile = _resolve(repo, set_pairs=("apps.knob.access.tier:admin=[alice]",))
+
+    assert profile.apps["knob"].access == {"tier:admin": ["alice"], "roster": ["roster"]}
+
+
+def test_a_nested_key_named_apps_still_unions() -> None:
+    base = {"mcp_servers": {"srv": {"apps": ["a", "b"]}}, "apps": {"knob": {"shown": ["host"]}}}
+    child = {"mcp_servers": {"srv": {"apps": ["c"]}}, "apps": {"knob": {"shown": ["alice"]}}}
+
+    merged = _deep_merge(base, child)
+
+    assert merged["mcp_servers"]["srv"]["apps"] == ["a", "b", "c"]
+    assert merged["apps"]["knob"]["shown"] == ["alice"]
+
+
+def test_a_nested_apps_entry_is_not_an_application_line() -> None:
+    base = {"config": {"apps": {"knob": {"shown": ["host"]}}}}
+    child = {"config": {"apps": {"knob": {"shown": ["alice"]}}}}
+
+    merged = _deep_merge(base, child)
+
+    assert merged["config"]["apps"]["knob"]["shown"] == ["host", "alice"]
+
+
+def test_a_root_apps_block_still_merges_unrelated_lists() -> None:
+    base = {"apps": {"knob": {"services": {"knob": {"env": ["A"]}}}}, "hooks": ["h1"]}
+    child = {"apps": {"knob": {"services": {"knob": {"env": ["B"]}}}}, "hooks": ["h2"]}
+
+    merged = _deep_merge(base, child)
+
+    assert merged["apps"]["knob"]["services"]["knob"]["env"] == ["A", "B"]
+    assert merged["hooks"] == ["h1", "h2"]
+
+
+# ---------------------------------------------------------------------------
+# Application panels
 # ---------------------------------------------------------------------------
 
 _PANEL_MANIFEST = {
@@ -498,64 +752,50 @@ _PANEL_MANIFEST = {
 }
 
 
-def _panel_login(tmp_path: Path, apps: dict[str, Any], **keys: Any) -> Path:
-    """A login naming the ``knob`` application's panel, with ``apps`` as its selection.
-
-    It opens on the panel unless ``keys`` name the panel some other way.
-    """
-    repo = _repo(tmp_path, {"apps": {"knob": {}}})
+def _panel_repo(tmp_path: Path, **keys: Any) -> Path:
+    repo = _repo(tmp_path, {"apps": {"knob": {"shown": ["tier:ro"]}}, **keys})
     _write_yaml(repo / "apps" / "knob" / "app.yml", _PANEL_MANIFEST)
-    return _write_yaml(
-        repo / "tiers" / "ro.yml",
-        {"name": "ro", "lists": "own", "apps": apps, **(keys or {"default_panel": "knob-board"})},
-    )
+    return repo
 
 
-def test_a_login_may_open_on_the_panel_of_an_application_it_shows(tmp_path: Path) -> None:
-    """The manifest's panel id, not the application's name: the build adds it to the tabs."""
-    layer = _panel_login(tmp_path, {"knob": {"shown": True}})
+def test_a_profile_may_open_on_a_listed_applications_panel(tmp_path: Path) -> None:
+    """Which render shows the panel is judged per render group, not here."""
+    repo = _panel_repo(tmp_path, default_panel="knob-board")
 
-    profile = load_profile_document(layer).profile
+    profile = load_profile_document(repo / "profile.yml").profile
 
     assert profile.default_panel == "knob-board"
 
 
-def test_a_login_may_keep_a_shown_applications_panel_off_the_sidebar(tmp_path: Path) -> None:
-    layer = _panel_login(tmp_path, {"knob": {"shown": True, "panel_hidden": True}})
+def test_a_preset_may_lay_out_a_listed_applications_panel(tmp_path: Path) -> None:
+    presets = {"Knob": {"tabs": ["knob-board"]}}
+    repo = _panel_repo(tmp_path, panel_presets=presets)
 
-    profile = load_profile_document(layer).profile
+    profile = load_profile_document(repo / "profile.yml").profile
 
-    assert profile.app_shown("knob") is True
-    assert profile.app_panel_hidden("knob") is True
-    assert profile.app_panel_hidden("unlisted") is False
-
-
-def test_a_login_may_not_open_on_the_panel_of_an_application_it_hides(tmp_path: Path) -> None:
-    layer = _panel_login(tmp_path, {"knob": {"shown": False}})
-
-    with pytest.raises(BuildProfileError, match="Unknown default_panel 'knob-board'"):
-        load_profile_document(layer)
+    assert profile.panel_presets == presets
 
 
-_PANEL_PRESET = {"panel_presets": {"Knob": {"tabs": ["knob-board"]}}}
+def test_an_unknown_default_panel_is_still_refused(tmp_path: Path) -> None:
+    repo = _panel_repo(tmp_path, default_panel="knob-bored")
+
+    with pytest.raises(BuildProfileError, match="Unknown default_panel 'knob-bored'"):
+        load_profile_document(repo / "profile.yml")
 
 
-def test_a_preset_may_lay_out_the_panel_of_an_application_the_login_shows(tmp_path: Path) -> None:
-    layer = _panel_login(tmp_path, {"knob": {"shown": True}}, **_PANEL_PRESET)
-
-    profile = load_profile_document(layer).profile
-
-    assert profile.panel_presets == _PANEL_PRESET["panel_presets"]
-
-
-def test_a_preset_may_not_lay_out_the_panel_of_an_application_the_login_hides(
-    tmp_path: Path,
+@pytest.mark.parametrize(("shown", "expected"), [(True, {"knob-board"}), (False, set())])
+def test_shown_app_panels_follow_the_selection(
+    tmp_path: Path, shown: bool, expected: set[str]
 ) -> None:
-    layer = _panel_login(tmp_path, {"knob": {"shown": False}}, **_PANEL_PRESET)
+    from osprey.apps.rules import AppSelection, LoginSelection
 
-    with pytest.raises(BuildProfileError) as refusal:
-        load_profile_document(layer)
+    repo = _panel_repo(tmp_path)
+    profile = load_profile_document(repo / "profile.yml").profile
+    selection = LoginSelection(
+        audience="person",
+        apps={"knob": AppSelection(shown=shown)},
+        tier="never",
+        shared_cards=(),
+    )
 
-    message = str(refusal.value)
-    assert "Unknown panel_presets['Knob'] member 'knob-board'" in message
-    assert "not the panel of an application this login shows" in message
+    assert set(profile.shown_app_panels(repo, selection)) == expected

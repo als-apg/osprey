@@ -62,7 +62,7 @@ R1 = (
     ("policy.yaml", "provenance/policy.yaml"),
     ("fixes.yaml", "provenance/fixes.yaml"),
     ("models.yaml", "simulation/models.yaml"),
-    ("seeds.yaml", "simulation/seeds.yaml"),
+    ("seeds.yaml", "simulation/behaviours.yaml"),
     ("decks", "simulation/decks"),
     ("measurement", "simulation/measurement"),
     ("scenarios", "simulation/scenarios"),
@@ -135,6 +135,16 @@ def _retire_decks(models: Path) -> None:
     models.write_text(text.replace(DECK_NOW, DECK_RETIRED), encoding="utf-8")
 
 
+def _retire_behaviour_keys(behaviours: Path) -> None:
+    """Write every behaviour's ``start`` and ``start_file`` under their retired names."""
+    text = behaviours.read_text(encoding="utf-8")
+    assert "\n  start:" in text, behaviours
+    text = text.replace("\n  start:", "\n  nominal:").replace(
+        "\n  start_file:", "\n  nominal_file:"
+    )
+    behaviours.write_text(text, encoding="utf-8")
+
+
 def _old_layout(parent: Path) -> Path:
     """A demo deployment on the retired layout, committed to its own repository."""
     repo = init_project(parent, "demo", PROJECT)
@@ -147,6 +157,7 @@ def _old_layout(parent: Path) -> Path:
         if (facility / directory).is_dir():
             (facility / directory).rmdir()
     _retire_decks(facility / "models.yaml")
+    _retire_behaviour_keys(facility / "seeds.yaml")
     _git(repo, "init", "-q")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "retired layout")
@@ -252,6 +263,7 @@ def test_the_old_layout_holds_no_current_path(tmp_path: Path, _git_env: None) ->
         assert (facility / old).exists(), old
     assert (facility / "benchmarks" / "cross_paradigm" / "queries").is_dir()
     assert DECK_NOW not in (facility / "models.yaml").read_text(encoding="utf-8")
+    assert "\n  start:" not in (facility / "seeds.yaml").read_text(encoding="utf-8")
 
 
 def test_build_refuses_the_old_layout_with_every_move(revalidated: Migrated) -> None:

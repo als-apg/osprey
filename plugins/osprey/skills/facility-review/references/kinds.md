@@ -67,7 +67,7 @@ is right: leave it.
 ### layer-duplicate
 
 One layer states the same record twice. The detail names both files. For the authored
-layer this also covers a seed stated in both a channel record and `simulation/seeds.yaml`, or a
+layer this also covers a seed stated in both a channel record and `simulation/behaviours.yaml`, or a
 measurement stated in both a model record and `simulation/measurement/<model>.yaml`.
 
 Look at: both statements. Identical duplicates are noise; differing ones are a real
@@ -326,7 +326,7 @@ inconsistent or absent. The detail is specific and the remedy names the file.
 
 Look at: the record, and the sibling records of the same family for the same slip.
 
-These are usually authoring slips with one right answer, in `limits.yaml`, `simulation/seeds.yaml`,
+These are usually authoring slips with one right answer, in `limits.yaml`, `simulation/behaviours.yaml`,
 a channel record or a scenario. Group by family and confirm the diff. Where the value is
 a physical quantity (a limit, a tolerance), the number comes from the person, never from
 a neighbour's value.

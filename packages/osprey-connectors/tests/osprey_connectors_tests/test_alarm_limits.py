@@ -124,15 +124,15 @@ def _view(path: Path) -> Path:
             ],
             "channels": [_channel(address) for address in (BOTH, HIGH_ONLY, NOISY, PLAIN)],
         },
-        "seeds.json": {
-            "seeds": {
-                BOTH: {"nominal": 0.0, "alarm_limits": LIMITS},
+        "behaviours.json": {
+            "behaviours": {
+                BOTH: {"start": 0.0, "alarm_limits": LIMITS},
                 HIGH_ONLY: {
-                    "nominal": 4.0e-9,
+                    "start": 4.0e-9,
                     "alarm_limits": {"warning": [None, 2.0e-9], "alarm": [None, 1.0e-8]},
                 },
-                NOISY: {"nominal": 0.0, "noise": {"absolute": 1.5}, "alarm_limits": LIMITS},
-                PLAIN: {"nominal": 5.0},
+                NOISY: {"start": 0.0, "noise": {"absolute": 1.5}, "alarm_limits": LIMITS},
+                PLAIN: {"start": 5.0},
             }
         },
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},

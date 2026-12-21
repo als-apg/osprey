@@ -18,7 +18,7 @@ import pytest
 
 from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.texture import TextureModel
-from osprey_connectors.simulation.view import SCHEMAS, SEEDS_ARRAYS_SCHEMA
+from osprey_connectors.simulation.view import BEHAVIOURS_SCHEMA, SCHEMAS
 
 #: A camera frame: rows by columns of 16-bit pixels.
 FRAME_SHAPE = [1038, 1390]
@@ -61,13 +61,15 @@ def _frames(view: Path, *, one_file: bool) -> tuple[list[dict[str, Any]], dict[s
             np.save(view / named, np.full(FRAME_SHAPE, index, dtype=np.uint16))
         address = f"CAM{index}:image"
         channels.append(_channel(address, shape=FRAME_SHAPE))
-        seeds[address] = {"nominal_array": named}
+        seeds[address] = {"start_array": named}
     return channels, seeds
 
 
 def _texture(channels: list[dict[str, Any]], seeds: dict[str, Any], view: Path) -> TextureModel:
     variables = {"schema": "simulator-variables", "code": "T", "models": [], "channels": channels}
-    return TextureModel(variables, {"schema": "simulator-seeds", "seeds": seeds}, view_dir=view)
+    return TextureModel(
+        variables, {"schema": "simulator-seeds", "behaviours": seeds}, view_dir=view
+    )
 
 
 def _write_view(view: Path, channels: list[dict[str, Any]], seeds: dict[str, Any]) -> Path:
@@ -76,12 +78,12 @@ def _write_view(view: Path, channels: list[dict[str, Any]], seeds: dict[str, Any
         "served_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": addresses, "status": []},
         "variables.json": {"code": "T", "models": [], "channels": channels},
-        "seeds.json": {"seeds": seeds},
+        "behaviours.json": {"behaviours": seeds},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view.mkdir(parents=True, exist_ok=True)
     for name, document in documents.items():
-        schema = SEEDS_ARRAYS_SCHEMA if name == "seeds.json" else SCHEMAS[name]
+        schema = BEHAVIOURS_SCHEMA if name == "behaviours.json" else SCHEMAS[name]
         (view / name).write_text(json.dumps({"schema": schema, **document}), encoding="utf-8")
     return view
 
@@ -156,7 +158,7 @@ def test_a_composite_serves_each_frame_at_the_cost_of_its_bytes(tmp_path: Path) 
 def test_a_typed_waveform_is_held_as_a_read_only_array_of_its_type(tmp_path: Path) -> None:
     (tmp_path / "arrays").mkdir()
     np.save(tmp_path / CARRIED, PIXELS)
-    model = _texture([_channel(SMALL)], {SMALL: {"nominal_array": CARRIED}}, tmp_path)
+    model = _texture([_channel(SMALL)], {SMALL: {"start_array": CARRIED}}, tmp_path)
 
     held = model.held([SMALL])[SMALL]
 
@@ -167,7 +169,7 @@ def test_a_typed_waveform_is_held_as_a_read_only_array_of_its_type(tmp_path: Pat
     np.testing.assert_array_equal(held, PIXELS.reshape(-1))
 
 
-@pytest.mark.parametrize("seed", [{"nominal": PIXELS.tolist()}, {}], ids=["text", "none"])
+@pytest.mark.parametrize("seed", [{"start": PIXELS.tolist()}, {}], ids=["text", "none"])
 def test_a_typed_waveform_without_an_array_file_is_held_as_an_array(seed: dict[str, Any]) -> None:
     model = _texture([_channel(SMALL)], {SMALL: seed}, Path("unused"))
 
@@ -182,7 +184,7 @@ def test_a_typed_waveform_without_an_array_file_is_held_as_an_array(seed: dict[s
 def test_a_read_shares_the_held_array_and_cannot_change_it(tmp_path: Path) -> None:
     (tmp_path / "arrays").mkdir()
     np.save(tmp_path / CARRIED, PIXELS)
-    model = _texture([_channel(SMALL)], {SMALL: {"nominal_array": CARRIED}}, tmp_path)
+    model = _texture([_channel(SMALL)], {SMALL: {"start_array": CARRIED}}, tmp_path)
 
     read = model.get([SMALL])[SMALL]
 
@@ -196,7 +198,7 @@ def test_a_waveform_that_states_no_element_type_is_held_as_a_list(tmp_path: Path
     np.save(tmp_path / CARRIED, PIXELS.astype(np.float64))
     channel = _channel(SMALL)
     del channel["element_type"]
-    model = _texture([channel], {SMALL: {"nominal_array": CARRIED}}, tmp_path)
+    model = _texture([channel], {SMALL: {"start_array": CARRIED}}, tmp_path)
 
     held = model.held([SMALL])[SMALL]
 
@@ -210,7 +212,7 @@ def test_a_waveform_that_states_no_element_type_is_held_as_a_list(tmp_path: Path
 def _two_setpoints(tmp_path: Path) -> TextureModel:
     (tmp_path / "arrays").mkdir()
     np.save(tmp_path / CARRIED, PIXELS)
-    seed = {"nominal_array": CARRIED}
+    seed = {"start_array": CARRIED}
     return _texture(
         [_channel(SMALL, role="setpoint"), _channel(OTHER, role="setpoint")],
         {SMALL: seed, OTHER: seed},
@@ -291,7 +293,7 @@ def test_a_composite_write_is_held_as_an_array_and_read_back(tmp_path: Path) -> 
     view = tmp_path / "simulator"
     (view / "arrays").mkdir(parents=True)
     np.save(view / CARRIED, PIXELS)
-    seed = {"nominal_array": CARRIED}
+    seed = {"start_array": CARRIED}
     _write_view(
         view,
         [_channel(SMALL, role="setpoint"), _channel(OTHER, role="setpoint")],

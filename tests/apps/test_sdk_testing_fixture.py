@@ -30,6 +30,7 @@ from osprey.apps.sdk.testing import (
     plain_tree,
     synthetic_deployment,
 )
+from osprey.cli.templates.claude_code import skill_sources
 from tests._facility_file import write_facility_document, write_facility_v4
 from tests.facility._fixture_kind import (
     FACTS,
@@ -124,11 +125,23 @@ def test_the_build_renders_one_config_per_login_with_its_write_ceiling(rendered)
     assert writes == {"operator": "asked", "viewer": "never"}
 
 
+def test_the_render_map_is_read_from_the_repository_without_web_terminals(rendered) -> None:
+    # The synthetic deployment runs no web terminals, so its build writes no
+    # render catalog; the map is computed from the repository's render groups.
+    _deployment, tree = rendered
+
+    host = yaml.safe_load((tree.build_dir / "config.yml").read_text(encoding="utf-8"))
+    assert "renders" not in ((host.get("modules") or {}).get("web_terminals") or {})
+    for login, path in tree.configs.items():
+        assert path.is_file(), login
+
+
 def test_the_render_holds_the_facility_and_the_applications_skill(rendered) -> None:
     _deployment, tree = rendered
 
     assert {c["id"] for c in tree.facility["channels"]} >= {"Q1:SP", "Q1:RB", "BPM1:X"}
-    assert set(tree.skills("operator")) == {APP}
+    # Every other skill on the render is a bundled one.
+    assert set(tree.skills("operator")) - set(skill_sources()) == {APP}
     assert tree.skills("operator")[APP].read_text(encoding="utf-8").startswith("---")
 
 
@@ -154,7 +167,7 @@ def test_a_render_whose_facility_file_is_v3_is_refused_naming_the_rebuild(
 
     assert str(raised.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/4 -- rebuild with osprey build"
+        "osprey.facility.facility/5 -- rebuild with osprey build"
     )
 
 

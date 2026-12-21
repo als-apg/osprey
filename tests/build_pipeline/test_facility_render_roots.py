@@ -99,6 +99,7 @@ def test_the_facility_file_is_written_only_through_render_facility_outputs(
             "data/pyaml/SR/lattice.json",
             "data/pyaml/SR/trm.json",
             "data/simulator/addresses.json",
+            "data/simulator/behaviours.json",
             "data/simulator/decks/BR.json",
             "data/simulator/decks/BTS.json",
             "data/simulator/decks/LTB.json",
@@ -108,7 +109,6 @@ def test_the_facility_file_is_written_only_through_render_facility_outputs(
             "data/simulator/scenarios/nominal/plots/orbit_rms.json",
             "data/simulator/scenarios/rf-thermal/plots/cavity_temperatures.json",
             "data/simulator/scenarios.json",
-            "data/simulator/seeds.json",
             "data/simulator/served_models.json",
             "data/simulator/variables.json",
             FACILITY_FILE,
@@ -122,7 +122,7 @@ def test_the_facility_file_is_the_demo_facility_without_build_facts(
     document = json.loads(raw)
 
     assert document["schema"] == FACILITY_HEADER
-    assert document["identity"]["code"] == "ca"
+    assert document["identity"]["code"] == "erf"
     assert document["models"][-1] == {"name": TEXTURE, "engine": TEXTURE}
     assert raw.endswith(b"}\n")
     assert str(built_demo.repo).encode() not in raw

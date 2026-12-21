@@ -54,6 +54,16 @@ RULE = 'the contribute skill, "osprey-connectors V1 is frozen"'
 #: Public names accepted into V1 after the tag: the stated exceptions to the freeze.
 ACCEPTED_NAMES: frozenset[str] = frozenset(
     {
+        # The view's behaviours file and its start value (were seeds.json and nominal).
+        "osprey_connectors.simulation.view.BEHAVIOURS_FILE",
+        "osprey_connectors.simulation.view.BEHAVIOURS_SCHEMA",
+        "osprey_connectors.simulation.records.SeedRecord.start",
+        "osprey_connectors.simulation.records.SeedRecord.start_array",
+        "osprey_connectors.simulation.records.SeedsDocument.behaviours",
+        # What a behaviours document still states under a retired name.
+        "osprey_connectors.simulation.view.retired_behaviours_spelling",
+        # The instant the stored archive's generated history ends (was seeded_at).
+        "osprey_connectors.simulation.archive.FingerprintComparison.generated_until",
         # The target a deployment starts on is its default target (was baseline_target).
         "osprey_connectors.types.default_target",
         # The venue value "container" (was "served"), and the refusal naming the new spelling.
@@ -85,10 +95,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         # The element type of a waveform channel, as the view states it.
         "osprey_connectors.simulation.records.ChannelRecord.element_type",
         "osprey_connectors.simulation.view.Channel.element_type",
-        # A seed's start value held as an array file in the view.
-        "osprey_connectors.simulation.records.SeedRecord.nominal_array",
+        # The view directory holding the array files behaviours name.
         "osprey_connectors.simulation.view.ARRAYS_DIR",
-        "osprey_connectors.simulation.view.SEEDS_ARRAYS_SCHEMA",
         "osprey_connectors.simulation.view.SimulatorView.seed_array",
         # The archive's size rule for waveforms: the two knobs, what the rule
         # answers for a channel, and how a reduced trace states its reduction.
@@ -156,6 +164,13 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.run_lock.target_limits_off",
         # The archiver type of a deployment that keeps no history.
         "osprey_connectors.types.NO_ARCHIVER",
+        # A scenario's errors, resolved by the build to their model and targets.
+        "osprey_connectors.simulation.records.ScenarioRecord.errors",
+        # Whether a channel fault still answers: `unreachable` gives no answer.
+        "osprey_connectors.simulation.channel_faults.ChannelFault.answers",
+        # A scenario's channel faults on channels the deployment does not
+        # simulate, listed apart with why they have no effect.
+        "osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults",
     }
 )
 
@@ -163,16 +178,43 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
 #: ACCEPTED_NAMES, and the old spelling is refused rather than kept as an alias.
 ACCEPTED_REMOVALS: frozenset[str] = frozenset(
     {
+        # Renamed BEHAVIOURS_FILE, BEHAVIOURS_SCHEMA, start and behaviours.
+        "osprey_connectors.simulation.view.SEEDS_FILE",
+        "osprey_connectors.simulation.view.SEEDS_SCHEMA",
+        "osprey_connectors.simulation.records.SeedRecord.nominal",
+        "osprey_connectors.simulation.records.SeedsDocument.seeds",
+        # Renamed generated_until.
+        "osprey_connectors.simulation.archive.FingerprintComparison.seeded_at",
         # Renamed default_target.
         "osprey_connectors.types.baseline_target",
         # The venue value "served" is now CONTAINER, "container".
         "osprey_connectors.types.SERVED",
+        # Renamed errors: a scenario states its errors by where they sit.
+        "osprey_connectors.simulation.records.ScenarioRecord.faults",
+        # A channel that gives no answer is the `unreachable` channel fault, by
+        # address; a scenario no longer stops a whole simulated server.
+        "osprey_connectors.simulation.records.ScenarioRecord.stopped_servers",
+        # Its one caller stopped whole servers; `unreachable` faults by address.
+        "osprey_connectors.simulation.servers.server_addresses",
     }
 )
 
 #: Changes to what the tag has, accepted into V1 after it: path -> the changes, as
 #: the guard words them.
 ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
+    # The view's schemas name the behaviours file (was seeds.json).
+    "osprey_connectors.simulation.view.SCHEMAS": (
+        "Attribute value was changed: MappingProxyType({SERVED_MODELS_FILE: "
+        "SERVED_MODELS_SCHEMA, ADDRESSES_FILE: ADDRESSES_SCHEMA, VARIABLES_FILE: "
+        "VARIABLES_SCHEMA, SEEDS_FILE: SEEDS_SCHEMA, SCENARIOS_FILE: SCENARIOS_SCHEMA}) -> "
+        "MappingProxyType({SERVED_MODELS_FILE: SERVED_MODELS_SCHEMA, ADDRESSES_FILE: "
+        "ADDRESSES_SCHEMA, VARIABLES_FILE: VARIABLES_SCHEMA, BEHAVIOURS_FILE: "
+        "BEHAVIOURS_SCHEMA, SCENARIOS_FILE: SCENARIOS_SCHEMA})",
+    ),
+    # The comparison's instant is generated_until (was seeded_at).
+    "osprey_connectors.simulation.archive.FingerprintComparison.__init__": (
+        "Parameter was removed: [positional or keyword] seeded_at: datetime | None = None -> None",
+    ),
     # The value a simulator model holds for a waveform that states its element
     # type: the flat array of that type, beside the list of every other waveform.
     "osprey_connectors.simulation.values.StoredValue": (
@@ -275,12 +317,58 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     "osprey_connectors.write_target.write_target_for_tool": (
         "Parameter was removed: [keyword-only] short_name: str | None = None -> None",
     ),
+    # The engine hook that declares a model's errors, renamed with the scenario key.
+    "osprey_connectors.simulation.engines.OPTIONAL_NAMES": (
+        "Attribute value was changed: (*TIME_CONTRACT, 'deck_length', "
+        "'deckless_start_values', 'describe_input', 'element_index', 'error_text', "
+        "'fault_variables', 'polynomial_kicks', 'readout', 'response_matrix', "
+        "'scenario_stops', 'served_settings', 'take_inputs', 'undefined', "
+        "'REFUSAL_ERRORS', 'SOLVE_ERRORS') -> (*TIME_CONTRACT, 'deck_length', "
+        "'deckless_start_values', 'describe_input', 'element_index', 'error_text', "
+        "'error_variables', 'polynomial_kicks', 'readout', 'response_matrix', "
+        "'scenario_stops', 'served_settings', 'take_inputs', 'undefined', "
+        "'REFUSAL_ERRORS', 'SOLVE_ERRORS')",
+    ),
+    # The view's scenarios carry resolved errors in place of faults (schema 4),
+    # and an `unreachable` channel fault in place of stopped servers (schema 5).
+    # The fourth channel fault word: an `unreachable` channel gives no answer.
+    "osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS": (
+        "Attribute value was changed: MappingProxyType({STUCK: ChannelFault(roles=("
+        "frozenset({SETPOINT})), write=True, read=None, severity=None), _FROZEN: "
+        "ChannelFault(roles=(frozenset({READBACK, _NONE})), write=False, read=_snapshot, "
+        "severity=None), _DISCONNECTED: ChannelFault(roles=(frozenset({SETPOINT, READBACK, "
+        "_NONE})), write=True, read=_not_a_number, severity=_UNDEFINED)}) -> "
+        "MappingProxyType({STUCK: ChannelFault(roles=(frozenset({SETPOINT})), write=True, "
+        "read=None, severity=None), _FROZEN: ChannelFault(roles=(frozenset({READBACK, "
+        "_NONE})), write=False, read=_snapshot, severity=None), _DISCONNECTED: "
+        "ChannelFault(roles=(frozenset({SETPOINT, READBACK, _NONE})), write=True, "
+        "read=_not_a_number, severity=_UNDEFINED), _UNREACHABLE: ChannelFault(roles=("
+        "frozenset({SETPOINT, READBACK, _NONE})), write=False, read=None, severity=None, "
+        "answers=False)})",
+    ),
+    "osprey_connectors.simulation.view.SCENARIOS_SCHEMA": (
+        "Attribute value was changed: 'osprey.facility.scenarios/3' -> "
+        "'osprey.facility.scenarios/5'",
+    ),
 }
 
 #: Changes accepted into V1 after the tag that the guard does not report: a value
 #: changed inside a ``Literal`` annotation. Recorded here, path -> the change, so
 #: the departure is stated even though no check reads it.
 ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
+    "osprey_connectors.simulation.view.SimulatorView.document": (
+        "the overload typing the behaviours document takes the file's new name, "
+        "behaviours.json, as its Literal where the tag takes seeds.json"
+    ),
+    "osprey_connectors.simulation.texture.TextureModel": (
+        "refuses a behaviours document that states `seeds`, or a record that states "
+        "`nominal` or `nominal_array`, where the tag read the first as no behaviours "
+        "and ignored the others"
+    ),
+    "osprey_connectors.simulation.view.SimulatorView": (
+        "refuses a behaviours.json that states `seeds`, or a record that states `nominal` "
+        "or `nominal_array`, naming the new key, where the tag read them as absent"
+    ),
     "osprey_connectors.types.machine_kind": (
         "answers 'virtual' where the tag answers 'simulator' (the kinds are real, "
         "rehearsal and virtual)"

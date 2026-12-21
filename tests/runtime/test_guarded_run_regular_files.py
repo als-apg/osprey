@@ -20,9 +20,9 @@ from typing import Any
 
 import pytest
 
-import osprey.runtime.guarded_run as guarded_run
+import osprey_connectors.run_lock as run_lock
 from osprey.runtime import ENV_CONTROL_TARGET
-from osprey.runtime.guarded_run import (
+from osprey_connectors.run_lock import (
     LOCK_FILE_NAME,
     GuardedRunDirError,
     guarded_run_dir,
@@ -274,7 +274,7 @@ def test_a_lock_replaced_while_it_is_opened_is_opened_once_more(
                 return st
             return os.stat_result((*st[:3], 0, *st[4:10]))
 
-        monkeypatch.setattr(guarded_run.os, "fstat", fstat)
+        monkeypatch.setattr(run_lock.os, "fstat", fstat)
         return opened
 
     opened = nameless(1)

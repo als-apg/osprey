@@ -75,6 +75,11 @@ WATCHED: tuple[tuple[str, str, str], ...] = (
         "step 4 (backend); step 5 (tool server)",
     ),
     (
+        "apps/sdk/forge.py",
+        "the SDK's forge client: its environment, its requests and the text sanitizers",
+        "step 4 (backend)",
+    ),
+    (
         "cli/app_cmd.py",
         "osprey app new / check: options, the design-system and JS checks",
         "step 2; step 6 (panel); step 8 (verify)",

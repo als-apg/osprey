@@ -16,6 +16,14 @@ the stage efficiencies up to it; the current step raises the stored current by
 the final charge times the current per charge, with no saturation and no decay.
 The shot ends at its last step.
 
+A stage may be blocked: a screen or a stopper in the path. The channels that
+block a stage are other models' or plain channels; each arrives with its stage
+and its label through :meth:`InjectionModel.take_inputs`, and one never
+delivered blocks nothing. A stage one of whose channels reads its label when a
+shot starts passes no charge in that shot: the shot latches its efficiency as
+zero, so its charge and the charge after every later stage are zero and the
+shot adds no stored current.
+
 The cycle signal runs free of shots: it rises at the first ``advance`` after
 construction or :meth:`InjectionModel.reset` and every period after that, and
 falls a width after each rise.
@@ -173,6 +181,8 @@ class InjectionModel(LUMEModel):
         self._edge = 0
         self._shot: _Shot | None = None
         self._emitted: dict[str, None] = {}
+        #: By blocking channel: its stage, the label it blocks under, its value now.
+        self._blocks: dict[str, tuple[int, str | float, Any]] = {}
         self.reset()
 
     # -- the LUME model ----------------------------------------------------------
@@ -183,7 +193,11 @@ class InjectionModel(LUMEModel):
         return self._variables
 
     def reset(self) -> None:
-        """Abandon any shot, return to the start values and drop the time anchor."""
+        """Abandon any shot, return to the start values and drop the time anchor.
+
+        What the blocking channels last read is kept: they are not the chain's
+        state, and the next delivery replaces them.
+        """
         self._values = dict(self._start)
         self._anchor = None
         self._now = None
@@ -210,6 +224,31 @@ class InjectionModel(LUMEModel):
     def in_shot(self) -> bool:
         """Whether a shot is in flight."""
         return self._shot is not None
+
+    def take_inputs(self, inputs: Iterable[tuple[str, int, str | float, Any]]) -> None:
+        """Store what each delivered blocking channel reads.
+
+        Args:
+            inputs: ``(address, stage, label, value)`` per channel: the index
+                of the stage it blocks, the label under which it blocks, a
+                string compared as text and a number as a number, and the
+                channel's value now.
+
+        Raises:
+            ValueError: A stage that is no index into ``efficiencies``.
+        """
+        for name, stage, label, value in inputs:
+            if not _LOW <= stage < len(self._efficiencies):
+                raise ValueError(
+                    f"{name}: blocks stage {stage}; the chain has {len(self._efficiencies)}"
+                )
+            self._blocks[name] = (stage, label, value)
+
+    def _blocked(self) -> frozenset[int]:
+        """The stages one of whose blocking channels reads its label now."""
+        return frozenset(
+            stage for stage, label, value in self._blocks.values() if _reads(value, label)
+        )
 
     def advance(self, t_s: float) -> None:
         """Apply every cycle edge and step due by epoch second ``t_s``.
@@ -240,14 +279,19 @@ class InjectionModel(LUMEModel):
 
         The values are already stored by ``set``; this call only decides what
         the client's write starts. Steps due at once apply before it returns.
+        A stage blocked now is latched with no efficiency.
         """
         self.advance(t_s)
         if self._request is None or self._request not in values or self._shot is not None:
             return
+        blocked = self._blocked()
         self._shot = _Shot(
             start_s=t_s,
             charge=self._values[self._source],
-            efficiencies=tuple(self._values[name] for name in self._efficiencies),
+            efficiencies=tuple(
+                _LOW if stage in blocked else self._values[name]
+                for stage, name in enumerate(self._efficiencies)
+            ),
         )
         self._end_shot_if_done()
         self._apply_due()
@@ -325,6 +369,16 @@ def _charge_after(shot: _Shot, stage: int) -> float:
     for efficiency in shot.efficiencies[: stage + 1]:
         charge *= efficiency
     return charge
+
+
+def _reads(value: Any, label: str | float) -> bool:
+    """Whether a channel's ``value`` is ``label``: numbers as numbers, else as text."""
+    if isinstance(label, str):
+        return str(value) == label
+    try:
+        return float(value) == float(label)
+    except (TypeError, ValueError):
+        return False
 
 
 def _check_step(step: Step, stages: int) -> None:
