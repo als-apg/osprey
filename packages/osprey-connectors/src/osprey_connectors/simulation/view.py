@@ -84,6 +84,7 @@ __all__ = [
     "ENGINEER",
     "ENGINE_ROLES",
     "HEARTBEAT",
+    "INACTIVE_NOT_SIMULATED",
     "MARKS",
     "MONITOR",
     "OUTPUT",
@@ -145,6 +146,9 @@ SCENARIOS_FILE: Final = "scenarios.json"
 #: answer as ``unreachable`` under ``channel_faults``; the ``stopped_servers``
 #: of schema 4 is not read.
 SCENARIOS_SCHEMA = "osprey.facility.scenarios/5"
+#: The ``inactive`` a scenario's errors and channel faults carry when they are
+#: on a model the render does not serve.
+INACTIVE_NOT_SIMULATED = "model not simulated"
 #: The view's directory holding a byte copy of each deck-bearing model's deck.
 #: An output name of the view, not the facility tree's decks source path.
 DECKS_DIR = "decks"

@@ -17,13 +17,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-__all__ = ["INACTIVE_NOT_SIMULATED", "LISTED_AT_MOST", "NoEffect", "without_effect"]
+from osprey_connectors.simulation.view import INACTIVE_NOT_SIMULATED
+
+__all__ = ["LISTED_AT_MOST", "NoEffect", "without_effect"]
 
 #: The most locations a line lists; past it the line counts them.
 LISTED_AT_MOST = 3
-
-#: The reason the view gives for content on a model the render does not serve.
-INACTIVE_NOT_SIMULATED = "model not simulated"
 
 
 @dataclass(frozen=True)

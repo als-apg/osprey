@@ -106,7 +106,6 @@ from pathlib import Path
 from typing import Any
 
 from osprey.facility.views import ViewInputs, view_bytes
-from osprey.simulation.no_effect import INACTIVE_NOT_SIMULATED
 from osprey_connectors.simulation.state import STILL_SCENARIO
 from osprey_connectors.simulation.values import DEFAULT_VALUE_TYPE, is_waveform
 from osprey_connectors.simulation.view import (
@@ -116,6 +115,7 @@ from osprey_connectors.simulation.view import (
     BEHAVIOURS_FILE,
     BEHAVIOURS_SCHEMA,
     DECKS_DIR,
+    INACTIVE_NOT_SIMULATED,
     SCENARIOS_DIR,
     SCENARIOS_FILE,
     SCENARIOS_SCHEMA,
@@ -149,7 +149,6 @@ __all__ = [
     "DECKS_DIR",
     "FOLLOWS_FILE",
     "FOLLOWS_SCHEMA",
-    "INACTIVE_NOT_SIMULATED",
     "SCENARIOS_DIR",
     "SCENARIOS_FILE",
     "SCENARIOS_SCHEMA",
