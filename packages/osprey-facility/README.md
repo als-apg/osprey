@@ -62,6 +62,9 @@ Schema: the current one, or `published_schema(4)` for a format version's floor.
 retired paths, and its move machinery assumes nothing about the facility tree:
 `place_moves` reports how `(old, new)` paths under any root move or clash, and
 `render_script` renders `Move`s, `LineEdit`s and deletions as a shell script.
+`osprey_facility.ledger` reads a directory of ledger entry folders and reports
+every way an entry breaks the entry format, so a package checks the entries it
+ships.
 
 | Module | Consumer |
 |---|---|
@@ -69,6 +72,7 @@ retired paths, and its move machinery assumes nothing about the facility tree:
 | `osprey_facility.build` | framework job: `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views` |
 | `osprey_facility.engine_packages` | framework job: `osprey.cli`, `osprey.deployment` |
 | `osprey_facility.errors` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`, `osprey.integrations.canopy`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.runtime`, `osprey.services.ariel_search`, `osprey.simulation`, `osprey.utils.facility` |
+| `osprey_facility.format_stamp` | framework job: `osprey.cli`, `osprey.upgrade` |
 | `osprey_facility.frontmatter` | framework job: `osprey.services.facility_knowledge` |
 | `osprey_facility.kinds` | kind plug-in |
 | `osprey_facility.layers` | framework job: `osprey.cli.facility_cmd`, `osprey.facility.bundled` |
@@ -85,6 +89,7 @@ retired paths, and its move machinery assumes nothing about the facility tree:
 | `osprey_facility.layers.mml.state` | fork/tool |
 | `osprey_facility.layers.pyaml.importer` | framework job: `osprey.cli.facility_cmd` |
 | `osprey_facility.layers.relations` | framework job: `osprey.cli.facility_cmd` |
+| `osprey_facility.ledger` | framework job: `osprey.cli` |
 | `osprey_facility.measurement_groups` | framework job: `osprey.facility.views` |
 | `osprey_facility.pairing` | framework job: `osprey.facility.views` |
 | `osprey_facility.plan_names` | framework job: `osprey.facility.views`, `osprey.services.bluesky_bridge` |

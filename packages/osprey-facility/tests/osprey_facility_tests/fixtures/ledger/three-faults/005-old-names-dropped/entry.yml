@@ -1,0 +1,5 @@
+row: facility
+format: 5
+kind: notice
+refuse_from: "2026.12"
+note: Retired flags are ignored from this release on.

@@ -1,0 +1,8 @@
+row: facility
+format: 2
+kind: automatic
+warn_from: "2026.9"
+refuse_from: "2026.10"
+files: ["profile.yml"]
+note: The profile names its machine under `machine:`; the step renames the key.
+owner: beamline
