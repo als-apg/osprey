@@ -68,6 +68,8 @@ def test_an_array_seed_is_carried_as_a_file(tmp_path: Path) -> None:
     assert _channels(view)[IMAGE]["element_type"] == "uint16"
     assert SimulatorView(view).behaviour(IMAGE) == {"start_array": _carried(source)}
     assert SimulatorView(view).channel(IMAGE).element_type == "uint16"
+    assert SimulatorView(view).start_array_file(IMAGE) == view / _carried(source)
+    assert not hasattr(SimulatorView, "seed_array")
 
 
 def test_the_model_starts_a_channel_at_its_carried_array(tmp_path: Path) -> None:
