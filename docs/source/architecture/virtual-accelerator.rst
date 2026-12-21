@@ -87,7 +87,7 @@ start-up, the periodic passes, and the timed passes of a view holding a
 - **What a write's pass reads.** It reads what the write can change, and
   never a channel whose binding refreshes ``periodic``; the next periodic pass
   publishes those. A physics setting reads itself, its readback and what its
-  model computes from its settings. A setting no model binds reads itself,
+  model computes from its settings. A setting no model wires reads itself,
   the readback it pairs with and the channels derived from it. A write to any
   other channel reads every served channel.
 - **What a write's pass posts.** Of what it reads, it posts the written
@@ -106,7 +106,7 @@ start-up, the periodic passes, and the timed passes of a view holding a
   Access event even at a repeated value, unless a ``frozen`` or
   ``disconnected`` fault holds it. A view with no ``fast`` or ``event``
   channel and no stream runs no timed pass.
-- **What a stream is.** A waveform whose seed states ``stream`` is posted
+- **What a stream is.** A waveform whose behaviour states ``stream`` is posted
   ``rate_hz`` times a second at the value it holds. Its next post is one of
   the composite's deadlines, on a grid of the rate counted from the epoch, so
   the timed pass that falls due there posts it and the channels that count
@@ -119,12 +119,12 @@ start-up, the periodic passes, and the timed passes of a view holding a
   no pass compares its elements to decide whether to post it. Only the
   served virtual accelerator posts streams: the composite takes them as an
   option (``streams``) that the in-process connector does not set.
-- **What a frame is.** A stream whose seed states ``frame`` shows a picture
+- **What a frame is.** A stream whose behaviour states ``frame`` shows a picture
   computed for a grid point of its rate: the point of its last post, and
   where nothing posts it the point before the read. The texture computes the
   picture at the first read after the post and holds it until the next post,
   so no pass computes a picture nobody reads and every read of one post is
-  one array. It reads the channels the seed names as a client would, its own
+  one array. It reads the channels the behaviour names as a client would, its own
   directly and another model's through the composite, and a channel that
   reads nothing draws no spot. The noise is drawn with the keyed draws of the
   float channels, keyed by channel, grid instant and pixel. The posts, their
@@ -189,7 +189,7 @@ profile's ``simulation.models``; the behaviour model is always served, last. A
 render whose served set is ``texture`` alone boots the same service with no
 physics model built. It serves the same channels, without the status address a
 physics model adds: a setpoint latches its written value and a readback
-follows its seed. That is what makes the service usable for a facility that has
+follows its behaviour. That is what makes the service usable for a facility that has
 a channel list but no model behind it yet.
 
 Time-driven models
@@ -501,7 +501,7 @@ keeps answering.
 Element errors are the magnets' own imperfections. One series supply address
 feeds many magnets, so these are keyed by the served deck element's name
 rather than by an address: ``<element>/dx``, ``<element>/dy`` and
-``<element>/roll`` on every element a setpoint or a non-monitor readback binds,
+``<element>/roll`` on every element a setpoint or a non-monitor readback is wired to,
 and ``<element>/dB<n>`` and ``<element>/dA<n>`` (``n`` from 0 to 9, the index
 into ``PolynomB`` or ``PolynomA``) on every element bound on a polynomial. A
 scenario states them on the magnet's device, ``errors.devices`` as
@@ -513,7 +513,7 @@ Each takes an explicit value; ``dx`` and ``dy`` are bounded to 1 cm and
 nothing at random: a random realisation of errors is the scenario author's to
 draw and write down, so the same scenario always boots the same machine.
 
-A magnet no wiring record binds by ``element`` carries none of these on its
+A magnet no wiring record names by ``element`` carries none of these on its
 own: a bend whose only channel is wired to the deck's ``energy``, say, or a
 magnet with no channel at all. The model's ``pyat`` settings declare such an
 element under ``error_elements``:
@@ -532,7 +532,7 @@ A declared element carries ``dx``, ``dy`` and ``roll``, and with ``multipoles:
 true`` also ``dB<n>`` and ``dA<n>``, with the bounds and the seeding of a bound
 element. ``multipoles`` is false when left out, and may be true only on an
 element that has both ``PolynomB`` and ``PolynomA``. Declaring an element the
-wiring already binds is allowed and can only add slots: it carries the union of
+wiring already names is allowed and can only add slots: it carries the union of
 the two. The build stops, naming the element, when a declared element is not in
 the deck or is in it more than once, and when the list names an element twice.
 A monitor's element takes readout errors instead, so declaring one is refused,

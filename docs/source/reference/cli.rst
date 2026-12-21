@@ -1456,7 +1456,7 @@ The operator screens drawn from the built facility are written by
    ``import mml: replaced the bundled <name> facility (<n> files)``, everything
    else stays, the knowledge indexes are regenerated, and a blank
    ``knowledge/index.md`` is left when no page remains. The mml format
-   writes channel, device, group, model, deck, seed, limit, identity and
+   writes channel, device, group, model, deck, behaviour, limit, identity and
    measurement records.
 
 ``osprey facility import mml --print-exporter``

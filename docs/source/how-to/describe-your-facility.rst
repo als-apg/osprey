@@ -194,12 +194,12 @@ its fields:
        set and a reset command read back on one channel). The simulation
        drives a readback from its setpoint only where exactly one setpoint
        names it, the two agree in type and the readback states no ``idle``;
-       any other readback it drives from no setpoint. The readback's seed ``follows`` changes that for one pair
+       any other readback it drives from no setpoint. The readback's behaviour ``follows`` changes that for one pair
        (see Behaviours).
    * - ``tolerance``
      - On a float setpoint, how close its readback must come before a move
        counts as done: ``{absolute: <x>}`` in the channel's unit or
-       ``{relative: <fraction>}`` of its seed's ``start``. The setpoint and
+       ``{relative: <fraction>}`` of its behaviour's ``start``. The setpoint and
        its readback must both state a ``unit``. An address under the
        ``also`` of a wired channel settles within the tolerance of that
        channel's ``address`` and states none of its own.
@@ -209,7 +209,7 @@ its fields:
        integer on an int, a number on a float, text on a string; a waveform
        channel is never a status. Several commands may share one status. A status that states ``idle``
        is never followed: ``follows`` naming a setpoint on it stops the build
-       with ``command-invalid``. In the simulator, the status's seed
+       with ``command-invalid``. In the simulator, the status's behaviour
        ``responds`` plays the act (see Behaviours).
    * - ``timeout_s``
      - On a command whose status states ``idle``: the longest one act may
@@ -371,8 +371,8 @@ until they agree or a ``set`` fix names ``members``. A place's or device's
 ``scheme_names`` are joined too, so a layer can add a name to a record another
 layer states; one name in one scheme that two layers state with different
 content is still a ``layer-conflict``.
-A channel's seed (``simulation``, which ``simulation/behaviours.yaml`` states too) is joined
-per key: one layer may state ``follows`` and another the seed's values, and
+A channel's behaviour (``simulation``, which ``simulation/behaviours.yaml`` states too) is joined
+per key: one layer may state ``follows`` and another the behaviour's values, and
 only one key two layers state differently is a ``layer-conflict``.
 
 A place, device, channel or group record may say what the fields it states rest
@@ -674,8 +674,8 @@ here):
 <sigma>}`` in the channel's unit or ``{relative: <fraction>}``; ``drift`` is
 ``{amplitude, period_s}``; ``clamp`` is ``[low, high]``; ``linear`` makes the
 value a weighted sum of other channels. A wired channel starts from its deck
-and needs no seed. The build stops with ``behaviour-invalid`` when a start value, or a
-wired channel's operating point, lies outside the ``min_value`` and
+and needs no start value of its own. The build stops with ``behaviour-invalid`` when a
+start value, stated or taken from the deck, lies outside the ``min_value`` and
 ``max_value`` of the channel's limits record.
 
 ``alarm_limits`` gives a float channel its warning and alarm limits, each
@@ -695,7 +695,7 @@ gauge reads above its warning limit, so it is in MINOR alarm:
        warning: [null, 2.0e-09]
        alarm: [null, 1.0e-08]
 
-A seed states ``warning``, ``alarm`` or both. The build stops with
+A behaviour states ``warning``, ``alarm`` or both. The build stops with
 ``value-invalid`` when a band states neither side, when its low is not below
 its high, when an ``alarm`` side lies inside the ``warning`` band, or when the
 channel is not a float.
@@ -733,7 +733,7 @@ as its channel record:
      element_type: uint32
      shape: [1024]
 
-and its seed, which names an array file:
+and its behaviour, which names an array file:
 
 .. code-block:: yaml
 
@@ -745,13 +745,13 @@ A ``start_file`` whose name ends in ``.npy`` is a NumPy array file, as
 ``numpy.save`` writes it. The build reads its header only and copies the file
 into the simulator view, so a camera frame of a million pixels is never a list. The
 simulator holds a waveform that states ``element_type`` as an array of that
-type, at the cost of its bytes, and channels whose seeds name the same array
+type, at the cost of its bytes, and channels whose behaviours name the same array
 file hold one array between them until one of them is written. The
 file's array has the channel's ``shape``, or one dimension of as many
 elements, and the channel's ``element_type``; the build stops with
 ``value-invalid`` when it has another, or when the file is in Fortran order,
 in another byte order than the machine's, holds Python objects or records, or
-is cut short. A text file or an inline ``start`` seeds a typed waveform as
+is cut short. A text file or an inline ``start`` sets a typed waveform as
 well: for an integer type every number is whole and inside the type's range,
 or the build stops with ``value-invalid``. ``pulse`` on a waveform of an
 integer type stops the build with ``behaviour-invalid``, and ``noise`` and
@@ -761,7 +761,7 @@ the type's range; nothing is wrapped.
 
 ``pulse`` gives a waveform channel its trace. It names two other channels:
 ``driver``, whose reading scales the trace, and ``enable``, which switches it
-on. The trace's shape is fixed in code, not in the seed; with ``enable`` off
+on. The trace's shape is fixed in code, not in the behaviour; with ``enable`` off
 the trace is flat zero. The preset's septum current waveform:
 
 .. code-block:: yaml
@@ -778,8 +778,8 @@ a client's monitor receives every post although the frame never changes.
 acquisition, that switches the posts: while it reads its first label nothing
 is posted and the last frame stays readable, and when it reads its second
 label again the posts resume. A stream that names no ``enable`` is always
-posted. The enable channel starts at its own seed's ``start``, so a bool
-channel with no seed starts the stream switched off. ``counts`` on an int
+posted. The enable channel starts at its own behaviour's ``start``, so a bool
+channel with no behaviour starts the stream switched off. ``counts`` on an int
 channel names such a waveform, and the channel then reads the number of its
 posts since the simulator started or was last reset. The counter is a channel
 of its own:
@@ -790,7 +790,7 @@ of its own:
      'on': {device: ES1-MCA01}
      value_type: int
 
-and the two seeds state the stream and what counts it:
+and the two behaviours state the stream and what counts it:
 
 .. code-block:: yaml
 
@@ -821,7 +821,7 @@ two numbers are ``STREAM_LARGE_ELEMENTS`` and ``STREAM_LARGE_MAX_RATE_HZ`` in
 ``osprey_facility.validate``. The build stops with ``behaviour-invalid`` when
 ``stream`` sits beside ``pulse`` or on a channel a model wires, and when
 ``counts`` sits beside ``start``, on a setpoint, on a channel a model
-wires, or names a channel whose seed states no ``stream``.
+wires, or names a channel whose behaviour states no ``stream``.
 
 ``frame`` makes such a stream post a picture that is computed at each post,
 as a camera on a screen shows the beam that hits it. It sits beside ``stream``
@@ -845,7 +845,7 @@ channels that state the beam:
    - {id: ES1:DIAG:BEAM:01:SIZE:Y:RB, 'on': {device: ES1-MCA01}, unit: mm}
    - {id: ES1:DIAG:BEAM:01:CHARGE:RB, 'on': {device: ES1-MCA01}, unit: nC}
 
-and the camera's seed:
+and the camera's behaviour:
 
 .. code-block:: yaml
 
@@ -915,13 +915,13 @@ is not float or int, ``counts_per_unit`` or a ``length_per_pixel`` is not
 above 0, ``noise`` is below 0, or ``ceiling`` is not between 1 and the most
 the element type holds. It stops with ``behaviour-invalid`` when ``frame`` sits on
 a setpoint, on a channel a model wires, beside ``start`` or
-``start_file``, or on a channel whose seed states no ``stream``, and when a
+``start_file``, or on a channel whose behaviour states no ``stream``, and when a
 background file is no ``.npy`` file of the facility tree.
 
 ``gate`` says what a channel does while an interlock-like input blocks it.
 ``inputs`` maps each input's address to its **blocking label**; while any input
 reads its blocking label the channel takes ``gated``, and otherwise it behaves
-as its other seed keys say. ``gated`` is typed by the gated channel: a factor
+as its other behaviour keys say. ``gated`` is typed by the gated channel: a factor
 greater than zero on a float channel (the value is scaled by it), a label on a
 bool or enum channel, an integer on an int channel. In the preset, the
 sum signal of the first beam position monitor in the gun-to-linac line drops
@@ -953,7 +953,7 @@ channel of a ``frame`` that names no channel stops the build with
 ``topoff`` makes a float channel a stored current under top-off: it starts
 each ``period_s`` at ``ceiling`` and decays with the lifetime ``lifetime_h``
 until the next refill. ``topoff_lifetime`` makes a channel read that lifetime,
-named by the channel that carries the ``topoff`` seed, so current and lifetime
+named by the channel that carries the ``topoff`` behaviour, so current and lifetime
 always agree.
 
 .. code-block:: yaml
@@ -989,7 +989,7 @@ index. From a labelled setpoint of as many labels, ``Clear / Set`` into
 ``Off / On`` copies ``Set`` as ``On``. From a setpoint that holds a number,
 ``1`` (or ``1.0``) holds the readback's second label, and a fraction or a number
 past its labels is refused and holds nothing. The default never copies by
-index: only a seed asks for it.
+index: only a behaviour asks for it.
 
 The build stops with ``behaviour-invalid`` when ``follows`` sits on a channel no
 setpoint names, on a readback several setpoints name, names a setpoint whose
@@ -997,7 +997,7 @@ setpoint names, on a readback several setpoints name, names a setpoint whose
 type into an unlabelled readback, one with a different number of labels, or one
 that holds neither labels nor a number. It stops when a number setpoint's start
 value is no index of the readback's labels. It stops too when a followed
-readback's seed gives it a value of its own (``topoff``, ``topoff_lifetime``,
+readback's behaviour gives it a value of its own (``topoff``, ``topoff_lifetime``,
 ``linear`` or ``pulse``): a write to the setpoint would replace that value, so
 state ``follows: none`` on it. The simulator view's ``follows.json`` lists every
 pair with whether the simulation follows it (``default``, ``seed`` or
@@ -1027,7 +1027,7 @@ status reads its gated value while an act runs.
        value: MOVING
 
 The build stops with ``behaviour-invalid`` when a model wires the status, the
-status states no ``idle``, the seed states ``start`` or a value of its own
+status states no ``idle``, the behaviour states ``start`` or a value of its own
 beside ``responds``, ``to`` names a further address or no command paired with
 the status, or ``value`` is left out on a status without exactly two labels
 or equals ``idle``. It stops with ``value-invalid`` when the status is a float
@@ -1038,7 +1038,7 @@ build with ``reference-missing``.
 ``momentary`` makes a command fall back, as a push button does. A command
 normally holds what was written to it; one that states ``momentary`` reads a
 written value for ``for_s`` seconds, then its ``start`` again (the zero of
-its type, or its first label, when the seed states none). A second write while
+its type, or its first label, when the behaviour states none). A second write while
 the time runs starts it again, and the fall-back arrives on the simulator's
 next tick after ``for_s``, up to one tick late. Only a client's write starts
 the time: a value an active scenario sets is held. The command's readback
@@ -1052,7 +1052,7 @@ keeps the written value.
        for_s: 0.5
 
 The build stops with ``behaviour-invalid`` when a model wires the channel, the
-channel is no command, or the seed states ``responds`` or a value of its own
+channel is no command, or the behaviour states ``responds`` or a value of its own
 beside ``momentary``. It stops with ``value-invalid`` when the command is a
 string or waveform channel or ``for_s`` is not a finite number above zero.
 
@@ -1105,7 +1105,7 @@ under ``inputs`` and the channels that read it under ``reads``:
 
 The ``pyat`` settings may also carry ``error_elements``, a list of
 ``{element: <name>, multipoles: true|false}`` naming deck elements no wiring
-record binds that a scenario may still misalign or give a multipole error; see
+record names that a scenario may still misalign or give a multipole error; see
 *Element errors* in :doc:`/architecture/virtual-accelerator`.
 
 A setpoint and the readback of the same quantity are one record, the setpoint
@@ -1214,7 +1214,7 @@ A read's ``curve`` runs the way every curve does, from its own unit to
 the physics value; a ``table`` needs an ``inverse``. State the record's
 ``energy_scaling`` on it unless its unit does not move with the beam energy
 as the setpoint's does. Its computed ``default`` is the value it is served
-with at start, and its seed's noise and drift act in its own unit.
+with at start, and its behaviour's noise and drift act in its own unit.
 
 A record may be a property of the whole deck: one that names no
 element and the engine ``attribute: energy`` is the deck's energy, set through

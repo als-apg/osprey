@@ -55,7 +55,7 @@ bundled-origin line. The exception is the knowledge indexes, which
 The import, in every format, replaces the bundled files and refuses only
 hand-written records of the kinds that format writes, and those only while the
 facility holds no imported layer. A bundled facility
-carries data only: records, decks, models, limits, seeds, scenarios, knowledge
+carries data only: records, decks, models, limits, behaviours, scenarios, knowledge
 pages, benchmark query sources and the ARIEL vocabulary, and never a skill,
 agent or rule.
 
@@ -197,7 +197,7 @@ stages and a stage runs only when every earlier one is clean:
      - Every id a record names exists; device classes and signal roles are
        known.
    * - records
-     - The pair, value, limits and seed rules.
+     - The pair, value, limits and behaviour rules.
    * - wiring
      - Fills each wiring record's direction and value range and each of its
        channels' unit and start value from its model's engine, and marks each command channel; then
@@ -355,7 +355,7 @@ zero-length and thick elements.
 
 **Simulator.** The view lists every channel address of the facility and each
 served model's status address (``addresses.json``), every model with its wiring (``variables.json``), the
-models this render serves (``simulated_models.json``), the seeds, the scenarios
+models this render serves (``simulated_models.json``), the behaviours, the scenarios
 and a byte copy of each deck and of each file a model's settings name
 beside it, such as a pickup's table. A simulator serves exactly the channels of
 ``addresses.json``; an address outside it does not exist.
@@ -376,7 +376,7 @@ is one detector, named by its id. A command that a setpoint names under
 ``started_by`` or ``stopped_by``, or a device names under ``acquire``, is no
 device of its own. A settable reads back its pair when the pair is another
 channel, and settles within the setpoint's ``tolerance``, else within the
-motion its readback's seed declares, else within the profile's floor.
+motion its readback's behaviour declares, else within the profile's floor.
 
 **Channel finder.** Three indexes, one per file-backed pipeline; a render
 carries the one its profile's ``channel_finder_mode`` selects. The fourth
@@ -432,7 +432,7 @@ to elements of the deck; a model of the ``injection`` engine names no deck.
 **Engines are plug-ins.** An engine is a module registered in the
 ``osprey_connectors.simulation.engines`` entry-point group under the name a model's
 ``engine`` gives. OSPREY ships ``pyat`` and ``injection``. The build reaches the engine to read
-the deck (where each element sits, each wired channel's operating point, what
+the deck (where each element sits, each wired channel's start value, what
 each wiring record is) without building a model, and stops with
 ``engine-missing`` when no installed package registers the name. The contract
 is under :ref:`extending-lume-model`.

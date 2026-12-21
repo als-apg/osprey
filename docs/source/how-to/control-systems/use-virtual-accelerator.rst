@@ -66,7 +66,7 @@ names. It serves those models together with the behaviour model as one composite
 The shipped lattice engine is pyAT, built on the facility-agnostic ``lume-pyat``
 package, over the deck your facility tree stages. A render that serves
 ``texture`` alone serves the same channels with no physics behind them: a
-setpoint holds the value written to it and a readback follows its seed. The
+setpoint holds the value written to it and a readback follows its behaviour. The
 two other shipped engines model an injection chain and a device's state
 ladder, and any other engine is a plug-in; all are covered in
 :ref:`va-serving-your-own-model`.
@@ -102,7 +102,7 @@ The address text is the facility's own and is served as it is written: no token
 inside it means anything to OSPREY.
 
 A facility whose models wire no channel is served by the texture alone. A
-setpoint holds the value written to it, a readback follows its seed, and no
+setpoint holds the value written to it, a readback follows its behaviour, and no
 physics runs behind either.
 
 Quickstart
@@ -840,10 +840,10 @@ outcome:
 A deployment whose sessions span processes serves the simulator from its
 container.
 
-A waveform whose seed states ``stream`` is posted at its rate by the container
+A waveform whose behaviour states ``stream`` is posted at its rate by the container
 alone. In process, with or without ``evolve``, it holds its value, a
 subscription to it fires when the value changes, and a channel that ``counts``
-it reads 0. One whose seed states ``frame`` reads, in process, the picture of
+it reads 0. One whose behaviour states ``frame`` reads, in process, the picture of
 the grid point of its rate before the read.
 
 .. _va-state-ladder:

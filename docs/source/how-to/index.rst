@@ -95,7 +95,7 @@ Facility
       :link-type: doc
 
       The source tree under ``facility/`` — records, layers and
-      importers, fixes, limits, seeds, models and measurement — that every
+      importers, fixes, limits, behaviours, models and measurement — that every
       facility service is built from.
 
    .. grid-item-card:: Use the Channel Finder
