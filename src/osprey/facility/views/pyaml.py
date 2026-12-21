@@ -549,6 +549,66 @@ def _stop(records: FacilityRecords, model: str, detail: str, remedy: str) -> Exc
     )
 
 
+def _no_element(
+    records: FacilityRecords,
+    model: str,
+    role: str,
+    address: str,
+    lineage: Callable[[str | None], tuple[str, ...]],
+) -> Exception:
+    """The stop for a group role's member the view has no element for.
+
+    A magnet role's member is blamed on each device its setpoint supplies, the
+    device a slice names or else the one its channel is on, with the reason
+    the view has no magnet for it: its class is no magnet class, or it is a
+    corrector and the setpoint steers no plane.
+    """
+    named = ((records.record("channel", address) or {}).get("on") or {}).get("device")
+    start = f"group role {role} of model {model} names {address}"
+    remedy = f"take its device out of the group {role} names"
+    if role == "bpm":
+        stated = (records.record("device", str(named)) or {}).get("class")
+        return _stop(
+            records,
+            model,
+            f"{start} on device {named}, whose class ({stated or 'none stated'}) "
+            f"is no {_BPM_CLASS}",
+            f"state the class of {named}, or {remedy}",
+        )
+    entry = wiring(records, model).get(address) or {}
+    owner = None if named is None else str(named)
+    supplied = list(
+        dict.fromkeys(device for device, _, _ in _device_slices(entry, owner) if device is not None)
+    )
+    if not supplied:
+        return _stop(
+            records,
+            model,
+            f"{start}, which supplies no device: its channel is on none and no slice names one",
+            f"put {address} on the device it supplies or name the device in each slice, "
+            f"or {remedy}",
+        )
+    reasons = []
+    for device in supplied:
+        stated = (records.record("device", device) or {}).get("class")
+        if _CORRECTOR_CLASS in lineage(device):
+            reasons.append(
+                f"device {device}, a corrector (class {stated}) whose setpoint steers no plane"
+            )
+        else:
+            reasons.append(
+                f"device {device}, whose class ({stated or 'none stated'}) is no magnet class "
+                "the view renders"
+            )
+    where = "on" if supplied == [owner] else "which supplies"
+    return _stop(
+        records,
+        model,
+        f"{start}{' ' if where == 'on' else ', '}{where} {'; '.join(reasons)}",
+        f"state the class of {' and '.join(supplied)}, or {remedy}",
+    )
+
+
 def _wired_magnets(
     records: FacilityRecords, model: str, lineage: Callable[[str | None], tuple[str, ...]]
 ) -> list[_Magnet]:
@@ -649,17 +709,7 @@ def _elements(records: FacilityRecords, model: str) -> _Elements:
             else:
                 found = [magnet.key for magnet in by_address.get(address, ())]
             if not found:
-                owner = (records.record("channel", address) or {}).get("on") or {}
-                named = owner.get("device")
-                stated = (records.record("device", str(named)) or {}).get("class")
-                wanted = _BPM_CLASS if role == "bpm" else "magnet class the view renders"
-                raise _stop(
-                    records,
-                    model,
-                    f"group role {role} of model {model} names {address} on device {named}, "
-                    f"whose class ({stated or 'none stated'}) is no {wanted}",
-                    f"state the class of {named}, or take it out of the group {role} names",
-                )
+                raise _no_element(records, model, role, address, lineage)
             members.update(dict.fromkeys(found))
         # A setpoint several devices share brings each of them in, wherever it stands.
         roles[role] = tuple(members if role == "bpm" else sorted(members, key=along.__getitem__))
