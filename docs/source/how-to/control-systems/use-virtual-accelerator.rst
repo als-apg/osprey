@@ -379,6 +379,11 @@ Either interval is refused at boot if it is not a number, or not greater
 than zero, rather than being clamped. A typo therefore shows up in
 ``docker logs`` instead of quietly changing what the machine looks like.
 
+The simulator in process reads the same two settings from the rendered config
+and tells its subscriptions by the same passes: a subscription to a
+``periodic`` channel fires at the periodic pass, one to a ``fast`` channel at
+the fast period.
+
 .. _how-to-run-scenarios:
 
 Scenarios
@@ -820,10 +825,10 @@ states ``evolve: true`` runs those models in process too:
          evolve: true
 
 A request write then takes a shot. Every read and write advances the models
-to the clock, and a subscription to a channel a shot steps fires when the
-step lands, between ticks too. Tracking a ring's shot runs inside the read,
-write or tick that reaches it, and holds the process's event loop for its
-length.
+to the clock, and a subscription to a channel a shot steps fires at the timed
+pass of the step, as a Channel Access monitor does on the container. Tracking
+a ring's shot runs inside the read, write or pass that reaches it, and holds
+the process's event loop for its length.
 
 The setting is for a test that drives one backend with no container
 (:doc:`/how-to/apps/build-your-own-app`), and it has a limit the container
@@ -838,13 +843,14 @@ outcome:
   written and starts no shot, so a shot is never taken twice.
 
 A deployment whose sessions span processes serves the simulator from its
-container.
+container; the build refuses ``evolve`` and ``response_delay_ms`` on a
+deployment whose ``va`` runs there.
 
-A waveform whose behaviour states ``stream`` is posted at its rate by the container
-alone. In process, with or without ``evolve``, it holds its value, a
-subscription to it fires when the value changes, and a channel that ``counts``
-it reads 0. One whose behaviour states ``frame`` reads, in process, the picture of
-the grid point of its rate before the read.
+A waveform whose behaviour states ``stream`` is posted at its rate in the container,
+and in process with ``evolve: true``. In process without it, it holds its
+value, a subscription to it fires when the value changes, and a channel that
+``counts`` it reads 0. One whose behaviour states ``frame`` reads, in process, the
+picture of the grid point of its rate before the read.
 
 .. _va-state-ladder:
 

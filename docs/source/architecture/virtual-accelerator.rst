@@ -80,9 +80,15 @@ entry shows one value at one instant; no engine sees a further address.
 
 Each channel also names the node it is ``on``.
 
-The server publishes channel values in *passes*: one after each write, one at
+The simulator publishes channel values in *passes*: one after each write, one at
 start-up, the periodic passes, and the timed passes of a view holding a
-``fast`` or ``event`` channel or a waveform posted at a rate:
+``fast`` or ``event`` channel or a waveform posted at a rate. Both venues
+follow the same rules (``osprey_connectors.simulation.passes``), read the same
+``simulation.tick_s`` and ``simulation.fast_tick_s``, and differ only in where
+the passes go: in a container they post to Channel Access and PVAccess, in
+process they tell the connector's subscriptions. A read differs too: in a
+container it answers the value the last pass posted, in process it is
+computed at its own instant.
 
 - **What a write's pass reads.** It reads what the write can change, and
   never a channel whose binding refreshes ``periodic``; the next periodic pass
@@ -117,8 +123,8 @@ start-up, the periodic passes, and the timed passes of a view holding a
   events a monitor receives are one number, and a reset of the simulation
   returns it to zero. An unchanged frame is the one array the model holds, so
   no pass compares its elements to decide whether to post it. Only the
-  served virtual accelerator posts streams: the composite takes them as an
-  option (``streams``) that the in-process connector does not set.
+  virtual accelerator in a container, or in process with ``evolve: true``,
+  posts streams.
 - **What a frame is.** A stream whose behaviour states ``frame`` shows a picture
   computed for a grid point of its rate: the point of its last post, and
   where nothing posts it the point before the read. The behaviour model computes the
@@ -210,7 +216,9 @@ holds start nothing. A rebuild, which every apply and reset makes, discards
 what a model had pending. In process nothing advances the model: it serves its
 start values and a write starts nothing. A connector that states
 ``evolve: true`` is the exception: its composite is built to evolve, advances
-on every read, write and tick, and wakes its tick at the next deadline.
+on every read and write, and runs the timed passes as the container does.
+Time-driven behaviour is what the container venue is for; the build refuses
+``evolve`` on a deployment whose ``va`` runs in its container.
 Connectors share the setpoints written and nothing a model reached in time,
 so that state is the one connector's, and a connector taking up another's
 writes restores them without a client write: a request among them starts
