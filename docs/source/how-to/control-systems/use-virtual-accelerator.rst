@@ -65,7 +65,7 @@ The container builds each served physics model through the engine its record
 names. It serves those models together with the behaviour model as one composite.
 The shipped lattice engine is pyAT, built on the facility-agnostic ``lume-pyat``
 package, over the deck your facility tree stages. A render that serves
-``texture`` alone serves the same channels with no physics behind them: a
+the behaviour model (``texture``) alone serves the same channels with no physics behind them: a
 setpoint holds the value written to it and a readback follows its behaviour. The
 two other shipped engines model an injection chain and a device's state
 ladder, and any other engine is a plug-in; all are covered in
@@ -101,7 +101,7 @@ seeded motion is wider than the tolerance. A channel with no role is a readback.
 The address text is the facility's own and is served as it is written: no token
 inside it means anything to OSPREY.
 
-A facility whose models wire no channel is served by the texture alone. A
+A facility whose models wire no channel is served by the behaviour model alone. A
 setpoint holds the value written to it, a readback follows its behaviour, and no
 physics runs behind either.
 
@@ -209,11 +209,11 @@ the banner reads ``Rehearsal — nothing moves`` and the Web Terminal's header
 chip reads *Rehearsal*.
 :doc:`switch-control-target` has the ritual itself.
 
-**Each machine has its own scenarios.** The simulator is the ``va`` instance
+**Each simulator target has its own scenarios.** The simulator is the ``va`` instance
 and the stand-in the ``standin`` instance, and each polls a scenario file of
 its own. So the stand-in can run a set of errors while the simulator runs the
 clean model, which is what a commissioning rehearsal needs: the model you
-correct with on one side, the machine that disagrees with it on the other.
+correct with on one side, the target that disagrees with it on the other.
 
 - ``osprey sim apply --target standin <names>`` replaces the stand-in's set,
   ``--target va`` the simulator's. Without ``--target`` the command acts on
@@ -246,7 +246,7 @@ Switching targets changes neither set.
    ``osprey sim apply`` say so, and ``--target standin`` is refused with the
    two commands to run.
 
-**The archive belongs to the machine.** The store this deployment seeds and
+**The archive belongs to the simulator.** The store this deployment seeds and
 records is the simulator's, with or without a stand-in. The recorder samples
 the virtual accelerator, and the seeded past is the simulator's own history.
 The stand-in rehearses the facility's real machine and is shown that machine's
@@ -384,11 +384,11 @@ than zero, rather than being clamped. A typo therefore shows up in
 Scenarios
 =========
 
-A scenario is one way the simulated machine departs from its baseline. It can
-set values in the machine's models, state its errors, shape
+A scenario is one way the simulated facility departs from its base scenario. It can
+set values in the facility's models, state its errors, shape
 the history the archive shows, and add logbook entries that narrate it.
 
-Scenarios give tests, demos and rehearsals a known machine state: an error for
+Scenarios give tests, demos and rehearsals a known facility state: an error for
 the agent to find, with the archive history and logbook entries that go with
 it.
 
@@ -451,7 +451,7 @@ a set without ``demo-history`` leaves none. Sessions the operators started are
 kept. The Web Terminal lays the new ones down when it next lists sessions; a
 session still open goes at a later listing, once nothing holds it.
 
-A session's plots are drawn from the machine's model, whose engines are
+A session's plots are drawn from the simulator's models, whose engines are
 installed in the Virtual Accelerator's image, so that deploy draws them in a
 one-shot job in that image. The job needs nothing running and no stored archive.
 A deployment that runs no Virtual Accelerator container (the simulator served in
@@ -461,7 +461,7 @@ Apply a scenario
 ----------------
 
 Applying a scenario makes it part of the *active set*: the scenarios the
-simulated machine shows now. ``nominal`` is always in the active set.
+simulated facility shows now. ``nominal`` is always in the active set.
 
 .. warning::
 
@@ -470,12 +470,12 @@ simulated machine shows now. ``nominal`` is always in the active set.
    logbook from the active scenarios. A logbook that holds entries ingested
    from a facility logbook is left as it is, and the command says so. It also
    rebuilds the stored archive, deleting every sample recorded from the
-   running machine, and replaces the past sessions of earlier scenarios. The
+   running simulator, and replaces the past sessions of earlier scenarios. The
    command asks before the purge and before rebuilding a seeded archive,
    unless you pass ``--yes``.
    To leave the stores and the past sessions untouched, pass ``--no-seed``.
 
-To switch the simulated machine to the ``vacuum-burst`` scenario, run these
+To put the simulator into the ``vacuum-burst`` scenario, run these
 commands in order:
 
 .. code-block:: bash
