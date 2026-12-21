@@ -377,8 +377,10 @@ def _lane_verdict(lane_target: str | None) -> posture_store.WriteVerdict:
     (:attr:`~osprey.mcp_server.bluesky.lanes.Lane.target`), so a deployment that
     renders two lanes gets two answers: switching the simulator on does not arm
     the real machine, and a real machine left off does not stop plans running
-    on the simulator. ``None``, a lane that declares no target, refuses as
-    ``target_unknown``: there is no machine to ask the verdict about.
+    on the simulator. ``None``, a lane that declares no target, is asked as
+    it is: the verdict refuses it ``target_unknown``, after the terms that name
+    no machine (a read-only run, a tier that allows nothing, a held session),
+    so an unknown target never masks those.
 
     Asks the ONE verdict every OSPREY write path shares, with the session's hold,
     :func:`osprey_connectors.posture_store.execution_verdict`, over the deployment's
@@ -399,11 +401,6 @@ def _lane_verdict(lane_target: str | None) -> posture_store.WriteVerdict:
     section can, and a verdict that cannot be reached
     refuses as ``record_unavailable``.
     """
-    if lane_target is None:
-        # A lane with no declared target names no machine to ask about.
-        return posture_store.WriteVerdict(
-            allowed=False, reason="target_unknown", target=None, kind=None
-        )
     try:
         from osprey_connectors.config import get_config_value
 
@@ -414,6 +411,11 @@ def _lane_verdict(lane_target: str | None) -> posture_store.WriteVerdict:
         return posture_store.WriteVerdict(
             allowed=False, reason="record_unavailable", target=lane_target, kind=None
         )
+
+
+#: The verdict's refusals that do not depend on the machine a write lands on,
+#: in :func:`osprey_connectors.posture_store.execution_verdict`'s order.
+_MACHINE_FREE_REFUSALS = frozenset({"readonly_run", "tier_never", "session_held"})
 
 
 def _halt_lane_target(halt_lane: str | None) -> str | None:
@@ -1738,8 +1740,13 @@ async def queue_start(lane: LaneKey | None = None) -> str:
     # single-lane deployment a start issued while the two differ is refused
     # outright; on a two-lane one the named lane must still be the lane the
     # deployment is on, so an item queued before a switch cannot be started after
-    # it. This runs FIRST because the posture gate below is per target, and
-    # there is no target to read a posture for until the lane is bound.
+    # it. The terms of the posture gate that name no machine (a read-only run,
+    # a tier that allows nothing, a held session) come first: they refuse
+    # whatever the lane, so a lane on another or an unknown target must not
+    # mask them. The rest of the gate is per target and waits for the lane.
+    unbound = _lane_verdict(None)
+    if unbound.reason in _MACHINE_FREE_REFUSALS:
+        return _refuse_writes_disabled("queue_start", unbound)
     bound = _bind_lane("Starting the Bluesky plan queue", requested=lane, require=True)
 
     verdict = _lane_verdict(bound.target)
@@ -1862,17 +1869,11 @@ async def queue_stop(cancel: bool = False) -> str:
     # GETs only (and nothing at all on a single-lane deployment), and both the
     # verdict refusal and `_refuse_unarmed` still come before any POST. A
     # withdrawal whose lane maps to no rendered target is refused
-    # `target_unknown`: there is no machine to ask the verdict about.
+    # `target_unknown` by the verdict, after a held session.
     halt_lane = await resolve_halt_lane()
 
     if cancel:
-        halt_target = _halt_lane_target(halt_lane)
-        if halt_target is None:
-            verdict = posture_store.WriteVerdict(
-                allowed=False, reason="target_unknown", target=None, kind=None
-            )
-        else:
-            verdict = _lane_verdict(halt_target)
+        verdict = _lane_verdict(_halt_lane_target(halt_lane))
         if not verdict.allowed:
             return _refuse_writes_disabled("queue_stop(cancel=True)", verdict, lane=halt_lane)
 
