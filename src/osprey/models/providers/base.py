@@ -312,10 +312,9 @@ class BaseProvider(ABC):  # noqa: B024 - every endpoint has a "not served" defau
         """Extra HTTP headers to send with every request for *model_id*.
 
         Empty by default. Override it for a gateway that needs a header whose
-        value depends on the model, such as AmSC MAG's vendor header. The
-        headers are sent on every path to an OpenAI-compatible endpoint: LiteLLM
-        completion, embedding and health-check calls, and the translation proxy
-        the agent goes through.
+        value depends on the model, such as AmSC MAG's vendor header. They are
+        sent on every request to an OpenAI-compatible endpoint, including those
+        made through the translation proxy.
 
         Args:
             model_id: The model id as the provider knows it.

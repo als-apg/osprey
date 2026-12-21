@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 import osprey.infrastructure.proxy.app as app_module
 from osprey.infrastructure.proxy.app import create_proxy_app
+from osprey.models.providers.amsc_mag import MAG_PROVIDER_HEADER, AMSCMAGProviderAdapter
 from osprey.models.providers.openai import OpenAIProviderAdapter
 
 
@@ -367,6 +368,42 @@ def test_proxy_asks_the_provider_per_request_model_whether_a_temperature_is_sent
         assert captured["json"]["temperature"] == 0.0
     else:
         assert "temperature" not in captured["json"]
+
+
+def test_proxy_sends_the_adapters_header_for_the_request_model(monkeypatch):
+    """A pinned AmSC MAG id names its vendor in the routing header."""
+    captured = _install_fake_upstream(monkeypatch, _PONG)
+    app = create_proxy_app(
+        "https://mag.example/v1",
+        upstream_api_key="secret",
+        provider="amsc-mag",
+        request_headers=AMSCMAGProviderAdapter.request_headers,
+    )
+
+    resp = TestClient(app).post("/v1/messages", json={**_PING, "model": "claude-opus-5-5@amazon"})
+
+    assert resp.status_code == 200
+    assert captured["headers"][MAG_PROVIDER_HEADER] == "amazon"
+    assert captured["headers"]["Authorization"] == "Bearer secret"
+
+
+def test_the_adapters_header_beats_a_forwarded_client_header(monkeypatch):
+    captured = _install_fake_upstream(monkeypatch, _PONG)
+    app = create_proxy_app(
+        "https://mag.example/v1",
+        upstream_api_key="secret",
+        forward_headers={MAG_PROVIDER_HEADER},
+        request_headers=AMSCMAGProviderAdapter.request_headers,
+    )
+
+    TestClient(app).post(
+        "/v1/messages",
+        json={**_PING, "model": "gpt-6-luna@openai"},
+        headers={"x-amsc-mag-provider": "google"},
+    )
+
+    sent = {k.lower(): v for k, v in captured["headers"].items()}
+    assert sent["x-amsc-mag-provider"] == "openai"
 
 
 _PNG_BLOCK = {

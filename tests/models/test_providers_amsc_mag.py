@@ -2,8 +2,9 @@
 
 A model id with a vendor suffix (``<model>@<vendor>``) sends that vendor in
 ``X-AmSC-MAG-Provider``; a bare id sends no header and MAG picks the vendor.
-These tests check that mapping, that every call path (LiteLLM completion,
-health check, translation proxy) sends the header, and that the retired
+These tests check that mapping, that the LiteLLM call paths (completion,
+health check) send the header (the translation proxy's tests live with the
+proxy), and that the retired
 ``amsc-i2`` name is refused with a pointer to ``amsc-mag`` (chat, health check,
 embedding modules, agent launch). Nothing here touches the network.
 """
@@ -13,10 +14,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import pytest
-from fastapi.testclient import TestClient
 
-import osprey.infrastructure.proxy.app as app_module
-from osprey.infrastructure.proxy.app import create_proxy_app
 from osprey.models.provider_registry import retired_provider_notice
 from osprey.models.providers.amsc_mag import MAG_PROVIDER_HEADER, AMSCMAGProviderAdapter
 from osprey.models.providers.base import BaseProvider
@@ -58,7 +56,7 @@ class TestVendorMapping:
     def test_a_miswritten_suffix_sends_no_header_and_warns_once(self, model_id, fixed, caplog):
         import osprey.models.providers.amsc_mag as amsc_mag
 
-        amsc_mag._warned_suffixes.discard(model_id)
+        amsc_mag._warn_miswritten_suffix.cache_clear()
         with caplog.at_level("WARNING", logger=amsc_mag.__name__):
             assert AMSCMAGProviderAdapter.request_headers(model_id) == {}
             assert AMSCMAGProviderAdapter.request_headers(model_id) == {}
@@ -108,87 +106,6 @@ class TestLiteLLMCallPaths:
         assert mock_litellm.completion.call_args.kwargs["extra_headers"] == {
             MAG_PROVIDER_HEADER: "google"
         }
-
-
-class _FakeResp:
-    status_code = 200
-
-    def json(self) -> dict:
-        return {
-            "choices": [
-                {"message": {"role": "assistant", "content": "PONG"}, "finish_reason": "stop"}
-            ],
-            "usage": {"prompt_tokens": 3, "completion_tokens": 1},
-        }
-
-    def raise_for_status(self) -> None:
-        return None
-
-
-def _install_fake_upstream(monkeypatch) -> dict:
-    captured: dict = {}
-
-    class _FakeAsyncClient:
-        def __init__(self, *a, **k):
-            pass
-
-        async def aclose(self):
-            return None
-
-        async def post(self, url, json=None, headers=None):
-            captured["url"] = url
-            captured["body"] = json
-            captured["headers"] = dict(headers or {})
-            return _FakeResp()
-
-    monkeypatch.setattr(app_module.httpx, "AsyncClient", _FakeAsyncClient)
-    return captured
-
-
-class TestTranslationProxy:
-    def test_a_request_names_the_vendor_of_its_model(self, monkeypatch):
-        captured = _install_fake_upstream(monkeypatch)
-        app = create_proxy_app(
-            _URL,
-            upstream_api_key="secret",
-            provider="amsc-mag",
-            request_headers=AMSCMAGProviderAdapter.request_headers,
-        )
-
-        resp = TestClient(app).post(
-            "/v1/messages",
-            json={
-                "model": "claude-opus-5-5@amazon",
-                "messages": [{"role": "user", "content": "ping"}],
-                "max_tokens": 8,
-            },
-        )
-
-        assert resp.status_code == 200
-        assert captured["headers"][MAG_PROVIDER_HEADER] == "amazon"
-        assert captured["headers"]["Authorization"] == "Bearer secret"
-
-    def test_the_adapters_value_beats_a_forwarded_client_header(self, monkeypatch):
-        captured = _install_fake_upstream(monkeypatch)
-        app = create_proxy_app(
-            _URL,
-            upstream_api_key="secret",
-            forward_headers={MAG_PROVIDER_HEADER},
-            request_headers=AMSCMAGProviderAdapter.request_headers,
-        )
-
-        TestClient(app).post(
-            "/v1/messages",
-            json={
-                "model": "gpt-6-luna@openai",
-                "messages": [{"role": "user", "content": "p"}],
-                "max_tokens": 8,
-            },
-            headers={"x-amsc-mag-provider": "google"},
-        )
-
-        sent = {k.lower(): v for k, v in captured["headers"].items()}
-        assert sent["x-amsc-mag-provider"] == "openai"
 
 
 class TestTheRetiredName:

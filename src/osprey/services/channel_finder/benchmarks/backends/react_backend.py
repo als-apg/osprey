@@ -9,8 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from osprey.models.config import provider_requests_per_minute
-from osprey.models.provider_registry import get_provider_registry
-from osprey.models.providers.litellm_adapter import get_litellm_model_name
+from osprey.models.providers.litellm_adapter import add_request_headers, get_litellm_model_name
 from osprey.services.channel_finder.benchmarks.harness import (
     combined_text_from_react,
     mcp_client_session,
@@ -88,15 +87,6 @@ def _resolve_litellm_endpoint(
     return {"api_base": base_url, "api_key": secret}
 
 
-def _provider_request_headers(provider: str, wire_id: str) -> dict[str, str]:
-    """Return the extra headers *provider*'s adapter sends for *wire_id*.
-
-    An unregistered provider gets none.
-    """
-    provider_class = get_provider_registry().get_provider(provider)
-    return provider_class.request_headers(wire_id) if provider_class is not None else {}
-
-
 class ReactBackend(Backend):
     """Run queries via a manual ReAct loop on top of ``litellm.acompletion()``."""
 
@@ -123,12 +113,9 @@ class ReactBackend(Backend):
         self._call_kwargs_override = _resolve_litellm_endpoint(project_dir, config, self.provider)
         # The loop calls litellm directly, so it misses the headers the
         # Osprey adapter adds (amsc-mag's vendor header for a suffixed id).
-        headers = _provider_request_headers(self.provider, self.wire_id)
-        if headers:
-            self._call_kwargs_override = {
-                **(self._call_kwargs_override or {}),
-                "extra_headers": headers,
-            }
+        override = dict(self._call_kwargs_override or {})
+        add_request_headers(override, self.provider, self.wire_id)
+        self._call_kwargs_override = override or None
 
         # Pace calls to the provider's catalog cap; a provider without one is not paced.
         configure_rate_limiter(provider_requests_per_minute(config or {}, self.provider))

@@ -9,11 +9,10 @@ Most models are available from more than one cloud. A bare model id
 (``claude-sonnet-5-5``) lets MAG choose the cloud; a vendor suffix
 (``claude-sonnet-5-5@google``) picks one. For a suffixed id OSPREY also sends
 the vendor in MAG's ``X-AmSC-MAG-Provider`` header, so the id and the header
-always agree (see :meth:`AMSCMAGProviderAdapter.request_headers`). The suffix
-must be written exactly as MAG lists it, in lowercase: the id goes upstream
-unchanged, so a suffix such as ``@Google`` gets no header and a logged warning.
+always agree (see :meth:`AMSCMAGProviderAdapter.vendor_for`).
 """
 
+import functools
 import logging
 
 from .litellm_adapter import (
@@ -27,7 +26,6 @@ from .litellm_delegating import LiteLLMEmbeddingDelegatingProvider
 __all__ = [
     "AMSCMAGProviderAdapter",
     "MAG_PROVIDER_HEADER",
-    "MAG_VENDORS",
     "check_litellm_embedding_health",
     "check_litellm_health",
     "execute_litellm_completion",
@@ -42,9 +40,18 @@ MAG_VENDORS: frozenset[str] = frozenset({"amazon", "cborg", "google", "microsoft
 
 logger = logging.getLogger(__name__)
 
-# Model ids already warned about for a miswritten suffix, so a misconfigured id
-# is reported once per process, not on every request.
-_warned_suffixes: set[str] = set()
+
+@functools.cache
+def _warn_miswritten_suffix(model_id: str, fixed: str) -> None:
+    """Log a miswritten vendor suffix. Cached, so each id is reported once per
+    process, not on every request."""
+    logger.warning(
+        "amsc-mag model id %r has a miswritten vendor suffix; MAG ids are "
+        "lowercase, so it is sent as written with no %s header. Use %r.",
+        model_id,
+        MAG_PROVIDER_HEADER,
+        fixed,
+    )
 
 
 class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
@@ -110,16 +117,8 @@ class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
         if vendor in MAG_VENDORS:
             return vendor
         normalised = vendor.strip().lower()
-        if normalised in MAG_VENDORS and model_id not in _warned_suffixes:
-            _warned_suffixes.add(model_id)
-            fixed = f"{base}@{normalised}"
-            logger.warning(
-                "amsc-mag model id %r has a miswritten vendor suffix; MAG ids are "
-                "lowercase, so it is sent as written with no %s header. Use %r.",
-                model_id,
-                MAG_PROVIDER_HEADER,
-                fixed,
-            )
+        if normalised in MAG_VENDORS:
+            _warn_miswritten_suffix(model_id, f"{base}@{normalised}")
         return None
 
     @classmethod
@@ -140,19 +139,9 @@ class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
 
     @classmethod
     def accepts_temperature(cls, model_id: str) -> bool:
-        """Whether a request for *model_id* may include the caller's temperature.
-
-        Never. MAG serves reasoning models (GPT-6, Claude 5.5) that reject any
-        temperature other than their default, and it can add new models before
-        this adapter knows their rules. Leaving temperature out is always safe:
-        every model then uses its default.
-
-        Args:
-            model_id: A MAG model id (ignored).
-
-        Returns:
-            False for every model.
-        """
+        """Never: MAG serves reasoning models (GPT-6, Claude 5.5) that reject a
+        non-default temperature, and can add models this adapter does not know.
+        Leaving temperature out is always safe."""
         return False
 
     # execute_completion / check_health and the text-embedding pair are inherited

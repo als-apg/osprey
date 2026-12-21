@@ -490,7 +490,7 @@ class TestTextEmbeddingResolution:
 
 
 class TestLiteLLMProxyEmbeddingProviders:
-    """The CBorg and AmSC i2 proxies serve text embeddings to ARIEL (#2092)."""
+    """The CBorg and AmSC MAG proxies serve text embeddings to ARIEL (#2092)."""
 
     @pytest.mark.parametrize("name", ["cborg", "amsc-mag"])
     def test_the_module_resolver_accepts_the_proxy(self, name):

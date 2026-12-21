@@ -5144,20 +5144,15 @@ def _build_repo(
         )
         # Only a chat provider can drive the agent; an embeddings-only one is
         # named by an embedding module instead, so it is left out of the list.
-        # A retired name is left out too: the repo's providers.yml may still
-        # list it, but the check below refuses it.
+        # A retired name is left out too; the check below refuses it.
         from osprey.agent_runner.provider_env import non_chat_provider_refusal
-        from osprey.models.provider_registry import (
-            RETIRED_PROVIDERS,
-            get_provider_registry,
-            retired_provider_notice,
-        )
+        from osprey.models.provider_registry import get_provider_registry, retired_provider_notice
 
         registry = get_provider_registry()
         catalog_names = ", ".join(
             name
             for name in sorted(catalog.entries)
-            if registry.is_chat(name) and name not in RETIRED_PROVIDERS
+            if registry.is_chat(name) and not retired_provider_notice(name)
         )
         if not build_profile.provider:
             raise click.UsageError(

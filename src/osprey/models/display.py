@@ -38,27 +38,23 @@ class _ClaudeId:
     qualifiers: tuple[str, ...]
 
 
-def _strip_vendor(model_id: str) -> str:
-    """Drop one leading ``vendor/`` segment, a Bedrock ``us.anthropic.`` prefix,
-    a trailing context-window tag such as Claude Code's ``[1m]``, and a trailing
-    ``@vendor`` pin such as AmSC MAG's ``claude-sonnet-5-5@google``."""
+def _split_pin(model_id: str) -> tuple[str, str | None]:
+    """Split ``model_id`` into its bare id and its ``@vendor`` pin.
+
+    The bare id drops one leading ``vendor/`` segment, a Bedrock
+    ``us.anthropic.`` prefix, a trailing context-window tag such as Claude
+    Code's ``[1m]``, and a trailing ``@`` pin such as AmSC MAG's
+    ``claude-sonnet-5-5@google``. The pin is ``None`` when there is none, or
+    when it is an 8-digit release date (Vertex AI spells
+    ``claude-sonnet-4-5@20250929``), which is dropped like any other date.
+    """
     bare = model_id.split("/", 1)[1] if "/" in model_id else model_id
     bare = _CONTEXT_TAG_RE.sub("", _REGION_PREFIX_RE.sub("", bare))
-    return _VENDOR_SUFFIX_RE.sub("", bare)
-
-
-def _pinned_vendor(model_id: str) -> str | None:
-    """The ``@vendor`` pin at the end of ``model_id``, or ``None``.
-
-    An 8-digit pin is a release date (Vertex AI spells
-    ``claude-sonnet-4-5@20250929``), dropped like any other date, so it is not
-    a vendor.
-    """
-    match = _VENDOR_SUFFIX_RE.search(_CONTEXT_TAG_RE.sub("", model_id))
+    match = _VENDOR_SUFFIX_RE.search(bare)
     if match is None:
-        return None
+        return bare, None
     vendor = match.group()[1:]
-    return None if _DATE_RE.match(vendor) else vendor
+    return bare[: match.start()], None if _DATE_RE.match(vendor) else vendor
 
 
 def _parse(model_id: str) -> _ClaudeId | None:
@@ -68,7 +64,7 @@ def _parse(model_id: str) -> _ClaudeId | None:
     release date or a ``-v1`` revision suffix. Argo's compact spelling carries
     its version as one digit run (``claudeopus41``), read one digit per part.
     """
-    match = _FAMILY_RE.match(_strip_vendor(model_id))
+    match = _FAMILY_RE.match(_split_pin(model_id)[0])
     if match is None:
         return None
     rest = match.group("rest")
@@ -97,16 +93,16 @@ def display_model_name(model_id: str) -> str:
     pin is kept as a qualifier: ``claude-sonnet-5-5@google`` → ``Sonnet 5.5
     (google)``, ``gpt-6-luna@openai`` → ``gpt-6-luna (openai)``.
     """
+    bare, vendor = _split_pin(model_id)
     parsed = _parse(model_id)
     if parsed is None:
-        name = _strip_vendor(model_id)
+        name = bare
     else:
         parts = [parsed.family.capitalize()]
         if parsed.version:
             parts.append(".".join(str(n) for n in parsed.version))
         parts.extend(parsed.qualifiers)
         name = " ".join(parts)
-    vendor = _pinned_vendor(model_id)
     return f"{name} ({vendor})" if vendor else name
 
 

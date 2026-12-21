@@ -161,9 +161,7 @@ RETIRED_PROVIDERS: Mapping[str, str] = MappingProxyType(
 
 def retired_provider_notice(name: str | None) -> str | None:
     """Return the migration steps for retired provider *name*, or ``None`` if not retired."""
-    if not name:
-        return None
-    return RETIRED_PROVIDERS.get(name)
+    return RETIRED_PROVIDERS.get(name) if name else None
 
 
 # ── Provider → API key env var (read from the table above) ────────────

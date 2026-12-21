@@ -206,17 +206,16 @@ def create_proxy_app(
         # Exactly the headers the launch declared go upstream, so the upstream sees
         # the same operator and attribution headers as on the Anthropic-native
         # route. The proxy's own values are set last and always win.
-        headers = {
-            name: value for name, value in request.headers.items() if name.lower() in forwarded
-        }
         # Provider headers replace forwarded client headers of the same name
         # (compared case-insensitively).
-        if request_headers is not None:
-            routing = request_headers(model)
-            if routing:
-                ours = {name.lower() for name in routing}
-                headers = {n: v for n, v in headers.items() if n.lower() not in ours}
-                headers.update(routing)
+        routing = request_headers(model) if request_headers is not None else {}
+        ours = {name.lower() for name in routing}
+        headers = {
+            name: value
+            for name, value in request.headers.items()
+            if name.lower() in forwarded and name.lower() not in ours
+        }
+        headers.update(routing)
         headers["Authorization"] = f"Bearer {api_key}"
         headers["Content-Type"] = "application/json"
 
