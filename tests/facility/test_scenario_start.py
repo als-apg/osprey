@@ -7,12 +7,13 @@ derives nothing from the facility; it checks a stated value against the
 scenarios the facility has.
 
 A scenario that still states ``start`` or ``start_on`` is refused, naming the
-scenario to list under ``simulation.default_scenarios``. Both stay in the schema
-as retired slots, as the version 5 floor states them.
+scenario to list under ``simulation.default_scenarios``. Neither is a slot of
+the schema, the version 5 floor included.
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ from osprey.facility.settings import fill_facility_settings
 from osprey.simulation import DEFAULT_SCENARIOS_KEY
 from osprey_facility import source_tree
 from osprey_facility.records import FacilityRecords
+from osprey_facility.schema._generate import OUTPUT_DIR as GENERATED
 from osprey_facility.schema._generated.core import Scenario
 from osprey_facility.sources import slot_names
 
@@ -51,9 +53,12 @@ def _fill(
 
 
 @pytest.mark.parametrize("key", ["start", "start_on"])
-def test_a_start_mark_is_a_retired_scenario_slot(key: str) -> None:
-    assert key in slot_names("Scenario")
-    assert Scenario.model_fields[key].description.startswith("Retired: the build refuses it")
+def test_a_start_mark_is_no_scenario_slot(key: str) -> None:
+    floor = json.loads((GENERATED / "facility-5.schema.json").read_text(encoding="utf-8"))
+
+    assert key not in slot_names("Scenario")
+    assert key not in Scenario.model_fields
+    assert key not in floor["$defs"]["Scenario"]["properties"]
 
 
 # --- the profile is the one producer ------------------------------------------------
