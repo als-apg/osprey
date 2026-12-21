@@ -407,6 +407,16 @@ time limit, the start is stopped and fails. The failure names what it was
 waiting on, with the last log lines of every container that exited or is
 unhealthy. Ctrl-C prints the same account.
 
+**A registry failure that passes is tried again.** A pull or an image build
+runs again when the registry answered with a server error (``502 Bad
+Gateway``), or the connection to it timed out or was dropped: after 5 seconds,
+and once more after 20. Each further attempt prints a warning with the
+registry's line. A missing image, denied access and a rate limit fail at once.
+All attempts of a start share its one time limit. Three cases are not tried
+again, so rerun ``osprey up`` after one of them: a start under ``--verbose``,
+an attached start (``osprey up`` without ``-d``), and the pull of an engine
+image.
+
 **Web terminals are waited for.** With ``modules.web_terminals`` enabled,
 ``up`` runs each web-stack service's own healthcheck until it passes. It
 reports each one as it does (``· terminal alice ready (21s)``). A terminal that

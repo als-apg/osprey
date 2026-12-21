@@ -969,6 +969,15 @@ service that fails at startup) would otherwise hold the start forever. Past the
 time limit, the start is stopped and fails. The failure names what it was
 waiting on, with the last log lines of every container that exited or is
 unhealthy. Ctrl-C prints the same account.</p>
+<p><strong>A registry failure that passes is tried again.</strong> A pull or an image build
+runs again when the registry answered with a server error (<code class="docutils literal notranslate"><span class="pre">502</span> <span class="pre">Bad</span>
+<span class="pre">Gateway</span></code>), or the connection to it timed out or was dropped: after 5 seconds,
+and once more after 20. Each further attempt prints a warning with the
+registry’s line. A missing image, denied access and a rate limit fail at once.
+All attempts of a start share its one time limit. Three cases are not tried
+again, so rerun <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> after one of them: a start under <code class="docutils literal notranslate"><span class="pre">--verbose</span></code>,
+an attached start (<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> without <code class="docutils literal notranslate"><span class="pre">-d</span></code>), and the pull of an engine
+image.</p>
 <p><strong>Web terminals are waited for.</strong> With <code class="docutils literal notranslate"><span class="pre">modules.web_terminals</span></code> enabled,
 <code class="docutils literal notranslate"><span class="pre">up</span></code> runs each web-stack service’s own healthcheck until it passes. It
 reports each one as it does (<code class="docutils literal notranslate"><span class="pre">·</span> <span class="pre">terminal</span> <span class="pre">alice</span> <span class="pre">ready</span> <span class="pre">(21s)</span></code>). A terminal that
