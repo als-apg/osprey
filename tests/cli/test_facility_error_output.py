@@ -107,7 +107,7 @@ UNKNOWN_FACTORY = (
     " stepped-kind-pkg; fix: use the measure-plan words OSPREY offers"
 )
 
-REPLACED = "replaced the bundled example facility (54 files)"
+REPLACED = "replaced the bundled example facility (53 files)"
 
 #: A demo channel the scenario's turn may name.
 CHANNEL = "BR:DIAG:BPM:01:POSITION:X"

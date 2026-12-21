@@ -1851,7 +1851,7 @@ UNIT_LANE_IGNORE_EXEMPTIONS = frozenset(
         "tests/va/test_timed_passes_live.py",
         "tests/va/test_injection_live.py",
         "tests/va/test_turn_by_turn_live.py",
-        "tests/va/test_stopped_servers_live.py",
+        "tests/va/test_unreachable_channels_live.py",
         "tests/va/test_server_fleet_live.py",
         "tests/va/test_put_kinds_live.py",
         "tests/va/test_put_record_live.py",

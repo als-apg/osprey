@@ -355,7 +355,8 @@ class SessionControlReconciler:
         except Exception:
             logger.debug("No deployment baseline to claim the control context with")
             return record
-        return claim_control_context(baseline=baseline, targets=targets) or record
+        config = getattr(getattr(context, "config", None), "raw", None)
+        return claim_control_context(baseline=baseline, targets=targets, config=config) or record
 
     # -- the record --------------------------------------------------------
 

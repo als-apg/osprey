@@ -96,6 +96,7 @@ from tests.e2e._facility_select import (
 from tests.e2e.judge import LLMJudge
 from tests.e2e.sdk_helpers import (
     HAS_SDK,
+    dump_agent_transcript,
     init_project,
     is_claude_code_available,
     render_dir,
@@ -689,6 +690,9 @@ async def test_graph_answers_a_facility_structure_question(
 
     prompt = operator_prompt(probe_device)
     result = await run_sdk_query(graph_project, prompt, max_turns=14, max_budget_usd=1.5)
+    # Before any assertion — see dump_agent_transcript. The judge reads previews
+    # of the tool results; this keeps what each query returned, whole.
+    dump_agent_transcript("graph_mcp_smoke", result)
     prose = _all_assistant_text(result)
     _print_run(result, prose, prompt)
 

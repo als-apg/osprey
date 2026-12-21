@@ -33,7 +33,6 @@ import math
 import numbers
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from dataclasses import fields as dataclass_fields
 from functools import cache, cached_property
 from importlib import resources
 from pathlib import Path
@@ -41,7 +40,6 @@ from typing import TYPE_CHECKING, Any
 
 from osprey_connectors.settle import declared_tolerance
 from osprey_connectors.simulation import GATED_TYPES, LABELLED_TYPES
-from osprey_connectors.simulation.servers import TEXTURE_SERVER, served_servers
 from osprey_connectors.simulation.values import is_waveform
 from osprey_facility import (
     DEFAULT_ROLE,
@@ -71,9 +69,10 @@ from osprey_facility.pairing import (
     seed_follows,
 )
 from osprey_facility.plan_names import is_plan_name
-from osprey_facility.records import ChannelSelection, FacilityRecords
+from osprey_facility.records import FacilityRecords
 from osprey_facility.relations import shape_problems
 from osprey_facility.retired import refuse_retired
+from osprey_facility.scenario_channels import channel_fault_stops, selection_refusal
 from osprey_facility.scenario_errors import BLOCKS as ERROR_BLOCKS
 from osprey_facility.seed_files import (
     ELEMENT_BYTES,
@@ -590,6 +589,34 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
                     detail=f"{rel} states `faults`, which `errors` replaced",
                 )
             )
+        if "stopped_servers" in scenario:
+            errors.append(
+                FacilityBuildError(
+                    "source-invalid",
+                    f"scenarios.{index}.stopped_servers",
+                    [rel],
+                    f"state the channels that give no answer in {rel} under "
+                    "`channel_faults.unreachable`, as addresses or selections such as "
+                    "`{place: <place>}`; a scenario names no server",
+                    record_kind="path",
+                    detail=f"{rel} states `stopped_servers`, which "
+                    "`channel_faults.unreachable` replaced",
+                )
+            )
+        by_address = _address_keyed_faults(scenario.get("channel_faults"))
+        if by_address:
+            address, word = by_address[0]
+            errors.append(
+                FacilityBuildError(
+                    "source-invalid",
+                    f"scenarios.{index}.channel_faults",
+                    [rel],
+                    f"key `channel_faults` in {rel} by the fault word, each listing its "
+                    f"addresses and selections: `{word}: [{address}]`",
+                    record_kind="path",
+                    detail=f"{rel} `channel_faults` is keyed by address",
+                )
+            )
         if scenario.get("errors") is not None and not _errors_shape(scenario["errors"]):
             blocks = ", ".join(ERROR_BLOCKS)
             errors.append(
@@ -715,6 +742,24 @@ def _measurement_shape(
                 record_kind="path",
                 detail=f"{rel} `{where}` is not {wanted}",
             )
+
+
+def _address_keyed_faults(value: Any) -> list[tuple[str, str]]:
+    """The ``<address>: <word>`` pairs of a ``channel_faults`` block in the retired form.
+
+    A block keyed by the fault word holds lists; one entry holding a word in
+    place of a list is the form keyed by address. A key that is a fault word is
+    never an address: a word holding a string is a word whose list is missing.
+    """
+    from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS
+
+    if not isinstance(value, dict):
+        return []
+    return [
+        (str(key), held)
+        for key, held in value.items()
+        if isinstance(held, str) and str(key) not in CHANNEL_FAULTS
+    ]
 
 
 def _errors_shape(value: Any) -> bool:
@@ -1233,18 +1278,17 @@ class _References:
             for address in sorted({entry for entry in listed if isinstance(entry, str)}):
                 yield from self._missing("scenario", name, files, "still", "channel", address)
             for entry in listed:
-                for kind in ("model", "place", "group") if isinstance(entry, dict) else ():
-                    if isinstance(entry.get(kind), str):
-                        yield from self._missing(
-                            "scenario", name, files, "still", kind, entry[kind]
-                        )
+                yield from self._selection_records(name, files, "still", entry)
             channel_faults = scenario.get("channel_faults")
-            for address in sorted(
-                channel_faults if isinstance(channel_faults, dict) else (), key=str
+            for word, entries in sorted(
+                channel_faults.items() if isinstance(channel_faults, dict) else (),
+                key=lambda kv: str(kv[0]),
             ):
-                yield from self._missing(
-                    "scenario", name, files, "channel_faults", "channel", address
-                )
+                slot = f"channel_faults.{word}"
+                for entry in entries if isinstance(entries, list) else ():
+                    if isinstance(entry, str):
+                        yield from self._missing("scenario", name, files, slot, "channel", entry)
+                    yield from self._selection_records(name, files, slot, entry)
             stated = scenario.get("errors")
             if not isinstance(stated, dict):
                 continue
@@ -1260,6 +1304,14 @@ class _References:
                     yield from self._missing(
                         "scenario", name, files, f"errors.{block}", "place", place
                     )
+
+    def _selection_records(
+        self, name: str, files: list[str], slot: str, entry: Any
+    ) -> Iterator[FacilityBuildError]:
+        """The place and group a scenario's selection names, each a record of the file."""
+        for kind in ("place", "group") if isinstance(entry, dict) else ():
+            if isinstance(entry.get(kind), str):
+                yield from self._missing("scenario", name, files, slot, kind, entry[kind])
 
     def _measurement(self) -> Iterator[FacilityBuildError]:
         for model, measurement in sorted(self.sources.measurement.items()):
@@ -1605,6 +1657,7 @@ def _array_file_problem(path: Path, shape: list[int], stated: str) -> tuple[str 
 class _Records:
     def __init__(self, document: Mapping[str, Any], facility_dir: Path | None = None) -> None:
         self.index = _Index(document)
+        self.records = FacilityRecords(document)
         self.facility_dir = facility_dir
         self.scenarios = [s for s in document.get("scenarios") or [] if isinstance(s, dict)]
         # Channels whose value_type, options or shape is wrong: their values
@@ -3745,8 +3798,7 @@ class _Records:
             ):
                 yield from self._scenario_noise(name, files, str(address), entry)
             yield from self._still(name, files, scenario)
-            yield from self._channel_faults(name, files, scenario.get("channel_faults"))
-            yield from self._stopped_servers(name, files, scenario.get("stopped_servers"))
+            yield from self._channel_faults(name, files, scenario)
             if scenario.get("writes_per_step") is not None and scenario.get("clock") != "passes":
                 yield self._error(
                     "value-invalid",
@@ -3835,112 +3887,106 @@ class _Records:
     def _still_selection(
         self, name: str, files: list[str], entry: Mapping[str, Any]
     ) -> Iterator[FacilityBuildError]:
-        """One selection of a scenario's ``still``: the read model's selection builds from it."""
-        keys = {field.name for field in dataclass_fields(ChannelSelection)}
-        unknown = sorted(str(key) for key in entry if key not in keys)
-        if unknown:
+        """One selection of a scenario's ``still``, in the scenario selection grammar."""
+        yield from self._selection(name, files, "still", entry)
+
+    def _selection(
+        self, name: str, files: list[str], slot: str, entry: Mapping[str, Any]
+    ) -> Iterator[FacilityBuildError]:
+        """One scenario selection: a place or a group, narrowed by the other facets."""
+        refused = selection_refusal(entry)
+        if refused is not None:
+            why, remedy = refused
             yield self._error(
                 "value-invalid",
                 "scenario",
                 name,
                 files,
-                f"`still` selection {entry!r} has no key `{unknown[0]}`",
-                f"use only {', '.join(field.name for field in dataclass_fields(ChannelSelection))}",
-            )
-            return
-        try:
-            ChannelSelection(**entry)
-        except ValueError as refusal:
-            yield self._error(
-                "value-invalid",
-                "scenario",
-                name,
-                files,
-                f"`still` selection {entry!r}: {refusal}",
-                "correct this selection in `still`",
+                f"`{slot}` selection {entry!r} {why}",
+                remedy,
             )
 
     def _channel_faults(
-        self, name: str, files: list[str], block: Any
+        self, name: str, files: list[str], scenario: Mapping[str, Any]
     ) -> Iterator[FacilityBuildError]:
-        """A scenario's ``channel_faults``: each a fault word on a channel of its roles."""
+        """A scenario's ``channel_faults``: each fault word listing addresses and selections.
+
+        The form keyed by address is refused at the schema stage; here a block
+        that is no mapping of words to lists, an unknown word and a malformed
+        selection stop, then what the block resolves to
+        (:func:`~osprey_facility.scenario_channels.channel_fault_stops`).
+        """
         from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS
 
+        block = scenario.get("channel_faults")
         if block is None:
             return
-        if not isinstance(block, dict) or not all(
-            isinstance(address, str) and isinstance(word, str) for address, word in block.items()
+        words = ", ".join(f"`{known}`" for known in CHANNEL_FAULTS)
+        if not isinstance(block, dict) or any(
+            str(word) not in CHANNEL_FAULTS and not isinstance(entries, list)
+            for word, entries in block.items()
         ):
+            if _address_keyed_faults(block):
+                return
             yield self._error(
                 "value-invalid",
                 "scenario",
                 name,
                 files,
-                f"`channel_faults` is {block!r}, not a mapping of address to fault",
-                "write `channel_faults: {<address>: stuck | frozen | disconnected}`",
+                f"`channel_faults` is {block!r}, not a mapping of fault word to a list",
+                f"write `channel_faults` keyed by {words}, each listing addresses and selections",
             )
             return
-        for address, word in sorted(block.items()):
-            slot = f"channel_faults.{address}"
-            fault = CHANNEL_FAULTS.get(word)
-            if fault is None:
-                yield self._error(
-                    "value-invalid",
-                    "scenario",
-                    name,
-                    files,
-                    f"`{slot}` is `{word}`",
-                    "write one of " + ", ".join(f"`{known}`" for known in CHANNEL_FAULTS),
-                )
-                continue
-            if address not in self.index.channels:
-                continue
-            role = self.index.channels[address].get("role", DEFAULT_ROLE)
-            if role not in fault.roles:
-                yield self._error(
-                    "value-invalid",
-                    "scenario",
-                    name,
-                    files,
-                    f"`{slot}` is `{word}` on a {role} channel",
-                    "`stuck` faults a setpoint, `frozen` a reading, `disconnected` any channel",
-                )
-
-    def _stopped_servers(
-        self, name: str, files: list[str], block: Any
-    ) -> Iterator[FacilityBuildError]:
-        """A scenario's ``stopped_servers``: each the name of a simulated IOC the facility can serve.
-
-        Which models a render serves is the render's to know, so a name of a
-        model it leaves unserved is refused there (``views/simulator.py``).
-        """
-        if block is None:
+        if _address_keyed_faults(block):
             return
-        if not isinstance(block, list) or not all(isinstance(ioc, str) for ioc in block):
+        unlisted = [
+            (str(word), entries)
+            for word, entries in block.items()
+            if str(word) in CHANNEL_FAULTS and not isinstance(entries, list)
+        ]
+        for word, entries in sorted(unlisted, key=lambda pair: pair[0]):
+            listed = entries if isinstance(entries, str) else "<address>"
             yield self._error(
                 "value-invalid",
                 "scenario",
                 name,
                 files,
-                f"`stopped_servers` is {block!r}, not a list of simulated IOC names",
-                f"write `stopped_servers: [sim-<model>, ...]` or `[{TEXTURE_SERVER}]`",
+                f"`channel_faults.{word}` is {entries!r}, not a list",
+                f"write `{word}: [{listed}]`, listing addresses and selections",
             )
+        if unlisted:
             return
-        known = served_servers(
-            model_name
-            for model_name, model in self.index.models.items()
-            if model.get("engine") not in (None, "texture")
-        )
-        for ioc in block:
-            if ioc not in known:
+        sound = True
+        for word, entries in sorted(block.items(), key=lambda kv: str(kv[0])):
+            slot = f"channel_faults.{word}"
+            if word not in CHANNEL_FAULTS:
+                sound = False
                 yield self._error(
                     "value-invalid",
                     "scenario",
                     name,
                     files,
-                    f"`stopped_servers` names `{ioc}`, which no simulated IOC is",
-                    "write one of " + ", ".join(f"`{served}`" for served in sorted(known)),
+                    f"`{slot}` is no channel fault",
+                    f"use one of {words}",
                 )
+                continue
+            for entry in entries:
+                if isinstance(entry, dict):
+                    refused = list(self._selection(name, files, slot, entry))
+                    sound = sound and not refused
+                    yield from refused
+                elif not isinstance(entry, str):
+                    sound = False
+                    yield self._error(
+                        "value-invalid",
+                        "scenario",
+                        name,
+                        files,
+                        f"`{slot}` lists {entry!r}, neither an address nor a selection",
+                        "list addresses and selections such as `{place: <place>}`",
+                    )
+        if sound:
+            yield from channel_fault_stops(self.records, scenario)
 
     def _scenario_noise(
         self, name: str, files: list[str], address: str, entry: Any

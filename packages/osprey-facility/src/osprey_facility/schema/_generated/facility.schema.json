@@ -2802,7 +2802,7 @@
             }
           ],
           "default": null,
-          "description": "`{<address>: stuck | frozen | disconnected}`: faults of the channel itself while the scenario is active. `stuck` holds a setpoint's writes; `frozen` holds a reading at the value it served when the scenario became active; `disconnected` reads not-a-number with an undefined alarm and holds writes.",
+          "description": "`{stuck | frozen | disconnected | unreachable: [<address> | <selection>, ...]}`: faults of the channel itself while the scenario is active, keyed by the fault word; a selection is as in `still`. `stuck` holds a setpoint's writes; `frozen` holds a reading at the value it served when the scenario became active; `disconnected` reads not-a-number with an undefined alarm and holds writes; `unreachable` gives no answer to a read or a write.",
           "title": "Channel Faults"
         },
         "clock": {
@@ -2979,7 +2979,7 @@
             }
           ],
           "default": null,
-          "description": "`all`, or a list of addresses and selections: while the scenario is active, those readings serve without drift, couplings or noise. A selection is `{model|place, group, signal, engine_role, plane}` and names a model or a place.",
+          "description": "`all`, or a list of addresses and selections: while the scenario is active, those readings serve without drift, couplings or noise. A selection is `{place, group, signal, engine_role, plane}`, names a place or a group, and never a model.",
           "title": "Still"
         },
         "stopped_servers": {
@@ -2995,7 +2995,7 @@
             }
           ],
           "default": null,
-          "description": "Simulated IOCs (`sim-<model>`, `sim-texture`) stopped while the scenario is active: none of their channels answers a reader, the one exception to the rule that a simulated read always answers.",
+          "description": "Retired: the build refuses it and names `channel_faults.unreachable`, which replaced it. Kept in the schema because the version 5 floor states it, and current only adds to its floor.",
           "title": "Stopped Servers"
         },
         "writes_per_step": {

@@ -2404,6 +2404,22 @@ keys:
     default: derived
     default_note: >-
       absent or empty means unacknowledged; presence alone is the acknowledgement, never a value comparison
+  control_system.target_switch.start:
+    type: enum
+    values: [live, va, standin]
+    label: Starts on
+    rendered: false
+    evidence: 'START_KEY = "control_system\.target_switch\.start"'
+    note: >-
+      A login file's own start: the target its sessions are switched to when
+      the login's record opens and nobody has switched it yet. Reached by one
+      ordinary switch request, so the switch's gates apply; a refused start
+      leaves the login on the default target. Refused in profile.yml, where
+      control_system.type is the deployment's start. The only target_switch
+      key a login file may set; the rest of the block is the deployment's.
+    default: derived
+    default_note: >-
+      unset means the login starts on the deployment default, control_system.type
 
   # ── Archiver ────────────────────────────────────────────────────────
   archiver: {evidence: 'get_config_value\("archiver", \{\}\)', default: {}}
@@ -7018,7 +7034,7 @@ setting_families:
       - control_system.login_tiers
       - control_system.limits_checking.*
       - control_system.write_tools
-      - control_system.target_switch.*
+      - control_system.target_switch.start
   approval:
     label: Approval
     meaning: >-
@@ -7132,23 +7148,11 @@ setting_families:
       - claude_code.*
       - api
       - api.providers.*
-  # `type` alone leaves the deployment-wide block below: an access level may
-  # start on another of the machines the deployment reaches.
-  control-target:
-    label: Starting machine
-    meaning: >-
-      Which of the deployment's machines a session starts on.
-    scope: tier
-    change_by: profile
-    agent_may_change: false
-    safety: true
-    takes_effect: rebuild
-    keys:
-      - control_system.type
   control-system:
     label: Control system
     meaning: >-
-      How each connector reaches its machine.
+      Which control system the agent talks to, and how each connector reaches
+      the machine.
     scope: deployment
     change_by: profile
     agent_may_change: false

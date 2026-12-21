@@ -67,6 +67,10 @@ to state its errors by location: the schema became
 ``orm-dual-fault`` became ``orm-dual-error`` and the descriptions of it and
 ``bpm-polarity`` said "error" for "fault"; with the old schema, names, shape
 and sentences put back each file has the previous digest.
+Every ``scenarios.json`` was retaken when a scenario came to list its channel
+faults by word: the schema became ``osprey.facility.scenarios/5``, and the
+example facility's stopped-server scenario was dropped; with the old schema and
+that scenario put back each file has the previous digest.
 """
 
 from __future__ import annotations

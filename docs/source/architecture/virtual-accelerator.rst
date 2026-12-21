@@ -488,7 +488,9 @@ written, and forwards none of it; its readback shows the machine where it
 was. A ``frozen`` reading serves the value it served when the scenario became
 active. A ``disconnected`` channel holds writes as ``stuck`` does, and its
 reading serves not-a-number, or for a non-float the value it served when the
-scenario became active, with the ``udf`` condition.
+scenario became active, with the ``udf`` condition. An ``unreachable`` channel
+gives no answer at all, as if its server were down, while every other channel
+keeps answering.
 
 Element errors are the magnets' own imperfections. One series supply address
 feeds many magnets, so these are keyed by the served deck element's name

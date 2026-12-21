@@ -63,7 +63,8 @@ Reading the facility file
 Code reads the built file through one read model,
 ``osprey_facility.records.FacilityRecords``: the records of a finished document
 by kind and id. A reference resolves to a channel or a device. A selection
-filters the file's own channel records and names a model or a place.
+filters the file's own channel records; one written in a scenario file names a
+place or a group, never a model.
 
 .. list-table::
    :header-rows: 1

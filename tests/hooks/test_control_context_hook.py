@@ -520,3 +520,85 @@ def test_the_trace_stays_off_until_it_is_asked_for(
     )
 
     assert _debug_records(spool_zone.root) == []
+
+
+# -- a login's start that the switch refused ------------------------------------
+
+#: The two-machine deployment whose login names the live machine as its start.
+STARTS_LIVE = {
+    "control_system": {
+        **ARMED_BOTH["control_system"],
+        "type": "virtual_accelerator",
+        "target_switch": {"start": "live"},
+    }
+}
+
+
+def _refused_start(repo_root, *, target="va", generation=0, reason="operator_ack_missing"):
+    write_control_context(
+        _agent_data(repo_root),
+        target=target,
+        generation=generation,
+        last_switch={
+            "request_id": "r-start",
+            "target": "live",
+            "status": "refused",
+            "reason": reason,
+            "generation": None,
+        },
+    )
+
+
+def test_a_refused_start_is_one_line_naming_the_start_and_why(tmp_path, run):
+    _refused_start(tmp_path)
+
+    assert run("SessionStart", config=STARTS_LIVE) == (
+        "--- osprey control-context ---\n"
+        "target: va  gen: 0\n"
+        "start: live  refused:operator_ack_missing\n"
+        "writes: live=off va=off\n"
+        f"{POSITIONS}\n"
+        f"{MACHINES}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("config", "target", "generation"),
+    [
+        # The login names no start.
+        (ARMED_BOTH, "va", 0),
+        # The login was switched since: its record is its own answer.
+        (STARTS_LIVE, "va", 2),
+        # It is on its start.
+        (STARTS_LIVE, "live", 0),
+    ],
+    ids=["no-start", "switched", "on-the-start"],
+)
+def test_no_start_line_otherwise(tmp_path, run, config, target, generation):
+    _refused_start(tmp_path, target=target, generation=generation)
+
+    block = run("SessionStart", config=config)
+
+    assert block is not None
+    assert "start:" not in block
+
+
+def test_a_start_not_yet_answered_says_nothing_of_it(tmp_path, run):
+    _record(tmp_path, "va", 0)
+
+    assert "start:" not in run("SessionStart", config=STARTS_LIVE)
+
+
+def test_a_refused_start_under_the_session_is_marked(tmp_path, run):
+    _record(tmp_path, "va", 0)
+    run("SessionStart", config=STARTS_LIVE)
+    _refused_start(tmp_path)
+
+    block = run("UserPromptSubmit", config=STARTS_LIVE)
+
+    assert block is not None
+    assert block.splitlines()[:3] == [
+        "--- osprey control-context (changed) ---",
+        "target: va  gen: 0",
+        "start: live  refused:operator_ack_missing",
+    ]
