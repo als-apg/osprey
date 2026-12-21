@@ -365,7 +365,7 @@ current ones.
      - The control target only, the machine a session talks to: ``live``,
        ``va``, ``standin``. A simulator is called by its control target.
      - control target; also "simulator target", instance,
-       ``virtual_accelerator`` / ``live_standin``; also what a scenario writes
+       the connector type ``virtual_accelerator``; also what a scenario writes
    * - apply time
      - The instant an active set was applied; stored history is placed
        against it.
