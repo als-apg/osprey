@@ -270,7 +270,7 @@ config:
   # consulted, `asked` lets a login's write switch reach the position that
   # prompts, and `allowed` also the position that does not. This preset ships
   # `asked`; the read-only tier pins `never`, the admin tier `allowed`. Each
-  # login's own write switch for each target decides, so a ceiling arms nothing.
+  # login's own switch for each machine decides, so a ceiling arms nothing.
   control_system.writes: asked
   # Operator-facing names for the control targets on the web terminal's
   # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".
