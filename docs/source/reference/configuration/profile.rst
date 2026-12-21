@@ -439,6 +439,14 @@ Every config key has a **scope**, the narrowest file allowed to set it:
 
 A key nested under another takes the scope of the nearest key that has one.
 
+The ``control_system.target_switch`` block is the exception. Its ``start``,
+the target a tier's logins start on, is ``tier`` scope and refused in
+``profile.yml``, where ``control_system.type`` is the start
+(:ref:`switch-login-start`). Its other keys, ``live_gateway_acknowledged``,
+``drain_timeout_s``, ``probe_timeout_s`` and ``probe_interval_s``, are
+``deployment`` scope: the gateway table and the machines' timing are the
+same for every login.
+
 **A tier file** carries the top-level keys :doc:`/how-to/build-profiles` lists
 for a login, and under ``config:`` any key of scope ``tier`` or ``login``.
 ``osprey build`` and ``osprey validate`` refuse a key of scope ``deployment``,
