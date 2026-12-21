@@ -149,4 +149,8 @@ def test_the_views_read_only_documents_read_the_same(frozen: bool) -> None:
 
     items = without_effect({"line-gone": scenario}, ["line-gone"])
 
-    assert [item.kind for item in items] == ["errors", "channel_faults"]
+    assert [item.line() for item in items] == [
+        "line-gone: errors at 1 location have no effect (model LTB not simulated): devices.LTB/Q1",
+        "line-gone: 2 unreachable channel faults have no effect (model LTB not simulated): "
+        "LTB:Q1:SP, LTB:Q2:SP",
+    ]

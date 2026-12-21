@@ -1587,6 +1587,75 @@ def test_a_channel_fault_on_a_model_the_render_does_not_serve_is_listed_without_
     }
 
 
+def _model(facility: dict[str, Any], name: str) -> dict[str, Any]:
+    (model,) = [m for m in facility["models"] if m["name"] == name]
+    return model
+
+
+def _ltb_setpoint_record(facility: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The first LTB wiring record with a current setpoint input, and that input."""
+    setpoints = {
+        str(c["id"]) for c in facility["channels"] if c.get("signal") == "current_setpoint"
+    }
+    return next(
+        (record, entry)
+        for record in _model(facility, "LTB")["wiring"]
+        for entry in record.get("inputs") or []
+        if entry["address"] in setpoints
+    )
+
+
+def _inactive_faults(
+    tmp_path: Path, built: BuiltProject, facility: dict[str, Any], addresses: list[str]
+) -> dict[str, Any]:
+    """The ``inactive_channel_faults`` a stuck fault on ``addresses`` gets, SR alone served."""
+    facility["scenarios"] = [{"name": "lines", "channel_faults": {"stuck": addresses}}]
+    render_dir = tmp_path / "render"
+    render_dir.mkdir()
+    _render_simulator(render_dir, facility, {"simulation": {"models": ["SR"]}}, built.facility_dir)
+    (entry,) = [e for e in _view(render_dir, SCENARIOS)["scenarios"] if e["name"] == "lines"]
+    return entry.get("inactive_channel_faults", {})
+
+
+def test_a_channel_two_unserved_models_wire_names_the_first_by_name(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    """An LTB setpoint BTS wires as well is BTS's: the first of the two by name."""
+    facility = copy.deepcopy(built_demo.facility)
+    record, setpoint = _ltb_setpoint_record(facility)
+    _model(facility, "BTS")["wiring"].append(
+        {**copy.deepcopy(record), "id": f"BTS/{setpoint['address']}"}
+    )
+
+    faults = _inactive_faults(tmp_path, built_demo, facility, [setpoint["address"]])
+
+    assert faults == {
+        setpoint["address"]: {"fault": "stuck", "inactive": "model not simulated", "model": "BTS"}
+    }
+
+
+def test_a_further_address_of_an_unserved_models_record_is_listed_without_effect(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    """A fault stated on an ``also`` address of an LTB record is LTB's, never applied.
+
+    The further address is a channel of the record's own device, and the fault
+    is listed under the address the scenario stated, not the record's.
+    """
+    facility = copy.deepcopy(built_demo.facility)
+    _record, setpoint = _ltb_setpoint_record(facility)
+    further = f"{setpoint['address']}:ALT"
+    (channel,) = [c for c in facility["channels"] if c["id"] == setpoint["address"]]
+    facility["channels"].append({**channel, "id": further})
+    setpoint["also"] = [further]
+
+    faults = _inactive_faults(tmp_path, built_demo, facility, [further])
+
+    assert faults == {
+        further: {"fault": "stuck", "inactive": "model not simulated", "model": "LTB"}
+    }
+
+
 @pytest.mark.parametrize("clock", ["wall", "passes"])
 def test_a_scenarios_clock_is_carried_verbatim(
     tmp_path: Path, built_demo: BuiltProject, clock: str
