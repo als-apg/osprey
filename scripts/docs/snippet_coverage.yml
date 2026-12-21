@@ -114,6 +114,13 @@ tested:
     kind: checks
     what: no command changes directory; every docker build names the rendered context and recipe
 
+  - test: tests/docs/test_scenario_no_effect_lines.py
+    pages: [reference/configuration/scenario-files.rst]
+    languages: [text]
+    kind: pins
+    contains: "no effect"
+    what: each no-effect line equals the line osprey sim prints for the scenario it describes
+
   - test: tests/docs/test_picture_search_docs.py
     pages: [how-to/ariel/picture-search.rst]
     languages: [bash]

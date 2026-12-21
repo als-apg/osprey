@@ -149,7 +149,15 @@ The fields a model takes are its engine's. The build stops on a field the
 element or channel does not take, and lists the ones it does.
 
 An error on a model the deployment does not simulate is accepted and has no
-effect; one that names nothing on the facility stops the build.
+effect; one that names nothing on the facility stops the build. ``osprey sim
+apply``, ``sim status`` and ``sim list`` name such errors of the active
+scenarios by count and model, listing up to three by where they are stated:
+
+.. code-block:: text
+
+   (line-gone: errors at 1 location have no effect (model LTB not simulated): devices.LTB/Q1)
+
+Such an error still conflicts as any other does.
 
 A scenario reaches each channel or element once: a device error and an error
 on one of the device's elements stop the build.
@@ -298,8 +306,15 @@ words reach (through its own address or another address of its wiring record),
 the form ``{<address>: <word>}`` and ``stopped_servers``.
 
 A fault on a channel of a model the deployment does not simulate is accepted
-and has no effect. ``osprey sim apply`` names how many of a scenario's faults
-have no effect, and why.
+and has no effect. ``osprey sim apply``, ``sim status`` and ``sim list`` name
+such faults of the active scenarios by word and count, and the model; three
+or fewer are listed by address:
+
+.. code-block:: text
+
+   (line-gone: 2 unreachable channel faults have no effect (model LTB not simulated): LTB:Q1:SP, LTB:Q2:SP)
+
+Such a fault still holds its channel whole when sets are checked for conflicts.
 
 On an injection chain (:ref:`va-injection-chain`) a ``stuck`` or
 ``disconnected`` request starts no shot, and a ``frozen`` reading raises no

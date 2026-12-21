@@ -39,7 +39,10 @@ from osprey_connectors.types import CONTROL_TARGETS
 from .repo_resolver import find_repo_root, repo_option
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from collections.abc import Sequence
+
     from osprey.services.ariel_search.cli_operations import PurgeInfo
+    from osprey.simulation.no_effect import NoEffect
     from osprey_connectors.simulation.view import SimulatorView
 
 logger = get_logger("sim")
@@ -241,6 +244,21 @@ def format_model_status(status: str) -> str:
     return f"FAILED: {status}"
 
 
+def _report_no_effect(items: Sequence[NoEffect], indent: str = "") -> None:
+    """Print what the active set states that has no effect here, one line each.
+
+    ``sim apply``, ``sim status`` and ``sim list`` print the same lines, read off
+    the simulator view by :func:`~osprey.simulation.no_effect.without_effect`.
+    """
+    for item in items:
+        output.note(f"{indent}({item.line()})")
+
+
+def _view_scenarios(view: SimulatorView) -> dict[str, Any]:
+    """The view's scenarios by name."""
+    return {str(scenario["name"]): scenario for scenario in view.scenarios()}
+
+
 def _overlap_records(log: Path) -> list[dict[str, Any]]:
     """The overlap records a model log holds, in file order; none when it is absent."""
     from osprey_connectors.simulation.state import OVERLAP_EVENT
@@ -311,13 +329,15 @@ def list_command(repo: Path | None, target: str | None) -> None:
     Each simulator instance has an active set of its own; --target names whose
     is marked.
     """
+    from osprey.simulation.no_effect import without_effect
     from osprey.simulation.targets import active_scenarios
     from osprey_connectors.simulation.state import resolve_active_scenarios
 
     repo_root, config = _resolve_deployment(repo)
     view = _require_simulator_view(repo_root)
     target, named, shared = _resolve_sim_target(config, repo_root, target)
-    active = set(resolve_active_scenarios(active_scenarios(config, repo_root, target)))
+    active = resolve_active_scenarios(active_scenarios(config, repo_root, target))
+    scenarios = _view_scenarios(view)
     if named:
         output.report(f"active set of {target}:")
     elif shared:
@@ -332,6 +352,8 @@ def list_command(repo: Path | None, target: str | None) -> None:
             # so a description one step in would line up under the marker
             # rather than under the name it describes.
             output.note(f"  {description}")
+        if name in active:
+            _report_no_effect(without_effect(scenarios, [name]), indent="  ")
 
 
 @sim_group.command("status")
@@ -378,7 +400,11 @@ def status_command(repo: Path | None, target: str | None) -> None:
         else dict(view.status_addresses())
     )
     statuses = asyncio.run(target_model_statuses(section, target, models, addresses))
-    _report_active_set(config, repo_root, connector_type)
+    active = _report_active_set(config, repo_root, connector_type)
+    if active is not None:
+        from osprey.simulation.no_effect import without_effect
+
+        _report_no_effect(without_effect(_view_scenarios(view), active))
     failed: list[str] = []
     for model in models:
         output.report(f"{model}: {format_model_status(statuses[model])}")
@@ -401,16 +427,17 @@ def status_command(repo: Path | None, target: str | None) -> None:
         raise SystemExit(1)
 
 
-def _report_active_set(config: dict, repo_root: Path, connector_type: str) -> None:
-    """Print the active scenario set of the simulator instance a connector type reaches.
+def _report_active_set(config: dict, repo_root: Path, connector_type: str) -> list[str] | None:
+    """The active scenario set of the simulator instance a connector type reaches.
 
-    Nothing is printed for a target that is no simulator instance, or on a
-    deployment that runs one instance and so has one set to speak of. On a
-    render that still mounts one scenario state into both instances, the set
-    printed is the one both follow.
+    ``None`` for a target that is no simulator instance. The set is printed only
+    on a deployment that runs two instances; with one there is one set to speak
+    of. On a render that still mounts one scenario state into both instances,
+    the set is the one both follow.
     """
     from osprey.deployment.compose_generator import render_shares_scenario_state
     from osprey.simulation.targets import (
+        HISTORY_TARGET,
         SIMULATOR_SERVICES,
         active_scenarios,
         deployed_simulator_targets,
@@ -418,16 +445,17 @@ def _report_active_set(config: dict, repo_root: Path, connector_type: str) -> No
     from osprey_connectors.simulation.state import resolve_active_scenarios
 
     target = next((t for t, service in SIMULATOR_SERVICES.items() if service == connector_type), "")
-    if not target or len(deployed_simulator_targets(config)) < 2:
-        return
-    if render_shares_scenario_state(config, repo_root):
-        from osprey.simulation.targets import HISTORY_TARGET
-
+    if not target:
+        return None
+    named = len(deployed_simulator_targets(config)) > 1
+    if named and render_shares_scenario_state(config, repo_root):
         active = resolve_active_scenarios(active_scenarios(config, repo_root, HISTORY_TARGET))
         output.report(f"active scenarios on both simulator instances: {', '.join(active)}")
-        return
+        return active
     active = resolve_active_scenarios(active_scenarios(config, repo_root, target))
-    output.report(f"active scenarios on {target}: {', '.join(active)}")
+    if named:
+        output.report(f"active scenarios on {target}: {', '.join(active)}")
+    return active
 
 
 def _report_logs(logs: Path, models: list[str], standin: bool) -> None:
@@ -627,8 +655,7 @@ def apply_command(
 
     on = f" on {target}" if named else ""
     output.report(f"✓ Active scenarios{on}: " + ", ".join(result.active))
-    for line in result.no_effect:
-        output.note(f"({line})")
+    _report_no_effect(result.no_effect)
     if shared:
         output.note(_SHARED_SET_NOTE)
     if telemetry_only:

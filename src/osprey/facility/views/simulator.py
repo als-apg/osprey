@@ -75,7 +75,7 @@ names a served model's wiring record under ``also`` is written as the record's `
 scenario file lists under each word resolved
 (:func:`osprey_facility.scenario_channels.channel_faults`) to the channels the
 render serves; a fault on a channel of a model the render does not serve is
-listed apart, under ``inactive_channel_faults`` as ``{<address>: {fault,
+listed apart, under ``inactive_channel_faults`` as ``{<address>: {fault, model,
 inactive: model not simulated}}``, and has no effect;
 ``errors`` maps each model a scenario's errors resolve to
 (:func:`osprey_facility.scenario_errors.scenario_errors`) to ``{targets, stated}``,
@@ -106,6 +106,7 @@ from pathlib import Path
 from typing import Any
 
 from osprey.facility.views import ViewInputs, view_bytes
+from osprey.simulation.no_effect import INACTIVE_NOT_SIMULATED
 from osprey_connectors.simulation.state import STILL_SCENARIO
 from osprey_connectors.simulation.values import DEFAULT_VALUE_TYPE, is_waveform
 from osprey_connectors.simulation.view import (
@@ -126,7 +127,7 @@ from osprey_connectors.simulation.view import (
     SimulatorView,
 )
 from osprey_facility import DEFAULT_ROLE, STILL_ALL, TEXTURE, source_tree, wiring_addresses
-from osprey_facility.records import FacilityRecords
+from osprey_facility.records import ChannelSelection, FacilityRecords
 from osprey_facility.scenario_channels import channel_faults
 from osprey_facility.scenario_errors import scenario_errors
 from osprey_facility.scenarios import scenario_logbook
@@ -168,9 +169,6 @@ __all__ = [
 #: The file saying which pairs the simulation follows, and why; no runtime reads it.
 FOLLOWS_FILE = "follows.json"
 FOLLOWS_SCHEMA = "osprey.facility.follows/1"
-
-#: The mark a scenario's errors carry for a model the render does not serve.
-INACTIVE_NOT_SIMULATED = "model not simulated"
 
 #: The channel keys ``variables.json`` carries only when the record states them.
 _CHANNEL_OPTIONAL_KEYS = ("options", "shape", "precision", "started_by")
@@ -574,6 +572,25 @@ def _by_record_address(block: Any, record_of: Mapping[str, str]) -> Any:
     return copy.deepcopy(keyed)
 
 
+def _unserved_models(
+    records: FacilityRecords, served: Iterable[str], addresses: Iterable[str]
+) -> dict[str, str]:
+    """The model each of ``addresses``, channels outside the served scope, belongs to.
+
+    A channel is outside the scope only when it is in an unserved model's
+    selection (:func:`~osprey_facility.served.served_scope`); when two unserved
+    models select it, the first by name.
+    """
+    wanted = set(addresses)
+    model_of: dict[str, str] = {}
+    for model in sorted(records.ids("model") - set(served) - {TEXTURE}):
+        for channel in records.select_channels(ChannelSelection(model=model)):
+            address = str(channel["id"])
+            if address in wanted:
+                model_of.setdefault(address, model)
+    return model_of
+
+
 def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
     record_of = _record_addresses(inputs.records, inputs.served)
     in_scope: set[str] | None = None
@@ -597,13 +614,17 @@ def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
                 {address: word for address, word in resolved.items() if address in in_scope},
                 record_of,
             )
-            inactive = {
-                address: {"fault": word, "inactive": INACTIVE_NOT_SIMULATED}
-                for address, word in resolved.items()
-                if address not in in_scope
-            }
-            if inactive:
-                entry["inactive_channel_faults"] = inactive
+            outside = {a: w for a, w in resolved.items() if a not in in_scope}
+            if outside:
+                model_of = _unserved_models(inputs.records, inputs.served, outside)
+                entry["inactive_channel_faults"] = {
+                    address: {
+                        "fault": word,
+                        "inactive": INACTIVE_NOT_SIMULATED,
+                        "model": model_of[address],
+                    }
+                    for address, word in outside.items()
+                }
         if scenario.get("still") is not None:
             still = resolved_still(inputs.records, scenario)
             entry["still"] = sorted({record_of.get(address, address) for address in still})

@@ -1577,7 +1577,7 @@ def test_a_channel_fault_on_a_model_the_render_does_not_serve_is_listed_without_
         "name": "bts-gone",
         "channel_faults": {},
         "inactive_channel_faults": {
-            address: {"fault": "unreachable", "inactive": "model not simulated"}
+            address: {"fault": "unreachable", "inactive": "model not simulated", "model": "BTS"}
             for address in setpoints
         },
     }
