@@ -716,9 +716,10 @@
 <span class="sd">    Returns:</span>
 <span class="sd">        The keys of its ``overrides``, every field of every error target of</span>
 <span class="sd">        its ``errors`` each bound to its model, the keys of its</span>
-<span class="sd">        ``channel_faults``, each also as an address held whole, and the keys</span>
-<span class="sd">        of ``couple`` and ``noise``; a block the scenario does not state</span>
-<span class="sd">        contributes nothing.</span>
+<span class="sd">        ``channel_faults`` and ``inactive_channel_faults`` (an inactive fault</span>
+<span class="sd">        still meets another scenario&#39;s target), each also as an address held</span>
+<span class="sd">        whole, and the keys of ``couple`` and ``noise``; a block the scenario</span>
+<span class="sd">        does not state contributes nothing.</span>
 <span class="sd">        ``archiver`` entries are not targets: the archive merges the events</span>
 <span class="sd">        of every active scenario on a channel in set order.</span>
 <span class="sd">        The ``couple`` and ``noise`` keys and the ``still`` readings are also</span>
@@ -732,6 +733,7 @@
     <span class="n">moved</span> <span class="o">=</span> <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;couple&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}}</span>
     <span class="n">moved</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;noise&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
     <span class="n">held</span> <span class="o">=</span> <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;channel_faults&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}}</span>
+    <span class="n">held</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;inactive_channel_faults&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
     <span class="n">targets</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">moved</span> <span class="o">|</span> <span class="n">held</span><span class="p">)</span>
     <span class="n">targets</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">_WHOLE_MARK</span> <span class="o">+</span> <span class="n">address</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">held</span><span class="p">)</span>
     <span class="n">targets</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">_SETS_MOTION</span> <span class="o">+</span> <span class="n">address</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">moved</span><span class="p">)</span>

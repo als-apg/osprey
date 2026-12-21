@@ -523,20 +523,15 @@ the chain starts at, and an override of the request starts no shot.</p></td>
 what each block takes.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">channel_faults</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">{&lt;address&gt;:</span> <span class="pre">stuck</span> <span class="pre">|</span> <span class="pre">frozen</span> <span class="pre">|</span> <span class="pre">disconnected}</span></code>, faults of the channel
-itself. They work on any simulated channel, wired to a model or not.
-<a class="reference internal" href="#channel-faults">Channel faults</a> says what each does.</p></td>
+<td><p>Faults of the channel itself, keyed by the fault word (<code class="docutils literal notranslate"><span class="pre">stuck</span></code>,
+<code class="docutils literal notranslate"><span class="pre">frozen</span></code>, <code class="docutils literal notranslate"><span class="pre">disconnected</span></code>, <code class="docutils literal notranslate"><span class="pre">unreachable</span></code>), each listing addresses
+and selections. <a class="reference internal" href="#channel-faults">Channel faults</a> says what each does.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">stopped_servers</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">[sim-&lt;model&gt;,</span> <span class="pre">...]</span></code>, the simulated servers stopped while the
-scenario is active. <code class="docutils literal notranslate"><span class="pre">sim-texture</span></code> serves every channel no served
-model wires. No channel of a stopped server answers a read or a write.</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">archiver</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">archiver</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">[{channel,</span> <span class="pre">events}]</span></code>, the history each channel’s archive shows.
 <a class="reference internal" href="#archive-events">Archive events</a> describes the events.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">logbook</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">logbook</span></code></p></td>
 <td><p>The entries the scenario narrates, each with <code class="docutils literal notranslate"><span class="pre">entry_id</span></code>, <code class="docutils literal notranslate"><span class="pre">when</span></code>
 (<code class="docutils literal notranslate"><span class="pre">{days_ago,</span> <span class="pre">time}</span></code>), <code class="docutils literal notranslate"><span class="pre">author</span></code>, <code class="docutils literal notranslate"><span class="pre">title</span></code> and <code class="docutils literal notranslate"><span class="pre">text</span></code>, and
 optionally <code class="docutils literal notranslate"><span class="pre">tags</span></code>, <code class="docutils literal notranslate"><span class="pre">categories</span></code>, <code class="docutils literal notranslate"><span class="pre">loto_tag</span></code>, <code class="docutils literal notranslate"><span class="pre">extra</span></code> and
@@ -544,7 +539,7 @@ optionally <code class="docutils literal notranslate"><span class="pre">tags</sp
 <code class="docutils literal notranslate"><span class="pre">{path:</span> <span class="pre">&lt;picture</span> <span class="pre">file&gt;}</span></code> or <code class="docutils literal notranslate"><span class="pre">{plot:</span> <span class="pre">&lt;plot</span> <span class="pre">spec</span> <span class="pre">.json&gt;}</span></code>, relative
 to the folder <code class="docutils literal notranslate"><span class="pre">facility/simulation/scenarios/&lt;name&gt;/</span></code>.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">requests</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">requests</span></code></p></td>
 <td><p>Requests and notices people filed before the scenario was applied,
 <code class="docutils literal notranslate"><span class="pre">[{kind,</span> <span class="pre">title,</span> <span class="pre">text,</span> <span class="pre">sender,</span> <span class="pre">when}]</span></code>, and optionally <code class="docutils literal notranslate"><span class="pre">facts</span></code>,
 <code class="docutils literal notranslate"><span class="pre">origin</span></code>, <code class="docutils literal notranslate"><span class="pre">thread</span></code> and <code class="docutils literal notranslate"><span class="pre">outcome</span></code>. <code class="docutils literal notranslate"><span class="pre">kind</span></code> is <code class="docutils literal notranslate"><span class="pre">publish</span></code>,
@@ -556,30 +551,30 @@ optional <code class="docutils literal notranslate"><span class="pre">when</span
 <code class="docutils literal notranslate"><span class="pre">notice</span></code> can only be <code class="docutils literal notranslate"><span class="pre">withdrawn</span></code>. Every <code class="docutils literal notranslate"><span class="pre">when</span></code> is
 <code class="docutils literal notranslate"><span class="pre">{days_ago,</span> <span class="pre">time}</span></code> and none lies before the request’s own.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">drivers</span></code>, <code class="docutils literal notranslate"><span class="pre">couple</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">drivers</span></code>, <code class="docutils literal notranslate"><span class="pre">couple</span></code></p></td>
 <td><p>Slow shared signals, and the channels that follow them.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">noise</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">noise</span></code></p></td>
 <td><p>Per-channel noise while the scenario is active, replacing the noise
 the channel’s record in <code class="docutils literal notranslate"><span class="pre">simulation/behaviours.yaml</span></code> states.
 Write <code class="docutils literal notranslate"><span class="pre">{&lt;address&gt;:</span> <span class="pre">{absolute:</span> <span class="pre">&lt;sigma&gt;}}</span></code> for a sigma in the
 channel’s unit. Write <code class="docutils literal notranslate"><span class="pre">{&lt;address&gt;:</span> <span class="pre">{relative:</span> <span class="pre">&lt;fraction&gt;}}</span></code> for a
 sigma that is a fraction of the reading.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">still</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">still</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">all</span></code>, or a list of addresses and selections (see
-<a class="reference internal" href="#select-readings-to-still">Select readings to still</a>). While the scenario is active, those
+<a class="reference internal" href="#select-channels">Select channels</a>). While the scenario is active, those
 readings serve without drift, couplings or noise; readout errors
 still apply.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clock</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clock</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">wall</span></code> (the default) or <code class="docutils literal notranslate"><span class="pre">passes</span></code>. On <code class="docutils literal notranslate"><span class="pre">passes</span></code> the motion of the
 readings and the time stamps of the posts follow a counted step
 instead of the wall clock, from zero at every change of the active
 scenarios. The step advances once per periodic pass unless
 <code class="docutils literal notranslate"><span class="pre">writes_per_step</span></code> is stated.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">writes_per_step</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">writes_per_step</span></code></p></td>
 <td><p>A whole number of one or more, stated beside <code class="docutils literal notranslate"><span class="pre">clock:</span> <span class="pre">passes</span></code>: one
 step is that many client writes that reached the server’s run loop
 since the count last started at zero. A write the model refuses
@@ -589,18 +584,18 @@ scenarios state it, the smallest number serves. A step change reads
 every served name, so choose a number that makes it rare against the
 client’s write rate.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">start</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">start</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">true</span></code> puts the scenario in the start set of every simulator
 instance the deployment runs: the set an instance that has never
 been given one starts in.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">start_on</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">start_on</span></code></p></td>
 <td><p>The simulator instances whose start set holds the scenario, a list of
 <code class="docutils literal notranslate"><span class="pre">va</span></code> and <code class="docutils literal notranslate"><span class="pre">standin</span></code>: <code class="docutils literal notranslate"><span class="pre">start_on:</span> <span class="pre">[standin]</span></code> starts it on the live
 stand-in alone. A scenario states <code class="docutils literal notranslate"><span class="pre">start</span></code> or <code class="docutils literal notranslate"><span class="pre">start_on</span></code>, not both.
 An instance the deployment does not run is no error.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sessions</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sessions</span></code></p></td>
 <td><p>Past agent sessions, <code class="docutils literal notranslate"><span class="pre">[{slug,</span> <span class="pre">title,</span> <span class="pre">when,</span> <span class="pre">parts}]</span></code>. Each part has
 a <code class="docutils literal notranslate"><span class="pre">title</span></code> and <code class="docutils literal notranslate"><span class="pre">turns</span></code>; a <code class="docutils literal notranslate"><span class="pre">/clear</span></code> starts the next part. A turn
 has <code class="docutils literal notranslate"><span class="pre">prompt</span></code> and <code class="docutils literal notranslate"><span class="pre">steps</span></code> (<code class="docutils literal notranslate"><span class="pre">{tool:</span> <span class="pre">{server,</span> <span class="pre">name},</span> <span class="pre">input,</span> <span class="pre">result,</span>
@@ -673,20 +668,18 @@ moved reading. The <code class="docutils literal notranslate"><span class="pre">
 quantities. A channel fault holds its channel whole, so a set with a channel
 fault and an error on that channel is refused.</p>
 </section>
-<section id="select-readings-to-still">
-<h2>Select readings to still<a class="headerlink" href="#select-readings-to-still" title="Link to this heading">#</a></h2>
-<p>Any scenario can still a family of readings by selecting it from the facility
-file’s own records. Each selection names a model or a place, and the build
-resolves it to plain addresses:</p>
+<section id="select-channels">
+<h2>Select channels<a class="headerlink" href="#select-channels" title="Link to this heading">#</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">still</span></code> and <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> name channels by address or by selection. A
+selection picks channels by where they sit, so a scenario need not know which
+model simulates them; the build resolves it to plain addresses:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">still</span><span class="p">:</span>
-<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="nv">&lt;model&gt;</span><span class="p p-Indicator">,</span><span class="nt"> engine_role</span><span class="p">:</span><span class="w"> </span><span class="nv">monitor</span><span class="p p-Indicator">}</span>
-<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">place</span><span class="p">:</span><span class="w"> </span><span class="nv">&lt;place&gt;</span><span class="p p-Indicator">,</span><span class="nt"> signal</span><span class="p">:</span><span class="w"> </span><span class="nv">&lt;signal&gt;</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">place</span><span class="p">:</span><span class="w"> </span><span class="nv">&lt;place&gt;</span><span class="p p-Indicator">,</span><span class="nt"> engine_role</span><span class="p">:</span><span class="w"> </span><span class="nv">monitor</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">group</span><span class="p">:</span><span class="w"> </span><span class="nv">&lt;group&gt;</span><span class="p p-Indicator">,</span><span class="nt"> signal</span><span class="p">:</span><span class="w"> </span><span class="nv">&lt;signal&gt;</span><span class="p p-Indicator">}</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">&lt;address&gt;</span>
 </pre></div>
 </div>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">model</span></code>: channels a wiring record of that model names, or on a device of
-that model.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">place</span></code>: channels on that place or on a place under it.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">group</span></code>: channels on a device of that group.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">signal</span></code>: channels stating that <code class="docutils literal notranslate"><span class="pre">signal</span></code>.</p></li>
@@ -695,9 +688,9 @@ that model.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">plane</span></code>: channels whose wiring record has that plane.</p></li>
 </ul>
 <p>A channel must match every key of a selection. The build stops on a
-selection that names neither a model nor a place. It also stops on a
-selection that matches no float channel. A matched channel that is not a
-float is left out.</p>
+selection that names neither a place nor a group, and on one that names a
+model. Under <code class="docutils literal notranslate"><span class="pre">still</span></code> it also stops on a selection that matches no float
+channel, and a matched channel that is not a float is left out.</p>
 </section>
 <section id="archive-events">
 <h2>Archive events<a class="headerlink" href="#archive-events" title="Link to this heading">#</a></h2>
@@ -733,6 +726,15 @@ does not end.</p>
 </section>
 <section id="channel-faults">
 <span id="scenario-channel-faults"></span><h2>Channel faults<a class="headerlink" href="#channel-faults" title="Link to this heading">#</a></h2>
+<p>A channel fault breaks the channel, not the machine behind it. Each fault word
+lists the channels it breaks, as addresses and selections (<a class="reference internal" href="#select-channels">Select channels</a>):</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">channel_faults</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">unreachable</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">place</span><span class="p">:</span><span class="w"> </span><span class="nv">BTS</span><span class="p p-Indicator">,</span><span class="nt"> signal</span><span class="p">:</span><span class="w"> </span><span class="nv">current_setpoint</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">stuck</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:HCM:01:CURRENT:SP</span>
+</pre></div>
+</div>
 <div class="pst-scrollable-table-container"><table class="table">
 <colgroup>
 <col style="width: 14.0%" />
@@ -775,14 +777,30 @@ update</p></td>
 became active</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">udf</span></code> on the disconnected reading</p></td>
 </tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">unreachable</span></code></p></td>
+<td><p>any channel</p></td>
+<td><p>no answer</p></td>
+<td><p>no answer</p></td>
+<td><p>no answer</p></td>
+<td><p>n/a</p></td>
+</tr>
 </tbody>
 </table>
 </div>
 <p>A disconnected setpoint’s readback is the disconnected reading. A setpoint
 that is its own readback reads its demand and reports <code class="docutils literal notranslate"><span class="pre">udf</span></code> itself.</p>
-<p>A channel fault holds in both venues of the simulator
-(<a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-two-venues"><span class="std std-ref">Two venues</span></a>). <code class="docutils literal notranslate"><span class="pre">offline</span></code>, a read that never answers, is not one of
-these faults.</p>
+<p>An unreachable channel behaves like one whose server is down, and answers with
+its current value once the fault is cleared. Every other channel keeps
+answering: a scenario can silence a line’s magnet currents, not its statuses.</p>
+<p>A channel fault works on any simulated channel, wired to a model or not, and
+holds in both venues of the simulator (<a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-two-venues"><span class="std std-ref">Two venues</span></a>). The build stops,
+naming the fix, on an empty list, a word that holds no list, a selection that
+matches no channel, a channel of a role its word does not fault, a channel two
+words reach (through its own address or another address of its wiring record),
+the form <code class="docutils literal notranslate"><span class="pre">{&lt;address&gt;:</span> <span class="pre">&lt;word&gt;}</span></code> and <code class="docutils literal notranslate"><span class="pre">stopped_servers</span></code>.</p>
+<p>A fault on a channel of a model the deployment does not simulate is accepted
+and has no effect. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> names how many of a scenario’s faults
+have no effect, and why.</p>
 <p>On an injection chain (<a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-injection-chain"><span class="std std-ref">An injection chain</span></a>) a <code class="docutils literal notranslate"><span class="pre">stuck</span></code> or
 <code class="docutils literal notranslate"><span class="pre">disconnected</span></code> request starts no shot, and a <code class="docutils literal notranslate"><span class="pre">frozen</span></code> reading raises no
 monitor event while the fault is active. Applying a scenario mid-shot
@@ -824,8 +842,8 @@ field error, a wrong polarity.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">errors</span></code>, error target, error seed, engine variable</p></td>
 </tr>
 <tr class="row-odd"><td><p>channel fault</p></td>
-<td><p>A channel that is stuck, frozen or disconnected. The only meaning of
-“fault”.</p></td>
+<td><p>A channel that is stuck, frozen, disconnected or unreachable. The only
+meaning of “fault”.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">channel_faults</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p>active set</p></td>
@@ -913,7 +931,7 @@ against it.</p></td>
     <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#keys">Keys</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#errors">Errors</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#select-readings-to-still">Select readings to still</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#select-channels">Select channels</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#archive-events">Archive events</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#channel-faults">Channel faults</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#vocabulary">Vocabulary</a></li>

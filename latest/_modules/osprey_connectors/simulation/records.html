@@ -789,10 +789,25 @@
     <span class="n">inactive</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
 
 
+<span class="k">class</span><span class="w"> </span><span class="nc">_InactiveChannelFault</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A scenario&#39;s channel fault that has no effect, and why.</span>
+
+<span class="sd">    ``fault`` is the fault word; ``inactive`` says why it has no effect, as on</span>
+<span class="sd">    a channel of a model the deployment does not simulate.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">fault</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">inactive</span><span class="p">:</span> <span class="nb">str</span>
+
+
 <div class="viewcode-block" id="ScenarioRecord">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.ScenarioRecord">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">ScenarioRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">,</span> <span class="n">total</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;One scenario of ``scenarios.json``.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;One scenario of ``scenarios.json``.</span>
+
+<span class="sd">    ``channel_faults`` holds the faults the simulator applies;</span>
+<span class="sd">    ``inactive_channel_faults`` those it does not, by address.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">name</span><span class="p">:</span> <span class="n">Required</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
     <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
@@ -804,7 +819,7 @@
     <span class="n">couple</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">CouplingTerm</span><span class="p">]]</span>
     <span class="n">noise</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">NoiseRecord</span><span class="p">]</span>
     <span class="n">channel_faults</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>
-    <span class="n">stopped_servers</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">inactive_channel_faults</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_InactiveChannelFault</span><span class="p">]</span>
     <span class="n">still</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
     <span class="n">errors</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_ErrorRecord</span><span class="p">]</span></div>
 

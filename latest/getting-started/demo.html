@@ -662,28 +662,14 @@ with <code class="docutils literal notranslate"><span class="pre">directory_sear
 <p>The agent <strong>never fabricates PV names</strong>: every address it returns is one the
 graph or the directory holds. For the other search strategies, see
 <a class="reference internal" href="../how-to/use-channel-finder.html"><span class="doc">How to Use the Channel Finder</span></a>.</p>
-<p><strong>Stop a server.</strong> When channels stop answering, the first question is which
-server went down. The preset’s server fleet service reads the heartbeat of
-every simulated server every 10 s. The simulator uses the EPICS words, so its
-servers are IOCs, and the panel lists them in the <strong>IOCs</strong> view, each as
-<code class="docutils literal notranslate"><span class="pre">alive</span></code>. The <code class="docutils literal notranslate"><span class="pre">bts-server-stopped</span></code> scenario stops <code class="docutils literal notranslate"><span class="pre">sim-BTS</span></code>, the IOC of the
-booster-to-storage transfer line. Add it to the active set:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>sim<span class="w"> </span>apply<span class="w"> </span>rf-thermal<span class="w"> </span>demo-history<span class="w"> </span>bts-server-stopped
-</pre></div>
-</div>
-<p>Within two refresh periods <code class="docutils literal notranslate"><span class="pre">sim-BTS</span></code> turns <code class="docutils literal notranslate"><span class="pre">silent</span></code> and moves to the top
-of the IOCs view. Ask the agent <em>“which IOCs are down?”</em> and its
-<code class="docutils literal notranslate"><span class="pre">server_fleet</span></code> tool names it. Everything the IOC serves goes quiet with it:
-the current setpoints and readbacks of the BTS correctors, quadrupoles and
-bends, the BTS BPM positions and the status and health channels of the IOC
-itself give no answer, so a BTS trajectory read or steering write fails. Only
-the IOC’s answers stop: the other <code class="docutils literal notranslate"><span class="pre">BTS:</span></code> channels (magnet statuses, screens,
-BPM sum signals, the charge monitor) are served by <code class="docutils literal notranslate"><span class="pre">sim-texture</span></code> and keep
-answering, as do the storage ring, the booster and the LTB line, and injection
-and the stored beam are unchanged. To start the IOC again, run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">rf-thermal</span>
-<span class="pre">demo-history</span></code>, and it returns to <code class="docutils literal notranslate"><span class="pre">alive</span></code> within two refresh periods. Both
-commands reseed the logbook and the archive windows of the active set
-(<a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html"><span class="doc">Use the Virtual Accelerator</span></a>).
+<p><strong>Which servers are running.</strong> When channels stop answering, the first
+question is which server went down. The preset’s server fleet service reads the
+heartbeat of every simulated server every 10 s. The simulator uses the EPICS
+words, so its servers are IOCs, and the panel lists them in the <strong>IOCs</strong> view,
+each as <code class="docutils literal notranslate"><span class="pre">alive</span></code>. Ask the agent <em>“which IOCs are down?”</em> and its
+<code class="docutils literal notranslate"><span class="pre">server_fleet</span></code> tool answers from the same snapshot. An IOC that stops
+answering turns <code class="docutils literal notranslate"><span class="pre">silent</span></code> within two refresh periods and moves to the top of
+the view.
 <a class="reference internal" href="../how-to/use-channel-finder.html#channel-finder-server-fleet"><span class="std std-ref">The Server Fleet</span></a> explains the states.</p>
 </section>
 <section id="step-4-search-the-electronic-logbook">

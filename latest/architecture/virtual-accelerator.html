@@ -975,7 +975,9 @@ written, and forwards none of it; its readback shows the machine where it
 was. A <code class="docutils literal notranslate"><span class="pre">frozen</span></code> reading serves the value it served when the scenario became
 active. A <code class="docutils literal notranslate"><span class="pre">disconnected</span></code> channel holds writes as <code class="docutils literal notranslate"><span class="pre">stuck</span></code> does, and its
 reading serves not-a-number, or for a non-float the value it served when the
-scenario became active, with the <code class="docutils literal notranslate"><span class="pre">udf</span></code> condition.</p>
+scenario became active, with the <code class="docutils literal notranslate"><span class="pre">udf</span></code> condition. An <code class="docutils literal notranslate"><span class="pre">unreachable</span></code> channel
+gives no answer at all, as if its server were down, while every other channel
+keeps answering.</p>
 <p>Element errors are the magnets’ own imperfections. One series supply address
 feeds many magnets, so these are keyed by the served deck element’s name
 rather than by an address: <code class="docutils literal notranslate"><span class="pre">&lt;element&gt;/dx</span></code>, <code class="docutils literal notranslate"><span class="pre">&lt;element&gt;/dy</span></code> and

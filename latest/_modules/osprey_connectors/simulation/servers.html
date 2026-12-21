@@ -438,26 +438,19 @@
 <span class="sd">Every channel no served physics model owns is served by one more server,</span>
 <span class="sd">:data:`TEXTURE_SERVER`.</span>
 
-<span class="sd">A scenario&#39;s ``stopped_servers`` names servers by this rule. While the scenario is</span>
-<span class="sd">active, every channel of a named server gives no answer: the one exception to</span>
-<span class="sd">the simulator&#39;s rule that a read always answers</span>
-<span class="sd">(:mod:`~osprey_connectors.simulation.channel_faults`). The in-process</span>
-<span class="sd">connector raises :class:`~osprey_connectors.errors.ChannelUnreachableError`</span>
-<span class="sd">for a read of such a channel, fails a write to it with nothing sent, and</span>
-<span class="sd">tells its subscriptions the channel disconnected (and connected again on</span>
-<span class="sd">restart); the served virtual accelerator withholds the channel, so a</span>
-<span class="sd">client&#39;s read times out and its write is never sent. Either way, a channel</span>
-<span class="sd">answers again on restart with its current value, never one held from the stop.</span>
+<span class="sd">The directory lists each channel under the server this rule names. A</span>
+<span class="sd">scenario makes channels give no answer by address, with the ``unreachable``</span>
+<span class="sd">channel fault (:mod:`~osprey_connectors.simulation.channel_faults`), never</span>
+<span class="sd">by server.</span>
 
-<span class="sd">The module imports only the standard library, so the build&#39;s validator, the</span>
-<span class="sd">composite and the directory share one rule.</span>
+<span class="sd">The module imports only the standard library.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Collection</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">,</span> <span class="n">Mapping</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Collection</span><span class="p">,</span> <span class="n">Iterable</span>
 
-<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;TEXTURE_SERVER&quot;</span><span class="p">,</span> <span class="s2">&quot;channel_server&quot;</span><span class="p">,</span> <span class="s2">&quot;server_addresses&quot;</span><span class="p">,</span> <span class="s2">&quot;model_server&quot;</span><span class="p">,</span> <span class="s2">&quot;served_servers&quot;</span><span class="p">]</span>
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;TEXTURE_SERVER&quot;</span><span class="p">,</span> <span class="s2">&quot;channel_server&quot;</span><span class="p">,</span> <span class="s2">&quot;model_server&quot;</span><span class="p">,</span> <span class="s2">&quot;served_servers&quot;</span><span class="p">]</span>
 
 <span class="c1">#: The prefix of every simulated server name.</span>
 <span class="n">_SERVER_PREFIX</span> <span class="o">=</span> <span class="s2">&quot;sim-&quot;</span>
@@ -487,34 +480,6 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">served_servers</span><span class="p">(</span><span class="n">physics</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Every server name a view serving the physics models ``physics`` serves.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="nb">frozenset</span><span class="p">({</span><span class="n">TEXTURE_SERVER</span><span class="p">,</span> <span class="o">*</span><span class="p">(</span><span class="n">model_server</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">physics</span><span class="p">)})</span></div>
-
-
-
-<div class="viewcode-block" id="server_addresses">
-<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.servers.server_addresses">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">server_addresses</span><span class="p">(</span>
-    <span class="n">physics</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
-    <span class="n">owners</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">],</span>
-    <span class="n">status</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
-    <span class="n">server_health</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]],</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Every address of a view, by the server that serves it.</span>
-
-<span class="sd">    Args:</span>
-<span class="sd">        physics: The served physics models.</span>
-<span class="sd">        owners: Each channel&#39;s owner, by address.</span>
-<span class="sd">        status: Each served physics model&#39;s status address, by model.</span>
-<span class="sd">        server_health: Each model&#39;s server health addresses by signal, by model.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">served</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">physics</span><span class="p">)</span>
-    <span class="n">by_server</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="nb">set</span><span class="p">()</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">served_servers</span><span class="p">(</span><span class="n">served</span><span class="p">)}</span>
-    <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">owner</span> <span class="ow">in</span> <span class="n">owners</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">by_server</span><span class="p">[</span><span class="n">channel_server</span><span class="p">(</span><span class="n">owner</span><span class="p">,</span> <span class="n">served</span><span class="p">)]</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">model</span><span class="p">,</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">status</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">by_server</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">model_server</span><span class="p">(</span><span class="n">model</span><span class="p">),</span> <span class="nb">set</span><span class="p">())</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">model</span><span class="p">,</span> <span class="n">signals</span> <span class="ow">in</span> <span class="n">server_health</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">by_server</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">model_server</span><span class="p">(</span><span class="n">model</span><span class="p">),</span> <span class="nb">set</span><span class="p">())</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">signals</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
-    <span class="k">return</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">(</span><span class="n">addresses</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">addresses</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">by_server</span><span class="o">.</span><span class="n">items</span><span class="p">())}</span></div>
 
 </pre></div>
 

@@ -433,8 +433,9 @@
   <h1>Source code for osprey_connectors.simulation.channel_faults</h1><div class="highlight"><pre>
 <span></span><span class="sd">&quot;&quot;&quot;The faults of a simulated channel itself, applied by the composite&#39;s channel layer.</span>
 
-<span class="sd">A scenario&#39;s ``channel_faults`` maps an address to one word of</span>
-<span class="sd">:data:`CHANNEL_FAULTS`. A fault acts on the channel whether a physics model</span>
+<span class="sd">A scenario of the simulator view maps each faulted address to one word of</span>
+<span class="sd">:data:`CHANNEL_FAULTS` under ``channel_faults``; the build resolves the</span>
+<span class="sd">scenario file&#39;s block, keyed by word, to that map. A fault acts on the channel whether a physics model</span>
 <span class="sd">wires it or the texture holds it, while its scenario is active:</span>
 
 <span class="sd">* ``stuck`` faults a setpoint. A write is accepted and held, and forwarded to</span>
@@ -450,11 +451,15 @@
 <span class="sd">  setpoint holds its writes as ``stuck`` does and reads its demand; its</span>
 <span class="sd">  readback is the disconnected reading. A setpoint with no readback of its</span>
 <span class="sd">  own reads its demand and reports the condition itself.</span>
+<span class="sd">* ``unreachable`` faults any channel, and is the one fault that withholds a</span>
+<span class="sd">  reply: the channel gives no answer while its scenario is active, and</span>
+<span class="sd">  answers again, with its current value, once it is not. The in-process</span>
+<span class="sd">  connector raises :class:`~osprey_connectors.errors.ChannelUnreachableError`</span>
+<span class="sd">  for a read, fails a write with nothing sent and tells its subscriptions the</span>
+<span class="sd">  channel disconnected; the served virtual accelerator withholds the channel,</span>
+<span class="sd">  so a client&#39;s read times out and its write is never sent.</span>
 
-<span class="sd">No fault withholds a reply: a read always answers. The one exception is a</span>
-<span class="sd">scenario&#39;s ``stopped_servers`` (:mod:`~osprey_connectors.simulation.servers`):</span>
-<span class="sd">every channel of a stopped server gives no answer while the scenario is</span>
-<span class="sd">active, and answers again, with its current value, once it is not.</span>
+<span class="sd">Every other fault leaves a read answered.</span>
 
 <span class="sd">The module imports only the standard library, so the build&#39;s validator and</span>
 <span class="sd">the composite share one table.</span>
@@ -484,6 +489,9 @@
 <span class="c1">#: Reads not-a-number, or the activation value, with the ``udf`` condition.</span>
 <span class="n">_DISCONNECTED</span> <span class="o">=</span> <span class="s2">&quot;disconnected&quot;</span>
 
+<span class="c1">#: Gives no answer.</span>
+<span class="n">_UNREACHABLE</span> <span class="o">=</span> <span class="s2">&quot;unreachable&quot;</span>
+
 <span class="n">_NONE</span> <span class="o">=</span> <span class="s2">&quot;none&quot;</span>
 <span class="n">_FLOAT</span> <span class="o">=</span> <span class="s2">&quot;float&quot;</span>
 <span class="n">_UNDEFINED</span> <span class="o">=</span> <span class="s2">&quot;udf&quot;</span>
@@ -512,12 +520,15 @@
 <span class="sd">            value it served when the fault became active; ``None`` when the</span>
 <span class="sd">            fault changes no reading.</span>
 <span class="sd">        severity: The condition a faulted reading reports, or ``None``.</span>
+<span class="sd">        answers: False when the faulted channel gives no answer at all, to a</span>
+<span class="sd">            read or a write.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">roles</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
     <span class="n">write</span><span class="p">:</span> <span class="nb">bool</span>
     <span class="n">read</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">],</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
-    <span class="n">severity</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span></div>
+    <span class="n">severity</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="n">answers</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></div>
 
 
 
@@ -533,6 +544,13 @@
             <span class="n">write</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
             <span class="n">read</span><span class="o">=</span><span class="n">_not_a_number</span><span class="p">,</span>
             <span class="n">severity</span><span class="o">=</span><span class="n">_UNDEFINED</span><span class="p">,</span>
+        <span class="p">),</span>
+        <span class="n">_UNREACHABLE</span><span class="p">:</span> <span class="n">ChannelFault</span><span class="p">(</span>
+            <span class="n">roles</span><span class="o">=</span><span class="nb">frozenset</span><span class="p">({</span><span class="n">SETPOINT</span><span class="p">,</span> <span class="n">READBACK</span><span class="p">,</span> <span class="n">_NONE</span><span class="p">}),</span>
+            <span class="n">write</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+            <span class="n">read</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+            <span class="n">severity</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+            <span class="n">answers</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
         <span class="p">),</span>
     <span class="p">}</span>
 <span class="p">)</span>

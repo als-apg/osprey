@@ -874,9 +874,10 @@ engine runs cannot describe different machines.</p>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
 <dd class="field-even"><p>The keys of its <code class="docutils literal notranslate"><span class="pre">overrides</span></code>, every field of every error target of
 its <code class="docutils literal notranslate"><span class="pre">errors</span></code> each bound to its model, the keys of its
-<code class="docutils literal notranslate"><span class="pre">channel_faults</span></code>, each also as an address held whole, and the keys
-of <code class="docutils literal notranslate"><span class="pre">couple</span></code> and <code class="docutils literal notranslate"><span class="pre">noise</span></code>; a block the scenario does not state
-contributes nothing.
+<code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> and <code class="docutils literal notranslate"><span class="pre">inactive_channel_faults</span></code> (an inactive fault
+still meets another scenario’s target), each also as an address held
+whole, and the keys of <code class="docutils literal notranslate"><span class="pre">couple</span></code> and <code class="docutils literal notranslate"><span class="pre">noise</span></code>; a block the scenario
+does not state contributes nothing.
 <code class="docutils literal notranslate"><span class="pre">archiver</span></code> entries are not targets: the archive merges the events
 of every active scenario on a channel in set order.
 The <code class="docutils literal notranslate"><span class="pre">couple</span></code> and <code class="docutils literal notranslate"><span class="pre">noise</span></code> keys and the <code class="docutils literal notranslate"><span class="pre">still</span></code> readings are also
@@ -1082,9 +1083,11 @@ scenarios source path.</p>
 
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.view.SCENARIOS_SCHEMA">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.view.</span></span><span class="sig-name descname"><span class="pre">SCENARIOS_SCHEMA</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'osprey.facility.scenarios/4'</span></span><a class="headerlink" href="#osprey_connectors.simulation.view.SCENARIOS_SCHEMA" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.view.</span></span><span class="sig-name descname"><span class="pre">SCENARIOS_SCHEMA</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'osprey.facility.scenarios/5'</span></span><a class="headerlink" href="#osprey_connectors.simulation.view.SCENARIOS_SCHEMA" title="Link to this definition">#</a></dt>
 <dd><p>Schema 4 states a scenario’s errors under <code class="docutils literal notranslate"><span class="pre">errors</span></code> by error target; the
-<code class="docutils literal notranslate"><span class="pre">faults</span></code> of schema 3 is not read.</p>
+<code class="docutils literal notranslate"><span class="pre">faults</span></code> of schema 3 is not read. Schema 5 states a channel that gives no
+answer as <code class="docutils literal notranslate"><span class="pre">unreachable</span></code> under <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code>; the <code class="docutils literal notranslate"><span class="pre">stopped_servers</span></code>
+of schema 4 is not read.</p>
 </dd></dl>
 
 <dl class="py data">
@@ -1103,7 +1106,7 @@ in the order a view lists them.</p>
 
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.view.SCHEMAS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.view.</span></span><span class="sig-name descname"><span class="pre">SCHEMAS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'served_models.json':</span> <span class="pre">'osprey.facility.served_models/1',</span> <span class="pre">'addresses.json':</span> <span class="pre">'osprey.facility.addresses/1',</span> <span class="pre">'variables.json':</span> <span class="pre">'osprey.facility.simulator/4',</span> <span class="pre">'behaviours.json':</span> <span class="pre">'osprey.facility.behaviours/1',</span> <span class="pre">'scenarios.json':</span> <span class="pre">'osprey.facility.scenarios/4'})</span></span><a class="headerlink" href="#osprey_connectors.simulation.view.SCHEMAS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.view.</span></span><span class="sig-name descname"><span class="pre">SCHEMAS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'served_models.json':</span> <span class="pre">'osprey.facility.served_models/1',</span> <span class="pre">'addresses.json':</span> <span class="pre">'osprey.facility.addresses/1',</span> <span class="pre">'variables.json':</span> <span class="pre">'osprey.facility.simulator/4',</span> <span class="pre">'behaviours.json':</span> <span class="pre">'osprey.facility.behaviours/1',</span> <span class="pre">'scenarios.json':</span> <span class="pre">'osprey.facility.scenarios/5'})</span></span><a class="headerlink" href="#osprey_connectors.simulation.view.SCHEMAS" title="Link to this definition">#</a></dt>
 <dd><p>Each view file and the schema it carries.</p>
 </dd></dl>
 
@@ -1822,8 +1825,8 @@ channel.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.simulation.view.ViewSchemaError" title="osprey_connectors.simulation.view.ViewSchemaError"><strong>ViewSchemaError</strong></a> – A scenario’s <code class="docutils literal notranslate"><span class="pre">still</span></code> is not a list of addresses,
-    or a scenario states <code class="docutils literal notranslate"><span class="pre">faults</span></code>, which an OSPREY from before
-    schema 4 writes.</p>
+    or a scenario states <code class="docutils literal notranslate"><span class="pre">faults</span></code> or <code class="docutils literal notranslate"><span class="pre">stopped_servers</span></code>, which
+    an OSPREY from before schema 4 or 5 writes.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p>tuple[<a class="reference internal" href="#osprey_connectors.simulation.records.ScenarioRecord" title="osprey_connectors.simulation.records.ScenarioRecord">ScenarioRecord</a>, …]</p>
@@ -3081,6 +3084,8 @@ elements, stated unless it is <code class="docutils literal notranslate"><span c
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.records.</span></span><span class="sig-name descname"><span class="pre">ScenarioRecord</span></span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/records.html#ScenarioRecord"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.records.ScenarioRecord" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">TypedDict</span></code></p>
 <p>One scenario of <code class="docutils literal notranslate"><span class="pre">scenarios.json</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> holds the faults the simulator applies;
+<code class="docutils literal notranslate"><span class="pre">inactive_channel_faults</span></code> those it does not, by address.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.records.ScenarioRecord.name">
 <span class="sig-name descname"><span class="pre">name</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Required</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.records.ScenarioRecord.name" title="Link to this definition">#</a></dt>
@@ -3132,8 +3137,8 @@ elements, stated unless it is <code class="docutils literal notranslate"><span c
 <dd></dd></dl>
 
 <dl class="py attribute">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.records.ScenarioRecord.stopped_servers">
-<span class="sig-name descname"><span class="pre">stopped_servers</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.records.ScenarioRecord.stopped_servers" title="Link to this definition">#</a></dt>
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults">
+<span class="sig-name descname"><span class="pre">inactive_channel_faults</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">_InactiveChannelFault</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">
@@ -3413,18 +3418,11 @@ int channel that counts the posts of the waveform it names.</p>
 the model owns, the model’s status address and its server health addresses.
 Every channel no served physics model owns is served by one more server,
 <a class="reference internal" href="#osprey_connectors.simulation.servers.TEXTURE_SERVER" title="osprey_connectors.simulation.servers.TEXTURE_SERVER"><code class="xref py py-data docutils literal notranslate"><span class="pre">TEXTURE_SERVER</span></code></a>.</p>
-<p>A scenario’s <code class="docutils literal notranslate"><span class="pre">stopped_servers</span></code> names servers by this rule. While the scenario is
-active, every channel of a named server gives no answer: the one exception to
-the simulator’s rule that a read always answers
-(<a class="reference internal" href="#module-osprey_connectors.simulation.channel_faults" title="osprey_connectors.simulation.channel_faults"><code class="xref py py-mod docutils literal notranslate"><span class="pre">channel_faults</span></code></a>). The in-process
-connector raises <a class="reference internal" href="errors-logging.html#osprey_connectors.errors.ChannelUnreachableError" title="osprey_connectors.errors.ChannelUnreachableError"><code class="xref py py-class docutils literal notranslate"><span class="pre">ChannelUnreachableError</span></code></a>
-for a read of such a channel, fails a write to it with nothing sent, and
-tells its subscriptions the channel disconnected (and connected again on
-restart); the served virtual accelerator withholds the channel, so a
-client’s read times out and its write is never sent. Either way, a channel
-answers again on restart with its current value, never one held from the stop.</p>
-<p>The module imports only the standard library, so the build’s validator, the
-composite and the directory share one rule.</p>
+<p>The directory lists each channel under the server this rule names. A
+scenario makes channels give no answer by address, with the <code class="docutils literal notranslate"><span class="pre">unreachable</span></code>
+channel fault (<a class="reference internal" href="#module-osprey_connectors.simulation.channel_faults" title="osprey_connectors.simulation.channel_faults"><code class="xref py py-mod docutils literal notranslate"><span class="pre">channel_faults</span></code></a>), never
+by server.</p>
+<p>The module imports only the standard library.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.servers.TEXTURE_SERVER">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.servers.</span></span><span class="sig-name descname"><span class="pre">TEXTURE_SERVER</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'sim-texture'</span></span><a class="headerlink" href="#osprey_connectors.simulation.servers.TEXTURE_SERVER" title="Link to this definition">#</a></dt>
@@ -3438,25 +3436,6 @@ composite and the directory share one rule.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>str</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.servers.server_addresses">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.servers.</span></span><span class="sig-name descname"><span class="pre">server_addresses</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">physics</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">owners</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">status</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">server_health</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/servers.html#server_addresses"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.servers.server_addresses" title="Link to this definition">#</a></dt>
-<dd><p>Every address of a view, by the server that serves it.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>physics</strong> (<em>Iterable</em><em>[</em><em>str</em><em>]</em>) – The served physics models.</p></li>
-<li><p><strong>owners</strong> (<em>Mapping</em><em>[</em><em>str</em><em>, </em><em>str</em><em> | </em><em>None</em><em>]</em>) – Each channel’s owner, by address.</p></li>
-<li><p><strong>status</strong> (<em>Mapping</em><em>[</em><em>str</em><em>, </em><em>str</em><em>]</em>) – Each served physics model’s status address, by model.</p></li>
-<li><p><strong>server_health</strong> (<em>Mapping</em><em>[</em><em>str</em><em>, </em><em>Mapping</em><em>[</em><em>str</em><em>, </em><em>str</em><em>]</em><em>]</em>) – Each model’s server health addresses by signal, by model.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Return type<span class="colon">:</span></dt>
-<dd class="field-even"><p>dict[str, frozenset[str]]</p>
 </dd>
 </dl>
 </dd></dl>
@@ -5055,8 +5034,9 @@ for the seed’s own.</p></li>
 </dd></dl>
 
 <p id="module-osprey_connectors.simulation.channel_faults">The faults of a simulated channel itself, applied by the composite’s channel layer.</p>
-<p>A scenario’s <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> maps an address to one word of
-<a class="reference internal" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS"><code class="xref py py-data docutils literal notranslate"><span class="pre">CHANNEL_FAULTS</span></code></a>. A fault acts on the channel whether a physics model
+<p>A scenario of the simulator view maps each faulted address to one word of
+<a class="reference internal" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS"><code class="xref py py-data docutils literal notranslate"><span class="pre">CHANNEL_FAULTS</span></code></a> under <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code>; the build resolves the
+scenario file’s block, keyed by word, to that map. A fault acts on the channel whether a physics model
 wires it or the texture holds it, while its scenario is active:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">stuck</span></code> faults a setpoint. A write is accepted and held, and forwarded to
@@ -5072,16 +5052,20 @@ active, and the reading reports the <code class="docutils literal notranslate"><
 setpoint holds its writes as <code class="docutils literal notranslate"><span class="pre">stuck</span></code> does and reads its demand; its
 readback is the disconnected reading. A setpoint with no readback of its
 own reads its demand and reports the condition itself.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">unreachable</span></code> faults any channel, and is the one fault that withholds a
+reply: the channel gives no answer while its scenario is active, and
+answers again, with its current value, once it is not. The in-process
+connector raises <a class="reference internal" href="errors-logging.html#osprey_connectors.errors.ChannelUnreachableError" title="osprey_connectors.errors.ChannelUnreachableError"><code class="xref py py-class docutils literal notranslate"><span class="pre">ChannelUnreachableError</span></code></a>
+for a read, fails a write with nothing sent and tells its subscriptions the
+channel disconnected; the served virtual accelerator withholds the channel,
+so a client’s read times out and its write is never sent.</p></li>
 </ul>
-<p>No fault withholds a reply: a read always answers. The one exception is a
-scenario’s <code class="docutils literal notranslate"><span class="pre">stopped_servers</span></code> (<a class="reference internal" href="#module-osprey_connectors.simulation.servers" title="osprey_connectors.simulation.servers"><code class="xref py py-mod docutils literal notranslate"><span class="pre">servers</span></code></a>):
-every channel of a stopped server gives no answer while the scenario is
-active, and answers again, with its current value, once it is not.</p>
+<p>Every other fault leaves a read answered.</p>
 <p>The module imports only the standard library, so the build’s validator and
 the composite share one table.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf')})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf',</span> <span class="pre">answers=True),</span> <span class="pre">'unreachable':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=False,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=False)})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
 <dd><p>Every channel fault, by its word.</p>
 </dd></dl>
 
@@ -5093,7 +5077,7 @@ the composite share one table.</p>
 
 <dl class="py class">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.channel_faults.ChannelFault">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">ChannelFault</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">roles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">write</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">read</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">severity</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/channel_faults.html#ChannelFault"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="Link to this definition">#</a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">ChannelFault</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">roles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">write</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">read</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">severity</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">answers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/channel_faults.html#ChannelFault"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
 <p>One channel fault’s semantics.</p>
 <dl class="field-list simple">
@@ -5106,6 +5090,8 @@ nothing.</p></li>
 value it served when the fault became active; <code class="docutils literal notranslate"><span class="pre">None</span></code> when the
 fault changes no reading.</p></li>
 <li><p><strong>severity</strong> (<em>str</em><em> | </em><em>None</em>) – The condition a faulted reading reports, or <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
+<li><p><strong>answers</strong> (<em>bool</em>) – False when the faulted channel gives no answer at all, to a
+read or a write.</p></li>
 </ul>
 </dd>
 </dl>
@@ -5129,9 +5115,14 @@ fault changes no reading.</p></li>
 <span class="sig-name descname"><span class="pre">severity</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.ChannelFault.severity" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.channel_faults.ChannelFault.answers">
+<span class="sig-name descname"><span class="pre">answers</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.ChannelFault.answers" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.channel_faults.ChannelFault.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">roles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">write</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">read</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">severity</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.ChannelFault.__init__" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">roles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">write</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">read</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">severity</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">answers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.ChannelFault.__init__" title="Link to this definition">#</a></dt>
 <dd><dl class="field-list simple">
 </dl>
 </dd></dl>
@@ -5755,7 +5746,9 @@ scenario became active. A <code class="docutils literal notranslate"><span class
 is a float, else the value it served when its scenario became active; a
 disconnected setpoint’s readback is that reading, and a setpoint that is its
 own readback reads its demand. <a class="reference internal" href="#osprey_connectors.simulation.composite.Composite.output_severity" title="osprey_connectors.simulation.composite.Composite.output_severity"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Composite.output_severity()</span></code></a> names every
-disconnected reading with the <code class="docutils literal notranslate"><span class="pre">udf</span></code> condition. A channel fault acts on live
+disconnected reading with the <code class="docutils literal notranslate"><span class="pre">udf</span></code> condition. An <code class="docutils literal notranslate"><span class="pre">unreachable</span></code> channel,
+and every further address of its record, is listed by <a class="reference internal" href="#osprey_connectors.simulation.composite.Composite.stopped" title="osprey_connectors.simulation.composite.Composite.stopped"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Composite.stopped()</span></code></a>:
+a reader gets no answer from it. A channel fault acts on live
 reads, writes and severity only; <a class="reference internal" href="#osprey_connectors.simulation.composite.Composite.readings" title="osprey_connectors.simulation.composite.Composite.readings"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Composite.readings()</span></code></a> serves history
 without it.</p>
 <p><strong>Alarm limits.</strong> A channel whose seed states <code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code> has an alarm
@@ -5988,11 +5981,11 @@ term moves it.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.composite.Composite.stopped">
 <span class="sig-name descname"><span class="pre">stopped</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/composite.html#Composite.stopped"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite.stopped" title="Link to this definition">#</a></dt>
-<dd><p>The addresses of the simulated servers the active scenarios stop.</p>
+<dd><p>The addresses the active scenarios make <code class="docutils literal notranslate"><span class="pre">unreachable</span></code>, with their further addresses.</p>
 <p>A reader of one of them gets no answer: the in-process connector
 raises, the served virtual accelerator withholds its reply. The
 composite itself still computes them, so a channel answers with its
-current value, never a frozen one, once its server is no longer stopped.</p>
+current value, never a frozen one, once it is reachable again.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>frozenset[str]</p>
@@ -6949,7 +6942,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.couple"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.couple</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.noise"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.noise</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.channel_faults"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.channel_faults</span></code></a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.stopped_servers"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.stopped_servers</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.inactive_channel_faults</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.still"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.still</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.errors"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.errors</span></code></a></li>
 </ul>
@@ -7020,7 +7013,6 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.servers.TEXTURE_SERVER"><code class="docutils literal notranslate"><span class="pre">TEXTURE_SERVER</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.servers.channel_server"><code class="docutils literal notranslate"><span class="pre">channel_server()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.servers.server_addresses"><code class="docutils literal notranslate"><span class="pre">server_addresses()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.servers.model_server"><code class="docutils literal notranslate"><span class="pre">model_server()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.servers.served_servers"><code class="docutils literal notranslate"><span class="pre">served_servers()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.values.GATED_TYPES"><code class="docutils literal notranslate"><span class="pre">GATED_TYPES</span></code></a></li>
@@ -7141,6 +7133,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.channel_faults.ChannelFault.write"><code class="docutils literal notranslate"><span class="pre">ChannelFault.write</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.channel_faults.ChannelFault.read"><code class="docutils literal notranslate"><span class="pre">ChannelFault.read</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.channel_faults.ChannelFault.severity"><code class="docutils literal notranslate"><span class="pre">ChannelFault.severity</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.channel_faults.ChannelFault.answers"><code class="docutils literal notranslate"><span class="pre">ChannelFault.answers</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.channel_faults.ChannelFault.__init__"><code class="docutils literal notranslate"><span class="pre">ChannelFault.__init__()</span></code></a></li>
 </ul>
 </li>

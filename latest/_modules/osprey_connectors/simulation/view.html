@@ -565,8 +565,10 @@
 <span class="n">_RETIRED_BEHAVIOURS_FILE</span> <span class="o">=</span> <span class="s2">&quot;seeds.json&quot;</span>
 <span class="n">SCENARIOS_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;scenarios.json&quot;</span>
 <span class="c1">#: Schema 4 states a scenario&#39;s errors under ``errors`` by error target; the</span>
-<span class="c1">#: ``faults`` of schema 3 is not read.</span>
-<span class="n">SCENARIOS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.scenarios/4&quot;</span>
+<span class="c1">#: ``faults`` of schema 3 is not read. Schema 5 states a channel that gives no</span>
+<span class="c1">#: answer as ``unreachable`` under ``channel_faults``; the ``stopped_servers``</span>
+<span class="c1">#: of schema 4 is not read.</span>
+<span class="n">SCENARIOS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.scenarios/5&quot;</span>
 <span class="c1">#: The view&#39;s directory holding a byte copy of each deck-bearing model&#39;s deck.</span>
 <span class="c1">#: An output name of the view, not the facility tree&#39;s decks source path.</span>
 <span class="n">DECKS_DIR</span> <span class="o">=</span> <span class="s2">&quot;decks&quot;</span>
@@ -1622,8 +1624,8 @@
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ViewSchemaError: A scenario&#39;s ``still`` is not a list of addresses,</span>
-<span class="sd">                or a scenario states ``faults``, which an OSPREY from before</span>
-<span class="sd">                schema 4 writes.</span>
+<span class="sd">                or a scenario states ``faults`` or ``stopped_servers``, which</span>
+<span class="sd">                an OSPREY from before schema 4 or 5 writes.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">scenarios</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">SCENARIOS_FILE</span><span class="p">)[</span><span class="s2">&quot;scenarios&quot;</span><span class="p">])</span>
         <span class="k">for</span> <span class="n">scenario</span> <span class="ow">in</span> <span class="n">scenarios</span><span class="p">:</span>
@@ -1632,6 +1634,12 @@
                     <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">SCENARIOS_FILE</span><span class="si">}</span><span class="s2">: scenario </span><span class="si">{</span><span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">&#39;name&#39;</span><span class="p">)</span><span class="si">!r}</span><span class="s2"> states &quot;</span>
                     <span class="s2">&quot;`faults`, which this OSPREY does not read; errors are stated under &quot;</span>
                     <span class="s2">&quot;`errors`: run osprey build&quot;</span>
+                <span class="p">)</span>
+            <span class="k">if</span> <span class="s2">&quot;stopped_servers&quot;</span> <span class="ow">in</span> <span class="n">scenario</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">SCENARIOS_FILE</span><span class="si">}</span><span class="s2">: scenario </span><span class="si">{</span><span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">&#39;name&#39;</span><span class="p">)</span><span class="si">!r}</span><span class="s2"> states &quot;</span>
+                    <span class="s2">&quot;`stopped_servers`, which this OSPREY does not read; a channel that gives &quot;</span>
+                    <span class="s2">&quot;no answer is `unreachable` under `channel_faults`: run osprey build&quot;</span>
                 <span class="p">)</span>
             <span class="n">still</span> <span class="o">=</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;still&quot;</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">still</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="p">(</span>

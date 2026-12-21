@@ -487,7 +487,9 @@
 <span class="sd">is a float, else the value it served when its scenario became active; a</span>
 <span class="sd">disconnected setpoint&#39;s readback is that reading, and a setpoint that is its</span>
 <span class="sd">own readback reads its demand. :meth:`Composite.output_severity` names every</span>
-<span class="sd">disconnected reading with the ``udf`` condition. A channel fault acts on live</span>
+<span class="sd">disconnected reading with the ``udf`` condition. An ``unreachable`` channel,</span>
+<span class="sd">and every further address of its record, is listed by :meth:`Composite.stopped`:</span>
+<span class="sd">a reader gets no answer from it. A channel fault acts on live</span>
 <span class="sd">reads, writes and severity only; :meth:`Composite.readings` serves history</span>
 <span class="sd">without it.</span>
 
@@ -594,7 +596,6 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.channel_faults</span><span class="w"> </span><span class="kn">import</span> <span class="n">CHANNEL_FAULTS</span><span class="p">,</span> <span class="n">ChannelFault</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.engine_runtime</span><span class="w"> </span><span class="kn">import</span> <span class="n">lookup_engine</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.engines</span><span class="w"> </span><span class="kn">import</span> <span class="n">ENGINE_GROUP</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.servers</span><span class="w"> </span><span class="kn">import</span> <span class="n">server_addresses</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.state</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">ACTIVE_SCENARIOS_FILENAME</span><span class="p">,</span>
     <span class="n">composed_set</span><span class="p">,</span>
@@ -989,13 +990,6 @@
             <span class="k">for</span> <span class="n">signals</span> <span class="ow">in</span> <span class="n">view</span><span class="o">.</span><span class="n">server_health_by_model</span><span class="p">()</span><span class="o">.</span><span class="n">values</span><span class="p">()</span>
             <span class="k">for</span> <span class="n">signal</span><span class="p">,</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">signals</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
         <span class="p">}</span>
-        <span class="c1">#: Every address of the view, by the simulated server serving it.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_server_addresses</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">server_addresses</span><span class="p">(</span>
-            <span class="n">physics</span><span class="p">,</span>
-            <span class="p">{</span><span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">record</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;owner&quot;</span><span class="p">))</span> <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">record</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="o">.</span><span class="n">items</span><span class="p">()},</span>
-            <span class="n">view</span><span class="o">.</span><span class="n">status_addresses</span><span class="p">(),</span>
-            <span class="n">view</span><span class="o">.</span><span class="n">server_health_by_model</span><span class="p">(),</span>
-        <span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_variables</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Variable</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">view</span><span class="o">.</span><span class="n">channels</span><span class="p">():</span>
@@ -1421,7 +1415,6 @@
         <span class="n">noise</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">NoiseRecord</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="n">still</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
         <span class="n">channel_faults</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-        <span class="n">stopped_servers</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
         <span class="n">faulted_by</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="n">overridden_by</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">active</span><span class="p">:</span>
@@ -1445,7 +1438,6 @@
             <span class="n">noise</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;noise&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
             <span class="n">still</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;still&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">())</span>
             <span class="n">channel_faults</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;channel_faults&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
-            <span class="n">stopped_servers</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">server</span><span class="p">)</span> <span class="k">for</span> <span class="n">server</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;stopped_servers&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">())</span>
 
         <span class="n">resolved</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="n">ResolvedCoupling</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">terms</span> <span class="ow">in</span> <span class="n">couple</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
@@ -1483,21 +1475,6 @@
             <span class="n">child</span><span class="o">.</span><span class="n">last_good</span> <span class="o">=</span> <span class="p">{}</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_build</span><span class="p">(</span><span class="n">child</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_apply_channel_faults</span><span class="p">(</span><span class="n">channel_faults</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_apply_stopped_servers</span><span class="p">(</span><span class="n">stopped_servers</span><span class="p">)</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">_apply_stopped_servers</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stopped_servers</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Stop the named simulated servers: none of their addresses answers a reader.&quot;&quot;&quot;</span>
-        <span class="n">stopped</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
-        <span class="k">for</span> <span class="n">server</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">stopped_servers</span><span class="p">):</span>
-            <span class="n">addresses</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_server_addresses</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">server</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">addresses</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;Ignoring stopped server </span><span class="si">{</span><span class="n">server</span><span class="si">!r}</span><span class="s2">: the view serves no such server&quot;</span>
-                <span class="p">)</span>
-                <span class="k">continue</span>
-            <span class="n">stopped</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">addresses</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_stopped</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(</span><span class="n">stopped</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_moving</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_moving</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stopped</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_child_active</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
@@ -1523,6 +1500,7 @@
 <span class="sd">        as served, unfaulted, at this instant.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">held</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+        <span class="n">stopped</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
         <span class="n">faulted</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">ChannelFault</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="n">derived</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">ChannelFault</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="n">severity</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
@@ -1531,6 +1509,9 @@
             <span class="n">channel</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">))</span>
             <span class="k">if</span> <span class="n">fault</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">channel</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Ignoring channel fault </span><span class="si">{</span><span class="n">word</span><span class="si">!r}</span><span class="s2"> on </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2">&quot;</span><span class="p">)</span>
+                <span class="k">continue</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">fault</span><span class="o">.</span><span class="n">answers</span><span class="p">:</span>
+                <span class="n">stopped</span><span class="o">.</span><span class="n">update</span><span class="p">((</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">),</span> <span class="o">*</span><span class="bp">self</span><span class="o">.</span><span class="n">_further</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">),</span> <span class="p">())))</span>
                 <span class="k">continue</span>
             <span class="k">if</span> <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;role&quot;</span><span class="p">)</span> <span class="o">!=</span> <span class="n">SETPOINT</span><span class="p">:</span>
                 <span class="n">faulted</span><span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)]</span> <span class="o">=</span> <span class="n">fault</span>
@@ -1552,7 +1533,8 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_held_writes</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(</span><span class="n">held</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_faulted</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">faulted</span><span class="o">.</span><span class="n">items</span><span class="p">()))</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_fault_severity</span> <span class="o">=</span> <span class="n">severity</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_moving</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_moving</span> <span class="o">-</span> <span class="nb">frozenset</span><span class="p">(</span><span class="n">faulted</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_stopped</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(</span><span class="n">stopped</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_moving</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_moving</span> <span class="o">-</span> <span class="nb">frozenset</span><span class="p">(</span><span class="n">faulted</span><span class="p">)</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stopped</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_snapshot</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_served</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_faulted</span><span class="p">),</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_instant</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_clock</span><span class="p">()))</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_texture_demands</span> <span class="o">=</span> <span class="p">{}</span>
 
@@ -1601,12 +1583,12 @@
 <div class="viewcode-block" id="Composite.stopped">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.composite.Composite.stopped">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">stopped</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The addresses of the simulated servers the active scenarios stop.</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The addresses the active scenarios make ``unreachable``, with their further addresses.</span>
 
 <span class="sd">        A reader of one of them gets no answer: the in-process connector</span>
 <span class="sd">        raises, the served virtual accelerator withholds its reply. The</span>
 <span class="sd">        composite itself still computes them, so a channel answers with its</span>
-<span class="sd">        current value, never a frozen one, once its server is no longer stopped.</span>
+<span class="sd">        current value, never a frozen one, once it is reachable again.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_refresh</span><span class="p">()</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stopped</span></div>
