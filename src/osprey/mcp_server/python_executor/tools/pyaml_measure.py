@@ -31,7 +31,8 @@ One call:
 The response is a summary: names, shape, steps used and the view's digest,
 never the matrix itself, which ``data_file`` and ``artifact_id`` point at.
 Every result lists the setpoints the call moved with their values before the
-call (``moved``) and what it did not measure (``missing``), each mapped to
+call (``moved``), which of them were last written back to that value
+(``restored``) and what it did not measure (``missing``), each mapped to
 the text that stopped the run; a completed run's ``missing`` is ``{}``. A run that ends without a result
 line, killed at its timeout above all, fails naming the channels it attempted
 (``written_channels``).
@@ -248,7 +249,8 @@ def _raise_unparsed(
     file in the run's folder means the setpoints moved and the data is kept:
     the envelope names that file and never reads as a refusal. A failed run
     could not list its setpoints, so its envelope names the channels it
-    attempted (``written_channels``), left where the run stopped.
+    attempted (``written_channels``) and says it does not know which were
+    written back.
     """
     from osprey.mcp_server.python_executor.tools._response_builder import (
         SUBSYSTEM,
@@ -288,7 +290,7 @@ def _attempted(channels: list[str]) -> str:
     )
     return (
         "The run ended before it could list its setpoints; it attempted writes to "
-        f"{named}, left where the run stopped."
+        f"{named}, and did not report which it wrote back."
     )
 
 
@@ -357,10 +359,15 @@ async def pyaml_measure(
 
     Steps setpoints on the machine inside the control target's run lock, so
     every call runs in read-write mode and only on the approval hook's record
-    of it, bound to the pyAML view the record names. A run that
-    stops, fails or is interrupted leaves each setpoint where it stopped;
-    every result lists the setpoints the call moved with their values before
-    the call (``moved``). The model's pyAML
+    of it, bound to the pyAML view the record names. A measurement
+    pyAML's own tool runs writes the setpoint it was stepping back to its
+    value before the measurement when it stops or fails; one OSPREY steps
+    itself (unipolar ``orm`` and ``dispersion``, ``trm`` and ``crm`` by
+    group) and every killed run leave each setpoint where it stopped. Every
+    result lists the
+    setpoints the call moved with their values before the call (``moved``)
+    and which of them were last written back to that value (``restored``).
+    The model's pyAML
     view is ``data/pyaml/<model>/configuration.yaml``; each step is sized so
     no setpoint's largest single write exceeds half its limits.yaml max_step.
 
@@ -391,7 +398,9 @@ async def pyaml_measure(
         ``shape``, ``data_file`` and ``artifact_id``; a ``data_file`` that is not
         the run's own measurement file is answered as ``null`` with
         ``data_file_refused``; every result has ``moved``, each entry
-        ``{address, device, before}``, and ``missing``: ``{}`` for a
+        ``{address, device, before}``, ``restored``, the addresses of
+        ``moved`` whose last write put ``before`` back (every other one is
+        where the run left it), and ``missing``: ``{}`` for a
         completed run; for a stopped run each setpoint address not measured,
         or the kind when none is left, mapped to the first line of what
         stopped the run, or ``null`` when nothing raised.

@@ -31,7 +31,7 @@ mml = [
 # The pyaml layer: reading a pyAML configuration and the lattice it names. The
 # pin is string-equal to the framework's and pyaml-cs-osprey's.
 pyaml = [
-    "accelerator-middle-layer-apg==0.4.0.post1",
+    "accelerator-middle-layer-apg==0.4.0.post2",
     "accelerator-toolbox>=0.8.0",
 ]
 
