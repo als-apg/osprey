@@ -266,6 +266,21 @@ def test_deployment_and_person_pieces_follow_the_catalog():
     assert rows["person-alice"]["present"] is True
 
 
+def test_a_person_row_keeps_metadata_only_the_text_stays_in_its_file():
+    """The record is read by every login of the render; a person's text is not copied into it."""
+    person = _piece(
+        "person-alice", "agent/context/alice/extra.md", owner="person:alice", audience="main"
+    )
+    text = PieceText("Alice likes plots.\n", "agent/context/alice/extra.md")
+    record = _record(extra_pieces=(person,), texts={"person-alice": text})
+    row = _rows(record)["person-alice"]
+
+    assert "Alice likes plots" not in json.dumps(record)
+    assert (row["body"], row["source"], row["description"]) == ("", None, "")
+    assert row["source_hash"] == base_fact("Alice likes plots.\n")
+    assert (row["present"], row["shown"]) == (True, "text")
+
+
 def test_extra_piece_without_text_is_refused():
     ops = _piece("facility-ops", "agent/rules/facility-ops.md", owner="deployment")
     with pytest.raises(ValueError, match="facility-ops"):

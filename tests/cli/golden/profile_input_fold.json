@@ -65,7 +65,7 @@
       {
         "key": "agent/context/",
         "label": "convention:web-terminal-context",
-        "digest": "13951c00427c750c3c0d7f70395cbce5d407663a243927a06b7a5fa63da028dc"
+        "digest": "52e22b7259546db89c85f00661745a750e24def4038ea30b7579387fc0d4501d"
       },
       {
         "key": "triggers.yml",
@@ -108,7 +108,7 @@
         "digest": "89da7d213c7d2b9fcf3d59c02559d3263be1b618db6c92b794b52019e0ab9e50"
       }
     ],
-    "profile_hash": "sha256:bd7b9cc24263f78ecfc392ca03c604a8c2a19ed96508b2f40c6bc7f36d82d319",
+    "profile_hash": "sha256:bdaf36ad4bdb1265d4da2453d64e99aaa03534e4699553087a0bd3ea8096b0e1",
     "preset_hash": "sha256:f69b3674849e2e8a5b0b52c7b5d64e9dd88c16dda853e5d1d6e8d7c6ea4ea8b3"
   }
 }

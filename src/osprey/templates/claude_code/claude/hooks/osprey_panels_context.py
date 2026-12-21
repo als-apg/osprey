@@ -2,15 +2,16 @@
 """
 ---
 name: Panels Context
-description: Injects the web surface (chat/terminal), panel inventory and open tiles (one panel each) into the agent context at session start
-summary: Agent learns which web UX it serves, what panels exist and what is on screen without a list_panels round-trip
+description: Injects the signed-in user, the web surface (chat/terminal), panel inventory and open tiles (one panel each) into the agent context at session start
+summary: Agent learns who it works for, which web UX it serves, what panels exist and what is on screen without a list_panels round-trip
 event: SessionStart
 ---
 
 ## Flow
 
 ```
-SessionStart ──► read OSPREY_WEB_UX (set by the web terminal per surface)
+SessionStart ──► read OSPREY_TERMINAL_PERSON / OSPREY_TERMINAL_USER (the container's)
+                 and OSPREY_WEB_UX (set by the web terminal per surface)
                      │
                      ▼
                  read stdin JSON ──► session_id (absent/malformed ─► None)
@@ -18,7 +19,7 @@ SessionStart ──► read OSPREY_WEB_UX (set by the web terminal per surface)
                      ▼
                  GET /api/panels (web terminal)
                      │
-                     ├──► build [ux line?] + [inventory?] + [tile line?]
+                     ├──► build [user line?] + [ux line?] + [inventory?] + [tile line?]
                      │         │
                      │         ▼
                      │    emit additionalContext JSON (any part present) ─► exit 0
@@ -30,18 +31,25 @@ SessionStart ──► read OSPREY_WEB_UX (set by the web terminal per surface)
 
 ## Details
 
-Injects three independent pieces of session context as ``additionalContext``:
+Injects four independent pieces of session context as ``additionalContext``:
 
-1. **Web surface** — ``OSPREY_WEB_UX`` (``chat`` | ``terminal``) marks which web
+1. **User** — ``User: Ada Lovelace (alovelace).``: the person this
+   terminal runs for. The deployment sets ``OSPREY_TERMINAL_PERSON`` (the
+   roster ``display_name``, else the login name) on a person's terminal only,
+   so a shared card or app, a dispatch worker and a plain CLI session get no
+   line. The login comes from ``OSPREY_TERMINAL_USER`` and is shown only when
+   it differs. Never an email or an identity-provider subject. Emitted even
+   when the panel inventory is unavailable.
+2. **Web surface** — ``OSPREY_WEB_UX`` (``chat`` | ``terminal``) marks which web
    UI surface launched this session (see the web terminal's session launchers).
    The chat line instructs the agent to ``open_panel("artifacts")`` once, when it
    produces something the operator should see and the workspace is not
    already on screen. Emitted even when the panel inventory is unavailable —
    the surface is known from the env alone.
-2. **Panel inventory** — fetched from the web terminal so the agent knows which
+3. **Panel inventory** — fetched from the web terminal so the agent knows which
    panels exist, their labels, rail membership, and the active panel — without
    a ``list_panels`` tool round-trip.
-3. **Open tiles** — every tile on screen in spatial reading order, each named
+4. **Open tiles** — every tile on screen in spatial reading order, each named
    by the one panel it shows, the terminal's included, e.g.
    ``Open tiles: [terminal], [okf], [artifacts]; active artifacts.``
    Tiles are reported by the browser, so the line is omitted entirely whenever
@@ -383,6 +391,25 @@ def _build_ux_context(ux):
     return None
 
 
+def _build_user_line(environ):
+    """Name the person this session runs for, or None when it runs for no one.
+
+    ``OSPREY_TERMINAL_PERSON`` is set by the deployment on a person's terminal
+    only: the roster ``display_name``, else the login name. A shared card or
+    app, a dispatch worker and a plain CLI session carry none, and get no line.
+    The login comes from ``OSPREY_TERMINAL_USER`` and is shown only when it
+    differs from the person. Whitespace runs fold to one space so a value can
+    never break the line.
+    """
+    person = " ".join(str(environ.get("OSPREY_TERMINAL_PERSON") or "").split())
+    if not person:
+        return None
+    login = " ".join(str(environ.get("OSPREY_TERMINAL_USER") or "").split())
+    if login and login != person:
+        return f"User: {person} ({login})."
+    return f"User: {person}."
+
+
 def _build_inventory(data):
     """Build a concise human-readable inventory string from /api/panels response.
 
@@ -455,6 +482,7 @@ def _panels_target(url):
 
 def main():
     try:
+        user_line = _build_user_line(os.environ)
         ux_context = _build_ux_context(os.environ.get("OSPREY_WEB_UX"))
         session_id = _read_session_id()
 
@@ -478,11 +506,11 @@ def main():
                 # session key in the environment is unchanged.
                 _write_snapshot(_snapshot_path(session_id), state)
         except Exception:
-            # Web terminal down or unreachable — the surface line (env-only)
-            # still applies; only the live-state parts are dropped.
+            # Web terminal down or unreachable — the user and surface lines
+            # (env-only) still apply; only the live-state parts are dropped.
             pass
 
-        parts = [p for p in (ux_context, inventory, tile_line) if p]
+        parts = [p for p in (user_line, ux_context, inventory, tile_line) if p]
         if not parts:
             return 0
 

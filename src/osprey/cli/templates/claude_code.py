@@ -44,6 +44,13 @@ from osprey.cli.profile_conventions import (
 from osprey.cli.styles import console
 from osprey.cli.templates import manifest as manifest_mod
 from osprey.cli.templates._rendering import render_template
+from osprey.cli.templates.person_text import (
+    claude_md_import,
+    person_login,
+    person_text_deny,
+    person_texts,
+    place_person_texts,
+)
 from osprey.phoebus_agent_access import agent_access as phoebus_agent_access
 from osprey.services.watchdog.config import WATCHDOGS_BLOCK
 from osprey.utils.workspace import session_hold_dir
@@ -610,7 +617,9 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # Its own key for the same reason as `killswitch_deny`: settings.json.j2
         # appends it after that list and never filters it, so no `remove_deny`
         # reaches it. Config-derived, so both render paths carry it.
-        "store_deny": store_deny(config, project_dir) + watchdog_deny(config, project_dir),
+        "store_deny": person_text_deny()
+        + store_deny(config, project_dir)
+        + watchdog_deny(config, project_dir),
         # hook_config.json carries the key only when this is true.
         "watchdogs_enabled": watchdogs_enabled(config),
         # The render's read/write-MIXED tools, fully qualified — the writes
@@ -1371,6 +1380,8 @@ def always_on_pieces(
         if _read_always(p, "claude-md")
         and (reader := p.reader("claude-md")) is not None
         and reader.reader in _ALWAYS_ON_AUDIENCES
+        # A person's own text is imported, never composed (person_text).
+        and person_login(p) is None
     )
 
 
@@ -4174,11 +4185,16 @@ def create_claude_code_integration(
         render_template(jinja_env, "claude_code/mcp.json.j2", ctx, project_dir / ".mcp.json")
         files_created += 1
 
-    # 2. Compose CLAUDE.md from the always-on pieces this login places
+    # 2. Compose CLAUDE.md from the always-on pieces this login places. Each
+    #    person's own text is a file of its own beside it, and CLAUDE.md
+    #    imports the link a container start points at the signed-in login's.
+    people = person_texts(pieces) if pieces is not None else {}
+    place_person_texts(project_dir, people)
     if not is_user_owned("CLAUDE.md", ctx):
         (project_dir / "CLAUDE.md").write_text(
             CLAUDE_MD_HEADER
-            + compose_pieces(jinja_env, always_on_pieces(ctx, catalog), ctx, texts),
+            + compose_pieces(jinja_env, always_on_pieces(ctx, catalog), ctx, texts)
+            + claude_md_import(people),
             encoding="utf-8",
         )
         files_created += 1
@@ -4374,7 +4390,7 @@ def standing_deployment_pieces(project_dir: Path, repo_root: Path | str | None) 
     """The deployment pieces a regen outside a build renders.
 
     Read from ``agent/rules/`` and ``agent/context/`` of *repo_root*, for the
-    login, the person and the web-terminal base the render's pieces record
+    login, the people and the web-terminal base the render's pieces record
     names (every login's pieces when it names none), so the regen gives the
     text the build gave.
 
@@ -4391,11 +4407,11 @@ def standing_deployment_pieces(project_dir: Path, repo_root: Path | str | None) 
     base = record.get("web_terminal_base") is True
     if repo_root is None:
         return DeploymentPieces.bundled(web_terminal_base=base)
-    login, person = record.get("login"), record.get("person")
+    login, people = record.get("login"), record.get("people")
     return load_deployment_pieces(
         Path(repo_root),
         login=login if isinstance(login, str) else None,
-        person=person if isinstance(person, str) else None,
+        people=[p for p in people if isinstance(p, str)] if isinstance(people, list) else (),
         web_terminal_base=base,
     )
 

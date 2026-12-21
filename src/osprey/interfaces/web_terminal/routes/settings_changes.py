@@ -309,7 +309,7 @@ def _by(request: Request) -> DraftedBy:
 
 
 def _facts(request: Request) -> RenderFacts:
-    return read_render(Path(request.app.state.project_cwd))
+    return read_render(Path(request.app.state.project_cwd), _login(request))
 
 
 def _broadcast(request: Request) -> None:

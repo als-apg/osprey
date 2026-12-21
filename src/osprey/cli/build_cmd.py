@@ -2736,6 +2736,8 @@ def _render_project(
             after the file).
         person: The person whose render this is, for a person's render: their
             ``agent/context/<person>/extra.md`` is placed in it and in no other.
+            A group's render places the text of each card it runs instead
+            (:func:`_render_people`).
 
     Returns:
         The rendered project directory.
@@ -3396,8 +3398,8 @@ def _render_project(
     # The deployment's instruction pieces (agent/rules/, agent/context/), loaded
     # once for this render's login: the render places them, and its pieces
     # record lists them. A login's render is a web terminal's and reads the
-    # shared base text unless its login file turns `seed_base` off; a person's
-    # render adds that person's own text.
+    # shared base text unless its login file turns `seed_base` off; it holds
+    # the own text of every person whose card runs it.
     from osprey.deployment.web_terminals.render_naming import reads_shared_base
 
     from .profile_conventions import load_deployment_pieces
@@ -3406,7 +3408,7 @@ def _render_project(
     pieces = load_deployment_pieces(
         repo_root,
         login=ROOT_LOGIN if own_render else profile_path.stem,
-        person=person,
+        people=() if own_render else _render_people(shared, render or profile_path.stem, person),
         web_terminal_base=not own_render and reads_shared_base(profile_path),
     )
     if app_skills:
@@ -3883,6 +3885,25 @@ def _persons(
             (files[name], card_render.get(name, level), tier_files[level], project, resolved)
         )
     return tuple(persons)
+
+
+def _render_people(shared: _SharedRenderInputs, render: str, person: str | None) -> tuple[str, ...]:
+    """The people whose own text render group *render* holds, in name order.
+
+    A person's render holds that person's. A group's render holds the text of
+    every card the group runs, but for a card with a person file, which runs
+    its own render.
+    """
+    if person is not None:
+        return (person,)
+    own = {file.stem for file, *_ in shared.persons or ()}
+    return tuple(
+        sorted(
+            card
+            for card, group in shared.applications.card_render.items()
+            if group == render and card not in own
+        )
+    )
 
 
 def _render_projects(
