@@ -2015,6 +2015,10 @@ build** and prints the valid set:
        ``parameter_schemas``. No queueserver, Redis or Tiled container is
        rendered for the lane; exclusive with ``second_lane`` and
        ``tiled_enabled``.
+   * - ``services.bluesky.env``
+     - Not a key of this block but of ``config:``: host environment variable
+       names passed through to the lane's bridge, queue server, Redis and
+       Tiled containers, as for a profile service's ``env``.
 
 Whether a deployment can execute plans at all is not set here: it follows from
 the control system the deployment runs. See :doc:`/how-to/bluesky/queue` for
