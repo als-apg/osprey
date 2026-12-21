@@ -7,12 +7,15 @@ scenarios, measurement, fixes) are read from the machine root, and the
 deployment's own content is read from the **content root**, ``facility/``.
 Without the key the one tree plays both roles: :meth:`FacilityRoots.single`.
 
-Everything here is path arithmetic on relative paths; nothing touches the disk.
+The predicates are path arithmetic on relative paths and never touch the disk;
+:func:`holds_machine_facts` is the one function here that reads a directory.
 Every copy, hash and fold of the machine root filters its entries through
 :func:`is_machine_entry`, so the digest, the profile-input fold, the render copy
 and image staging agree on what a machine fact is. The engine packages a tree
 declares (``simulation/engines.yaml``) are not machine entries: they reach the
 engine image only through its build context, never a render or a digest.
+The facility stamp at the tree root (:data:`~osprey_facility.format_stamp.FORMAT_STAMP_NAME`)
+is bookkeeping about the tree, never a fact of it: :func:`is_tree_metadata`.
 """
 
 from __future__ import annotations
@@ -21,11 +24,14 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath
 
 from osprey_facility import source_tree
+from osprey_facility.format_stamp import FORMAT_STAMP_NAME
 
 __all__ = [
     "DEPLOYMENT_CONTENT_DIRS",
     "FacilityRoots",
+    "holds_machine_facts",
     "is_machine_entry",
+    "is_tree_metadata",
     "is_vcs_metadata",
 ]
 
@@ -87,18 +93,50 @@ def is_vcs_metadata(rel: PurePath) -> bool:
     return _VCS_METADATA in rel.parts
 
 
+def is_tree_metadata(rel: PurePath) -> bool:
+    """True when ``rel`` (relative to a facility tree root) is bookkeeping, not content.
+
+    Version-control metadata is, at any depth (:func:`is_vcs_metadata`), and so
+    is the facility stamp at the tree root. A file of the stamp's name deeper
+    down (``imported/x/.osprey-format``) is an ordinary file of the tree.
+    """
+    return is_vcs_metadata(rel) or rel.parts == (FORMAT_STAMP_NAME,)
+
+
 def is_machine_entry(roots: FacilityRoots, rel: PurePath) -> bool:
     """True when ``rel`` (relative to ``roots.machine``) is a machine fact.
 
-    VCS metadata never is. When mounted, a top-level content directory is not
+    Tree metadata (:func:`is_tree_metadata`) never is. When mounted, a top-level content directory is not
     either, because the deployment's own copy in the content root is the one
     read; a content name deeper down (``imported/x/knowledge/a.yaml``) stays a
     machine entry. A single tree keeps its content directories, as today. A
     declared engine path or wheel, and everything under it, never is, mounted or
     not.
     """
-    if is_vcs_metadata(rel):
+    if is_tree_metadata(rel):
         return False
     if any(rel.parts[: len(declared.parts)] == declared.parts for declared in roots.engine_paths):
         return False
     return not (roots.mounted and rel.parts and rel.parts[0] in DEPLOYMENT_CONTENT_DIRS)
+
+
+def holds_machine_facts(root: Path) -> bool:
+    """True when the facility tree at ``root`` holds at least one machine fact.
+
+    A machine fact is any file that is not tree metadata
+    (:func:`is_tree_metadata`) and does not lie in a top-level
+    :data:`DEPLOYMENT_CONTENT_DIRS` folder. The answer is the same whether
+    ``root`` is a single tree or a mounted machine root. A missing root, an
+    empty one, and one holding only version control, the stamp or deployment
+    content hold none.
+    """
+    if not root.is_dir():
+        return False
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        rel = PurePosixPath(path.relative_to(root).as_posix())
+        if is_tree_metadata(rel) or rel.parts[0] in DEPLOYMENT_CONTENT_DIRS:
+            continue
+        return True
+    return False

@@ -2039,6 +2039,9 @@ def _fold_source_tree(
     (:data:`MACHINE_INPUT_LABEL`) folds only what
     :func:`~osprey_facility.roots.is_machine_entry` admits, so the machine
     root's own copies of the deployment content directories do not move the hash.
+    The facility stamp at the root of either facility input (the ``facility``
+    source and the ``machine`` input) is tree metadata
+    (:func:`~osprey_facility.roots.is_tree_metadata`), never build input.
 
     Two limits of the walk, both deliberate:
 
@@ -2061,7 +2064,12 @@ def _fold_source_tree(
     """
     import hashlib
 
-    from osprey_facility.roots import FacilityRoots, is_machine_entry, is_vcs_metadata
+    from osprey_facility.roots import (
+        FacilityRoots,
+        is_machine_entry,
+        is_tree_metadata,
+        is_vcs_metadata,
+    )
 
     # The machine input is listed only when mounted, so its tree folds as the
     # machine root of a mounted pair: the content root is never walked here and
@@ -2069,13 +2077,14 @@ def _fold_source_tree(
     machine_roots = (
         FacilityRoots(machine=source, content=Path()) if label == MACHINE_INPUT_LABEL else None
     )
+    is_metadata = is_tree_metadata if label == _FACILITY_SOURCE else is_vcs_metadata
     if source.is_dir():
         entries = []
         for path in source.rglob("*"):
             if not path.is_file():
                 continue
             relative = path.relative_to(source)
-            if is_vcs_metadata(relative):
+            if is_metadata(relative):
                 continue
             if machine_roots is not None and not is_machine_entry(machine_roots, relative):
                 continue

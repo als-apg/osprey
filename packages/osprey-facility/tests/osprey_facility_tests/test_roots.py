@@ -2,8 +2,9 @@
 
 A deployment either has one facility tree playing both roles, or mounts a
 machine root beside its content root. These tests pin the path arithmetic in
-``osprey_facility.roots``: which relative paths are version-control metadata,
-and which are machine entries, single-tree and mounted.
+``osprey_facility.roots``: which relative paths are version-control metadata
+or tree metadata (the root stamp), which are machine entries, single-tree and
+mounted, and when a tree on disk holds a machine fact at all.
 """
 
 from __future__ import annotations
@@ -13,10 +14,13 @@ from pathlib import Path, PurePath, PurePosixPath
 
 import pytest
 
+from osprey_facility.format_stamp import FORMAT_STAMP_NAME
 from osprey_facility.roots import (
     DEPLOYMENT_CONTENT_DIRS,
     FacilityRoots,
+    holds_machine_facts,
     is_machine_entry,
+    is_tree_metadata,
     is_vcs_metadata,
 )
 
@@ -161,3 +165,104 @@ def test_what_lies_beside_a_declared_engine_path_stays_a_machine_entry(
     roots: FacilityRoots, rel: str
 ) -> None:
     assert is_machine_entry(roots, PurePosixPath(rel))
+
+
+# --- the facility stamp ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("rel", [FORMAT_STAMP_NAME, ".git", ".git/config", "imported/x/.git/HEAD"])
+def test_vcs_metadata_and_the_root_stamp_are_tree_metadata(rel: str) -> None:
+    assert is_tree_metadata(PurePosixPath(rel))
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        f"records/{FORMAT_STAMP_NAME}",
+        f"imported/x/{FORMAT_STAMP_NAME}",
+        f"{FORMAT_STAMP_NAME}.yaml",
+        "osprey-format",
+        "identity.yaml",
+        ".gitignore",
+    ],
+)
+def test_a_stamp_name_below_the_root_and_lookalikes_are_not_tree_metadata(rel: str) -> None:
+    assert not is_tree_metadata(PurePosixPath(rel))
+
+
+@pytest.mark.parametrize("roots", [SINGLE, MOUNTED])
+def test_the_root_stamp_is_never_a_machine_entry(roots: FacilityRoots) -> None:
+    assert not is_machine_entry(roots, PurePosixPath(FORMAT_STAMP_NAME))
+    assert is_machine_entry(roots, PurePosixPath("imported/x") / FORMAT_STAMP_NAME)
+
+
+# --- holds_machine_facts -----------------------------------------------------------------
+
+
+def _plant(root: Path, *rels: str) -> Path:
+    for rel in rels:
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x: 1\n", encoding="utf-8")
+    return root
+
+
+def _single_root(tmp_path: Path) -> Path:
+    return tmp_path / "facility"
+
+
+def _mounted_root(tmp_path: Path) -> Path:
+    (tmp_path / "facility" / "knowledge").mkdir(parents=True)
+    return tmp_path / "machine" / "facility"
+
+
+TREES = [pytest.param(_single_root, id="single"), pytest.param(_mounted_root, id="mounted")]
+
+
+@pytest.mark.parametrize("tree", TREES)
+def test_a_missing_tree_holds_no_machine_facts(tmp_path: Path, tree) -> None:
+    assert not holds_machine_facts(tree(tmp_path))
+
+
+@pytest.mark.parametrize("tree", TREES)
+def test_an_empty_tree_holds_no_machine_facts(tmp_path: Path, tree) -> None:
+    root = tree(tmp_path)
+    (root / "records").mkdir(parents=True)
+    assert not holds_machine_facts(root)
+
+
+@pytest.mark.parametrize("tree", TREES)
+@pytest.mark.parametrize(
+    "rels",
+    [
+        pytest.param((".git/HEAD", ".git/objects/ab/cd"), id="vcs-only"),
+        pytest.param((".git",), id="vcs-pointer-file"),
+        pytest.param((FORMAT_STAMP_NAME,), id="stamp-only"),
+        pytest.param(("knowledge/notes.md", "ariel/vocab.yaml", "benchmarks/q.json"), id="content"),
+        pytest.param((FORMAT_STAMP_NAME, ".git/HEAD", "knowledge/a/b.md"), id="all-three"),
+    ],
+)
+def test_metadata_and_content_alone_hold_no_machine_facts(
+    tmp_path: Path, tree, rels: tuple[str, ...]
+) -> None:
+    assert not holds_machine_facts(_plant(tree(tmp_path), *rels))
+
+
+@pytest.mark.parametrize("tree", TREES)
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "identity.yaml",
+        "records/x.yaml",
+        f"imported/x/{FORMAT_STAMP_NAME}",
+        "imported/x/knowledge/a.yaml",
+        ".gitignore",
+    ],
+)
+def test_one_machine_entry_is_enough(tmp_path: Path, tree, rel: str) -> None:
+    root = _plant(tree(tmp_path), FORMAT_STAMP_NAME, ".git/HEAD", "knowledge/notes.md")
+    assert not holds_machine_facts(root)
+
+    _plant(root, rel)
+
+    assert holds_machine_facts(root)
