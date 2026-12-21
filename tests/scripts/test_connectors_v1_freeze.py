@@ -225,7 +225,9 @@ def test_the_changes_the_guard_cannot_see_are_recorded() -> None:
     """The guard does not report a value changed inside a ``Literal`` annotation, nor a
     refusal added to a reader, so each is recorded by hand: the kind answers'
     ``simulator`` -> ``virtual``, and the behaviours document's file name and its
-    refusal of the retired spellings. Each is named, and each is public API of the tree."""
+    refusal of the retired spellings; and the composite's start-state reset and its
+    refusal of an out-of-band client write. Each is named, and each is public API of
+    the tree."""
     kinds = {
         "osprey_connectors.types.machine_kind",
         "osprey_connectors.types.published_machine_kind",
@@ -236,9 +238,22 @@ def test_the_changes_the_guard_cannot_see_are_recorded() -> None:
         "osprey_connectors.simulation.view.SimulatorView.document",
         "osprey_connectors.simulation.texture.TextureModel",
     }
-    assert set(guard.ACCEPTED_UNSEEN_CHANGES) == kinds | behaviours
+    composite = {
+        "osprey_connectors.simulation.composite.Composite.reset",
+        "osprey_connectors.simulation.composite.Composite.set",
+        "osprey_connectors.simulation.composite.Composite.write",
+    }
+    assert set(guard.ACCEPTED_UNSEEN_CHANGES) == kinds | behaviours | composite
     assert all("virtual" in guard.ACCEPTED_UNSEEN_CHANGES[path] for path in kinds)
     assert all("behaviours" in guard.ACCEPTED_UNSEEN_CHANGES[path] for path in behaviours)
+    assert (
+        "rebuilds"
+        in guard.ACCEPTED_UNSEEN_CHANGES["osprey_connectors.simulation.composite.Composite.reset"]
+    )
+    assert all(
+        "value_range" in guard.ACCEPTED_UNSEEN_CHANGES[path]
+        for path in composite - {"osprey_connectors.simulation.composite.Composite.reset"}
+    )
     tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
     assert set(guard.ACCEPTED_UNSEEN_CHANGES) <= tree
 

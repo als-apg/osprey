@@ -6,6 +6,8 @@
 #
 #   1. Regen      Re-render the Claude Code artifacts that config.yml drives,
 #                 and only those that have actually drifted.
+#   1b. Own text  Point the link CLAUDE.md imports at the signed-in login's
+#                 own text, when the render holds one.
 #   2. Seed       Write Claude Code's missing first-run state (onboarding,
 #                 workspace trust, key approval) so the first session opens on
 #                 the control-room prompt instead of the CLI's own setup — and
@@ -107,6 +109,7 @@ die() {
 
 run_maintenance() {
     "$PYTHON" - "$RENDER_DIR" <<'PY'
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -134,6 +137,18 @@ try:
         log("Claude Code artifacts are in sync with config.yml")
 except Exception as exc:  # noqa: BLE001 — never block the container on regen
     log(f"WARNING: Claude Code artifact regen failed ({exc!r}); continuing with what is on disk")
+
+# 1b. Own text. The render holds the own text of every person whose card runs
+#     it; CLAUDE.md imports one link, built pointing at an empty file. Point it
+#     at this container's login's text, after the regen, which may write it
+#     back. A login with no text of its own reads nothing.
+try:
+    from osprey.cli.templates.person_text import point_person_text
+
+    own = point_person_text(render_dir, os.environ.get("OSPREY_TERMINAL_USER"))
+    log(f"own text: {own}" if own else "own text: none")
+except Exception as exc:  # noqa: BLE001 — never block the container on the link
+    log(f"WARNING: own-text link failed ({exc!r}); the session reads no own text")
 
 # 2. First-run state seed. A fresh claude-config volume is a brand-new
 #     machine to Claude Code, and its interactive first session would open on

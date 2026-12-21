@@ -699,6 +699,16 @@ class VaProject:
             timeout=timeout,
         )
 
+    def sim_reset(self, timeout: float = 30.0) -> subprocess.CompletedProcess:
+        """``osprey sim reset`` the repo's simulator, keeping its active set."""
+        return subprocess.run(
+            [str(find_osprey_console_script()), "sim", "reset"],
+            cwd=self.project_dir,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+
 
 def stage_va_project(root: Path) -> VaProject:
     """Materialize, under *root*, the deployment repo this suite's container serves.

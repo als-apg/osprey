@@ -327,13 +327,19 @@ async def setup_inspect() -> str:
 
         # Instruction pieces: what the build placed for this login, by name,
         # from the pieces record at the render root. Empty without a build.
+        # Of the people's own texts the render holds, only this login's.
         from osprey.cli.build_persistence import read_pieces_record
+        from osprey.cli.templates.person_text import shown_to
 
         record = read_pieces_record(project_root) or {}
+        login = os.environ.get("OSPREY_TERMINAL_USER")
         instructions = sorted(
             row["name"]
             for row in record.get("pieces", [])
-            if isinstance(row, dict) and row.get("present") and isinstance(row.get("name"), str)
+            if isinstance(row, dict)
+            and row.get("present")
+            and isinstance(row.get("name"), str)
+            and shown_to(str(row.get("owner") or ""), login)
         )
 
         # Agents

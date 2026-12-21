@@ -141,7 +141,7 @@ applied = build_persistence._apply_conventions(
 )
 
 # --- the instruction pieces: rules and a person's text ---------------------------
-pieces = profile_conventions.load_deployment_pieces(moved, person="alice")
+pieces = profile_conventions.load_deployment_pieces(moved, people=["alice"])
 
 # --- a validation error ---------------------------------------------------------
 try:

@@ -764,3 +764,34 @@ async def test_inspect_lists_only_placed_instruction_pieces(project_dir):
         result = json.loads(await fn())
 
     assert result["instructions"] == ["error-handling", "safety"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("login", "own"),
+    [("alice", ["person-alice"]), ("bob", ["person-bob"]), ("", [])],
+    ids=["alice", "bob", "no-login"],
+)
+async def test_inspect_lists_only_the_signed_in_logins_own_text(
+    project_dir, monkeypatch, login, own
+):
+    """People of one access level share a render; each is told of its own text only."""
+    from osprey.cli.build_persistence import (
+        PIECES_RECORD_SCHEMA,
+        read_pieces_record,
+        write_pieces_record,
+    )
+
+    record = read_pieces_record(project_dir)
+    assert record is not None
+    record["pieces"] += [
+        {"name": f"person-{p}", "present": True, "owner": f"person:{p}"} for p in ("alice", "bob")
+    ]
+    write_pieces_record(project_dir, {**record, "schema": PIECES_RECORD_SCHEMA})
+    monkeypatch.setenv("OSPREY_TERMINAL_USER", login)
+    fn = _get_setup_inspect()
+    config = yaml.safe_load((project_dir / "config.yml").read_text())
+    with _patch_config_path(project_dir), _patch_load_config(config):
+        result = json.loads(await fn())
+
+    assert result["instructions"] == sorted(["error-handling", "safety", *own])

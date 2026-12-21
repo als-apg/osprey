@@ -58,6 +58,21 @@ ROOT_PANELS = {"system-health"}
 LIVE_SWITCHES = "live-switches"
 
 
+def _safety_skills(repo: Path) -> set[str]:
+    """The skills the control-system safety rule requires, as this deployment renders them.
+
+    The rule ships wherever the controls server is on and brings the skills
+    its catalog row requires; each skill gates itself further (the test-IOC
+    one on Channel Access), so the root render, which has controls on and the
+    same transport, says which of them this deployment carries.
+    """
+    from osprey.agent_runner.build_artifacts import BuildArtifactCatalog
+
+    row = BuildArtifactCatalog.default().get("rules/control-system-safety")
+    required = {n.removeprefix("skills/") for n in row.requires if n.startswith("skills/")}
+    return required & _skills(repo, None)
+
+
 @pytest.fixture(scope="module")
 def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The fixture deployment, assembled and built once."""
@@ -283,7 +298,8 @@ def test_an_own_login_takes_every_list_from_its_file_alone(
     config = _config(repo, login)
     claude_md = (_render_dir(repo, login) / "CLAUDE.md").read_text(encoding="utf-8")
 
-    assert _skills(repo, login) == skills | POINTED_SKILLS
+    safety = _safety_skills(repo) if "controls" in _servers(repo, login) else set()
+    assert _skills(repo, login) == skills | POINTED_SKILLS | safety
     # The measured skill ships exactly where its pointer does.
     assert ("open the `pyaml-tools` skill" in claude_md) == bool(skills & MEASURED_SKILLS)
     assert _agents(repo, login) == agents

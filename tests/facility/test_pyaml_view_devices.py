@@ -17,7 +17,12 @@ import pytest
 import yaml
 
 from osprey.facility.views.pyaml import CONFIGURATION_FILE
-from tests.facility._pyaml_trees import measured_tree, view_inputs, write_view
+from tests.facility._pyaml_trees import (
+    measured_tree,
+    view_inputs,
+    with_written_input,
+    write_view,
+)
 
 
 def _devices(tmp_path: Path, tree: dict[str, Any], model: str) -> dict[str, dict[str, Any]]:
@@ -277,6 +282,41 @@ def test_a_role_naming_a_device_the_view_has_no_magnet_for_stops_the_build(
     assert (
         "group role quad of model SR names QD:SP on device SR/QD, whose class "
         "(none stated) is no magnet class the view renders"
+    ) in str(stopped.value)
+
+
+def test_a_written_input_on_a_magnet_naming_no_element_is_no_member_of_its_role(
+    tmp_path: Path,
+) -> None:
+    """The quadrupole's summed trim sets no magnet: the view has one magnet for the device."""
+    tree = with_written_input(measured_tree())
+    view_inputs_checked(tmp_path / "checked", tree)
+    directory, _ = write_view(tmp_path / "written", tree)
+    configuration = yaml.safe_load((directory / "SR" / CONFIGURATION_FILE).read_text())
+    devices = {device["name"]: device for device in configuration["devices"]}
+    arrays = {array["name"]: array["elements"] for array in configuration["arrays"]}
+    assert devices["SR_QD"]["model"]["powerconverter"] == "QD:SP"
+    assert "QD:TRIM" not in yaml.safe_dump(configuration)
+    assert sorted(arrays["SR_Q"]) == ["SR_QD", "SR_QF"]
+
+
+def test_a_role_naming_a_setpoint_that_supplies_a_device_of_no_magnet_class_names_that_device(
+    tmp_path: Path,
+) -> None:
+    """The stop blames the device the setpoint supplies, not the one its channel is on."""
+    from osprey_facility.errors import FacilityBuildError
+
+    tree = measured_tree()
+    tree["records/devices.yaml"].append({"id": "SR/B1", "class": "Dipole"})
+    (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
+    (strength,) = [entry for entry in sr["wiring"] if entry["address"] == "QD:SP"]
+    del strength["element"]
+    strength["slices"] = [{"element": "QD", "device": "SR/B1"}]
+    with pytest.raises(FacilityBuildError, match="view-unsupported") as stopped:
+        view_inputs_checked(tmp_path, tree)
+    assert (
+        "group role quad of model SR names QD:SP, which supplies device SR/B1, whose class "
+        "(Dipole) is no magnet class the view renders"
     ) in str(stopped.value)
 
 

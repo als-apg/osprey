@@ -173,9 +173,8 @@ EXCITE_VALUE="0.5"
 MOVED_THRESHOLD_M="1e-8"
 
 # ${EXCITE_PV}'s drive band is [-12, 12] (the preset's limits.yaml). A put past the
-# top of it must land clamped at the limit rather than being refused or taken
-# literally.
-DRIVE_HIGH="12.0"
+# top of it must be refused, as the simulator in process refuses it, and leave
+# the setpoint where it was: never clamped at the limit, never taken literally.
 OVER_DRIVE="20.0"
 
 # The control PV the runner must not claim is NOT named here on purpose: step 4
@@ -1141,36 +1140,44 @@ print(f"  restored    : {fault} back to 0, served and truth agree again")
 print("OK: the model RPC answered the host, refused the token-less write and took the other")
 PY
 
-echo "--- [6/8] PVA put above the drive limit lands clamped, on both views ---"
-in_container_py \
-    -e "SP_PV=${EXCITE_PV}" -e "OVER_DRIVE=${OVER_DRIVE}" -e "DRIVE_HIGH=${DRIVE_HIGH}" \
-    <<'PY' || ca_fail "PVA put was not clamped to the drive limit"
+echo "--- [6/8] PVA put above the drive limit is refused, on both views ---"
+STEP6_OUT="$(in_container_py \
+    -e "SP_PV=${EXCITE_PV}" -e "OVER_DRIVE=${OVER_DRIVE}" \
+    <<'PY'
 import os
 
-from p4p.client.thread import Context
+from p4p.client.thread import Context, RemoteError
 
 sp = os.environ["SP_PV"]
 over = float(os.environ["OVER_DRIVE"])
-high = float(os.environ["DRIVE_HIGH"])
 
 ctx = Context("pva")
 before = float(ctx.get(sp, timeout=15))
-ctx.put(sp, over, timeout=30)
+try:
+    ctx.put(sp, over, timeout=30)
+except RemoteError as exc:
+    print(f"  {sp}: put({over:g}) refused: {exc}")
+else:
+    raise SystemExit(f"FATAL: a put of {over:g} to {sp}, past its drive limit, was not refused")
 after = float(ctx.get(sp, timeout=15))
 
 print(f"  {sp}: {before:g} -> put({over:g}) -> {after:g}")
-if abs(after - high) > 1e-9:
+if after != before:
     raise SystemExit(
-        f"FATAL: a put of {over:g} left {sp} at {after:g}; the drive limit is {high:g}, "
-        "so it should have landed clamped there"
+        f"FATAL: a refused put of {over:g} moved {sp} from {before:g} to {after:g}; "
+        "a refused put must leave the setpoint where it was"
     )
-print(f"OK: the over-range put landed clamped at the drive limit ({high:g})")
+print(f"HELD={before!r}")
+print(f"OK: the over-range put was refused and {sp} held {before:g}")
 PY
+)" || { printf '%s\n' "${STEP6_OUT}"; ca_fail "PVA put past the drive limit was not refused"; }
+printf '%s\n' "${STEP6_OUT}"
+HELD_VALUE="$(printf '%s\n' "${STEP6_OUT}" | sed -n 's/^HELD=//p')"
 
-# The clamp must be visible on the OTHER view too. The address is served on
-# both Channel Access and PVAccess, and a clamp that moved only the transport
-# the client used would leave the two views disagreeing about the machine.
-"${VENV_PY}" - "${EXCITE_PV}" "${DRIVE_HIGH}" <<'PY' || ca_fail "the clamped value did not reach the CA view"
+# The refusal must hold on the OTHER view too. The address is served on both
+# Channel Access and PVAccess, and a put that moved only the other transport
+# would leave the two views disagreeing about the machine.
+"${VENV_PY}" - "${EXCITE_PV}" "${HELD_VALUE}" <<'PY' || ca_fail "the refused put moved the CA view"
 import asyncio
 import os
 import sys
@@ -1185,17 +1192,17 @@ async def caget(pv: str, timeout: float = 15.0):
 
 
 async def main() -> None:
-    sp, high = sys.argv[1], float(sys.argv[2])
+    sp, held = sys.argv[1], float(sys.argv[2])
     v = await caget(sp, timeout=15)
     if v is None:
         raise SystemExit(f"FATAL: no CA connection to {sp}")
     print(f"  CA view of {sp}: {float(v):g}")
-    if abs(float(v) - high) > 1e-9:
+    if float(v) != held:
         raise SystemExit(
-            f"FATAL: the PVA put clamped to {high:g} but the Channel Access view reads "
-            f"{float(v):g}; the two views of one address have diverged"
+            f"FATAL: the PVA view held {held:g} after the refused put but the Channel "
+            f"Access view reads {float(v):g}; the two views of one address have diverged"
         )
-    print("OK: both views of the address carry the clamped value")
+    print("OK: both views of the address still carry the value held before the put")
 
 
 # os._exit rather than a normal exit: with the name server unreachable, the aioca

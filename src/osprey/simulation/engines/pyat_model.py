@@ -27,9 +27,10 @@ setpoint on ``PolynomB`` or ``KickAngle`` carries ``cal_factor``,
 ``TimeLag`` and ``cal_factor`` on ``Voltage``. Each fault is bound to an element attribute no pyAT pass
 method reads (``readout_<field>_<axis>``, ``readout_roll``, and a setpoint's
 :func:`~osprey.simulation.engines.pyat_faults.supply_attribute` pair), so
-seeding or writing a fault changes what the element carries and never the
-orbit; applying it to a
-reading or to a commanded value is the readout's work. A seed is its
+seeding or writing a readout fault changes what the element carries and never
+the orbit; applying it to a reading is the readout's work. A supply fault acts
+at once: writing one converts the value its setpoint holds again, so the
+element delivers the miscalibrated value in the same solve. A seed is its
 variable's ``default_value`` and is written onto the element from that same
 value, so the two cannot disagree, and :meth:`reset` returns a fault to its
 seed rather than to identity. Seeds are checked by name, then by bound, before
@@ -733,6 +734,13 @@ class PyATLatticeModel(LUMEPyATModel):
             for variable in channels
             if isinstance(variable, CalibratedSetpoint)
         }
+        #: Each supply fault's setpoint: a fault written alone re-applies the
+        #: value its setpoint holds, so the supply delivers the error at once.
+        self._supply_of: dict[str, str] = {
+            _fault_name(name, field): name
+            for name, setpoint in self._setpoints.items()
+            for field in SUPPLY_FIELDS.get(setpoint.bindings[0].attribute or "", ())
+        }
         self._knobs: dict[str, EnergyVariable] = {
             variable.name: variable for variable in channels if isinstance(variable, EnergyVariable)
         }
@@ -786,7 +794,9 @@ class PyATLatticeModel(LUMEPyATModel):
         it is written, so a batch that names a setpoint and its calibration --
         and :meth:`reset`, which names every writable -- writes the
         calibration first, whatever order the mapping gives. Each part keeps
-        its own order.
+        its own order. A batch that names a supply fault without its setpoint
+        writes the setpoint again at the value it holds, so the supply
+        delivers the error at once rather than at the next setpoint write.
 
         A batch naming an input or an address weight of a sum writes the
         sum's elements with the sum (:meth:`_sum`) of the values the batch
@@ -809,6 +819,14 @@ class PyATLatticeModel(LUMEPyATModel):
         touched = [
             name for name, addresses in self._moves.items() if not addresses.isdisjoint(values)
         ]
+        for fault in faults:
+            setpoint = self._supply_of.get(fault)
+            if setpoint is None or setpoint in values or setpoint in touched:
+                continue
+            if setpoint in self._sums:
+                touched.append(setpoint)
+            else:
+                rest[setpoint] = self._inputs[setpoint]
         if not touched:
             super()._set({**faults, **rest})
             return

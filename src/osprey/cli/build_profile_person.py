@@ -429,11 +429,11 @@ def person_context_errors(
 ) -> list[str]:
     """Every refusal of the per-user text under ``agent/context/``; empty when all of it builds.
 
-    A person's own text, ``agent/context/<user>/extra.md``, is built into that
-    person's render only, and a person's render exists only with a person
-    file: text for a name without one would reach nobody. A shared login has
-    no person file at all — several people open it — so its text belongs in
-    the shared base, ``agent/context/base.md``. The retired flat
+    A person's own text, ``agent/context/<user>/extra.md``, is placed in the
+    render that person's card runs and read by their sessions only; no person
+    file is needed. Text for a name off the roster would reach nobody. A
+    shared login is opened by several people, so its text belongs in the
+    shared base, ``agent/context/base.md``. The retired flat
     ``agent/context/<user>.md`` and a ``<user>/skills/`` directory are refused
     with the place their content goes now.
 
@@ -501,26 +501,19 @@ def person_context_errors(
         kind = _login_kind(name, web_terminals)
         if kind == "shared":
             errors.append(
-                f"{text} is text for {name!r}, a shared login several people open; a "
-                f"shared login has no person file, and per-user text is built only into "
-                f"a person's own render.\n  Move the text into {base}, the shared base "
-                f"every web-terminal login reads, or into a file under agent/rules/ "
-                f"whose frontmatter says `logins: [{name}]` when only this login "
-                f"should read it, and delete {text}."
+                f"{text} is text for {name!r}, a shared login several people open; "
+                f"per-user text is read only by one person's own sessions.\n  Move the "
+                f"text into {base}, the shared base every web-terminal login reads, or "
+                f"into a file under agent/rules/ whose frontmatter says "
+                f"`logins: [{name}]` when only this login should read it, and delete "
+                f"{text}."
             )
-        elif kind == "person":
+        elif kind == "unknown":
             errors.append(
-                f"{text} is {name!r}'s own text, but there is no person file "
-                f"{person_file}, and per-user text is built only into a person's own "
-                f"render.\n  Add {person_file} (it may be empty), or delete {text}."
-            )
-        else:
-            errors.append(
-                f"{text} is text for {name!r}, who is not on the web-terminal roster and "
-                f"has no person file {person_file}; per-user text is built only into a "
-                f"person's own render.\n  Add {name!r} to the roster with a person file "
-                f"{person_file} (it may be empty), or move the text into {base}, the "
-                f"shared base every web-terminal login reads, and delete {text}."
+                f"{text} is text for {name!r}, who is not on the web-terminal roster; "
+                f"per-user text is read only by one person's own sessions.\n  Add "
+                f"{name!r} to the roster, or move the text into {base}, the shared base "
+                f"every web-terminal login reads, and delete {text}."
             )
     return errors
 

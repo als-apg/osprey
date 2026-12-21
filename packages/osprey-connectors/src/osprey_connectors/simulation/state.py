@@ -29,6 +29,8 @@ The module imports neither numpy nor lume.
 
 from __future__ import annotations
 
+import os
+import time
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -57,6 +59,7 @@ __all__ = [
     "read_active_state",
     "resolve_active_scenarios",
     "scenario_targets",
+    "signal_reset",
     "validate_composition",
     "write_active_state",
 ]
@@ -205,6 +208,27 @@ def write_active_state(
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_replace(path, ("\n".join(body) + "\n").encode("utf-8"), mode=0o644, sync="best_effort")
     return resolved
+
+
+def signal_reset(path: Path) -> None:
+    """Ask every reader of the ``active_scenarios`` file to rebuild at its set.
+
+    Nothing is written into the file: its modification time moves to now, and
+    at least a whole second past where it stood, so the move shows on a file
+    system that keeps the time to the second. A reader that compares the
+    file's inode, modification time and size sees a change, rebuilds its
+    models at the active set and drops every client write, as after an apply.
+    An apply that replaces the file meanwhile is never undone.
+
+    Args:
+        path: The ``active_scenarios`` file.
+
+    Raises:
+        FileNotFoundError: There is no such file: no set was ever applied.
+    """
+    before = path.stat().st_mtime_ns
+    moved = max(time.time_ns(), before + 1_000_000_000)
+    os.utime(path, ns=(moved, moved))
 
 
 def resolve_active_scenarios(names: Sequence[str]) -> list[str]:

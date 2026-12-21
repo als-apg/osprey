@@ -682,6 +682,46 @@ def activate_default_scenarios(
     return result.active
 
 
+class NoActiveSetError(RuntimeError):
+    """A reset was asked of a simulator target no set was ever applied to."""
+
+
+def reset_target(config: Mapping[str, Any], project_dir: Path | str, target: str) -> list[str]:
+    """Put a simulator target into its start state, as an apply of its set does.
+
+    Nothing is written into the target's ``active_scenarios`` file: its
+    modification time moves on
+    (:func:`~osprey_connectors.simulation.state.signal_reset`), so the set and
+    its anchor stay and an apply that lands meanwhile is never overwritten.
+    Every simulator instance that reads the file -- the container's runner and
+    every in-process connector -- rebuilds each model at the active set on its
+    next look, as after an apply, and drops every client write; the in-process
+    connectors empty their journal. Nothing stored is touched.
+
+    Args:
+        config: The project's loaded ``config.yml``.
+        project_dir: The deployment repo root.
+        target: The simulator target, ``va`` or ``standin``.
+
+    Returns:
+        The active set, ``nominal`` first.
+
+    Raises:
+        NoActiveSetError: No set was ever applied to the target, so there is
+            no state file to signal.
+    """
+    from osprey_connectors.simulation.state import parse_active_state, signal_reset
+
+    target = require_simulator_target(target)
+    path = target_state_dir(config, Path(project_dir), target) / ACTIVE_SCENARIOS_FILENAME
+    try:
+        text = path.read_text(encoding="utf-8")
+        signal_reset(path)
+    except FileNotFoundError:
+        raise NoActiveSetError(f"no scenario set was ever applied to {target}") from None
+    return resolve_active_scenarios(parse_active_state(text)[0])
+
+
 def default_set_draws_plots(config: Mapping[str, Any], project_dir: Path | str) -> bool:
     """Whether :func:`activate_default_scenarios` would lay down a session history with a plot.
 

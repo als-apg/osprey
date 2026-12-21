@@ -6,8 +6,8 @@ to :func:`apply_safety`, which fixes every key a write's safety depends on:
 
 * the five write-path keys of :data:`SAFETY_KEYS` -- every write is its own
   cycle, a refused write is never echoed and raises an alarm on Channel
-  Access, an out-of-band write is clamped into its band, and the runner claims
-  no control channel of its own;
+  Access, an out-of-band write is not clamped -- the composite refuses it, as
+  in process -- and the runner claims no control channel of its own;
 * each setpoint's ``value_range``, the band the view's limits records give it;
 * each float channel's display ``precision``: the view's, when it states one,
   else :data:`FLOAT_PRECISION`, so no float channel is served Channel Access's
@@ -91,7 +91,7 @@ SAFETY_KEYS: Mapping[str, Any] = {
     "update_rate": 0.0,
     "echo_unconfirmed_writes": False,
     "alarm_on_refused_write": True,
-    "clamp_writes": True,
+    "clamp_writes": False,
     "control_pvs": False,
 }
 
