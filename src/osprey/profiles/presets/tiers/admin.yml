@@ -48,7 +48,7 @@ skills:
 # Dotted keys ONLY, as in the deployment's own config: block.
 config:
   # The top of `never`, `asked` and `allowed`, one above readwrite's `asked`;
-  # each target's write is still decided by the login's own write switch.
+  # each machine's write is still decided by the login's own switch.
   # What makes this the admin tier is the deployment-editing block below, not a
   # wider write surface.
   control_system.writes: allowed

@@ -7,7 +7,7 @@
 # never carries a deployment fact (services, data, ports); those stay the
 # deployment's, and every tier's render dials the deployment's services.
 #
-# This tier pins writes off for every control target a login can be on:
+# This tier pins writes off for every machine the session can be pointed at:
 # `control_system.writes: never` is one word for the whole render, and no
 # login's write switch can turn a machine on under it. The refusal is enforced
 # at every write surface: channel-write tools land in the rendered
@@ -30,5 +30,5 @@ name: OSPREY Demo (Read-Only)
 config:
   # The axis this tier hard-pins. `never` wins over the deployment's own
   # ceiling, since a tier's key beats the root's, so no session of this
-  # tier writes to any control target the deployment configures.
+  # tier writes to any machine the deployment configures.
   control_system.writes: never
