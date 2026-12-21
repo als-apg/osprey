@@ -513,8 +513,9 @@ def test_narrowed_skill_selection_renders_only_the_selected_skills(tmp_path):
 
     skills_dir = project / ".claude" / "skills"
     rendered = sorted(p.name for p in skills_dir.iterdir()) if skills_dir.exists() else []
-    # `artifacts` and `diagnose` ship with the always-on pointers that name them.
-    assert rendered == ["artifacts", "diagnose", "session-report"]
+    # `artifacts`, `diagnose` and (controls on) `control-system-connections`
+    # ship with the always-on rules that name them.
+    assert rendered == ["artifacts", "control-system-connections", "diagnose", "session-report"]
 
 
 # ---------------------------------------------------------------------------

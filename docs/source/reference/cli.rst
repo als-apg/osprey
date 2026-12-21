@@ -195,8 +195,9 @@ Your deployment's own selections — the roster, the shared logins, the default
 tier, role tiers, the landing groups — are left for you and named in the
 output. Retired write keys are rewritten to the tier key
 ``control_system.writes`` in every layer (:ref:`write-safety-upgrade`), and
-retired per-tool policies for switch-governed tools are removed. Prints
-a diff to review and commit.
+retired per-tool policies for switch-governed tools are removed. The retired
+scaffold gallery write switch is deleted from every file, and the output names
+each file. Prints a diff to review and commit.
 
 A repository at a retired layout is moved to the current one (``git mv`` where
 tracked), and the lines that name a moved path are rewritten. What stays with

@@ -5202,7 +5202,7 @@ deleted:
 - modules.web_terminals.default_persona  # retired-spelling
   # The Scaffold Gallery's write switch. The gallery shows the agent's artifacts
   # and writes none of them; the parse point refuses the key, naming it and
-  # saying to delete it (`refuse_retired_gallery_write_key`).
+  # `osprey init --revalidate`, which deletes it (`refuse_retired_gallery_write_key`).
 - web.scaffold_gallery
 - web.scaffold_gallery.write_enabled  # retired-spelling
   # OSPREY no longer deletes channel readings, so no window bounds them.
