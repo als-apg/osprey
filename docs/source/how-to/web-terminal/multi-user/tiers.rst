@@ -280,8 +280,8 @@ their lists are the whole selection rather than additions to the
 deployment's. Which applications a card shows is each application's
 ``shown`` line in ``profile.yml``, which names a shared login by its card name
 (:ref:`how-to-apps-logins`); a shown application writes only where the
-login's tier is ``asked`` or ``allowed`` and the operator's write switch is on for
-that target. :doc:`Build Profiles <../../build-profiles>` lists every key a
+login's tier is ``asked`` or ``allowed`` and the operator's write switch for that
+target is not at off. :doc:`Build Profiles <../../build-profiles>` lists every key a
 login file may carry, and ``osprey init --revalidate`` moves a login an older
 repository keeps under ``apps/`` into ``tiers/``.
 

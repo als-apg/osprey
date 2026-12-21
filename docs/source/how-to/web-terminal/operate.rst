@@ -973,7 +973,7 @@ stand-in.)*:
      - Only that login.
    * - *the control target this connector writes to is not known*, *the write
        switch cannot be read*, *the write gateway has not yet followed the
-       target switch*
+       switch*
      - Retry, then the deployment admin.
    * - *this run was started with writes held off*
      - Run it again without the pin.
