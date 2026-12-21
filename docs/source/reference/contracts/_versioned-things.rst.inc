@@ -75,7 +75,7 @@
      - ``never compared``
      - ``none``
    * - ``facility-json-schema``
-     - ``osprey.facility.facility/4``
+     - ``osprey.facility.facility/5``
      - ``build (facility.json schema, the readers' contract)``
      - ``packages/osprey-facility/src/osprey_facility/reading.py FACILITY_HEADER``
      - ``the facility readers and osprey-panels compare it exactly``
@@ -109,17 +109,10 @@
      - ``the simulator reads these as models that declare no inputs``
      - ``any other schema is a ViewSchemaError; rebuild``
      - ``none``
-   * - ``simulator-seeds-schema``
-     - ``osprey.facility.seeds/2``
+   * - ``simulator-behaviours-schema``
+     - ``osprey.facility.behaviours/1``
      - ``build (simulator view)``
-     - ``packages/osprey-connectors/src/osprey_connectors/simulation/view.py SEEDS_SCHEMA``
-     - ``the simulator compares it exactly``
-     - ``ViewSchemaError; rebuild``
-     - ``none``
-   * - ``simulator-seeds-arrays-schema``
-     - ``osprey.facility.seeds/3``
-     - ``build (simulator view with an array seed)``
-     - ``packages/osprey-connectors/src/osprey_connectors/simulation/view.py SEEDS_ARRAYS_SCHEMA``
+     - ``packages/osprey-connectors/src/osprey_connectors/simulation/view.py BEHAVIOURS_SCHEMA``
      - ``the simulator compares it exactly``
      - ``ViewSchemaError; rebuild``
      - ``none``

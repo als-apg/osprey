@@ -76,7 +76,7 @@ rows:
     readers: none compare it
     mismatch: never compared
   - name: facility-json-schema
-    value: osprey.facility.facility/4
+    value: osprey.facility.facility/5
     written_by: build (facility.json schema, the readers' contract)
     defined: {file: packages/osprey-facility/src/osprey_facility/reading.py, constant: FACILITY_HEADER}
     readers: the facility readers and osprey-panels compare it exactly
@@ -109,16 +109,10 @@ rows:
     defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, pattern: 'VARIABLES_FILE: frozenset\((\{[^}]*\})\)'}
     readers: the simulator reads these as models that declare no inputs
     mismatch: any other schema is a ViewSchemaError; rebuild
-  - name: simulator-seeds-schema
-    value: osprey.facility.seeds/2
+  - name: simulator-behaviours-schema
+    value: osprey.facility.behaviours/1
     written_by: build (simulator view)
-    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: SEEDS_SCHEMA}
-    readers: the simulator compares it exactly
-    mismatch: ViewSchemaError; rebuild
-  - name: simulator-seeds-arrays-schema
-    value: osprey.facility.seeds/3
-    written_by: build (simulator view with an array seed)
-    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: SEEDS_ARRAYS_SCHEMA}
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: BEHAVIOURS_SCHEMA}
     readers: the simulator compares it exactly
     mismatch: ViewSchemaError; rebuild
   - name: simulator-scenarios-schema
