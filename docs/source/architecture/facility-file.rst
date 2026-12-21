@@ -254,7 +254,7 @@ derived keys where a stated value is not refused.
      - be a channel of the facility file
    * - ``simulation.default_scenarios``
      - the key
-     - nothing: the profile states it
+     - nothing; absent, the start set is ``nominal`` alone
      - name only scenarios the facility serves (its own and the built-in
        ``still``)
    * - ``ariel.vocabulary.enabled``

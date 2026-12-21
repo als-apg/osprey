@@ -1323,8 +1323,8 @@ Each file under ``simulation/scenarios/`` is one way the simulated machine depar
 the base machine: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
 simulator activates the scenarios the profile lists under
-``simulation.default_scenarios`` when it first comes up; a scenario file never
-says where it starts. A deployment that runs the live stand-in has two
+``simulation.default_scenarios`` when it first comes up. A scenario file that
+states ``start`` or ``start_on`` stops the build, naming the list. A deployment that runs the live stand-in has two
 simulator instances, and ``{va: [...], standin: [...]}`` gives each its own
 list, so one machine boots clean and the other with a set of errors.
 Writing and applying them is in :ref:`how-to-run-scenarios`.

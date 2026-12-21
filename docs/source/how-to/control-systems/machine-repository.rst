@@ -30,9 +30,9 @@ What goes where
 The machine repository holds every machine fact, scenarios included. The
 deployment keeps only what it writes about its own use of the machine:
 ``knowledge/``, ``ariel/`` and ``benchmarks/``
-(:doc:`/how-to/describe-your-facility`), and its profile states which
-scenarios the simulator activates when it first comes up, under
-``simulation.default_scenarios``, as the machine's own profile does.
+(:doc:`/how-to/describe-your-facility`), and its own start set,
+``simulation.default_scenarios``. The machine's profile does not lend it one:
+a deployment that states none starts in ``nominal`` alone.
 
 The machine's own profile
 =========================
