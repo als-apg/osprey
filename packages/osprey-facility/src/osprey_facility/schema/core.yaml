@@ -591,7 +591,7 @@ classes:
         range: integer
         description: The decimals a display shows, 0 to 17; only on a float channel.
       simulation:
-        range: Seed
+        range: Behaviour
         inlined: true
       command:
         range: boolean
@@ -618,7 +618,7 @@ classes:
         range: Provenance
         inlined: true
 
-  Seed:
+  Behaviour:
     description: How an unwired channel behaves when simulated.
     attributes:
       start:

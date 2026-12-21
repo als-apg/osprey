@@ -15,7 +15,7 @@ What :func:`seed_once` writes, relative to ``facility/``:
   :func:`~osprey_facility.validate.record_writable` answers for its record
   and its channel's value type; every other setpoint carries its band only.
   The band is never widened to reach a nominal: a nominal outside it is the
-  build's ``seed-invalid`` stop. A wired setpoint whose record lacks a slot
+  build's ``behaviour-invalid`` stop. A wired setpoint whose record lacks a slot
   carries ``writable: false``, and the import names what it lacks in the
   words of the validate report, ``limits not writable: <address>: <what it
   lacks>``: the channel is refused until a person states it.

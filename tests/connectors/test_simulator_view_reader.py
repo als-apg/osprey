@@ -110,9 +110,9 @@ def test_every_accessor_answers(demo_view: Path) -> None:
 
     seeds = _raw(demo_view, "behaviours.json")["behaviours"]
     seeded = next(iter(seeds))
-    assert view.seed(seeded) is not None
-    assert dict(view.seed(seeded) or {}).keys() == seeds[seeded].keys()
-    assert view.seed("NO:SUCH:ADDRESS") is None
+    assert view.behaviour(seeded) is not None
+    assert dict(view.behaviour(seeded) or {}).keys() == seeds[seeded].keys()
+    assert view.behaviour("NO:SUCH:ADDRESS") is None
     assert [scenario["name"] for scenario in view.scenarios()] == [
         s["name"] for s in _raw(demo_view, "scenarios.json")["scenarios"]
     ]

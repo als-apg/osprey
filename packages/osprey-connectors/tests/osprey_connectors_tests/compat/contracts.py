@@ -164,7 +164,7 @@ def _read_simulator_view(render_root: Path) -> str:
     bound = 0
     for address in channels:
         view.channel(address)
-        view.seed(address)
+        view.behaviour(address)
         if view.binding(address) is not None:
             bound += 1
     _require(not physics or bound > 0, "physics models are served but no channel is bound to one")

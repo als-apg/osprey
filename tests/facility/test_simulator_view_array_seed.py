@@ -66,7 +66,7 @@ def test_an_array_seed_is_carried_as_a_file(tmp_path: Path) -> None:
     assert document["behaviours"][IMAGE] == {"start_array": _carried(source)}
     assert (view / _carried(source)).read_bytes() == source.read_bytes()
     assert _channels(view)[IMAGE]["element_type"] == "uint16"
-    assert SimulatorView(view).seed(IMAGE) == {"start_array": _carried(source)}
+    assert SimulatorView(view).behaviour(IMAGE) == {"start_array": _carried(source)}
     assert SimulatorView(view).channel(IMAGE).element_type == "uint16"
 
 
@@ -176,7 +176,7 @@ def test_the_reader_refuses_an_array_it_cannot_take_from_the_view(
     (view / BEHAVIOURS_FILE).write_text(json.dumps(document), encoding="utf-8")
 
     with pytest.raises(ViewSchemaError, match="start_array"):
-        SimulatorView(view).seed(IMAGE)
+        SimulatorView(view).behaviour(IMAGE)
 
 
 def test_the_reader_refuses_an_array_beside_a_nominal(tmp_path: Path) -> None:
@@ -187,4 +187,4 @@ def test_the_reader_refuses_an_array_beside_a_nominal(tmp_path: Path) -> None:
     (view / BEHAVIOURS_FILE).write_text(json.dumps(document), encoding="utf-8")
 
     with pytest.raises(ViewSchemaError, match="start_array"):
-        SimulatorView(view).seed(IMAGE)
+        SimulatorView(view).behaviour(IMAGE)

@@ -667,7 +667,7 @@ here):
 <sigma>}`` in the channel's unit or ``{relative: <fraction>}``; ``drift`` is
 ``{amplitude, period_s}``; ``clamp`` is ``[low, high]``; ``linear`` makes the
 value a weighted sum of other channels. A wired channel starts from its deck
-and needs no seed. The build stops with ``seed-invalid`` when a start value, or a
+and needs no seed. The build stops with ``behaviour-invalid`` when a start value, or a
 wired channel's operating point, lies outside the ``min_value`` and
 ``max_value`` of the channel's limits record.
 
@@ -705,7 +705,7 @@ it, by its path relative to the facility tree, in place of ``start``:
 The file holds the channel's numbers in the order an inline list has,
 separated by commas or white space; a line that starts with ``#`` is skipped.
 The facility file keeps the path, and the simulator starts the channel at the
-file's numbers. The build stops with ``seed-invalid`` when the path leaves the
+file's numbers. The build stops with ``behaviour-invalid`` when the path leaves the
 facility tree, names no file there, or sits beside ``start`` or on a wired
 channel, and with ``value-invalid`` when the channel is no waveform, the file
 holds a word that is no finite number, or it holds another count of numbers
@@ -747,7 +747,7 @@ in another byte order than the machine's, holds Python objects or records, or
 is cut short. A text file or an inline ``start`` seeds a typed waveform as
 well: for an integer type every number is whole and inside the type's range,
 or the build stops with ``value-invalid``. ``pulse`` on a waveform of an
-integer type stops the build with ``seed-invalid``, and ``noise`` and
+integer type stops the build with ``behaviour-invalid``, and ``noise`` and
 ``drift`` are for float channels, not waveforms. A client's write to a typed
 waveform is refused whole when one element is no whole number or lies outside
 the type's range; nothing is wrapped.
@@ -811,7 +811,7 @@ int. A waveform of more than 100,000 elements is posted at most 2 times a
 second: a higher ``rate_hz`` on one stops the build with ``value-invalid``,
 since every post copies the whole array to each client that monitors it. The
 two numbers are ``STREAM_LARGE_ELEMENTS`` and ``STREAM_LARGE_MAX_RATE_HZ`` in
-``osprey_facility.validate``. The build stops with ``seed-invalid`` when
+``osprey_facility.validate``. The build stops with ``behaviour-invalid`` when
 ``stream`` sits beside ``pulse`` or on a channel a model wires, and when
 ``counts`` sits beside ``start``, on a setpoint, on a channel a model
 wires, or names a channel whose seed states no ``stream``.
@@ -906,7 +906,7 @@ not the channel's array, a ``used_while`` or ``shown_while`` is not one bool
 or enum channel with one of its labels, a centre, size or intensity channel
 is not float or int, ``counts_per_unit`` or a ``length_per_pixel`` is not
 above 0, ``noise`` is below 0, or ``ceiling`` is not between 1 and the most
-the element type holds. It stops with ``seed-invalid`` when ``frame`` sits on
+the element type holds. It stops with ``behaviour-invalid`` when ``frame`` sits on
 a setpoint, on a channel a model wires, beside ``start`` or
 ``start_file``, or on a channel whose seed states no ``stream``, and when a
 background file is no ``.npy`` file of the facility tree.
@@ -963,7 +963,7 @@ always agree.
 The channel holds the sawtooth's mean, which is what its limits and the
 archive's start state see. The build stops with ``value-invalid`` when
 ``topoff`` sits on a channel that is not float or ``lifetime_h`` or
-``period_s`` is not above zero, and with ``seed-invalid`` when ``topoff`` has
+``period_s`` is not above zero, and with ``behaviour-invalid`` when ``topoff`` has
 a ``start`` beside it or ``topoff_lifetime.of`` names no channel with a
 ``topoff`` seed. Live reads and the archive show the same sawtooth.
 
@@ -984,7 +984,7 @@ index. From a labelled setpoint of as many labels, ``Clear / Set`` into
 past its labels is refused and holds nothing. The default never copies by
 index: only a seed asks for it.
 
-The build stops with ``seed-invalid`` when ``follows`` sits on a channel no
+The build stops with ``behaviour-invalid`` when ``follows`` sits on a channel no
 setpoint names, on a readback several setpoints name, names a setpoint whose
 ``pair`` is another channel, or names a setpoint it cannot copy: one of another
 type into an unlabelled readback, one with a different number of labels, or one
@@ -1019,7 +1019,7 @@ status reads its gated value while an act runs.
        for_s: 2.0
        value: MOVING
 
-The build stops with ``seed-invalid`` when a model wires the status, the
+The build stops with ``behaviour-invalid`` when a model wires the status, the
 status states no ``idle``, the seed states ``start`` or a value of its own
 beside ``responds``, ``to`` names a further address or no command paired with
 the status, or ``value`` is left out on a status without exactly two labels
@@ -1044,7 +1044,7 @@ keeps the written value.
      momentary:
        for_s: 0.5
 
-The build stops with ``seed-invalid`` when a model wires the channel, the
+The build stops with ``behaviour-invalid`` when a model wires the channel, the
 channel is no command, or the seed states ``responds`` or a value of its own
 beside ``momentary``. It stops with ``value-invalid`` when the command is a
 string or waveform channel or ``for_s`` is not a finite number above zero.

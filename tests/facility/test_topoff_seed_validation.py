@@ -76,14 +76,14 @@ def _one(tmp_path: Path, seeds: dict[str, Any], stage: str) -> Any:
 
 
 def test_the_model_carries_both_kinds() -> None:
-    seed = core.Seed.model_validate({**TOPOFF})
+    seed = core.Behaviour.model_validate({**TOPOFF})
     assert seed.topoff is not None
     assert (seed.topoff.ceiling, seed.topoff.lifetime_h, seed.topoff.period_s) == (
         500.0,
         10.0,
         30.0,
     )
-    assert core.Seed.model_validate(READS_LIFETIME).topoff_lifetime.of == "DCCT:CURRENT"
+    assert core.Behaviour.model_validate(READS_LIFETIME).topoff_lifetime.of == "DCCT:CURRENT"
 
 
 @pytest.mark.parametrize("missing", ["ceiling", "lifetime_h", "period_s"])
@@ -132,7 +132,7 @@ def test_lifetime_and_period_are_above_zero(tmp_path: Path, slot: str, value: fl
 def test_a_topoff_carries_no_start(tmp_path: Path) -> None:
     seeds = {"DCCT:CURRENT": {"start": 400.0, **TOPOFF}}
     error = _one(tmp_path, seeds, "records")
-    assert error.kind == "seed-invalid"
+    assert error.kind == "behaviour-invalid"
     assert error.detail == "carries `start` beside `topoff`"
 
 

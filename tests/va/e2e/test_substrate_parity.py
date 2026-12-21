@@ -312,13 +312,13 @@ class View:
     def channel(self, address: str) -> Channel:
         return self.reader.channel(address)
 
-    def seed(self, address: str) -> Mapping[str, Any]:
-        return self.reader.seed(address) or {}
+    def behaviour(self, address: str) -> Mapping[str, Any]:
+        return self.reader.behaviour(address) or {}
 
     def moving(self, address: str) -> bool:
         """Whether ``address`` serves with motion under the active set."""
         return (
-            declares_motion(self.seed(address))
+            declares_motion(self.behaviour(address))
             and self.reader.motion_envelope(address, active=self.active) != 0.0
         )
 
@@ -329,7 +329,7 @@ class View:
         top-off seed, the tooth depth: the terms of ``motion_envelope`` with z
         in place of its fixed sigma count.
         """
-        seed = self.seed(address)
+        seed = self.behaviour(address)
         drift = seed.get("drift") or {}
         shape = topoff.topoff_record(seed)
         tooth = topoff.tooth_depth(shape) if shape is not None else 0.0
@@ -349,7 +349,7 @@ class View:
 def _facility_noisy_count() -> int:
     """How many channels of the preset's view carry a seed that declares noise or drift."""
     view = e2e_conftest.PRESET_VIEW
-    count = sum(declares_motion(view.seed(address)) for address in view.channels())
+    count = sum(declares_motion(view.behaviour(address)) for address in view.channels())
     assert count > 0, "no seed of the preset's view declares noise or drift"
     return count
 
@@ -624,7 +624,7 @@ def test_a_scenario_switch_returns_every_paired_texture_setpoint_to_its_seed(
         and channel.value_type == "float"
         and channel.pair not in (None, address)
     }
-    seeds = {address: float(view.seed(address)["start"]) for address in pairs}
+    seeds = {address: float(view.behaviour(address)["start"]) for address in pairs}
     written = {
         address: seed + 0.1 * abs(seed) + 1.0
         for address, seed in seeds.items()

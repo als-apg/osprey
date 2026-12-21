@@ -450,7 +450,7 @@ def group_families(value: Any) -> tuple[str, ...]:
 #: Slots a class kept in ``core.yaml`` under an old name, by class: old name to
 #: the name that replaced it. A source stating one is refused, naming the new one.
 _RETIRED_SLOTS: Mapping[str, Mapping[str, str]] = {
-    "Seed": {"nominal": "start", "nominal_file": "start_file"},
+    "Behaviour": {"nominal": "start", "nominal_file": "start_file"},
 }
 
 
@@ -795,7 +795,7 @@ class _Reader:
         self._check_keys(stated, KIND_CLASS[kind], COMPUTED_SLOTS[kind], kind, rid, rel)
         behaviour = stated.get("simulation")
         if kind == "channel" and isinstance(behaviour, dict):
-            self._check_retired(behaviour, "Seed", kind, rid, rel)
+            self._check_retired(behaviour, "Behaviour", kind, rid, rel)
         if kind == "channel":
             on = row.get("on")
             if isinstance(on, dict) and "device" in on and "place" in on:
@@ -909,7 +909,7 @@ class _Reader:
             if not isinstance(seed, dict):
                 self._path_error(f"{rel}.{address}", "is not a mapping", "write it as a mapping")
                 continue
-            self._check_keys(seed, "Seed", (), "channel", str(address), rel)
+            self._check_keys(seed, "Behaviour", (), "channel", str(address), rel)
             self.sources.seeds[str(address)] = seed
 
     def _read_limits(self) -> None:

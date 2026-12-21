@@ -214,7 +214,7 @@ def test_a_frame_on_a_channel_that_is_no_waveform(tmp_path: Path) -> None:
 
 def test_a_frame_on_a_setpoint(tmp_path: Path) -> None:
     assert _stop(tmp_path, _image(role="setpoint", pair=IMAGE)) == (
-        f"facility: seed-invalid: channel {IMAGE} — a setpoint carries `frame`; fix: remove "
+        f"facility: behaviour-invalid: channel {IMAGE} — a setpoint carries `frame`; fix: remove "
         "`frame`; a setpoint holds the value written to it"
     )
 
@@ -235,7 +235,7 @@ def test_a_frame_beside_another_source_of_the_array(
 
 def test_a_frame_without_a_stream(tmp_path: Path) -> None:
     assert _stop(tmp_path, _image(simulation={"frame": FRAME})) == (
-        f"facility: seed-invalid: channel {IMAGE} — `frame` on a channel whose seed states no "
+        f"facility: behaviour-invalid: channel {IMAGE} — `frame` on a channel whose seed states no "
         "`stream`; fix: state `stream` beside `frame`; a frame is computed at each post"
     )
 
@@ -265,7 +265,7 @@ def test_a_frame_on_a_waveform_that_is_no_picture_of_integers(
 
 def test_a_background_file_that_is_absent(tmp_path: Path) -> None:
     assert _stop(tmp_path, files={LIT: PIXELS}) == (
-        f"facility: seed-invalid: channel {IMAGE} — `frame.background.file` names {DARK}, which "
+        f"facility: behaviour-invalid: channel {IMAGE} — `frame.background.file` names {DARK}, which "
         f"is no file of the facility tree; fix: add {DARK} or correct `frame.background.file`"
     )
 
@@ -277,7 +277,7 @@ def test_an_alternative_file_outside_the_tree(tmp_path: Path) -> None:
     )
 
     assert _stop(tmp_path, _image(frame)) == (
-        f"facility: seed-invalid: channel {IMAGE} — `frame.background.alternatives[0].file` "
+        f"facility: behaviour-invalid: channel {IMAGE} — `frame.background.alternatives[0].file` "
         "names ../lit.npy, which is not a path inside the facility tree; fix: name a file by "
         "its path relative to the facility tree"
     )
@@ -310,7 +310,7 @@ def test_a_background_file_that_is_text(tmp_path: Path) -> None:
     frame = _frame(background={"file": "simulation/frames/dark.csv"})
 
     assert _stop(tmp_path, _image(frame)) == (
-        f"facility: seed-invalid: channel {IMAGE} — `frame.background.file` names "
+        f"facility: behaviour-invalid: channel {IMAGE} — `frame.background.file` names "
         "simulation/frames/dark.csv, which is no NumPy array file; fix: name a file saved with "
         "NumPy, its name ending in .npy"
     )
@@ -474,7 +474,7 @@ def test_the_view_carries_each_background_as_a_file(tmp_path: Path) -> None:
     }
     assert (view / _carried(dark)).read_bytes() == dark.read_bytes()
     assert (view / _carried(lit)).read_bytes() == lit.read_bytes()
-    assert SimulatorView(view).seed(IMAGE)["frame"]["background"]["array"] == _carried(dark)
+    assert SimulatorView(view).behaviour(IMAGE)["frame"]["background"]["array"] == _carried(dark)
 
 
 def test_a_frame_without_a_background_leaves_the_view_without_arrays(tmp_path: Path) -> None:

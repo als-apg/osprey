@@ -897,7 +897,7 @@ def lane(terminal: Terminal) -> LaneChannels:
     """The lane's channels, taken once from the view the deployment built."""
     view = repo_view(terminal.repo)
     channel = seeded_readback(view)
-    seed = view.seed(channel)
+    seed = view.behaviour(channel)
     assert seed is not None and "start" in seed, f"{channel} has no seeded nominal"
     write_target, write_readback, _model = bounded_corrector(terminal.repo)
     value_range = view.channel(write_target).value_range

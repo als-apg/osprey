@@ -42,8 +42,8 @@ wired by two models or a wired element repeated in its deck
 (``wiring-conflict``), a declared ``texture`` model or a channel on a status or
 IOC health address (``model-conflict``), a model input that cannot be delivered
 (see ``check_model_inputs``), a nominal or a wired start value outside its limits band
-(``seed-invalid``), an unseeded setpoint whose limits band excludes 0
-(``seed-missing``), and a scenario error that resolves to no target on the
+(``behaviour-invalid``), an unseeded setpoint whose limits band excludes 0
+(``behaviour-missing``), and a scenario error that resolves to no target on the
 error roster of its model (:mod:`osprey_facility.scenario_errors`); a wired
 element missing from its deck is ``engine-invalid`` naming the wiring record.
 ``texture`` is then listed last among the models.
@@ -1112,7 +1112,7 @@ def _nominal_band(run: _Run) -> None:
             and derived(address) is None
         ):
             run.stop(
-                "seed-missing",
+                "behaviour-missing",
                 "channel",
                 address,
                 sorted({*files, _LIMITS_FILE}),
@@ -1127,7 +1127,7 @@ def _nominal_band(run: _Run) -> None:
         else:
             continue
         run.stop(
-            "seed-invalid",
+            "behaviour-invalid",
             "channel",
             address,
             sorted({*files, _LIMITS_FILE}),

@@ -127,11 +127,11 @@ from osprey_connectors.simulation.view import (
     SimulatorView,
 )
 from osprey_facility import DEFAULT_ROLE, STILL_ALL, TEXTURE, source_tree, wiring_addresses
+from osprey_facility.behaviour_files import START_FILE, is_array_file, read_numbers
 from osprey_facility.records import ChannelSelection, FacilityRecords
 from osprey_facility.scenario_channels import channel_faults
 from osprey_facility.scenario_errors import scenario_errors
 from osprey_facility.scenarios import scenario_logbook
-from osprey_facility.seed_files import START_FILE, is_array_file, read_numbers
 from osprey_facility.served import served_scope
 from osprey_facility.simulated import resolved_still, server_health_addresses, status_address
 from osprey_facility.validate import (

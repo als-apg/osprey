@@ -352,7 +352,7 @@ def test_the_build_stops_on_a_nominal_outside_its_range(synthetic: Path) -> None
     with pytest.raises(FacilityBuildError) as stop:
         build_facility(synthetic, project_name="demo", extra_checks=FRAMEWORK_CHECKS)
     assert (stop.value.kind, stop.value.record_kind, stop.value.record_id) == (
-        "seed-invalid",
+        "behaviour-invalid",
         "channel",
         OUTSIDE,
     )
@@ -364,7 +364,7 @@ def test_the_planted_nominal_is_the_only_stop_of_the_synthetic_tree(synthetic: P
         synthetic, project_name="demo", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS
     )
     assert [(error.kind, error.record_kind, error.record_id) for error in report.errors] == [
-        ("seed-invalid", "channel", OUTSIDE)
+        ("behaviour-invalid", "channel", OUTSIDE)
     ]
 
 
@@ -1270,7 +1270,7 @@ def test_the_build_exits_clean_once_classes_are_seeded_and_each_named_band_is_wi
         facility, project_name="demo", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS
     )
     assert sorted((error.kind, error.record_kind, error.record_id) for error in seeded.errors) == [
-        ("seed-invalid", "channel", address) for address in sorted(WIDENED[name])
+        ("behaviour-invalid", "channel", address) for address in sorted(WIDENED[name])
     ]
     for error in seeded.errors:
         assert "limits.yaml" in error.sources, error.record_id

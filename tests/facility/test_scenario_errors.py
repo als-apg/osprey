@@ -196,7 +196,7 @@ def test_a_field_the_channel_lacks_lists_its_fields(tmp_path: Path) -> None:
 def test_a_value_outside_its_range_is_refused(tmp_path: Path) -> None:
     stop = _stop(tmp_path, _tree({"devices": {"SR/QD": {"dx": 1.0}}}))
 
-    assert stop.kind == "seed-invalid"
+    assert stop.kind == "behaviour-invalid"
     assert "`errors.devices.SR/QD.dx`" in stop.detail
 
 

@@ -39,8 +39,8 @@ __all__ = [
     "RespondsRecord",
     "ScenarioRecord",
     "ScenariosDocument",
-    "SeedRecord",
-    "SeedsDocument",
+    "BehaviourRecord",
+    "BehavioursDocument",
     "ServedModelsDocument",
     "StreamRecord",
     "TopoffRecord",
@@ -147,7 +147,7 @@ class AlarmLimitsRecord(TypedDict, total=False):
     alarm: Sequence[float | None]
 
 
-class SeedRecord(TypedDict, total=False):
+class BehaviourRecord(TypedDict, total=False):
     """One channel's behaviour in ``behaviours.json``.
 
     A waveform's start value is ``start``, a list, or ``start_array``, the
@@ -372,11 +372,11 @@ class VariablesDocument(TypedDict):
     channels: Sequence[ChannelRecord]
 
 
-class SeedsDocument(TypedDict):
+class BehavioursDocument(TypedDict):
     """``behaviours.json``: each simulated channel's behaviour, by address."""
 
     schema: str
-    behaviours: Mapping[str, SeedRecord]
+    behaviours: Mapping[str, BehaviourRecord]
 
 
 class ScenariosDocument(TypedDict):

@@ -284,7 +284,7 @@ def test_every_multivalued_slot_but_the_sets_keeps_source_order(core: dict) -> N
 
 
 def test_seed_declares_pulse_and_gate(core: dict) -> None:
-    seed = _attrs(core, "Seed")
+    seed = _attrs(core, "Behaviour")
     assert seed["pulse"]["range"] == "Pulse" and seed["pulse"]["inlined"]
     assert seed["gate"]["range"] == "Gate" and seed["gate"]["inlined"]
     assert set(_attrs(core, "Pulse")) == {"driver", "enable"}
@@ -298,7 +298,7 @@ def test_seed_declares_pulse_and_gate(core: dict) -> None:
 def _seed(**keys: object):
     from osprey_facility.schema import core as model
 
-    return model.Seed.model_validate(keys)
+    return model.Behaviour.model_validate(keys)
 
 
 def test_a_seed_with_a_pulse_loads() -> None:

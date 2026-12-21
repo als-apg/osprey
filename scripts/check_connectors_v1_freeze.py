@@ -57,9 +57,6 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         # The view's behaviours file and its start value (were seeds.json and nominal).
         "osprey_connectors.simulation.view.BEHAVIOURS_FILE",
         "osprey_connectors.simulation.view.BEHAVIOURS_SCHEMA",
-        "osprey_connectors.simulation.records.SeedRecord.start",
-        "osprey_connectors.simulation.records.SeedRecord.start_array",
-        "osprey_connectors.simulation.records.SeedsDocument.behaviours",
         # What a behaviours document still states under a retired name.
         "osprey_connectors.simulation.view.retired_behaviours_spelling",
         # The instant the stored archive's generated history ends (was seeded_at).
@@ -82,13 +79,10 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.AlarmLimitsRecord",
         "osprey_connectors.simulation.records.AlarmLimitsRecord.alarm",
         "osprey_connectors.simulation.records.AlarmLimitsRecord.warning",
-        "osprey_connectors.simulation.records.SeedRecord.alarm_limits",
         "osprey_connectors.simulation.texture.TextureModel.alarm_limits",
         # A waveform posted at a rate: what its seed states, the seed of the
         # channel that counts its posts, and the count the composite answers.
         "osprey_connectors.simulation.composite.Composite.stream_posts",
-        "osprey_connectors.simulation.records.SeedRecord.counts",
-        "osprey_connectors.simulation.records.SeedRecord.stream",
         "osprey_connectors.simulation.records.StreamRecord",
         "osprey_connectors.simulation.records.StreamRecord.enable",
         "osprey_connectors.simulation.records.StreamRecord.rate_hz",
@@ -178,6 +172,28 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.standin.standin_active",
         "osprey_connectors.standin.standin_port",
         "osprey_connectors.types.STANDIN",
+        # Renamed behaviour: a channel's simulation is its behaviour, never a seed.
+        "osprey_connectors.simulation.records.BehaviourRecord",
+        "osprey_connectors.simulation.records.BehavioursDocument",
+        "osprey_connectors.simulation.view.SimulatorView.behaviour",
+        # Renamed behaviour: the members of BehaviourRecord and BehavioursDocument (were SeedRecord, SeedsDocument).
+        "osprey_connectors.simulation.records.BehaviourRecord.alarm_limits",
+        "osprey_connectors.simulation.records.BehaviourRecord.clamp",
+        "osprey_connectors.simulation.records.BehaviourRecord.counts",
+        "osprey_connectors.simulation.records.BehaviourRecord.drift",
+        "osprey_connectors.simulation.records.BehaviourRecord.gate",
+        "osprey_connectors.simulation.records.BehaviourRecord.linear",
+        "osprey_connectors.simulation.records.BehaviourRecord.momentary",
+        "osprey_connectors.simulation.records.BehaviourRecord.noise",
+        "osprey_connectors.simulation.records.BehaviourRecord.pulse",
+        "osprey_connectors.simulation.records.BehaviourRecord.responds",
+        "osprey_connectors.simulation.records.BehaviourRecord.start",
+        "osprey_connectors.simulation.records.BehaviourRecord.start_array",
+        "osprey_connectors.simulation.records.BehaviourRecord.stream",
+        "osprey_connectors.simulation.records.BehaviourRecord.topoff",
+        "osprey_connectors.simulation.records.BehaviourRecord.topoff_lifetime",
+        "osprey_connectors.simulation.records.BehavioursDocument.behaviours",
+        "osprey_connectors.simulation.records.BehavioursDocument.schema",
     }
 )
 
@@ -208,6 +224,10 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.standin.live_standin_active",
         "osprey_connectors.standin.live_standin_port",
         "osprey_connectors.types.LIVE_STANDIN",
+        # Renamed behaviour: a channel's simulation is its behaviour, never a seed.
+        "osprey_connectors.simulation.records.SeedRecord",
+        "osprey_connectors.simulation.records.SeedsDocument",
+        "osprey_connectors.simulation.view.SimulatorView.seed",
     }
 )
 

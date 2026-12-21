@@ -60,12 +60,12 @@ from typing import TYPE_CHECKING, Final, Literal, overload
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
         AddressesDocument,
+        BehaviourRecord,
+        BehavioursDocument,
         ChannelRecord,
         ModelEntry,
         ScenarioRecord,
         ScenariosDocument,
-        SeedRecord,
-        SeedsDocument,
         ServedModelsDocument,
         VariablesDocument,
         WiringRecord,
@@ -607,7 +607,7 @@ class SimulatorView:
     @overload
     def document(self, name: Literal["variables.json"]) -> VariablesDocument: ...
     @overload
-    def document(self, name: Literal["behaviours.json"]) -> SeedsDocument: ...
+    def document(self, name: Literal["behaviours.json"]) -> BehavioursDocument: ...
     @overload
     def document(self, name: Literal["scenarios.json"]) -> ScenariosDocument: ...
     @overload
@@ -811,7 +811,7 @@ class SimulatorView:
             The file, under the view's :data:`ARRAYS_DIR`, or ``None`` when
             the channel has no seed or its seed states no ``start_array``.
         """
-        named = (self.seed(address) or {}).get("start_array")
+        named = (self.behaviour(address) or {}).get("start_array")
         return None if named is None else self.path / named
 
     @classmethod
@@ -1085,7 +1085,7 @@ class SimulatorView:
             )
         return self._record_addresses.get(address, address)
 
-    def seed(self, address: str) -> SeedRecord | None:
+    def behaviour(self, address: str) -> BehaviourRecord | None:
         """The seed record of the channel at ``address``, or ``None``."""
         return self.document(BEHAVIOURS_FILE)["behaviours"].get(address)
 

@@ -289,7 +289,7 @@ def _seed_nominal(repo: Path, address: str) -> float:
     none, the zero of a float channel."""
     from osprey_connectors.simulation.view import SimulatorView
 
-    seed = SimulatorView.of_project(repo).seed(address) or {}
+    seed = SimulatorView.of_project(repo).behaviour(address) or {}
     return float(seed.get("start") or 0.0)
 
 

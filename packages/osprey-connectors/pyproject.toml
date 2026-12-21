@@ -124,7 +124,7 @@ retired = [
 # The framework at HEAD needs what no connectors release carries yet, so it
 # cannot run on its floor; the two ship together in the next release, which
 # raises the floor and ends this (R4 in scripts/ci/compat_matrix.py).
-floor-pending = "the scenario errors, the behaviours names and channel faults: the framework writes scenarios.json schema 5, which the floor reads as schema 3, its engines declare error_variables, its scenarios name the unreachable channel fault, and it reads the simulator view's behaviours.json and start, which the floor names seeds.json and nominal; and the stand-in's connector type, standin, which the floor names live_standin"
+floor-pending = "the scenario errors, the behaviours names and channel faults: the framework writes scenarios.json schema 5, which the floor reads as schema 3, its engines declare error_variables, its scenarios name the unreachable channel fault, and it reads the simulator view's behaviours.json and start, which the floor names seeds.json and nominal; the stand-in's connector type, standin, which the floor names live_standin; and the view's BehaviourRecord, BehavioursDocument and SimulatorView.behaviour, which the floor names SeedRecord, SeedsDocument and seed"
 # Tests of the framework (Lane B) that read the connectors' source tree as
 # text rather than drive the connectors: the tree they read is HEAD's
 # checkout, never the connectors under test, so they prove nothing about the

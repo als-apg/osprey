@@ -467,8 +467,8 @@ def test_the_example_tree_validates() -> None:
         validate_facility(EXAMPLE, project_name="example", file=out, extra_checks=FRAMEWORK_CHECKS)
         == 0
     ), out.getvalue()
-    assert "seed-missing" not in out.getvalue()
-    assert "seed-invalid" not in out.getvalue()
+    assert "behaviour-missing" not in out.getvalue()
+    assert "behaviour-invalid" not in out.getvalue()
 
 
 # --- the gun-to-linac line and the linac -------------------------------------------
