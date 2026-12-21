@@ -157,6 +157,8 @@ scenarios by where they are stated, and the model:
 
    (line-gone: errors at 1 location have no effect (model LTB not simulated): devices.LTB/Q1)
 
+Such an error still conflicts as any other does.
+
 A scenario reaches each channel or element once: a device error and an error
 on one of the device's elements stop the build.
 
@@ -311,6 +313,8 @@ or fewer are listed by address:
 .. code-block:: text
 
    (line-gone: 2 unreachable channel faults have no effect (model LTB not simulated): LTB:Q1:SP, LTB:Q2:SP)
+
+Such a fault still holds its channel whole when sets are checked for conflicts.
 
 On an injection chain (:ref:`va-injection-chain`) a ``stuck`` or
 ``disconnected`` request starts no shot, and a ``frozen`` reading raises no
