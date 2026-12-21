@@ -40,9 +40,9 @@ The checks
 They run in this order; a channel write meets all three; a Python run, a plan and a Phoebus
 drive meet the first and the last:
 
-1. **May this login write to this machine?** (``osprey_writes_check``) --- the write
-   verdict: the login's tier, then the owner, then that login's switch for the machine the
-   deployment points at (:ref:`write-safety-config`). It applies to channel writes, Phoebus
+1. **May this login write to this target?** (``osprey_writes_check``) --- the write
+   verdict: the login's tier, then the owner, then that login's write switch for the target the
+   login is on (:ref:`write-safety-config`). It applies to channel writes, Phoebus
    drives, read-write Python runs, and queueing or starting a plan. On a ``never`` tier the
    build denies those tools outright rather than refusing them call by call, and a Python run
    is always asked. Stopping a plan is never refused.
@@ -52,7 +52,7 @@ drive meet the first and the last:
    The step size is left to the connector, the only layer that can read the channel first.
    Channel writes only.
 
-3. **Does a human approve?** (``osprey_approval``) --- for a governed write the switch's
+3. **Does a human approve?** (``osprey_approval``) --- for a governed write the write switch's
    position decides: at *asked* the operator answers a prompt at the terminal, at *allowed*
    the write runs unprompted on a record naming the switch. Every other tool keeps its own
    policy: ``always``, ``selective``, ``skip``, or ``refuse``, which denies every call, in a
@@ -75,7 +75,7 @@ drive meet the first and the last:
 **An application's write tool** is judged by the same chain: the login's
 ``control_system.writes`` ceiling (``never``, ``asked`` or ``allowed``), the owner's per-machine
 switch position, then the approval record, whose approver is ``human``, ``dispatch_policy`` or
-``write_switch``. The switch's position decides whether a person is asked; the application's
+``write_switch``. The write switch's position decides whether a person is asked; the application's
 declaration only describes and binds the call, and no per-tool approval policy exists for it. An
 application arms on a login whose tier is ``asked`` or ``allowed``. See :doc:`/how-to/apps/index`.
 
@@ -191,7 +191,7 @@ What watchdogs do not cover
 - **Not code set on releasing its own hold.** The hold record sits with the deployment's other
   state records, and the agent's file tools and shell are denied its directory. Code running
   as the agent's user that deliberately rewrites the record can still release its own hold
-  with no audited Continue, the same boundary as :ref:`the switch's record
+  with no audited Continue, the same boundary as :ref:`the write switch's record
   <architecture-safety-chain-residual>`.
 
 Setting one up
@@ -347,8 +347,8 @@ switch of the control target is in progress, when the same channel already has a
 or when its attempt line cannot be written to the audit trail first. Otherwise the value goes to
 the connector through the same checked write a Python run uses, and :ref:`the connector's checks
 <architecture-safety-chain-shared>` apply; while it is in flight, a target switch waits for it. A
-change of machine, or a switch moved to or from *off* where the machine has a separate write
-gateway, replaces the data process. Any other switch change or a hold reaches the open panel
+target switch, or a write switch moved to or from *off* where the target has a separate write
+gateway, replaces the data process. Any other write switch change or a hold reaches the open panel
 without a restart. Unlike the agent's servers, the data process holds its connector in its own
 process. See :doc:`/how-to/web-terminal/canopy`.
 
@@ -617,7 +617,7 @@ containers themselves; the prompt is the record that a person intended the write
 What the switch does not close
 ------------------------------
 
-**The same-uid residual.** The switch's record is written by the terminal's server, and the
+**The same-uid residual.** The write switch's record is written by the terminal's server, and the
 agent, its Python runs and its notebook kernels run as the same Unix user. OSPREY closes what
 it can reach: the agent's file tools are denied the record's store, a shell is denied on every
 ``asked`` or ``allowed`` tier (lifting it fails the build), Python code that names the store

@@ -151,7 +151,7 @@ connector, point it at the Virtual Accelerator explicitly:
    restart it. No image rebuild is involved.
 
 **The archive has to come first.** On a deployment created from the
-``demo`` preset the switch just works. The preset declares where
+``demo`` preset the target switch just works. The preset declares where
 the archive lives, so the deployment already reads a real store.
 
 A deployment with no archive of its own still reads the mock archiver, which
@@ -174,14 +174,14 @@ the machine. The move takes one approval-gated tool call, with no rebuild, no
 redeploy and no restart.
 
 There is one control target per login, so a target switch applies to every
-session of that login at once. The switch is recorded: it outlives the conversation that made it, and a
+session of that login at once. The target switch is recorded: it outlives the conversation that made it, and a
 restart adopts it rather than resetting it. See :doc:`switch-control-target`
 for the whole workflow:
 
 - the two tools;
-- the reachability proof that keeps a failed switch from stranding a login;
+- the reachability proof that keeps a failed target switch from stranding a login;
 - the posture a move toward the live machine requires;
-- what the switch refuses;
+- what the target switch refuses;
 - how Bluesky plans behave while a login is on another target.
 
 Rehearsing against a live target
@@ -1776,7 +1776,7 @@ The tier is target-blind. Which target a write reaches is the person's own
 write switch, set per target from the
 :ref:`control-target chip <web-terminal-session-posture>`, and every target
 starts off. Arm the simulator and leave the real machine off. The same write
-tool that moves the simulator is then refused on the machine after a switch
+tool that moves the simulator is then refused on the machine after a target switch
 (:doc:`switch-control-target`). That takes no config edit and no rebuild. The
 rule is on :ref:`write-safety-config`.
 
@@ -1812,7 +1812,7 @@ rule is on :ref:`write-safety-config`.
    ranges the records in ``facility/limits.yaml`` give. What changes is
    that a channel with *no* record is allowed through on the simulator, and
    refused on the live machine and the stand-in. That strict
-   posture is what a switch to either real-machine target requires, and
+   posture is what a target switch to ``live`` or the stand-in requires, and
    rehearsing it is what the stand-in is for. See `Rehearsing against a live
    target`_.
 

@@ -85,7 +85,7 @@ and the agent uses. The *write posture* is the position of the write switch on
 that chip, for example writes asked, allowed or off (see
 :ref:`web-terminal-session-posture` for every state the chip shows).
 
-The kernel re-reads that before **every cell**, so a switch made anywhere
+The kernel re-reads that before **every cell**, so a target or write switch made anywhere
 under your login reaches the next cell you run. A cell can read back what it was routed
 with:
 
@@ -93,8 +93,8 @@ with:
 
    import os
 
-   os.environ["OSPREY_CONTROL_TARGET"]             # the machine this cell writes to
-   os.environ["OSPREY_CONTROL_TARGET_GENERATION"]  # which switch it belongs to
+   os.environ["OSPREY_CONTROL_TARGET"]             # the control target this cell writes to
+   os.environ["OSPREY_CONTROL_TARGET_GENERATION"]  # which target switch it belongs to
    os.environ["OSPREY_LAUNCH_POSTURE"]             # what this cell may write
 
 **Nothing restarts.** Switch the control target from the chip, or move the
@@ -103,7 +103,7 @@ write switch, and the next cell you run is routed by the new state.
 Inside the web terminal, the chip in the sidebar is the only place to do that;
 the JUPYTER tab carries no chip of its own. A notebook in a window of its own
 has no sidebar beside it, so that window shows the same chip in its top-right
-corner. It is the same switch either way: a change made from
+corner. It is the same chip either way: a change made from
 either place lands deployment-wide.
 
 A cell already running is not re-routed, but taking writes away still reaches
@@ -127,7 +127,7 @@ it:
   posture on every write, so the running cell's very next write is refused.
 - **Widening waits for the next cell.** A cell can never write more
   than it was allowed when it started, so widening cannot reach it.
-- **Switching the machine waits for the next cell** as well, so a switch never
+- **Switching the control target waits for the next cell** as well, so a target switch never
   lands halfway through your work.
 
 Re-run the cell to pick up either of the last two, and the refusal says which
@@ -138,7 +138,7 @@ one you are in:
    The control target changed while this cell ran. Re-run the cell.
    Writes are off for this cell. Set the machine to asked or allowed on the chip, then re-run the cell.
 
-A switch takes a moment to reach the machines, and a cell run in that window is
+A target switch takes a moment to reach the control-system servers, and a cell run in that window is
 routed nowhere rather than to a guess:
 
 .. code-block:: text
@@ -146,7 +146,7 @@ routed nowhere rather than to a guess:
    switch_in_progress:5150. A control-target switch is in progress on pid 5150; re-run the cell when the chip settles.
 
 It works the other way too. From a cell's first control-system call until that
-cell ends, a switch asked for anywhere in the deployment is refused and names
+cell ends, a target switch asked for anywhere under your login is refused and names
 the kernel holding the target. Whoever asked then knows to interrupt the kernel
 rather than wait on nothing. A cell that touches no channel holds nothing.
 

@@ -338,17 +338,17 @@ refuses names the reason:
        or mapped ``never``.
    * - 7
      - ``record_unavailable``
-     - the owner's switch record cannot be read. An absent record is not
+     - the owner's write switch record cannot be read. An absent record is not
        unavailable: it is every switch at ``off``.
    * - 8
      - ``switch_off``
-     - the owner's switch is at ``off`` for this machine.
+     - the owner's write switch is at ``off`` for this target.
    * - 9
      - ``launch_pinned``
      - the run was started with writes held off for this machine.
 
 Two reasons come from outside the verdict: the EPICS connector refuses
-``switching`` while its write gateway has not yet followed the switch, and the
+``switching`` while its write gateway has not yet followed the target switch, and the
 chip refuses a widening with ``stopped_since`` when a stop landed after it
 began. The package's verdict, the connector and the stdlib hook twin share the
 order above, so a write is refused for the same reason on every side.
@@ -474,7 +474,7 @@ the gateway it can reach.
 **How a grant ends.** Every step spent (``auth_exhausted``); its expiry
 (``auth_expired``); its lease lapsing — not renewed in time, or its holder
 gone (``auth_lease_lapsed``); a stop (``auth_revoked``); for a self-issued
-grant, its owner's switch leaving ``allowed``. None of these is undone:
+grant, its owner's write switch leaving ``allowed``. None of these is undone:
 nothing renews a budget or revives a lease, and the program asks again. The
 chip, ``osprey write-authorization list`` and ``osprey status`` read the
 holder's ledger and show a grant whose steps are spent or whose lease lapsed
@@ -485,7 +485,7 @@ marks every grant on the named machines (every grant for ``"all"``) revoked
 inside its record lock; ``"all"`` also moves the epoch, which ends every grant
 issued under the old one. A stop whose marks cannot be written moves the epoch
 as well, so it ends every grant of that owner rather than none. A self-issued
-grant ends once its owner's switch leaves ``allowed``.
+grant ends once its owner's write switch leaves ``allowed``.
 
 **Reasons.** Each ``auth_*`` reason is a member of
 ``osprey_connectors.refusals.REASONS`` with its phrase, and arrives as
@@ -559,7 +559,7 @@ Earlier releases armed writes per connector type, with
   workers carry every login's job, so the build renders
   ``control_system.login_tiers`` (``{login: never | asked | allowed}``) into their
   config from the roster. A write there needs the container's tier, the
-  owner's mapped tier and the owner's switch; an owner the map does not name
+  owner's mapped tier and the owner's write switch; an owner the map does not name
   is refused ``owner_unknown``. Nothing at run time writes the map: rebuild
   after a roster change.
 - **A shared container's tier is its logins'.** A container that answers for

@@ -21,7 +21,7 @@ anything. You can:
    - What a deployment needs before a target can be selected
    - How to read the target roster, including what its reachability rows can
      and cannot prove
-   - What the switch refuses, and what each refusal is asking you to do
+   - What the target switch refuses, and what each refusal is asking you to do
    - How you can tell, at every step, which target a call is about
    - What happens to Bluesky plans while you are on another target
 
@@ -32,7 +32,7 @@ anything. You can:
 The workflow
 ============
 
-The point of the switch is a rehearsal. You have a script, a set of writes or a
+The point of the target switch is a rehearsal. You have a script, a set of writes or a
 plan that you would rather not try for the first time on the real machine. So
 you run it against the simulator, look at what it did, and then run it for
 real. You do this in one sitting, with the same tools, the same limits and the
@@ -117,7 +117,7 @@ Two tools move between them:
 Ask the OSPREY agent for these in plain language: *"what am I pointed at?"*,
 *"switch to the virtual accelerator"*. Working on the simulator looks like
 working on the machine. Reads, writes, the python executor and notebook cells
-all follow the switch.
+all follow the target switch.
 
 There is **one control target per login**, not one per conversation. A
 switch made anywhere moves everything: every chat and terminal window, every
@@ -139,7 +139,7 @@ the real machine until you arm that machine from the chip
 check before you move, ask ``control_target``: every row carries its own
 ``writes_permitted``.
 
-The archive does not follow the switch. Archive reads:
+The archive does not follow the target switch. Archive reads:
 
 - keep the deployment's one configured archiver;
 - answer only for the targets whose past it holds (see
@@ -155,7 +155,7 @@ Start by asking where you are, then move to the simulator::
    > what control target are we on?
    > switch to the virtual accelerator
 
-The switch starts the new connection **before** it retires the old one. It
+The target switch starts the new connection **before** it retires the old one. It
 proves the new connection by reading one channel through it: the target's
 ``probe_channel``. Only when that read answers does your login move. A
 switch that cannot prove the destination leaves you exactly where you were,
@@ -171,18 +171,18 @@ A deployment whose default target is the stand-in (``control_system.type: standi
 starts on ``standin``. There, going to the real machine is one tool call: the
 same call, and the same prompts, as on a deployment that never had a stand-in
 at all. The ``demo`` preset starts on the simulator (``va``) instead, so there
-the stand-in is a switch of its own before the real machine.
+the stand-in is a target switch of its own before the real machine.
 
 Moving toward the live machine is the direction with the extra gates. Clearing
 them **is** the go-live procedure:
 
-#. Read the roster before you ask for the switch, so you know what will
+#. Read the roster before you ask for the target switch, so you know what will
    happen::
 
       > what control target are we on, and where else could we go?
 
    Each row carries ``available_now``. When that is ``false``, the row also
-   carries the ``reason`` the switch itself would refuse with.
+   carries the ``reason`` the target switch itself would refuse with.
 
 #. Put your facility's gateway addresses in
    ``control_system.connector.epics.gateways``. This clears
@@ -195,21 +195,21 @@ them **is** the go-live procedure:
    hostname of the live gateway this deployment is configured against. This
    clears ``operator_ack_missing``.
 
-#. Ask for the switch::
+#. Ask for the target switch::
 
       > switch to the live machine
 
-The switch checks the gates in the order below and reports the first one that
+The target switch checks the gates in the order below and reports the first one that
 fails. The answer names the nearest thing to fix rather than the whole list.
 
-**A control system the switch can dial** (``connector_not_switchable``).
-The switch moves a session by pointing a connector host at a Channel Access
+**A control system the target switch can dial** (``connector_not_switchable``).
+The target switch moves a session by pointing a connector host at a Channel Access
 gateway. A deployment whose live block is on another protocol has nothing for
 it to dial. The refusal names the connector type, rather than sending you to
 author a gateways table your control system has no use for. It is not a fault
 in the config, and it does not touch the machine. The deployment still runs on
 that control system, and its own default target is still where a session comes home
-to. What the switch cannot do is move a session onto it.
+to. What the target switch cannot do is move a session onto it.
 
 **The gateways** (``gateways_missing``).
 ``control_system.connector.epics.gateways`` names where the live machine is
@@ -225,7 +225,7 @@ Either way, the edit is the same: put your facility's gateway addresses in the
 block.
 
 **A probe channel** (``probe_channel_missing``).
-``control_system.connector.epics.probe_channel`` names the channel the switch
+``control_system.connector.epics.probe_channel`` names the channel the target switch
 reads to prove the machine answered, before your login moves onto it. It
 ships commented out. A facility's channel names cannot be guessed, and a
 placeholder would make the live target look ready while naming a channel
@@ -244,7 +244,7 @@ gateway table, which every login shares, so it is set in ``profile.yml`` and
 
 The archive is not a gate. The deployment's own store is the virtual
 accelerator's: the recorder samples the simulator and nothing else. The live
-machine and its stand-in share the facility's archiver appliance. So no switch
+machine and its stand-in share the facility's archiver appliance. So no target switch
 can put one target's readings into another target's past. See
 `Rehearse on the live stand-in`_ for whose history each target is shown.
 
@@ -268,15 +268,15 @@ Three things still refuse, coming home as much as going out:
   deployment runs;
 - a default target whose connector block derives no endpoint at all. It publishes no
   reachability row. So while a controls server is live, it is still refused as
-  ``reachability_unknown``: the switch gate's reachability rung is
+  ``reachability_unknown``: the target-switch gate's reachability rung is
   direction-blind and has nothing to read.
 
-None of the three is a target the switch can prove it came home to.
+The target switch cannot prove it came home to any of the three.
 
 Coming home
 -----------
 
-Ask for the default target and the switch runs like any other, under the exemption
+Ask for the default target and the target switch runs like any other, under the exemption
 above.
 
 Nothing else brings a login home. Each login's control target and write
@@ -367,7 +367,7 @@ Each target carries:
   could not make the move is named, so you know which one to look at. The
   outcome line leaves the row after a minute.
 
-**Turn all writes off**, at the foot of the popover, turns every switch of your
+**Turn all writes off**, at the foot of the popover, turns every write switch of your
 login off in one click. It stops your login's writes only; other logins keep
 theirs. A write switch belongs to one login: two logins on one target never
 change each other's writes. :doc:`../web-terminal/operate` walks the whole surface,
@@ -409,7 +409,7 @@ deployment. With a ``live`` or ``standin`` block in its config, it moves
 between the in-process ``va`` and those targets the same way.
 
 One key is not filled in for you. Each target names a ``probe_channel``: the
-channel the switch reads to prove that target is reachable.
+channel the target switch reads to prove that target is reachable.
 
 .. list-table::
    :header-rows: 1
@@ -436,7 +436,7 @@ login comes home to it unprobed rather than making it unreachable. So
 naming the live machine's probe channel is a deliberate act by whoever knows
 the facility. It is the same posture as the acknowledgment key above.
 
-Three more keys, all under ``control_system.target_switch:``, bound the switch
+Three more keys, all under ``control_system.target_switch:``, bound the target switch
 itself:
 
 .. list-table::
@@ -449,7 +449,7 @@ itself:
    * - ``probe_timeout_s``
      - 5
      - How long the new connection gets to read the target's
-       ``probe_channel``. After that the switch is refused and the deployment
+       ``probe_channel``. After that the target switch is refused and your login
        stays where it was. Raise it where a first read through your gateway
        takes longer.
    * - ``drain_timeout_s``
@@ -485,7 +485,7 @@ answered.
      - What it means
    * - ``available_now`` and ``reason``
      - Whether your login may switch there at this moment, and if not, why
-       not. The reason is the same word the switch itself would refuse with, so
+       not. The reason is the same word the target switch itself would refuse with, so
        the two can never tell you different stories.
    * - ``eligible_from_baseline``
      - The same question, asked as if your login sat on the deployment's default
@@ -545,11 +545,11 @@ way.
    On a stock EPICS deployment, that is exactly the live machine's situation.
    It has no continuous liveness row. Its only real evidence is the probe the
    switch performs: a real read of a real channel, through the connection the
-   switch is about to hand you. That probe is why the switch is trustworthy
+   switch is about to hand you. That probe is why the target switch is trustworthy
    even where the background check has nothing to say.
 
-What the switch refuses, and why
-================================
+What the target switch refuses, and why
+=======================================
 
 Every refusal names one thing you can act on. Refusals are reported in a fixed
 order, from "this deployment may never switch" to "this destination is not
@@ -563,7 +563,7 @@ usable right now".
      - What it means
    * - **This run is read-only**
      - The deployment was started in read-only mode, which is a claim about the
-       whole run. A switch changes control-system state, so a read-only run
+       whole run. A target switch changes control-system state, so a read-only run
        stays on the deployment's default target. Re-run without read-only
        mode.
    * - **An execution is in flight**
@@ -576,8 +576,8 @@ usable right now".
        kernel by the notebook it is running. Asked through the agent's own
        tool, it names the kernel by its kernel id, which JupyterLab shows
        beside the running kernel.
-   * - **A switch is already in progress**
-     - An earlier switch has not yet reached every control-system server. The
+   * - **A target switch is already in progress**
+     - An earlier target switch has not yet reached every control-system server. The
        refusal names the servers still working. Wait for the chip to settle and
        ask again. The request is refused rather than queued, so nothing lands
        later without you. A server that has not launched a connector yet is
@@ -594,7 +594,7 @@ usable right now".
    * - **The target is not configured**
      - No connector block for that target, no gateways table, or no entry for
        the gateway role this deployment would select. This is a build or config
-       gap, not something a switch can resolve.
+       gap, not something a target switch can resolve.
    * - **No probe channel**
      - The target names no ``probe_channel``, so nothing could prove it
        reachable. For the live machine this is the shipped state. See
@@ -606,7 +606,7 @@ usable right now".
        machine in its own right. It must not sit behind a soft label. Use
        ``live`` for the machine your facility runs.
    * - **A simulated present with an invented past**
-     - The switch refuses to move to a target that this deployment stands up
+     - The target switch refuses to move to a target that this deployment stands up
        for itself and serves over the network, while the deployment's archiver
        is the mock one. Those targets are the virtual accelerator from its
        container, and the stand-in. The mock archiver makes history up at read
@@ -616,16 +616,16 @@ usable right now".
    * - **The live machine's gate**
      - The operator acknowledgment, the live machine's alone. See `Go live`_.
 
-Two more refusals arrive *after* a switch rather than instead of one. Both
+Two more refusals arrive *after* a target switch rather than instead of one. Both
 exist for the same reason: something was approved for one target, and it
 must not quietly land on another.
 
-- **A write approved before the switch.** Every write carries the target and
+- **A write approved before the target switch.** Every write carries the target and
   the generation it was approved under. The generation is a counter that every
   switch advances, so even a round trip back to the same target retires older
   approvals. The write refuses if either one moved before it executed. Nothing
   is written. Ask for the write again on the target you actually mean.
-- **A python execution that outlived the switch.** A running script keeps the
+- **A python execution that outlived the target switch.** A running script keeps the
   target it was launched with. Once your login moves past that point, the
   script's writes refuse rather than being redirected. A notebook cell refuses
   the same way and says to re-run the cell, because a kernel re-reads the
@@ -638,7 +638,7 @@ a login is on another target. They say so rather than following along:
 - ``osprey health`` keeps reporting against the default target, with an added line
   naming the targets.
 
-Both talk to the deployment's own configured stack, which a switch does not
+Both talk to the deployment's own configured stack, which a target switch does not
 move.
 
 Failures name the target they happened on
@@ -690,12 +690,12 @@ OSPREY tells you which control target you are on at every step:
   machine read-only. The chip is where that shows.
 
   The terminal tells the chip when the record moves. So the chip repaints as
-  soon as a switch lands, whoever made it and in whichever window. It falls
+  soon as a target switch lands, whoever made it and in whichever window. It falls
   back to the deployment's default target when none can be resolved.
 - **The choice outlives the conversation, so read it before you work.** The
   target is recorded on the deployment's durable volume, and a restart adopts
   it rather than resetting it. Your login can be sitting on the real machine
-  when you open it. Check the chip, and remember that coming home is a switch
+  when you open it. Check the chip, and remember that coming home is a target switch
   like any other.
 
 Bluesky plans while switched
@@ -733,7 +733,7 @@ for you to supply. A ``live`` lane always dials the facility's own gateway
 through ``EPICS_CA_NAME_SERVERS``. ``osprey up`` refuses to start rather than
 let that lane come up searching for channels at nowhere.
 
-With two lanes, the switch stops being a refusal and becomes an address:
+With two lanes, the target switch stops being a refusal and becomes an address:
 
 - A plan is routed to the lane serving your login's target.
 - ``queue_add`` reports the lane it bound the plan to.

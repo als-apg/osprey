@@ -145,7 +145,7 @@ Ten safety layers are applied in sequence:
 5. **Approved-call check** (``_check_approved_call``)---the executor reads an
    approval record before it spawns a ``readwrite`` run of a governed tool
    (``execute``, ``execute_file``, ``pyaml_measure``, ``pyaml_apply``). The record is the one
-   the approval hook left for this tool call, a person's or the switch's. The call's
+   the approval hook left for this tool call, a person's or the write switch's. The call's
    ``approved_target`` must equal what the prompt recorded and name the
    run's own control target; for ``pyaml_measure`` and ``pyaml_apply`` the call's ``approved_view_sha256``
    must equal the recorded view digest as well. Without a record,

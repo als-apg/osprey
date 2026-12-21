@@ -324,7 +324,7 @@ the framework reads and what it falls back to when no line spells it.
      # Control system: which backend the deployment talks to. Required — see
      # the posture floor below.
      control_system.type: virtual_accelerator
-     # The tier key: how far a login's switch may go. `never`, `asked` or
+     # The tier key: how far a login's write switch may go. `never`, `asked` or
      # `allowed` (silence is `never`); each login still arms a machine from the chip.
      control_system.writes: asked
      # Limits checking. This pair is the deployment's, and every type
@@ -1078,7 +1078,7 @@ generated, not authored, and no ``remove_deny`` reaches them. A ``never`` profil
 which is the point. A read-only posture that a later edit could quietly lift
 would not be a posture at all.
 
-An armed tier renders differently. The login's switch decides each write
+An armed tier renders differently. The login's write switch decides each write
 at run time, so nothing is denied up front. A write tool whose rule carries
 both the writes-check hook and an approval hook leaves ``ask``: with the switch
 off, writes-check refuses it before any operator is offered an approval for a
@@ -2088,7 +2088,7 @@ The agent reaches the service through the ``optimizer`` MCP server
 ``claude_code.servers.optimizer.enabled: true`` under ``config:``.
 
 A run writes only under one **write authorization** (:ref:`how-to-write-from-a-program`),
-never under the owner's switch alone, so the switch can stay off for the whole
+never under the owner's write switch alone, so the switch can stay off for the whole
 run and turning it on does not widen the run:
 
 * **What it asks for.** The setpoint channels the run writes, each with the
@@ -2100,7 +2100,7 @@ run and turning it on does not widen the run:
   just under 24 hours) and a lease the run renews every 20 seconds. An
   evaluation whose objective is re-measured only reads it again: it writes
   once and spends one step.
-* **How it gets it.** While the owner's switch for the machine stands at
+* **How it gets it.** While the owner's write switch for the target stands at
   *allowed*, the run writes its own. Otherwise it writes a request, its job's
   ``write_authorization.state`` reads ``awaiting``, and the owner approves it
   from the chip or with ``osprey write-authorization approve``. A request that
@@ -2140,7 +2140,7 @@ What these rules do not cover:
   plugins you would trust with the machine.
 * **The owner header is trusted.** ``X-Osprey-Owner`` is taken as given from
   any caller holding the launch token: a token holder can start runs, and
-  make manual writes while that login's switch is at *allowed*, as any login.
+  make manual writes while that login's write switch is at *allowed*, as any login.
   While the switch is at *allowed* a run issues its own write authorization,
   so the person who clicks Start is the only reviewer of its plan.
 * **Drafts are open to any caller.** Any caller that can reach the service can

@@ -278,7 +278,7 @@ Then re-render and relaunch:
 Do **not** edit ``build/config.yml`` instead — that file is generated output,
 and your edit would vanish on the next build.
 
-The deployment now *may* write, but your switch is still off. Click the
+The deployment now *may* write, but your write switch is still off. Click the
 control-target chip in the sidebar (``● Virtual · writes off``) and move its
 switch to *asked* (:ref:`web-terminal-session-posture`). A write asked for
 with the switch off is refused with a line telling you to do exactly that.

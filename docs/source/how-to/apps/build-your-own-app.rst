@@ -121,7 +121,7 @@ Then ask the agent: *what is corrector HCM01 set to?* It calls
 ``mcp__corrector-trim__read_channel`` and answers from the same backend. Ask
 it to *set the corrector-trim channel to 0.5 A*:
 
-- with the switch for that machine *off*, the call is refused and the agent
+- with the write switch for that target *off*, the call is refused and the agent
   says to arm the switch from the chip;
 - at *asked*, an approval card appears in the chat: the app, the tool, the
   machine, and the line *Set SR:MAG:HCM:01:CURRENT:SP to 0.5, now 0.32* —
@@ -225,7 +225,7 @@ your code does none of that. A refusal arrives as ``ChannelWriteBlockedError``
 and the backend passes its sentence on.
 
 A backend connects once and then answers for every login, so it has no one
-login's switch to ask when it connects. Where a target states a read gateway
+login's write switch to ask when it connects. Where a target states a read gateway
 and a write gateway, its connector takes the write gateway when the
 deployment's tier allows writes to that target, and the read gateway
 otherwise. The choice allows no write: each one is still decided for the login
@@ -1016,7 +1016,7 @@ ceiling. The backend's own ``control_system.writes`` is the highest tier in
 that map, in a deployment and under ``serve`` alike: the root render's tier
 is the root agent's and does not hold a backend back. So the owner of a backend served on a login at ``asked`` or
 ``allowed`` may write, with no configuration written by the test;
-``served.tiers`` is the map. A write also needs the owner's switch for the
+``served.tiers`` is the map. A write also needs the owner's write switch for the
 target at ``asked`` or ``allowed``. The position is in the owner's record,
 ``served.record_path(owner)``; with no record there it is ``off``, as in a
 deployment.

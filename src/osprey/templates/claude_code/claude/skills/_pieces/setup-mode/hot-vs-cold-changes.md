@@ -7,7 +7,7 @@
 | `control_system.limits_checking.mode` | Hot | Hooks re-read on each call |
 | `control_system.connector.<type>.limits_checking.*` | Hot | Per-connector-type limits-checking posture, which answers instead of the keys above for that type — hooks re-read on each call |
 | `approval.enabled` | Hot | Hooks re-read on each call; false allows every gated tool |
-| `approval.default_policy` / `approval.tools.<tool>` | Hot | Per-tool approval policy; hooks re-read on each call. Machine writes (`channel_write`, `execute` and `execute_file` in write mode, `pyaml_measure`, `pyaml_apply`, `queue_add`, `queue_start`, and declared facility write tools) do not read it: the login's switch position decides whether they ask |
+| `approval.default_policy` / `approval.tools.<tool>` | Hot | Per-tool approval policy; hooks re-read on each call. Machine writes (`channel_write`, `execute` and `execute_file` in write mode, `pyaml_measure`, `pyaml_apply`, `queue_add`, `queue_start`, and declared facility write tools) do not read it: the login's write switch position decides whether they ask |
 | `control_system.type` | Cold | Requires MCP server restart. To change target for this session, use `control_target_set` (run-time switch, asks for approval) — do not rebuild to switch target |
 | `control_system.target_switch.drain_timeout_s` | Cold | Read when a switch drains in-flight work, from the config the server cached at launch — requires MCP server restart |
 | `control_system.target_switch.probe_timeout_s` | Cold | Read when a switch probes the new connection, from the config the server cached at launch — requires MCP server restart |

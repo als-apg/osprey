@@ -465,7 +465,7 @@ check has no switch, and other logins have none.
 
 A live switch is not a proposed change. It acts at once, it adds no line to
 **proposed changes**, and it reaches your login only: every other login keeps
-its checks, and nobody else sees your switches.
+its checks, and nobody else sees your write switches.
 
 **Turn off** opens a dialog that says what goes unwatched meanwhile (with code
 review off, the assistant's Python and notebook code runs unreviewed; with the
@@ -774,13 +774,13 @@ the next write would get:
 - **writes off** --- writes are refused. Reads are untouched: the agent keeps
   its full view of the control system and of the project, and can still run
   analysis, plots and read-only Python.
-- **writes locked** --- your switch is armed, but something the chip cannot lift
+- **writes locked** --- your write switch is armed, but something the chip cannot lift
   refuses the write. The popover shows the phrase for it and who lifts it.
 - **· program** after any of these --- for example **writes off · program**:
   a program's write authorization you approved is in force on this target
   (see :ref:`web-terminal-approve-program`). The word before it is still your
   own switch. The program may write the channels you approved, inside their
-  ranges, until it ends, whatever your switch says. Its dot is a ring around a
+  ranges, until it ends, whatever your write switch says. Its dot is a ring around a
   centre rather than a solid dot. The target's *off* control revokes it, and
   the program's next write is refused.
 
@@ -807,7 +807,7 @@ too. The controls are:
 - **The write switch** --- per target, for every session of this login:
   *off*, *asked* or *allowed*. *Off* is always available. A position your tier
   or a lock forbids is disabled, with the reason on hover.
-- **Switch to** --- moves your login onto that target. Where a switch is
+- **Switch to** --- moves your login onto that target. Where a target switch is
   not available, the button's place is taken by a short phrase for the reason
   --- ``not set up``, ``needs gateway ack`` --- with the server's full
   sentence on the tooltip. On a fresh deployment the real machine reading
@@ -819,10 +819,10 @@ its name. A target that answers says nothing about it. Endpoints, gateway
 roles and the age of the last probe stay on the tooltips and in the
 confirmation dialogs, where the decision is actually made.
 
-The foot has **Turn all writes off**. In one click, every switch of your login
+The foot has **Turn all writes off**. In one click, every write switch of your login
 goes off, a target no longer configured included, and every program
 authorization you approved is revoked. It stops your login's writes only;
-other logins keep theirs. It is enabled while any of your switches is armed or
+other logins keep theirs. It is enabled while any of your write switches is armed or
 a program authorization of yours is in force.
 
 .. _web-terminal-approve-program:
@@ -896,7 +896,7 @@ What can go wrong:
     number;
   - another program already holds one of the channels on this target.
 
-- A program that issued its own authorization while your switch stood at
+- A program that issued its own authorization while your write switch stood at
   *allowed* is listed under **Programs** too, marked self-issued, and an
   approval refuses to overlap it. It has no **Revoke**: moving the target's
   write switch off *allowed* ends it.
@@ -939,7 +939,7 @@ writes will still prompt.
 - If a stop lands while you are confirming, the move does not take effect.
   The chip re-reads and you click again.
 
-**Nothing is restarted.** Every gate reads the switch at the moment of the
+**Nothing is restarted.** Every gate reads the write switch at the moment of the
 write.
 
 - A narrowing reaches every next write, runs already going included: the
@@ -950,7 +950,7 @@ write.
   the next one follows (:doc:`notebooks`). The confirmation says so.
 
 **What the chip cannot lift.** A write is refused for one reason: the first
-that holds. Locks that no click lifts are checked before the switch. The chip
+that holds. Locks that no click lifts are checked before the write switch. The chip
 shows that reason's phrase on the row, and the agent is refused in the same
 words.
 Each phrase ends by naming the control target --- *(Concerns the
@@ -978,7 +978,7 @@ stand-in.)*:
    * - *this run was started with writes held off*
      - Run it again without the pin.
    * - *Writes are off*, *a stop came after the turn-on began*
-     - You: move the switch to asked or allowed.
+     - You: move the write switch to asked or allowed.
 
 A position past your login's tier (:doc:`multi-user/tiers`) acts as the tier
 until the tier is restored.
@@ -1018,8 +1018,8 @@ What can go wrong:
 - A server that could not make the move says so by name, so you know which
   one to look at.
 - If nothing answers within 30 seconds, the row reads ``✗ no answer``:
-  nothing that could carry out the switch was alive to pick it up.
-- Ask for a second switch while one is still landing and it is refused
+  nothing that could carry out the target switch was alive to pick it up.
+- Ask for a second target switch while one is still landing and it is refused
   rather than queued, naming the servers still working. Wait for the chip to
   settle and ask again.
 
@@ -1028,7 +1028,7 @@ not hold. Only the process holding the control context moves the login,
 and elsewhere the button's place names the holder. The write switches work
 from either.
 
-What the switch itself is gated on --- the approval prompt, the limits
+What the target switch itself is gated on --- the approval prompt, the limits
 posture, the archive --- is :doc:`../control-systems/switch-control-target`.
 
 Where the control target and the write state live
@@ -1037,9 +1037,9 @@ Where the control target and the write state live
 Both belong to **the login the terminal acts as**, not to any one session,
 and nothing is written to ``config.yml``. Every session, window and notebook
 kernel of that login sees the same target and the same write switches.
-Turning writes off on a target takes them away from all of them, and a switch
-made in one window applies in the other. That is the point --- a switch you can
-only see from the page you happen to be on is not a safety control.
+Turning writes off on a target takes them away from all of them, and a target
+or write switch made in one window applies in the other. That is the point ---
+a write switch you can only see from the page you happen to be on is not a safety control.
 
 Both are recorded together on disk. They are written as soon as you click and
 read back when a server starts. Restarting the container therefore never
@@ -1084,18 +1084,18 @@ best-effort rather than enforced:
        refuse.
 
 Every layer speaks the phrase from the table above, so a refusal never sends
-you to the wrong control. A switch you turned off sounds like *"Writes are
+you to the wrong control. A write switch you turned off sounds like *"Writes are
 off; turn it on from the chip in the web terminal. (Concerns the live
 machine.)"* --- and the chip is where you move it. A read-only run says the
-chip cannot lift it, and a refusal nobody set --- a switch that cannot be read
+chip cannot lift it, and a refusal nobody set --- a write switch that cannot be read
 --- says to retry, then ask the deployment admin.
 
 .. note::
 
    **The other surfaces.** The operator chat and websocket run
    their agent through the Agent SDK rather than a terminal, and notebook
-   kernels run no agent at all. All of them read your login's switches at
-   write time, so a switch you set and a move you make reach every one of
+   kernels run no agent at all. All of them read your login's write switches at
+   write time, so a write switch you set and a move you make reach every one of
    them --- because what the chip changes is your login's record rather than
    anything belonging to the window you are looking at.
 
@@ -1107,7 +1107,7 @@ chip cannot lift it, and a refusal nobody set --- a switch that cannot be read
 
    Where a deployment also serves a panel at an address of its own, that
    address is a **service door, not a terminal**. Log in there directly and the
-   deployment has no name to put on what you do, so no switch covers it: a
+   deployment has no name to put on what you do, so no write switch covers it: a
    plan queued from that page writes nothing (``owner_unknown``). Reaching the
    same panel from its place in the terminal is the named path, and the one the
    chip governs.
