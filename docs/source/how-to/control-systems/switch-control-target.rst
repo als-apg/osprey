@@ -320,7 +320,9 @@ as for any switch:
   refusal, and the agent's control-context block carries the line
   ``start: live  refused:<reason>``. The start is asked again the next time
   the login opens, not on a timer.
-- A read-only run is refused the start, like any switch.
+- A read-only run is refused the start, like any switch. Whether a run is
+  read-only is decided when it starts, not by the build, so ``osprey build``
+  cannot warn you about it.
 - Home is still the default target, and ``osprey health``, Phoebus and the
   first plan lane stay pinned to it.
 
@@ -356,8 +358,13 @@ The login is then never on any other target:
   stay pinned to the default target, such as Phoebus, health and the plan
   lanes, refuse in the same words. The chip reads *No control target*, and the
   agent's control-context block reads ``target: none`` with the start's line
-  under it. Nothing falls back to another target, and the start is asked again
-  the next time the login opens.
+  and a ``targets:`` line under it. Nothing falls back to another target.
+- The same holds wherever a login reaches a machine without a channel call:
+  archive reads, the channel directory, the viewer's value sets and plan queue,
+  and application backends answer for no target rather than for the default.
+- While the login has no control target, its start is asked again every 30
+  seconds, so a start refused because the gateway was down lands once the
+  gateway is back.
 
 You can list more than one target, for example ``[live, standin]`` for a login
 that may also rehearse. If your list leaves the default out, set ``start`` as
@@ -639,7 +646,8 @@ usable right now".
        else.
    * - **Already there**
      - The deployment is on that target already. The active target always
-       answers this, whatever else would also be true of it.
+       answers this, whatever else would also be true of it, unless the login
+       may not be on it: then the answer is *not one of this login's targets*.
    * - **Not one of this login's targets** (``not_login_target``)
      - The login file lists the targets this login may be on, and this is not
        one of them. Coming home to the default target is refused the same way
