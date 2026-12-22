@@ -118,16 +118,15 @@ render-build:
 {% endif %}
 {% endif %}
   before_script:
-    # The floor the profile itself declares (requires_osprey_version), so the
-    # pipeline can never run an OSPREY that does not understand it.
-    {% if ctx.requirement_pins_prerelease %}
-    # The floor names a pre-release. osprey-connectors releases on its own
-    # tags and OSPREY declares only a floor on it, and pip never picks a
-    # pre-release for a requirement that names none — that connectors floor —
-    # so the install resolves as a whole with --pre, which lets it take the
-    # newest connectors pre-release.
-    {% endif %}
-    - pip install --no-cache-dir {% if ctx.requirement_pins_prerelease %}--pre {% endif %}"{{ ctx.requirement }}"
+    # Installs exactly the OSPREY release recorded in .osprey/format, so the
+    # pipeline moves to a new release only when `osprey upgrade` records one.
+    # A pre-release is installed with --pre, which lets the resolve take the
+    # osprey-connectors pre-release that ships beside it.
+    - |
+      OSPREY_RELEASE=$(sed -n 's/^osprey_release: "\(.*\)"$/\1/p' .osprey/format 2>/dev/null || true)
+      test -n "$OSPREY_RELEASE" || { echo ".osprey/format records no released OSPREY; run osprey upgrade with a released osprey-framework and commit .osprey/format"; exit 1; }
+      case "$OSPREY_RELEASE" in *a[0-9]*|*b[0-9]*|*rc[0-9]*) PRE=--pre ;; *) PRE= ;; esac
+      pip install --no-cache-dir $PRE "osprey-framework==$OSPREY_RELEASE"
 {% if ctx.declares_engines %}
     # A pinned docker client and its buildx plugin, on the images' own Python.
     - |

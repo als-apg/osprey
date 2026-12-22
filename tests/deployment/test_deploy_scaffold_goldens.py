@@ -27,8 +27,10 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +51,7 @@ from osprey.cli.deploy_scaffold_templates import (
     render,
     service_image_names,
 )
+from osprey.upgrade.stamp import DEPLOYMENT_STAMP, current_deployment_format, write_deployment_stamp
 from tests.cli.test_emitted_artifacts_clean import _nonzero_exits
 
 GOLDENS = Path(__file__).parent / "goldens"
@@ -248,72 +251,111 @@ def test_ci_extra_include_is_guarded_by_exists(rendered_ci: str) -> None:
     ]
 
 
-def test_pipeline_pins_the_version_floor_the_profile_declares(rendered_ci: str) -> None:
-    """CI can never run an OSPREY that does not understand the profile."""
-    assert 'pip install --no-cache-dir "osprey-framework>=2026.8.0"' in rendered_ci
+#: D5's install block, the one ``render-build`` before_script item that installs
+#: OSPREY: the release the deployment stamp records, read when the job runs.
+STAMP_INSTALL = (
+    """OSPREY_RELEASE=$(sed -n 's/^osprey_release: "\\(.*\\)"$/\\1/p' .osprey/format 2>/dev/null || true)\n"""
+    'test -n "$OSPREY_RELEASE" || { echo ".osprey/format records no released OSPREY; run osprey '
+    'upgrade with a released osprey-framework and commit .osprey/format"; exit 1; }\n'
+    'case "$OSPREY_RELEASE" in *a[0-9]*|*b[0-9]*|*rc[0-9]*) PRE=--pre ;; *) PRE= ;; esac\n'
+    'pip install --no-cache-dir $PRE "osprey-framework==$OSPREY_RELEASE"\n'
+)
+
+NO_RELEASE_SENTENCE = (
+    ".osprey/format records no released OSPREY; run osprey upgrade with a released "
+    "osprey-framework and commit .osprey/format"
+)
 
 
-def test_a_prerelease_floor_adds_pre_to_the_install(exemplar: dict[str, Any]) -> None:
-    """A floor naming a beta installs with ``--pre``, and the file says why.
-
-    osprey-connectors releases on its own tags, and OSPREY declares only a
-    floor on it. pip admits a pre-release for the requirement that names one
-    and not for that requirement's own dependencies, so the resolve is
-    widened as a whole or the job can install a pre-release framework beside
-    an older stable connectors than the newest pre-release it was tested with.
-    """
-    profile = copy.deepcopy(exemplar)
-    profile["requires_osprey_version"] = ">=2026.9.0b3"
-    deploy = parse_deploy_block(profile)
-    assert deploy is not None
-    rendered = render_ci(profile, deploy)
-
-    install = [line for line in rendered.splitlines() if "pip install" in line]
-    assert install == ['    - pip install --no-cache-dir --pre "osprey-framework>=2026.9.0b3"']
-    assert "# The floor names a pre-release." in rendered
-    yaml.safe_load(rendered)
+def _install_item(rendered: str) -> str:
+    """The ``render-build`` before_script item that installs OSPREY, from the parsed pipeline."""
+    items = yaml.safe_load(rendered)["render-build"]["before_script"]
+    installs = [item for item in items if "osprey-framework" in item]
+    assert len(installs) == 1, installs
+    return installs[0]
 
 
-def test_a_stable_floor_adds_nothing_to_the_install(exemplar: dict[str, Any]) -> None:
-    """A released floor renders the install with no resolver flag at all.
+def _run_install(block: str, repo: Path, tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    """Run *block* under ``sh -e`` in *repo*, with a ``pip`` that prints its arguments."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    pip = bin_dir / "pip"
+    pip.write_text('#!/bin/sh\necho "pip $*"\n', encoding="utf-8")
+    pip.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
+    return subprocess.run(
+        ["sh", "-e", "-c", block],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
-    ``--pre`` widens the whole resolve, third-party dependencies
-    included, so it belongs only to the render that needs it.
-    """
-    profile = copy.deepcopy(exemplar)
-    profile["requires_osprey_version"] = ">=2026.9.0"
-    deploy = parse_deploy_block(profile)
-    assert deploy is not None
-    rendered = render_ci(profile, deploy)
 
-    install = [line for line in rendered.splitlines() if "pip install" in line]
-    assert install == ['    - pip install --no-cache-dir "osprey-framework>=2026.9.0"']
-    assert "pre-release" not in rendered
-    yaml.safe_load(rendered)
+def test_pipeline_names_no_osprey_version(rendered_ci: str) -> None:
+    """The pipeline carries no version: what it installs is read from the stamp."""
+    assert re.search(r"osprey-framework\s*(==|>=|<=|~=|!=|>|<)\s*\d", rendered_ci) is None
+    assert "requires_osprey_version" not in rendered_ci
+    yaml.safe_load(rendered_ci)
+
+
+def test_render_build_installs_the_release_the_stamp_records(rendered_ci: str) -> None:
+    """The install item, as GitLab parses it, is D5's stamp read and nothing else."""
+    assert _install_item(rendered_ci) == STAMP_INSTALL
 
 
 @pytest.mark.parametrize(
-    ("floor", "widens"),
+    ("release", "expected"),
     [
-        (">=2026.9.0", False),
-        (">=2026.9.0b3", True),
-        (">=2026.9.0rc1", True),
-        (">=2026.9.0b3,<2026.10", True),
-        ("!=2026.6.2a0", False),
-        (None, False),
+        ("2026.12.0", "pip install --no-cache-dir osprey-framework==2026.12.0"),
+        ("2026.12.0b1", "pip install --no-cache-dir --pre osprey-framework==2026.12.0b1"),
+        ("2026.12.0rc1", "pip install --no-cache-dir --pre osprey-framework==2026.12.0rc1"),
+        ("2027.1.2", "pip install --no-cache-dir osprey-framework==2027.1.2"),
     ],
 )
-def test_only_a_floor_that_pins_a_pre_release_widens_the_resolve(
-    exemplar: dict[str, Any],
-    exemplar_deploy: DeployConfig,
-    floor: str | None,
-    widens: bool,
+def test_the_install_reads_a_product_written_stamp(
+    rendered_ci: str, tmp_path: Path, release: str, expected: str
 ) -> None:
-    """An exclusion names a version without pinning one, and does not count."""
-    profile = copy.deepcopy(exemplar)
-    profile["requires_osprey_version"] = floor
-    context = build_ci_context(profile, exemplar_deploy, EXEMPLAR_DIR, REPO_NAME, FROZEN_VERSION)
-    assert context.requirement_pins_prerelease is widens
+    """Against a stamp the product wrote, the job installs exactly that release.
+
+    A pre-release adds ``--pre``, which lets the resolve take the
+    ``osprey-connectors`` pre-release beside it; a stable release adds nothing.
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    write_deployment_stamp(repo, current_deployment_format(), release=release)
+
+    result = _run_install(_install_item(rendered_ci), repo, tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == expected
+
+
+def test_a_stamp_without_a_release_fails_the_job(rendered_ci: str, tmp_path: Path) -> None:
+    """No recorded release installs nothing, rather than the newest."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
+    assert "osprey_release" not in (repo / DEPLOYMENT_STAMP).read_text(encoding="utf-8")
+
+    result = _run_install(_install_item(rendered_ci), repo, tmp_path)
+
+    assert result.returncode != 0
+    assert NO_RELEASE_SENTENCE in result.stdout
+    assert "pip install" not in result.stdout
+
+
+def test_a_missing_stamp_fails_the_job(rendered_ci: str, tmp_path: Path) -> None:
+    """GitLab's errexit shell still reaches the sentence when the file is absent."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    result = _run_install(_install_item(rendered_ci), repo, tmp_path)
+
+    assert result.returncode != 0
+    assert NO_RELEASE_SENTENCE in result.stdout
+    assert "pip install" not in result.stdout
 
 
 # ── External projects ────────────────────────────────────────────────────────

@@ -603,6 +603,8 @@ NAMED_COMMANDS = {
     ("build",),
     ("scaffold", "ci"),
     ("up",),
+    # The install line names it: CI installs the release it records.
+    ("upgrade",),
     ("users", "env"),
     ("validate",),
 }
@@ -921,7 +923,6 @@ def _full_pipeline(base_registry: str = "", image_platform: str | None = None) -
         CIContext(
             facility_name="demo",
             osprey_version="0.0.0",
-            requirement="osprey-framework",
             registry_url="registry.example.org/physics/demo",
             registry_host="registry.example.org",
             registry_token_var="DEMO_REGISTRY_TOKEN",
