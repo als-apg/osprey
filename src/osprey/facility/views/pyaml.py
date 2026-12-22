@@ -179,11 +179,13 @@ class _Magnet:
     Attributes:
         device: The device's id.
         address: The setpoint address; for a strength set from the supplies of
-            its combined-function magnet, which has no setpoint of its own, the
-            id of its wiring record.
+            its combined-function magnet the id of its wiring record.
         kind: The device class it is rendered as, a key of :data:`MAGNET_TYPES`.
         entry: The setpoint's wiring entry, with its ``readback``.
         pieces: ``(element, weight)`` of each slice of the entry on this device.
+        supplied: Whether the strength is set from the supplies of its
+            combined-function magnet: channels on the magnet, none on the
+            strength's own device.
     """
 
     device: str
@@ -191,6 +193,7 @@ class _Magnet:
     kind: str
     entry: Mapping[str, Any]
     pieces: tuple[tuple[str, float], ...]
+    supplied: bool = False
 
     @property
     def key(self) -> tuple[str, str]:
@@ -199,11 +202,6 @@ class _Magnet:
     @property
     def steers(self) -> bool:
         return self.kind in _STEERING.values()
-
-    @property
-    def supplied(self) -> bool:
-        """Whether the strength has no setpoint of its own and is set from supplies."""
-        return bool(self.entry.get("mixed"))
 
 
 @dataclass(frozen=True)
@@ -664,25 +662,28 @@ def _wired_magnets(
     else the device the setpoint's channel is on. A device of a class pyAML
     has no magnet for, such as a dipole, is none. A strength device of a
     combined-function magnet (``parts``) whose record is set from the magnet's
-    supplies alone is a magnet too, with no setpoint of its own.
+    supplies is a magnet too, named by its record: a sum of supplies, or the
+    one supply a row of the magnet's matrix weighs, at 1.
     """
     magnets: list[_Magnet] = []
+    supplies: set[str] = set()
     for summed in wired_channels(records.require("model", model).get("wiring", ())):
         device = (summed.get("on") or {}).get("device")
-        if (
-            not summed.get("mixed")
-            or device not in parts
-            or summed.get("engine_role") != "setpoint"
-        ):
+        if device not in parts or summed.get("engine_role") != "setpoint":
             continue
+        if not summed.get("mixed"):
+            channel = records.record("channel", str(summed["address"])) or {}
+            if (channel.get("on") or {}).get("device") == device:
+                continue
+            supplies.add(str(summed["address"]))
         kind = _magnet_kind(lineage(str(device)), summed.get("plane"))
         pieces = [(e, w) for d, e, w in _device_slices(summed, str(device)) if d == device]
         if kind is not None and pieces:
             magnets.append(
-                _Magnet(str(device), str(summed["address"]), kind, summed, tuple(pieces))
+                _Magnet(str(device), str(summed["id"]), kind, summed, tuple(pieces), supplied=True)
             )
     for address, raw in wiring(records, model).items():
-        if raw.get("engine_role") != "setpoint":
+        if raw.get("engine_role") != "setpoint" or address in supplies:
             continue
         channel = records.record("channel", address) or {}
         owner = (channel.get("on") or {}).get("device")
@@ -853,9 +854,14 @@ def _supplied_model(
     records first name them, and each curve the record's table as
     ``(sum, value * scale * brho)`` rows, ``scale`` the element's length for a
     multipole of a thick element and 1 otherwise, extended one knot span past
-    each end.
+    each end and past the sum its supplies reach inside their limits bands, so
+    pyAML converts every sum the supplies can hold as the simulator does,
+    never clamped at the table's end.
     """
     from osprey_connectors.simulation.engines import Table, curve_from_record
+    from osprey_facility.validate import limit_records
+
+    limits = limit_records(records.document)
 
     if not all(magnet.supplied for magnet in strengths):
         return None, "strengths with a setpoint of their own beside strengths set from supplies"
@@ -872,7 +878,9 @@ def _supplied_model(
         weights = {str(e["address"]): float(e.get("weight", 1.0)) for e in magnet.entry["inputs"]}
         rows.append([weights.get(address, 0.0) for address in supplies])
         curve = curve_from_record((magnet.entry.get("calibration") or {}).get("curve"))
-        knots = _table_knots(curve, {}) if isinstance(curve, Table) else None
+        knots = (
+            _table_knots(curve, _sum_band(weights, limits)) if isinstance(curve, Table) else None
+        )
         if knots is None:
             return None, "a strength whose curve is no strictly monotone table"
         ((element, weight),) = magnet.pieces
@@ -898,6 +906,28 @@ def _supplied_model(
         "matrix": {"type": INLINE_MATRIX_TYPE, "mat": rows},
         "powerconverters": references,
     }, None
+
+
+def _sum_band(
+    weights: Mapping[str, float], limits: Mapping[str, Mapping[str, Any]]
+) -> dict[str, float]:
+    """The band a weighted sum of supplies reaches while each stays inside its limits band.
+
+    A side is absent where a supply that reaches towards it states no bound there.
+    """
+    ends: dict[str, float | None] = {"min_value": 0.0, "max_value": 0.0}
+    for address, weight in weights.items():
+        if weight == 0.0:
+            continue
+        limit = limits.get(address) or {}
+        reach = {"min_value": "min_value", "max_value": "max_value"}
+        if weight < 0.0:
+            reach = {"min_value": "max_value", "max_value": "min_value"}
+        for side, key in reach.items():
+            bound = _bound(limit, key, math.nan)
+            held = ends[side]
+            ends[side] = None if held is None or math.isnan(bound) else held + weight * bound
+    return {side: value for side, value in ends.items() if value is not None}
 
 
 def _wired_bpms(
@@ -1591,9 +1621,9 @@ def kind_records(
         the view writes no array for, those :func:`measurement_groups` resolves;
         an instrument's its one channel. A group role with an array has
         ``devices`` too, the device each member of the array is, in the
-        array's order, with the addresses that member stands for: a strength
-        set from the supplies of its combined-function magnet stands for the
-        supplies its record sums.
+        array's order, with the addresses a step of that member writes: a
+        strength of a combined-function magnet stands for every channel of
+        the magnet's model, which pyAML writes whole on each set.
     """
     from osprey_facility.kinds import member_sorts, registered
 
@@ -1704,29 +1734,20 @@ def _is_referable(model: Mapping[str, Any] | None) -> bool:
 def _member_addresses(devices: Iterable[Mapping[str, Any]]) -> dict[str, list[str]]:
     """Each array member's name to the addresses it stands for.
 
-    A magnet stands for its setpoint, a BPM for its readbacks, and each element
-    a combined-function magnet's ``mapping`` names for the channel of its
-    multipole, or for the supplies that set it where the magnet's strengths
-    are set from shared supplies.
+    A magnet stands for its setpoint and a BPM for its readbacks. An element a
+    combined-function magnet's ``mapping`` names stands for every channel of
+    the magnet's model: pyAML sets one strength by writing them all, the
+    channels of the other strengths at the values they hold, or every shared
+    supply, one the strength's row weighs at zero included.
     """
     found: dict[str, list[str]] = {}
     for device in devices:
         model = device.get("model")
         if device.get("type") == CFM_TYPE and isinstance(model, Mapping):
-            if "physics" in model:
-                rows = [[reference] for reference in model["physics"]]
-            else:
-                rows = [
-                    [
-                        ref
-                        for ref, weight in zip(model["powerconverters"], row, strict=True)
-                        if weight
-                    ]
-                    for row in model["matrix"]["mat"]
-                ]
-            channel = dict(zip(model["multipoles"], rows, strict=True))
-            for multipole, name in device["mapping"]:
-                found[str(name)] = [_parse_reference(ref) for ref in channel[multipole]]
+            references = model["physics"] if "physics" in model else model["powerconverters"]
+            written = [_parse_reference(reference) for reference in references]
+            for _multipole, name in device["mapping"]:
+                found[str(name)] = list(written)
         elif isinstance(model, Mapping):
             found[str(device["name"])] = [_parse_reference(model["powerconverter"])]
         else:

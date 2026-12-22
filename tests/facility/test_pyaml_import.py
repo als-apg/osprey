@@ -649,6 +649,71 @@ def test_a_matrix_magnet_round_trips_through_the_view(tmp_path: Path) -> None:
     assert not set(_MATRIX_STRENGTHS.values()) & set(shown), "a strength is no section of its own"
 
 
+def test_a_matrix_row_of_one_supply_at_weight_1_stays_a_strength_of_the_magnet(
+    tmp_path: Path,
+) -> None:
+    """Such a row is a record of one input, the supply its setpoint; the view keeps the magnet."""
+    from osprey_connectors import yaml_loader
+
+    rows = [[1.0, 0.0, 0.0, 0.0], *_MATRIX[1:]]
+    configuration = _with_matrix(matrix={"type": "pyaml.magnet.inline_matrix", "mat": rows})
+    source = write_configuration(tmp_path / "source", configuration)
+    facility = _import(source, tmp_path)
+    (models,) = facility.rglob("models.yaml")
+    (record,) = [
+        w
+        for w in yaml_loader.safe_load(models.read_text())[0]["wiring"]
+        if w.get("on") == {"device": "HC1-H"}
+    ]
+    assert record["inputs"] == [{"address": "HC1:PS1"}]
+
+    view = _view(facility)
+
+    names = {d["name"] for d in configuration["devices"] if "tuning_tools" not in d["type"]}
+    assert_round_trip(source, view, names)
+    shown = {d["name"]: d for d in _document(view)["devices"]}
+    assert shown["HC1"]["mapping"] == [[m, name] for m, name in _MATRIX_STRENGTHS.items()]
+    assert "HC1-H" not in shown, "the strength is no magnet of its own on the supply"
+
+
+def test_a_matrix_strength_past_its_table_converts_as_the_simulator_does(tmp_path: Path) -> None:
+    """Supplies inside their limits bands sum past the table; pyAML clamps at a curve's end."""
+    from osprey_connectors import yaml_loader
+    from tests.facility._pyaml_configs import ENERGY
+
+    facility = _import(write_configuration(tmp_path / "source", _with_matrix()), tmp_path)
+    limits = facility / "limits.yaml"
+    held = yaml_loader.safe_load(limits.read_text()) if limits.is_file() else {}
+    held = held or {}
+    held["records"] = [r for r in held.get("records") or [] if r["address"] not in _MATRIX_SUPPLIES]
+    held["records"] += [
+        {"address": supply, "min_value": -4.0, "max_value": 4.0} for supply in _MATRIX_SUPPLIES
+    ]
+    limits.write_text(yaml_loader.safe_dump(held, sort_keys=False))
+    (models,) = facility.rglob("models.yaml")
+    (record,) = [
+        w
+        for w in yaml_loader.safe_load(models.read_text())[0]["wiring"]
+        if w.get("on") == {"device": "HC1-H"}
+    ]
+    table = record["calibration"]["curve"]["table"]
+    weights = {e["address"]: e.get("weight", 1.0) for e in record["inputs"]}
+
+    view = _view(facility)
+    (shown,) = [d for d in _document(view)["devices"] if d["name"] == "HC1"]
+    model = _model(view, shown, ENERGY)
+
+    supplies = _supplies(shown, {})
+    currents = np.full(len(supplies), 3.5)
+    total = sum(weights[address] * 3.5 for address in supplies)
+    grid, values = table["grid"], table["values"]
+    assert total > grid[-1] + (grid[-1] - grid[-2]), "the sum is past one knot span of the table"
+    slope = (values[-1] - values[-2]) / (grid[-1] - grid[-2])
+    simulated = values[-1] + slope * (total - grid[-1])
+    row = shown["model"]["multipoles"].index("B0")
+    assert model.compute_strengths(currents)[row] == pytest.approx(simulated, rel=1e-9)
+
+
 def test_a_matrix_magnet_is_supplies_on_the_magnet_and_one_record_per_strength(
     tmp_path: Path,
 ) -> None:
@@ -784,6 +849,25 @@ def test_a_matrix_magnet_the_wiring_cannot_state_is_reported_whole(
     assert (gap, "HC1") in {(item.gap, item.element) for item in plan.report.unexpressed}
     assert not {"HC1", *_MATRIX_STRENGTHS.values()} & set(plan.devices)
     assert not set(_MATRIX_SUPPLIES) & set(plan.channels)
+
+
+@pytest.mark.parametrize("matrix_first", [True, False], ids=["magnet-after", "magnet-before"])
+def test_a_magnet_on_a_matrix_magnets_supply_is_reported_in_either_order(
+    tmp_path: Path, matrix_first: bool
+) -> None:
+    """Whichever of the two the configuration lists second is the one reported."""
+    configuration = _with_matrix()
+    device(configuration, "HC2")["model"]["powerconverter"] = f"{_MATRIX_SUPPLIES[0]}[A]"
+    if not matrix_first:
+        configuration["devices"].append(configuration["devices"].pop(0))
+
+    plan, _ = _plan(write_configuration(tmp_path, configuration))
+
+    second = "HC2" if matrix_first else "HC1"
+    reported = {(item.gap, item.element) for item in plan.report.unexpressed}
+    assert (mapping.SHARED_SETPOINT, second) in reported
+    assert second not in plan.devices
+    assert ("HC1" if matrix_first else "HC2") in plan.devices
 
 
 # -- the gaps -------------------------------------------------------------------

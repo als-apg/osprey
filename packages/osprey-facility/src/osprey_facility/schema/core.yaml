@@ -1183,9 +1183,10 @@ classes:
           The written channels the quantity is set from: its value is the sum
           of each input's written value times its weight. Every input is a
           served, written channel of the model, in one unit. An input may feed
-          several records of one model. The first input is the quantity's own
-          setpoint when its weight is 1 and its channel is on the record's
-          node; a quantity with no such input is set from its inputs alone.
+          several records of one model. One input of weight 1 is the
+          quantity's own setpoint. The first of several is, when its weight is
+          1 and its channel is on the record's node; a quantity with no such
+          input is set from its inputs alone.
       reads:
         range: WiringRead
         multivalued: true
@@ -1255,8 +1256,8 @@ classes:
         range: OnTarget
         inlined: true
         description: >-
-          Computed from the channel, where it is on another device or place
-          than the record: the node the channel is on.
+          Computed from the channel of an input of several, where it is on
+          another device or place than the record: the node the channel is on.
 
   WiringRead:
     description: One channel a wiring record is read back on.

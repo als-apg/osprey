@@ -1018,6 +1018,10 @@ class _Mapper:
         """
         positions = list(positions)
         first = self.setpoint_of[address]
+        if address not in self.roles:
+            # A supply of a combined-function magnet: the setpoint of no one strength.
+            self.miss(name, SHARED_SETPOINT, f"shares {address} with {first}")
+            return
         records = [w for w in self.plan.wiring if w["address"] == address]
         paired = self.plan.channels[address].get("pair")
         ratio = _curve_ratio(calibration["curve"], records[0]["calibration"]["curve"])

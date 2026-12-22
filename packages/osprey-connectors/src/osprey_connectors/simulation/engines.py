@@ -539,12 +539,14 @@ def wired_channels(wiring: Iterable[_EngineAny]) -> list[dict[str, _EngineAny]]:
       carries ``inputs``, each ``{address, weight}`` in stated order, the
       record's ``calibration`` and, where the record has them,
       ``value_range`` and ``marks``. Its ``address`` is the first input's when
-      that input has weight 1, its channel is on the record's node and no
-      earlier record of the list is named by it: a write to that channel is
-      then the quantity's own setpoint and the other inputs add to it. A
-      strength set from supplies on another device, such as one row of a
-      magnet's matrix, has no setpoint of its own whatever the first weight
-      is. Otherwise the entry is ``mixed``: its ``address`` is
+      that input has weight 1, no earlier record of the list is named by it
+      and, where the record has several inputs, its channel is on the
+      record's node: a write to that channel is then the quantity's own
+      setpoint and the other inputs add to it. A strength summed from
+      several supplies on another device, such as one row of a magnet's
+      matrix, has no setpoint of its own whatever the first weight is; a
+      record's one input is its setpoint wherever its channel is.
+      Otherwise the entry is ``mixed``: its ``address`` is
       the record's ``id``, no channel is written under that name and it
       carries no ``default``.
     * Every other input, and every channel a weight names, gives one entry of
@@ -583,7 +585,10 @@ def wired_channels(wiring: Iterable[_EngineAny]) -> list[dict[str, _EngineAny]]:
             weight = first.get("weight")
             unweighted = weight is None or (not isinstance(weight, bool | str) and weight == 1)
             written: dict[str, _EngineAny] = dict(shared)
-            if unweighted and _on_the_node(record, first) and str(first.get("address")) not in own:
+            # A record's one input is its setpoint wherever its channel is; the
+            # first of several is, where its channel is on the record's node.
+            placed = len(inputs) == 1 or _on_the_node(record, first)
+            if unweighted and placed and str(first.get("address")) not in own:
                 written.update({k: v for k, v in first.items() if k not in _INPUT_ONLY})
                 own.add(str(first.get("address")))
                 rest = inputs[1:]

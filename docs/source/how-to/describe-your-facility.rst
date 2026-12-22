@@ -1315,12 +1315,14 @@ reads the sum. Only the ``pyat`` engine sums: on ``injection``, ``ladder``,
 ``pyorbit`` and ``dt4acc`` a record takes one input of weight 1, and the build
 stops with ``engine-invalid`` on any other.
 
-A record's first input is its own setpoint, the channel the quantity is written
-by name, when it has weight 1 and its channel is ``on`` the device or place the
-record is on. A first input on another device, such as a supply that feeds
-several magnets, is one more input of the sum: the quantity is then named by
-the record's ``id``. The build writes ``on`` on each input whose channel is
-elsewhere than the record, so each view reads the difference from the record.
+A record's one input of weight 1 is its own setpoint, the channel the quantity
+is written by name, wherever that channel is. The first of several inputs is
+the record's own setpoint when it has weight 1 and its channel is ``on`` the
+device or place the record is on. A first of several on another device, such
+as a supply that feeds several magnets, is one more input of the sum: the
+quantity is then named by the record's ``id``. The build writes ``on`` on each
+input of a sum whose channel is elsewhere than the record, so each view reads
+the difference from the record.
 
 Channels no simulated model wires are served by the behaviour model from
 their behaviours. Which models a deployment serves, and what a failed one looks like, is
@@ -1458,18 +1460,33 @@ and each strength device states a ``part_of`` relation to it in
      object: {device: SR/SH1}
 
 Each strength device carries its own setpoint, and the model wires each to the
-one lattice element, on its own engine quantity.
+one lattice element, on its own engine quantity. pyAML sets one strength of
+such a magnet by writing the channel of every strength, the others at the
+strength they hold.
 
 Some magnets have no setpoint per strength: a few supplies feed the windings
 together, and each strength is a weighted sum of their currents. The supply
 setpoints are then channels of the magnet device, and a strength device holds
 no channel. Its wiring record names it with ``on: {device: SR/SH1-S}``, takes
 the supplies as ``inputs``, each with its ``weight``, and converts their sum
-by its ``calibration``. A measurement role holds such a strength by its device,
-and ``pyaml_measure`` takes a corrector by its device id for that reason.
+by its ``calibration``. A strength one supply alone sets, at weight 1, is a
+record of that one input. A measurement role holds such a strength by its
+device, and ``pyaml_measure`` takes a corrector by its device id for that
+reason.
 The pyAML view writes the magnet with pyAML's matrix model when the
 calibration of every strength is a ``table`` with its ``inverse``; any other
-is left out of the view and named in a build note.
+is left out of the view and named in a build note. Each table is extended
+past the sum its supplies reach inside their limits bands, since pyAML holds a
+value past a table's end at the end.
+
+pyAML sets one strength of such a magnet by writing every supply of the
+magnet, one the strength's row weighs at zero included, with the smallest
+currents that give the magnet's strengths. Supplies that hold another split of
+the same strengths are therefore moved to that one by the first step, and are
+not moved back. ``pyaml_measure`` lists every supply in its approval prompt,
+holds each to half its ``max_step`` counting the move from what it holds now,
+refuses the measurement when that move alone is past the bound, and reports
+each supply it left elsewhere in ``moved`` and not in ``restored``.
 
 Scenarios
 =========
