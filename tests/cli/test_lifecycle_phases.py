@@ -281,7 +281,6 @@ class TestBuildPhases:
             project_name = "probe"
             data_bundle = "demo"
             provider = "anthropic"
-            requires_osprey_version = None
             dependencies: list[str] = []
             apps: dict = {}
             environment = _Environment()

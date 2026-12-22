@@ -13,8 +13,8 @@ come from the sources, or from what is blanked here, each item for its stated re
 - Framework and connectors versions, which name the commit a tree was rendered from:
   the build argument in compose files and the ``emitted by OSPREY`` stamp in emitted
   profiles (:data:`_VERSION_STAMPS`). No render stamps a connectors version today. A
-  version pinned as data, such as ``requires_osprey_version``, the Canopy library's own
-  or ``osprey-connectors==``, is content and stays.
+  version pinned as data, such as the Canopy library's own or ``osprey-connectors==``,
+  is content and stays.
 - In ``.osprey-manifest.json``: :data:`VOLATILE_MANIFEST_KEYS`,
   :data:`VOLATILE_CREATION_KEYS`, and the checksum rows of files whose raw bytes the
   comparison does not see. Those files are still compared, normalised or as present.

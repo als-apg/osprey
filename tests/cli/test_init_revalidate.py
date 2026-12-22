@@ -410,11 +410,6 @@ _RETIRED_PROFILE_SWAPS: tuple[tuple[str, str], ...] = (
         "      - knowledge        # Facility Knowledge: how the machine is built\n",
         "",
     ),
-    #: The previous version floor and provider-catalog verb.
-    (
-        "requires_osprey_version: '>=2026.10.0'\n",
-        "requires_osprey_version: '>=2026.9.0'\n",
-    ),
     #: The previous release's preset, which has moved on since.
     ("  preset_hash: sha256:", "  preset_hash: sha256:01d"),
     (
@@ -462,7 +457,6 @@ def test_the_diff_is_printed(tmp_path: Path) -> None:
     assert "+    default_tier: readonly" in output
     assert "+++ b/tiers/logbook.yml" in output
     assert "+++ b/tiers/readonly.yml" in output
-    assert "-requires_osprey_version: '>=2026.9.0'" in output
     assert _only_host_steps_left(output)
 
 
@@ -846,21 +840,6 @@ def test_a_comment_only_edit_keeps_a_logbook_retired_tier_a_tier(tmp_path: Path)
     assert not (root / "apps" / "logbook.yml").exists()
     assert "        tier: logbook\n" in (root / "profile.yml").read_text(encoding="utf-8")
     assert "tiers/logbook.yml was made from `control-assistant-logbook`" in result.output
-
-
-def test_a_higher_floor_is_left_as_written(tmp_path: Path) -> None:
-    root = _previous_release_repo(tmp_path / "als-exemplar")
-    profile = root / "profile.yml"
-    profile.write_text(
-        profile.read_text(encoding="utf-8").replace(
-            "requires_osprey_version: '>=2026.9.0'", "requires_osprey_version: '>=2027.3.0'"
-        ),
-        encoding="utf-8",
-    )
-
-    _revalidate(root)
-
-    assert "requires_osprey_version: '>=2027.3.0'\n" in profile.read_text(encoding="utf-8")
 
 
 def test_a_catalog_entry_built_from_another_file_renames_that_file(tmp_path: Path) -> None:

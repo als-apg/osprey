@@ -66,8 +66,7 @@ in place, with the round-trip writer so every comment the operator kept survives
    changed catalog, nothing is added: what the file lacks is listed, unless a
    deviation marker from an earlier release claims it absent.
 8. ``provenance:`` is restamped with the preset, its hash and the catalog's
-   hash, and ``requires_osprey_version`` at the schema floor, so a release
-   that predates the vocabulary refuses the rewritten repo.
+   hash.
 9. The repo's own skills, agents, rules, output styles and hooks are named by
    path in ``profile.yml`` and each app: each now renders only where its path
    is named, and before every render carried all of them. A bare entry the
@@ -188,7 +187,6 @@ from .build_profile_document import (
     write_spellings_conflict,
 )
 from .build_profile_emit import _drop_key_and_pre_comment
-from .build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
 from .build_profile_merge import compute_preset_hash
 from .build_profile_presets import PRESET_DATA_BUNDLE_KEY
 from .variant_selection import VARIANT_DIRNAME, known_variants, variant_profile_path
@@ -1327,37 +1325,6 @@ def _ensure_shared_group(config: Any, preset: _PresetRoster) -> bool:
         _place_after(pred, groups, len(groups) - 1, column, preset.shared_group_lead)
         return True
     return False
-
-
-def _floor_met(spec: str) -> bool:
-    """True when *spec* already admits no release older than the schema floor."""
-    from packaging.specifiers import InvalidSpecifier, SpecifierSet
-    from packaging.version import InvalidVersion, Version
-
-    try:
-        floor = Version(_PROFILE_SCHEMA_MIN_OSPREY)
-        lows = [
-            Version(s.version)
-            for s in SpecifierSet(spec)
-            if s.operator in (">=", ">", "==", "~=", "===")
-        ]
-    except (InvalidSpecifier, InvalidVersion):
-        return False
-    return any(low >= floor for low in lows)
-
-
-def _restamp_floor(document: Any) -> None:
-    """Raise ``requires_osprey_version`` to the schema floor; never lower it."""
-    key = "requires_osprey_version"
-    stamp = f">={_PROFILE_SCHEMA_MIN_OSPREY}"
-    old = document.get(key)
-    if isinstance(old, str):
-        if not _floor_met(old):
-            document[key] = type(old)(stamp)
-    else:
-        from osprey.utils.config_writer import anchored_put
-
-        anchored_put(document, key, stamp)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -4384,7 +4351,6 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
         if _drop_retired_instruction_keys(login):
             writes[rel] = _dump_text(login)
 
-    _restamp_floor(document)
     for rel, doc in documents.items():
         writes[rel] = _dump_text(doc)
     if resolved is not None:

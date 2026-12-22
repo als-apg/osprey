@@ -1,4 +1,4 @@
-"""Tests for the unknown-key hard error and the profile-schema version floor.
+"""Tests for the unknown-key hard error.
 
 An unrecognized top-level key used to warn and be ignored, which shipped
 deployments quietly missing whatever the profile asked for. It is rejected,
@@ -12,13 +12,10 @@ from typing import Any
 
 import pytest
 import yaml
-from packaging.specifiers import SpecifierSet
-from packaging.version import Version
 
 from osprey.cli import build_profile_presets
 from osprey.cli.build_profile_load import (
     _KNOWN_PROFILE_KEYS,
-    _PROFILE_SCHEMA_MIN_OSPREY,
     load_profile,
 )
 from osprey.cli.build_profile_presets import PRESET_DATA_BUNDLE_KEY
@@ -200,76 +197,10 @@ def test_the_retired_key_is_not_in_the_schema() -> None:
     assert "data_bundle" not in _KNOWN_PROFILE_KEYS
 
 
-# ---------------------------------------------------------------------------
-# Profile-schema version floor
-# ---------------------------------------------------------------------------
-
-
-def test_schema_min_osprey_is_pinned() -> None:
-    """Pinned deliberately: bumping it is a compatibility decision, not a rename.
-
-    Stamping the running ``__version__`` instead would let the emitting release
-    satisfy its own gate while ignoring the keys it just wrote.
-    """
-    assert _PROFILE_SCHEMA_MIN_OSPREY == "2026.10.0"
-
-
-def test_schema_floor_is_above_the_last_pre_vocabulary_release() -> None:
-    """A release that predates the login vocabulary must refuse a repo spelled that way.
-
-    Such a release checks ``max(its lineage, its own floor)`` — at most the
-    previous floor ``2026.9.0`` — against the stamped ``>=`` this floor, so
-    the bump only bites while it stays strictly above that value.
-    """
-    assert Version(_PROFILE_SCHEMA_MIN_OSPREY) > Version("2026.9.0")
-    assert Version("2026.9.0") not in SpecifierSet(f">={_PROFILE_SCHEMA_MIN_OSPREY}")
-
-
-def test_running_osprey_satisfies_the_schema_floor() -> None:
-    """The code shipping these keys must be able to build what it emits.
-
-    ``osprey build`` compares ``max(release lineage, _PROFILE_SCHEMA_MIN_OSPREY)``
-    against a profile's ``requires_osprey_version``, and emitted profiles stamp
-    ``>=`` this floor. Between releases the tag lineage sits *behind* the floor
-    (the floor names the next release, which does not exist yet), so it is the
-    schema arm of the max() that keeps every materialized profile buildable.
-    Assert the effective capability exactly as the check computes it — the
-    profile round-trip itself is proven functionally by
-    ``test_profile_source_flow_parity``, which builds from emitted profiles on
-    whatever checkout runs the suite.
-    """
-    from osprey.version import get_release_version
-
-    effective = max(Version(get_release_version()), Version(_PROFILE_SCHEMA_MIN_OSPREY))
-    assert effective in SpecifierSet(f">={_PROFILE_SCHEMA_MIN_OSPREY}")
-
-
-def test_schema_min_osprey_is_a_usable_version_floor() -> None:
-    """It has to parse both as a version and as the ``>=`` specifier stamped."""
-    floor = Version(_PROFILE_SCHEMA_MIN_OSPREY)
-    spec = SpecifierSet(f">={_PROFILE_SCHEMA_MIN_OSPREY}")
-
-    assert floor in spec
-    assert Version("2026.5.0") not in spec
-
-
-def test_schema_floor_covers_the_keys_it_gates() -> None:
-    """The floor exists for these keys, so they must be part of the schema.
-
-    ``config:`` carries the whole declarative statement a release older than
-    the floor would read only in part, and ``data:`` names the tree it copies.
-    """
-    assert {"config"} <= _KNOWN_PROFILE_KEYS
-
-
-def test_schema_floor_covers_the_layer_kinds_it_gates() -> None:
-    """The bump to the floor exists for the tiers vocabulary.
-
-    A login file has its own closed key set; a release older than the floor
-    does not know it and would read the roster only in part.
-    """
+def test_the_retired_floor_key_is_not_in_any_schema() -> None:
+    """No profile file of any kind states an OSPREY version."""
     from osprey.cli.build_profile_load import known_profile_keys
     from osprey.cli.profile_root import ProfileKind
 
-    assert {"image", "seed_base", "extra_mounts"} <= known_profile_keys(ProfileKind.TIER)
-    assert {"name", "image", "lists"} <= known_profile_keys(ProfileKind.TIER)
+    for kind in ProfileKind:
+        assert "requires_osprey_version" not in known_profile_keys(kind)

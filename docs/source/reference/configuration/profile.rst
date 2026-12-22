@@ -270,10 +270,6 @@ Profile YAML reference
      - ``{}``
      - Base interpreter the project environment is built from
        (see :ref:`profile-environment`).
-   * - ``requires_osprey_version``
-     - string
-     - ``None``
-     - PEP 440 specifier (e.g. ``>=2026.5.0``). The build aborts if unsatisfied.
    * - ``osprey_install``
      - string
      - ``local``

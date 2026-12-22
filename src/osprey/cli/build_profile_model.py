@@ -484,7 +484,6 @@ class BuildProfile:
     ``None`` check. Coexists with :attr:`dependencies` — both contribute
     packages to the built environment."""
     dependencies: list[str] = field(default_factory=list)
-    requires_osprey_version: str | None = None  # PEP 440 specifier, e.g. ">=0.12.0"
     osprey_install: str = (
         # "local" (auto-detect from importlib.metadata: editable → source tree,
         # otherwise pin to running version) | "pip" | PEP 508 spec
@@ -2193,18 +2192,6 @@ class BuildProfile:
             for dep in self.dependencies
             if not isinstance(dep, str) or not dep.strip()
         )
-
-        # Validate requires_osprey_version specifier
-        if self.requires_osprey_version:
-            try:
-                from packaging.specifiers import SpecifierSet
-
-                SpecifierSet(self.requires_osprey_version)
-            except Exception:
-                errors.append(
-                    f"Invalid requires_osprey_version specifier: "
-                    f"'{self.requires_osprey_version}' (must be PEP 440, e.g. '>=0.12.0')"
-                )
 
         # Validate web_panels: each entry must either be a built-in (rendered
         # by the framework) or a custom panel backed by a ``web.panels.<id>.url``

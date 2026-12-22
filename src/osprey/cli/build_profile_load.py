@@ -335,12 +335,14 @@ def load_profile_document(path: Path, *, track_provenance: bool = False) -> Load
     if not isinstance(raw, dict):
         raise BuildProfileError(f"Profile must be a YAML mapping, got {type(raw).__name__}")
 
-    kind = resolve_profile_root(path)[1]
+    root, kind = resolve_profile_root(path)
+    _refuse_retired_floor(raw, path, root)
     if kind.is_layer:
         reject_unknown_kind_keys(raw, kind, layer_file_label(path))
 
     provenance = ConfigProvenance() if track_provenance else None
     document = resolve_profile_document(raw, path, provenance=provenance)
+    _refuse_inherited_floor(raw, path, document)
     if provenance is not None:
         provenance.root = document.root_dir
         provenance.settle(record_shorthand_folds(document.raw, provenance))
@@ -387,18 +389,6 @@ def record_shorthand_folds(raw: dict[str, Any], provenance: ConfigProvenance) ->
     return folded
 
 
-# Minimum OSPREY release that understands the current profile schema — the one
-# whose ``config:`` block is the deployment's whole declarative statement, and whose roster speaks the login vocabulary
-# (``tiers/``, ``users[].tier``, ``default_tier``, ``shared:``). A
-# release older than this reads a repo spelled that way only in part, so it
-# must refuse it with the version message instead. Emitted profiles stamp
-# ``requires_osprey_version`` from this constant (as ``>=<value>``) rather than
-# from the running ``__version__``: the stamp must name the floor a *reader*
-# needs, and a dynamic stamp would let the emitting release satisfy its own
-# gate while silently ignoring the keys it just wrote. Pinned by test — bump it
-# only when a release adds profile keys older releases cannot honor.
-_PROFILE_SCHEMA_MIN_OSPREY = "2026.10.0"
-
 # Top-level keys recognized by BuildProfile. Anything else is almost certainly
 # a typo of one of these (e.g. mcp_server vs mcp_servers).
 _KNOWN_PROFILE_KEYS = frozenset(
@@ -428,7 +418,6 @@ _KNOWN_PROFILE_KEYS = frozenset(
         "env",
         "environment",
         "dependencies",
-        "requires_osprey_version",
         "osprey_install",
         "python_env",
         "hooks",
@@ -494,9 +483,9 @@ ROOT_ONLY_KEYS = frozenset(
 )
 
 #: Root keys a login may not spell beside :data:`ROOT_ONLY_KEYS`: the facts of
-#: the deployment (its connector, model provider, port block, shared services,
-#: install and schema stamp), which are one per deployment, never one per
-#: access level. A login may pick a ``model`` the deployment's provider serves.
+#: the deployment (its connector, model provider, port block, shared services
+#: and install), which are one per deployment, never one per access level. A
+#: login may pick a ``model`` the deployment's provider serves.
 LOGIN_DEPLOYMENT_FACTS = frozenset(
     {
         "connector",
@@ -515,7 +504,6 @@ LOGIN_DEPLOYMENT_FACTS = frozenset(
         "slack_bridge",
         "va_archiver",
         "artifact_server",
-        "requires_osprey_version",
         "osprey_install",
         "python_env",
     }
@@ -1317,6 +1305,81 @@ _RETIRED_DATA_REFUSAL = (
 )
 
 
+#: The retired version-floor key. A deployment's CI installs the release its
+#: stamp records, so no profile file states a version.
+RETIRED_FLOOR_KEY = "requires_osprey_version"
+
+#: The deployment format whose ``osprey upgrade`` entry deletes
+#: :data:`RETIRED_FLOOR_KEY`. A repository stamped at it or above has nothing
+#: left for ``osprey upgrade`` to do about the key.
+_FLOOR_REMOVED_AT_FORMAT = 3
+
+_RETIRED_FLOOR_REFUSAL = (
+    f"`{RETIRED_FLOOR_KEY}` is a retired profile key: CI installs the OSPREY "
+    "release recorded in `.osprey/format`, so no profile states a version."
+)
+
+
+def retired_floor_refusal(where: str, *, upgrade_removes_it: bool = False) -> BuildProfileError:
+    """The refusal for a profile file that spells :data:`RETIRED_FLOOR_KEY`.
+
+    Args:
+        where: How the message names the file that spells the key.
+        upgrade_removes_it: Whether ``osprey upgrade`` deletes the key from
+            that file: it sits inside the repository and the repository's
+            stamp is below the format whose entry deletes it.
+    """
+    fix = f"Remove `{RETIRED_FLOOR_KEY}` from {where}"
+    if upgrade_removes_it:
+        fix += " or run `osprey upgrade`"
+    return BuildProfileError(f"{_RETIRED_FLOOR_REFUSAL} {fix}.")
+
+
+def _upgrade_removes_floor(root: Path) -> bool:
+    """Whether the deployment stamp at *root* is below the format that deletes the key."""
+    from osprey.upgrade.stamp import read_deployment_stamp
+
+    read = read_deployment_stamp(root)
+    if read.error is not None:
+        return False
+    return (1 if read.number is None else read.number) < _FLOOR_REMOVED_AT_FORMAT
+
+
+def _refuse_retired_floor(raw: Mapping[Any, Any], path: Path, root: Path) -> None:
+    """Refuse the retired floor key in the file *path*, as written, named from *root*."""
+    if RETIRED_FLOOR_KEY not in raw:
+        return
+    try:
+        where = path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        raise retired_floor_refusal(str(path)) from None
+    raise retired_floor_refusal(where, upgrade_removes_it=_upgrade_removes_floor(root))
+
+
+def _refuse_inherited_floor(
+    raw: dict[str, Any], path: Path, document: ResolvedProfileDocument
+) -> None:
+    """Refuse the retired floor key a profile inherits, naming the base that spells it.
+
+    The file itself was checked as it was read, so a key left in the resolved
+    document came from what it extends. A base inside the repository renders
+    relative to the root; one outside it, or a bundled preset, is outside what
+    ``osprey upgrade`` may rewrite.
+    """
+    if RETIRED_FLOOR_KEY not in document.raw:
+        return
+    provenance = ConfigProvenance()
+    traced = resolve_profile_document(raw, path, provenance=provenance, warn=False)
+    provenance.root = traced.root_dir
+    source = provenance.field_source(RETIRED_FLOOR_KEY) or "a profile it extends"
+    where = source.rsplit(":", 1)[0] if ":" in source else source
+    inside = not Path(where).is_absolute() and (traced.root_dir / where).is_file()
+    raise retired_floor_refusal(
+        source,
+        upgrade_removes_it=inside and _upgrade_removes_floor(traced.root_dir),
+    )
+
+
 def _check_simulation_periods(raw: dict[str, Any]) -> None:
     """Stop a profile whose simulation tick period or fast period is not a positive number.
 
@@ -1451,6 +1514,8 @@ def _refuse_retired_keys(raw: Mapping[Any, Any]) -> None:
         raise _retired_tier_refusal()
     if _RETIRED_DATA_KEY in raw:
         raise BuildProfileError(_RETIRED_DATA_REFUSAL)
+    if RETIRED_FLOOR_KEY in raw:
+        raise retired_floor_refusal("the profile")
     for key, refusal in RETIRED_INSTRUCTION_KEYS.items():
         if key in raw:
             raise BuildProfileError(refusal)
@@ -1502,6 +1567,8 @@ def reject_unknown_kind_keys(raw: Mapping[Any, Any], kind: ProfileKind, where: s
     if kind is ProfileKind.ROOT:
         _reject_unknown_keys(dict(raw))
         return
+    if RETIRED_FLOOR_KEY in raw:
+        raise retired_floor_refusal(where)
     _refuse_retired_keys(raw)
 
     legal = known_profile_keys(kind)
@@ -2612,7 +2679,6 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
         env=env,
         environment=environment,
         dependencies=dependencies,
-        requires_osprey_version=raw.get("requires_osprey_version"),
         osprey_install=raw.get("osprey_install", "local"),
         python_env=raw.get("python_env", "project"),
         hooks=raw.get("hooks", []),

@@ -43,7 +43,6 @@ from osprey.utils.workspace import LAYER_DIR_KINDS, TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 
 from .build_profile_archiver import COMPRESSORS, WAVEFORM_OVERSIZE_MODES, VAArchiverConfig
-from .build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
 from .build_profile_merge import _deep_merge, _resolve_extends, compute_preset_hash
 from .build_profile_presets import (
     PRESET_APPS_KEY,
@@ -88,7 +87,6 @@ _EXPLICIT_KEYS: frozenset[str] = frozenset(
         "agents",
         "output_styles",
         "web_panels",
-        "requires_osprey_version",  # schema stamp; see _PROFILE_SCHEMA_MIN_OSPREY
         "provenance",  # source preset + its hash; see _PROVENANCE_COMMENT
     }
 )
@@ -150,8 +148,8 @@ _BUILD_MECHANICS_KEYS: frozenset[str] = frozenset(
 )
 
 # Loader defaults for EXPLICIT members, used when the resolved profile lacks
-# one. `name`, `project_name`, `requires_osprey_version` and `provenance` are
-# always set by the emitter, so they need no fallback.
+# one. `name`, `project_name` and `provenance` are always set by the emitter,
+# so they need no fallback.
 _EXPLICIT_DEFAULTS: dict[str, Any] = {
     "deploy_services": True,
     "config": {},
@@ -376,13 +374,8 @@ _PROJECT_NAME_COMMENT = (
     "# Names the compose project, volumes, images, login renders; not the folder."
 )
 
-# The stamp is always written, so it carries its explanation rather than a
-# synthesis rationale: it is a floor for readers, not a preset choice.
-_REQUIRES_VERSION_COMMENT = (
-    "# Minimum OSPREY release that understands this profile's keys. Builds below it abort."
-)
-
-# Same rationale as the version stamp: always written, so it explains itself.
+# Always written, so it carries its explanation rather than a synthesis
+# rationale: it is a record, not a preset choice.
 # Emitted as a key rather than left to the header comment because a later build
 # reads it — the header says the same thing for people.
 _PROVENANCE_COMMENT = [
@@ -1763,11 +1756,6 @@ def emit_standalone_profile_yaml(
     resolved["name"] = profile_name
     resolved["project_name"] = project_name
 
-    # The schema floor a *reader* of this profile needs — pinned, never the
-    # running version, which would let the emitting release satisfy its own gate
-    # while ignoring the keys it just wrote.
-    resolved["requires_osprey_version"] = f">={_PROFILE_SCHEMA_MIN_OSPREY}"
-
     # Where this profile came from, as data rather than as a comment a later
     # build would have to parse (FR-6). The generated header says the same thing
     # in prose for people; both are written here from the same two values, so
@@ -1882,8 +1870,6 @@ def emit_standalone_profile_yaml(
             _set_pre_comment(doc, field, list(annotation), 0)
     if "project_name" in doc:
         _set_pre_comment(doc, "project_name", [_PROJECT_NAME_COMMENT], 0)
-    if "requires_osprey_version" in doc:
-        _set_pre_comment(doc, "requires_osprey_version", [_REQUIRES_VERSION_COMMENT], 0)
     if "provenance" in doc:
         _set_pre_comment(doc, "provenance", _PROVENANCE_COMMENT, 0)
 

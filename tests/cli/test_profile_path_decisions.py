@@ -113,7 +113,6 @@ NOT_A_PATH: dict[str, str] = {
     "env.required": "environment variable names",
     "env.pinned": "environment variable names",
     "environment.inherit_exclude": "package names",
-    "requires_osprey_version": "a version specifier",
     "web_panels": "panel ids",
     "default_panel": "a panel id",
     "dispatch.workspace_mode": "a word",

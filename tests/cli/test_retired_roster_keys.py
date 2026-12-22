@@ -325,13 +325,13 @@ def test_a_final_release_is_not_below_the_vocabulary_floor():
     """
     from packaging.version import Version
 
-    from osprey.cli.build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
+    from osprey.deployment.staleness import LOGIN_VOCABULARY_RELEASE
     from osprey.version import get_release_version, is_prerelease, is_release
 
     release = get_release_version()
     if not is_release() or is_prerelease(release):
         pytest.skip("only a tagged final release is bound by the floor")
-    assert Version(release) >= Version(_PROFILE_SCHEMA_MIN_OSPREY)
+    assert Version(release) >= Version(LOGIN_VOCABULARY_RELEASE)
 
 
 # ---------------------------------------------------------------------------

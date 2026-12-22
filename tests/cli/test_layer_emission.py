@@ -113,11 +113,11 @@ def test_exemplar_layers_carry_no_pointer_into_the_package(
 
 @pytest.mark.parametrize("relative", EXEMPLAR_LAYER_FILES)
 def test_exemplar_layers_restate_nothing_the_host_owns(exemplar_repo: Path, relative: str) -> None:
-    """The host's data tree, provider, model and floor are its own: a tier or
-    app file laid over it never carries a competing value."""
+    """The host's data tree, provider and model are its own: a tier or app
+    file laid over it never carries a competing value."""
     parsed = yaml.safe_load((exemplar_repo / relative).read_text(encoding="utf-8"))
 
-    for host_key in ("data", "app_template", "provider", "model", "requires_osprey_version"):
+    for host_key in ("data", "app_template", "provider", "model"):
         assert host_key not in parsed, host_key
 
 

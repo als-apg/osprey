@@ -418,22 +418,6 @@ def test_blank_and_non_string_dependencies_are_rejected(tmp_path: Path) -> None:
     ]
 
 
-# --- requires_osprey_version ----------------------------------------------
-
-
-def test_invalid_requires_osprey_version_is_rejected(tmp_path: Path) -> None:
-    """A non-PEP-440 specifier is caught at validate time, not at install time."""
-    profile = BuildProfile(name="x", requires_osprey_version="latest")
-    (error,) = _errors(profile, tmp_path)
-    assert error.startswith("Invalid requires_osprey_version specifier: 'latest'")
-    assert "PEP 440" in error
-
-
-def test_valid_requires_osprey_version_validates(tmp_path: Path) -> None:
-    """A PEP 440 specifier set passes."""
-    BuildProfile(name="x", requires_osprey_version=">=0.12.0,<1.0").validate(tmp_path)
-
-
 # --- default_panel / panel_presets membership -----------------------------
 
 
