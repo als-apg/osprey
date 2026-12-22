@@ -40,6 +40,39 @@ STEPS: tuple[tuple[str, float, float], ...] = (
 #: its model at that reading: the solver's own repeatability, not a tolerance on physics.
 BAND = 1e-9
 
+#: Chromaticity has a band of its own, absolute and per component.
+#:
+#: pyAT computes the 6D chromaticity from tunes at two momentum offsets (step
+#: 3e-6), each tune from a one-turn matrix that is itself a finite difference
+#: around the closed orbit (step 3e-8). The closed orbit agrees between
+#: platforms to the last bit, but the last bit of the linear solve differs
+#: between LAPACK builds: Accelerate on macOS, OpenBLAS on Linux, and between
+#: the OpenBLAS kernels chosen per CPU, so two Linux machines differ too.
+#:
+#: With the orbit off zero the two differences amplify that last bit: about
+#: 1e-11 in the tune and, for the 0.56 mm orbit of the stepped state, up to
+#: 1.6e-5 in chromaticity (standard deviation 7e-6 under last-place changes of
+#: one setpoint). At zero orbit the difference is 1e-10, and the noise grows in
+#: proportion to the orbit size. Two Linux CI runners of one run differed by
+#: 1.3e-6.
+#:
+#: The value is not defined better than about 1e-5 by this method. 5e-5 is
+#: three times the largest move measured, and far below what a wrong sextupole
+#: or quadrupole wiring does. A stepped state with a larger orbit needs this
+#: band looked at again.
+CHROMATICITY_BAND = 5e-5
+
+
+def _is_chromaticity(address: str) -> bool:
+    """Whether ``address`` serves the chromaticity: the engine's output or a channel reading it."""
+    return address == "chromaticity" or ":CHROM:" in address
+
+
+def _band(address: str, scale: float) -> float:
+    """How far a value of ``address`` may be from its reference, in a model of size ``scale``."""
+    return CHROMATICITY_BAND if _is_chromaticity(address) else BAND * scale
+
+
 pytestmark = [pytest.mark.slow]
 
 
@@ -134,7 +167,8 @@ def test_every_served_value_is_the_reference_within_the_band(
             for address in want
             if len(got[address]) != len(want[address])
             or any(
-                abs(a - b) > BAND * scale for a, b in zip(got[address], want[address], strict=True)
+                abs(a - b) > _band(address, scale)
+                for a, b in zip(got[address], want[address], strict=True)
             )
         }
         assert not off, f"{name} {reading}: {len(off)} off, e.g. {sorted(off.items())[:3]}"

@@ -183,8 +183,8 @@ def test_the_rewrite_names_the_record_form_of_a_family_supply() -> None:
         "Q:FAMILY:SP": {"role": "setpoint", "on": {"place": "SR"}},
     }
     fix = (
-        "state that quantity as one record with each of them under `inputs` (a setpoint may be "
-        "an input of several records), or keep one"
+        "state one record per magnet with both setpoints under `inputs`; the setpoint that "
+        "feeds several magnets keeps its `endpoint_of`, or keep one"
     )
     assert join_channels("SR", entries, channels).problems == [
         f"model SR: setpoints QF:SP, Q:FAMILY:SP set one quantity (QF.PolynomB[1]); {fix}",

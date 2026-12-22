@@ -72,6 +72,16 @@ class Joining:
     devices: dict[str, list[str]] = field(default_factory=dict)
 
 
+def _elements(entry: Mapping[str, Any]) -> list[str]:
+    """The elements an entry names, by ``element`` or by ``slices``, sorted."""
+    slices = entry.get("slices")
+    named = [entry.get("element")] + [
+        part.get("element") if isinstance(part, Mapping) else part
+        for part in (slices if isinstance(slices, list | tuple) else ())
+    ]
+    return sorted(str(name) for name in named if name is not None)
+
+
 def join_channels(
     model: str,
     entries: Sequence[Mapping[str, Any]],
@@ -152,10 +162,16 @@ def join_channels(
             clashing.update([position, *same])
             names = ", ".join(address_of(p) for p in [position, *same])
             quantity = same_element_quantity(old[position], old[same[0]])
+            spans = {_text(_elements(old[p])) for p in [position, *same]}
+            fix = (
+                "state that quantity as one record with each of them under `inputs` (a setpoint "
+                "may be an input of several records), or keep one"
+                if len(spans) == 1
+                else "state one record per magnet with both setpoints under `inputs`; the "
+                "setpoint that feeds several magnets keeps its `endpoint_of`, or keep one"
+            )
             out.problems.append(
-                f"model {model}: setpoints {names} set one quantity ({quantity}); state that "
-                "quantity as one record with each of them under `inputs` (a setpoint may be an "
-                "input of several records), or keep one"
+                f"model {model}: setpoints {names} set one quantity ({quantity}); {fix}"
             )
     for key, members in groups.items():
         setpoints = [p for p in members if is_setpoint(address_of(p))]

@@ -3699,25 +3699,62 @@ class _Records:
             yield from self._inputs(wid, record)
         yield from self._one_writer()
         for _model, entry in self.index.wiring:
-            wid = str(entry.get("id"))
-            yield from self._also(wid, entry)
-            slices = entry.get("slices")
-            channel = self.index.channels.get(str(entry.get("address")), {})
-            endpoints = channel.get("endpoint_of") or []
-            # A record naming no element drives a property of the whole deck,
-            # which every endpoint device shares; there is no slice to name one in.
-            if endpoints and ("element" in entry or slices):
-                named = {p.get("device") for p in slices or [] if isinstance(p, dict)}
-                unnamed = [d for d in endpoints if d not in named]
-                if unnamed:
-                    yield self._error(
-                        "pair-invalid",
-                        "wiring",
-                        wid,
-                        stating_files(entry, "slices"),
-                        f"`endpoint_of` device {', '.join(unnamed)} is named by no slice",
-                        "name each `endpoint_of` device in a slice, or remove it from `endpoint_of`",
-                    )
+            yield from self._also(str(entry.get("id")), entry)
+        yield from self._endpoints()
+
+    def _endpoints(self) -> Iterator[FacilityBuildError]:
+        """Each ``endpoint_of`` device of a wired channel is one its records move.
+
+        A channel may feed several records of a model, a supply beside the
+        magnets' own for one. Its endpoint devices are held against all of
+        them together: the device of a slice, and the device a record of one
+        element is on. A record naming no element drives a property of the
+        whole deck, which every endpoint device shares, and is left out.
+        """
+        fed: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for model, entry in self.index.wiring:
+            address = str(entry.get("address"))
+            if not (self.index.channels.get(address) or {}).get("endpoint_of"):
+                continue
+            if "element" in entry or entry.get("slices"):
+                fed.setdefault((model, address), []).append(entry)
+        for (_model, address), entries in sorted(fed.items()):
+            endpoints = self.index.channels[address].get("endpoint_of") or []
+            moved: set[Any] = set()
+            for entry in entries:
+                slices = entry.get("slices")
+                moved.update(p.get("device") for p in slices or [] if isinstance(p, dict))
+                if "element" in entry:
+                    moved.add(self._record_device(entry))
+            unnamed = [d for d in endpoints if d not in moved]
+            if not unnamed:
+                continue
+            first = min(entries, key=lambda fed_entry: str(fed_entry.get("id")))
+            files = sorted({f for entry in entries for f in stating_files(entry, "slices")})
+            if len(entries) == 1:
+                detail = f"`endpoint_of` device {', '.join(unnamed)} is named by no slice"
+                remedy = (
+                    "name each `endpoint_of` device in a slice, or remove it from `endpoint_of`"
+                )
+            else:
+                ids = ", ".join(sorted(str(entry.get("id")) for entry in entries))
+                detail = (
+                    f"`endpoint_of` device {', '.join(unnamed)} of {address} is moved by none "
+                    f"of the records it feeds ({ids})"
+                )
+                remedy = (
+                    "name each `endpoint_of` device in a slice of one of them or as the `on` of "
+                    "one that names an element, or remove it from `endpoint_of`"
+                )
+            yield self._error("pair-invalid", "wiring", str(first.get("id")), files, detail, remedy)
+
+    def _record_device(self, entry: Mapping[str, Any]) -> Any:
+        """The device a record is on: its own ``on``, else the one its channels share."""
+        record = next((r for _m, r in self.index.records if r.get("id") == entry.get("id")), entry)
+        channels = self.index.channels
+        nodes = {a: channels[a].get("on") for a in record_channels(record) if a in channels}
+        on, _reason = shared_node(record, nodes)
+        return on.get("device") if on else None
 
     def _one_writer(self) -> Iterator[FacilityBuildError]:
         """One record of a model writes an element quantity.

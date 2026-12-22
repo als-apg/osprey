@@ -92,7 +92,9 @@ def measurement_groups(
     ``element`` or by ``slices``; ``hcor`` of them those whose plane the engine
     describes as ``x``, ``vcor`` those it describes as ``y``. A written input
     that names no element, such as an input a supply sums into its setpoint, is
-    in none of the four, whatever device it is on. A role a registered kind
+    in none of the four, whatever device it is on, unless its channel names the
+    member device as an endpoint: a supply that feeds several magnets beside
+    their own states ``endpoint_of`` them, and is in their role. A role a registered kind
     declares is the monitors or the setpoints the model wires, in every plane,
     as the kind sorts it, with or without an element.
     Each is taken over the member devices of every
@@ -143,7 +145,9 @@ def measurement_groups(
                 if plane is not None and entry.get("plane") != plane:
                     continue
                 if sets_a_magnet and entry.get("element") is None and not entry.get("slices"):
-                    continue
+                    channel = records.record("channel", address) or {}
+                    if not entry.get("held") or device not in (channel.get("endpoint_of") or ()):
+                        continue
                 addresses.setdefault(address, None)
         found[role] = list(addresses)
     return found

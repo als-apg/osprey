@@ -235,7 +235,9 @@ its fields:
      - The one device or place the channel belongs to, ``{device: <id>}`` or
        ``{place: <id>}``. Absent, the channel belongs to nothing.
    * - ``endpoint_of``
-     - The devices that share the channel, for a supply feeding several.
+     - The devices that share the channel, for a supply feeding several. A
+       supply that feeds several magnets beside their own supplies is an
+       input of each magnet's wiring record and keeps ``endpoint_of``.
    * - ``signal``
      - A signal role of the shared vocabulary, such as ``current_setpoint`` or
        ``gap_readback``. A facility cannot add one.
@@ -1378,7 +1380,8 @@ only ``hcor`` and ``vcor`` may name the same group. A role naming several
 groups is one pyAML array named after the role. A magnet role (``hcor``,
 ``vcor``, ``quad``, ``sext``) holds the setpoints of its devices that set a
 magnet, those the model wires to a lattice element; a written input wired with
-no element, such as an input a supply sums into its setpoint, is no member.
+no element, such as an input a supply sums into its setpoint, is no member,
+unless its channel names the magnet in ``endpoint_of``.
 The build stops on a magnet
 role naming a setpoint that supplies a device that is no corrector, quadrupole,
 sextupole or
