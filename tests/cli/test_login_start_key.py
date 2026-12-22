@@ -18,7 +18,7 @@ import pytest
 
 from osprey.cli.build_profile_document import _read_profile_document
 from osprey.cli.build_profile_merge import render_document, resolve_profile_document
-from osprey.cli.build_profile_start import login_start_errors
+from osprey.cli.build_profile_start import login_start_errors, login_start_where
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import default_target
@@ -237,7 +237,10 @@ def test_a_login_may_name_its_own_targets(tmp_path, text):
     assert config_leaves(rendered["config"])[_TARGETS_KEY] == ["live"]
 
 
-@pytest.mark.parametrize("value", ["live", "[]", "[Live]", "[epics]", "[live, live]", "[1]"])
+@pytest.mark.parametrize(
+    "value",
+    ["live", "[]", "[Live]", "[epics]", "[live, live]", "[1]", "{0: live}", "{0: live, 1: va}"],
+)
 def test_targets_that_are_not_a_list_of_targets_are_refused_naming_file_and_line(tmp_path, value):
     layer, path = _login(tmp_path, f"name: x\nconfig:\n  {_TARGETS_KEY}: {value}\n")
 
@@ -312,3 +315,23 @@ def test_several_targets_without_the_default_need_a_start():
 
     assert "names no start" in error
     assert "control_system.target_switch.start" in error
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        # The word in a comment or in another key does not make the file set the targets.
+        ("name: x\n# targets: once had a list\nconfig:\n  {start}: va\n", 4),
+        ("name: x\nconfig:\n  {start}: va\n  other_targets: [live]\n", 3),
+        ("name: x\nconfig:\n  {start}: va\n  {targets}: [va]\n", 4),
+    ],
+    ids=["a-comment", "another-key", "the-list"],
+)
+def test_the_refusal_names_the_line_the_file_parses_to(tmp_path, text, line):
+    path = _write(
+        tmp_path,
+        _LOGIN,
+        text.format(start=_TARGETS_KEY.rsplit(".", 1)[0] + ".start", targets=_TARGETS_KEY),
+    )
+
+    assert login_start_where(path, _LOGIN) == f"{_LOGIN}:{line}"

@@ -246,3 +246,29 @@ def test_the_roster_offers_only_the_login_s_own_targets():
     rows = control_target.target_rows(_config(["live"]), control_target="va", baseline="va")
 
     assert list(rows) == ["live"]
+
+
+# -- an unreadable config does not lift a record on no target ----------------------
+
+
+def _on_no_target() -> ControlContext:
+    return ControlContext(
+        target=None,
+        generation=1,
+        no_target=control_context.NoTarget(targets=("live",), start="live"),
+    )
+
+
+def test_the_record_answers_no_target_whatever_the_config(monkeypatch):
+    record = _on_no_target()
+    monkeypatch.setattr(control_context, "read_record", lambda *a, **k: record)
+
+    def _unreadable():
+        raise OSError("config.yml: permission denied")
+
+    monkeypatch.setattr(target_banner, "load_osprey_config", _unreadable)
+
+    for config in (None, "not a mapping", {}):
+        stated = login_start.no_control_target(config, record)
+        assert stated is not None and stated.targets == ("live",)
+    assert target_banner._no_target(None) is not None

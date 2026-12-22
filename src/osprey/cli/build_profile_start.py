@@ -69,8 +69,10 @@ def _targets_key() -> str:
 def _targets_value(leaves: dict[str, Any], key: str) -> tuple[bool, Any]:
     """Whether *key* is set in a layer's leaves, and its value.
 
-    A list is a leaf of its own; ``config_leaves`` may also spread one into
-    numbered leaves, which are gathered back here.
+    A list is a leaf of its own, so the key is a list only when the leaf is.
+    A mapping under the key (``targets: {0: live}``) is spread into dotted
+    leaves; it is gathered back as the mapping it was, which the caller
+    refuses, rather than read as a list.
     """
     if key in leaves:
         return True, leaves[key]
@@ -78,8 +80,6 @@ def _targets_value(leaves: dict[str, Any], key: str) -> tuple[bool, Any]:
     items = {k[len(prefix) :]: v for k, v in leaves.items() if k.startswith(prefix)}
     if not items:
         return False, None
-    if all(index.isdigit() for index in items):
-        return True, [items[index] for index in sorted(items, key=int)]
     return True, items
 
 
@@ -218,13 +218,17 @@ def login_start_errors(config: Any, where: str) -> list[str]:
 def login_start_where(layer_path: Path, layer_rel: str) -> str:
     """The login file and the line spelling its targets or its start, for :func:`login_start_errors`.
 
-    The targets line when the file spells one, since most refusals are about
-    the list; the start's line otherwise.
+    The targets line when the file sets the targets, since most refusals are
+    about the list; the start's line otherwise. Which one is read from the
+    file's parsed ``config:`` leaves, not from its text, so a comment or
+    another key that merely contains the word does not decide it.
     """
+    import yaml
+
     try:
-        text = Path(layer_path).read_text(encoding="utf-8")
-    except OSError:
-        text = ""
-    leaf = _targets_key().rsplit(".", 1)[1]
-    key = _targets_key() if f"{leaf}:" in text or _targets_key() in text else _start_key()
+        layer = yaml.safe_load(Path(layer_path).read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        layer = None
+    leaves = config_leaves(layer.get("config") if isinstance(layer, dict) else None)
+    key = _targets_key() if _targets_value(leaves, _targets_key())[0] else _start_key()
     return _where(layer_rel, layer_path, key)
