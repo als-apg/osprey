@@ -538,14 +538,14 @@ def _fit_to_budget(body: dict[str, Any] | list[Any], budget: int, *, tail: bool)
             cut = (
                 f"{len(rows) - count} of the {len(rows)} rows asked for were left out: this "
                 f"run records {len(columns)} columns, so {count} rows are what fit one answer "
-                f"of {budget} bytes. Read the rest with offset, or compute over the run in "
-                "python rather than reading it row by row."
+                f"of {budget} bytes. Read the rest with offset, or read get_run_figure, "
+                "which is drawn from the run rather than from this window."
             )
         else:
             cut = (
                 f"None of the {len(rows)} rows asked for were given: one row of this run is "
-                f"wider than one answer of {budget} bytes. Compute over the run in python "
-                "rather than reading it row by row."
+                f"wider than one answer of {budget} bytes. Read get_run_figure, which is "
+                "drawn from the run rather than from this window."
             )
         note = " ".join([cut, *notes])
         return json.dumps({**body, "rows": kept, "truncated": True, "note": note})
@@ -629,7 +629,10 @@ async def get_run_figure(run_id: str) -> str:
     the series that contained a gap is represented BY that gap, so missing
     data is never smoothed into a reading — but how many dropouts there were,
     and how wide they ran, does not survive the stride. Grids larger than 40x40 come back as a summary
-    instead of cells (see ``"heatmap_summary"`` below). Backed by
+    instead of cells (see ``"heatmap_summary"`` below). The answer is also at
+    most :data:`FIGURE_MAX_BYTES` of JSON: a figure over that keeps the first
+    6 series of each panel, annotated where series were left out, and a
+    smaller ``point_budget``. Backed by
     ``GET /runs/{id}/figure``, which serves a live run as it goes and a
     finished one from durable storage.
 
@@ -744,7 +747,7 @@ async def get_run_figure(run_id: str) -> str:
                 ],
                 details={"reason": figure.reason, "source": figure.source},
             )
-        projected = _project_figure(figure)
+        projected = _fit_figure(figure)
     except ValueError as exc:
         return make_error(
             "bluesky_bridge_error",
@@ -871,6 +874,16 @@ async def get_plan_source(name: str, max_chars: int = _SOURCE_DEFAULT_MAX_CHARS)
 
 FIGURE_POINT_BUDGET = DEFAULT_MAX_POINTS
 """Points the projection spends across the whole figure, all panels together."""
+
+FIGURE_MAX_BYTES = 40_000
+"""The most JSON one get_run_figure answer carries. A point budget alone does
+not bound an answer, because every series and panel also carries its names. The
+agent harness puts an answer over about 50 000 characters, quoting included,
+into a file and shows the agent only its first lines."""
+
+FIGURE_MAX_SERIES = 6
+"""Series kept per panel once a figure is over `FIGURE_MAX_BYTES`: a few whole
+curves say more than a hundred of two points each."""
 
 HEATMAP_MAX_DIM = 40
 """Largest grid returned as cells. Beyond this, in either direction, a
@@ -1057,9 +1070,38 @@ def _restride_bars(mark: BarsMark, budget: int) -> BarsMark:
     )
 
 
-def _project_figure(figure: Figure) -> dict:
-    """Project ``figure`` into the whole-figure point budget. See section note."""
-    budget = FIGURE_POINT_BUDGET
+def _fit_figure(figure: Figure) -> dict:
+    """Project ``figure`` into the point budget, then into `FIGURE_MAX_BYTES`.
+
+    A figure whose projection fits is returned as projected. One that does not
+    keeps `FIGURE_MAX_SERIES` series per panel and is projected again with the
+    largest point budget found to fit; ``point_budget`` then states that budget.
+    """
+    projected = _project_figure(figure)
+    if len(json.dumps(projected)) <= FIGURE_MAX_BYTES:
+        return projected
+
+    lo, hi = 0, FIGURE_POINT_BUDGET
+    best = _project_figure(figure, lo, FIGURE_MAX_SERIES)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        candidate = _project_figure(figure, mid, FIGURE_MAX_SERIES)
+        if len(json.dumps(candidate)) <= FIGURE_MAX_BYTES:
+            lo, best = mid, candidate
+        else:
+            hi = mid - 1
+    return best
+
+
+def _project_figure(
+    figure: Figure, point_budget: int = FIGURE_POINT_BUDGET, max_series: int | None = None
+) -> dict:
+    """Project ``figure`` into ``point_budget``. See section note.
+
+    ``max_series`` keeps only the first that many series of each panel, in the
+    plan's own order; ``None`` keeps every series the budget reaches.
+    """
+    budget = point_budget
     # Panel-order pass 1: heatmaps take their cells or become summaries, and
     # every other panel records what it would like to spend.
     marks: list[dict | None] = []
@@ -1097,7 +1139,7 @@ def _project_figure(figure: Figure) -> dict:
         marks.append(None)
         notes.append(panel_notes)
         if isinstance(mark, LinesMark):
-            needs.extend(len(series.points) for series in mark.series)
+            needs.extend(len(series.points) for series in mark.series[:max_series])
         elif isinstance(mark, BarsMark):
             needs.append(len(mark.values))
 
@@ -1111,7 +1153,7 @@ def _project_figure(figure: Figure) -> dict:
         if isinstance(mark, LinesMark):
             kept: list[Series] = []
             omitted = 0
-            for series in mark.series:
+            for series in mark.series[:max_series]:
                 budget_for_series = next(granted)
                 if budget_for_series < 1 and series.points:
                     omitted += 1
@@ -1120,6 +1162,12 @@ def _project_figure(figure: Figure) -> dict:
                 # has not produced rows yet has an empty series, and dropping
                 # it would read as "this readback was left out".
                 kept.append(_restride_series(series, max(budget_for_series, 1)))
+            beyond = len(mark.series) - len(mark.series[:max_series])
+            if beyond:
+                notes[panel_index].append(
+                    f"Only the first {max_series} of {len(mark.series)} series are shown, "
+                    "so that the figure fits one answer."
+                )
             if omitted:
                 notes[panel_index].append(
                     f"{omitted} of {len(mark.series)} series are not shown: the figure's "
@@ -1133,7 +1181,7 @@ def _project_figure(figure: Figure) -> dict:
             marks[panel_index] = LinesMark(
                 series=kept,
                 decimated=mark.decimated
-                or bool(omitted)
+                or bool(omitted or beyond)
                 or any(series.decimated for series in kept),
                 source_points=max(
                     mark.source_points,
@@ -1175,7 +1223,7 @@ def _project_figure(figure: Figure) -> dict:
             _panel_dict(panel, mark, note)
             for panel, mark, note in zip(figure.panels, marks, notes, strict=True)
         ],
-        "point_budget": FIGURE_POINT_BUDGET,
+        "point_budget": point_budget,
         "points_returned": sum(_points_in(mark) for mark in marks if mark is not None),
     }
 

@@ -720,6 +720,79 @@ async def test_get_run_figure_empty_without_a_reason_is_a_result(monkeypatch):
 # --- the budget ------------------------------------------------------------
 
 
+@pytest.fixture
+def points_bound_only(monkeypatch):
+    """Lift the byte bound, for a test of how the point budget is split."""
+    monkeypatch.setattr(f"{_MOD}.FIGURE_MAX_BYTES", 10**9)
+
+
+def _wide_run_figure():
+    """The panels of a 144-corrector by 144-monitor response matrix."""
+    correctors = [f"SR:MAG:HCM:{i:03d}:CURRENT:SP" for i in range(144)]
+
+    def response(label, seed):
+        return Series(
+            label=label,
+            points=[Point(x=float(i), y=0.0123456789012345 * (i - seed)) for i in range(144)],
+            source_points=144,
+        )
+
+    return _figure(
+        _heatmap_panel(144, 144, title="Response matrix"),
+        _lines_panel(
+            title="Response by BPM",
+            series=[response(name, seed) for seed, name in enumerate(correctors)],
+        ),
+        *(
+            _lines_panel(title=f"{name} sweep", series=[_series(f"bpm{i}", 5) for i in range(12)])
+            for name in correctors[:8]
+        ),
+    )
+
+
+async def test_a_wide_runs_figure_fits_one_answer(monkeypatch):
+    """The point budget alone lets a full-ring figure past what the agent is shown inline."""
+    from osprey.mcp_server.bluesky.tools.read_tools import FIGURE_MAX_BYTES, FIGURE_MAX_SERIES
+
+    body = _wide_run_figure()
+    _serve(monkeypatch, body)
+
+    result = await _fn("get_run_figure")(run_id="run-1")
+    projected = extract_response_dict(result)
+
+    assert len(result) <= FIGURE_MAX_BYTES
+    assert [panel["title"] for panel in projected["panels"]] == [
+        panel["title"] for panel in body["panels"]
+    ]
+    matrix, by_bpm = projected["panels"][:2]
+    assert matrix["mark"]["max"]["value"] == 144 * 144 - 1
+    kept = by_bpm["mark"]["series"]
+    assert [series["label"] for series in kept] == [
+        series["label"] for series in body["panels"][1]["mark"]["series"][:FIGURE_MAX_SERIES]
+    ]
+    assert all(len(series["points"]) > 2 for series in kept)
+    assert by_bpm["mark"]["decimated"] is True
+    assert by_bpm["mark"]["source_points"] == 144 * 144
+    assert by_bpm["annotations"] == [
+        f"Only the first {FIGURE_MAX_SERIES} of 144 series are shown, "
+        "so that the figure fits one answer."
+    ]
+    assert projected["points_returned"] == _total_points(projected)
+    assert projected["points_returned"] <= projected["point_budget"] < FIGURE_POINT_BUDGET
+
+
+async def test_a_figure_that_fits_keeps_every_series(monkeypatch):
+    """The series cap applies only to a figure over the byte bound."""
+    _serve(monkeypatch, _figure(_lines_panel(series=[_series(f"s{i}", 3) for i in range(20)])))
+
+    projected = extract_response_dict(await _fn("get_run_figure")(run_id="run-1"))
+
+    assert len(projected["panels"][0]["mark"]["series"]) == 20
+    assert projected["panels"][0]["annotations"] == []
+    assert projected["point_budget"] == FIGURE_POINT_BUDGET
+
+
+@pytest.mark.usefixtures("points_bound_only")
 async def test_budget_is_spent_across_the_whole_figure_not_per_series(monkeypatch):
     """Six 2000-point series in two panels come back as 2000 points TOTAL.
 
@@ -743,6 +816,7 @@ async def test_budget_is_spent_across_the_whole_figure_not_per_series(monkeypatc
     assert max(kept) - min(kept) <= 1
 
 
+@pytest.mark.usefixtures("points_bound_only")
 async def test_a_series_needing_less_than_its_share_hands_the_rest_back(monkeypatch):
     """Max-min fairness: a 5-point series does not reserve 1000 points.
 
@@ -806,6 +880,7 @@ async def test_mark_level_truth_is_a_floor_the_projection_never_lowers(monkeypat
     assert mark["series"][0]["source_points"] == 10
 
 
+@pytest.mark.usefixtures("points_bound_only")
 async def test_the_last_points_go_to_series_that_have_data(monkeypatch):
     """An empty series must not spend one of the scarce single points.
 
@@ -847,6 +922,7 @@ async def test_endpoints_and_gaps_survive_the_restride(monkeypatch):
     assert any(point["y"] is None for point in points)
 
 
+@pytest.mark.usefixtures("points_bound_only")
 async def test_series_past_the_budget_are_omitted_and_said_so(monkeypatch):
     """More series than points: the ones that fit are kept, the rest are named.
 
@@ -874,6 +950,7 @@ async def test_series_past_the_budget_are_omitted_and_said_so(monkeypatch):
 # --- heatmaps: the projection's real payload problem -----------------------
 
 
+@pytest.mark.usefixtures("points_bound_only")
 async def test_a_facility_scale_heatmap_is_summarized_and_costs_nothing(monkeypatch):
     """A 70x100 response matrix is 7000 cells the agent cannot read anyway.
 
@@ -1072,6 +1149,7 @@ async def test_bars_are_restrided_with_their_categories(monkeypatch):
     )
 
 
+@pytest.mark.usefixtures("points_bound_only")
 async def test_bars_share_the_budget_with_series(monkeypatch):
     """A bars mark is one more claimant on the same budget, not a free panel."""
     _serve(
