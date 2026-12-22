@@ -2655,7 +2655,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: behaviour-invalid: channel INJ:SHOT:BUSY — `responds` on a channel model CHAIN "
-            "wires; fix: remove `responds`; model `CHAIN` serves INJ:SHOT:BUSY"
+            "wires; fix: remove `responds`; the model gives the channel its value"
         ),
     ),
     "seed_invalid__responds_without_idle": (
@@ -2745,7 +2745,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: behaviour-invalid: channel INJ:SHOT:REQ — `momentary` on a channel model CHAIN "
-            "wires; fix: remove `momentary`; model `CHAIN` serves INJ:SHOT:REQ"
+            "wires; fix: remove `momentary`; the model gives the channel its value"
         ),
     ),
     "seed_invalid__momentary_no_command": (

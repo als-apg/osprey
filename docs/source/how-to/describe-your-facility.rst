@@ -673,12 +673,21 @@ here):
 ``start`` is the value the channel starts at; ``noise`` is Gaussian, ``{absolute:
 <sigma>}`` in the channel's unit or ``{relative: <fraction>}``, a fraction of
 the reading, which the build checks against ``tolerance`` at the start value;
-``drift`` is
-``{amplitude, period_s}``; ``clamp`` is ``[low, high]``; ``linear`` makes the
-value a weighted sum of other channels. A wired channel takes its start value
-from its engine and states none of its own. The build stops with
-``behaviour-invalid`` when a start value, stated or taken from the deck, lies outside the ``min_value`` and
-``max_value`` of the channel's limits record.
+``drift`` is ``{amplitude, period_s}``; ``clamp`` is ``[low, high]``;
+``linear`` makes the value a weighted sum of other channels. The build stops
+with ``behaviour-invalid`` when a start value, stated or taken from the deck,
+lies outside the ``min_value`` and ``max_value`` of the channel's limits
+record.
+
+A channel a model wires has one source for its value, the model, so its
+behaviour may not give it another. ``noise``, ``drift``, ``clamp``,
+``alarm_limits`` and ``follows`` act on the model's value and are accepted.
+Every key that gives a value, or decides one, is refused with
+``behaviour-invalid``: ``start``, ``start_file``, ``linear``, ``gate``,
+``pulse``, ``topoff``, ``topoff_lifetime``, ``counts``, ``frame``,
+``responds`` and ``momentary``. ``stream`` is refused there too. Remove the
+key. To simulate the channel from its behaviour instead, take it out of the
+model's wiring.
 
 ``alarm_limits`` gives a float channel its warning and alarm limits, each
 ``[low, high]`` in the channel's unit; either side may be null. Each read then

@@ -184,6 +184,9 @@ _ROW: dict[str, int] = {kind: row for row, kinds in enumerate(_TABLE_ROWS) for k
 #: The seed keys that give a channel a value of its own, which a followed readback
 #: cannot keep: a write to its setpoint replaces the held value.
 _OWN_VALUE_KEYS = ("topoff", "topoff_lifetime", "linear", "pulse", "counts", "frame")
+#: The seed keys a wired channel may not state beside its start value: each gives
+#: the channel a value of its own, and a wired channel's value is its model's.
+_NOT_ON_WIRED = (*_OWN_VALUE_KEYS, "gate")
 #: The seed keys a ``frame`` stands in place of: each states the array a ``frame``
 #: computes. A ``pulse`` is not among them: it is refused on an integer waveform.
 _FRAME_REPLACES = ("start", START_FILE)
@@ -2172,7 +2175,7 @@ class _Records:
             yield stop(
                 "behaviour-invalid",
                 f"`responds` on a channel model {models} wires",
-                f"remove `responds`; model `{models}` serves {address}",
+                "remove `responds`; the model gives the channel its value",
             )
         elif value_type == "float" or is_waveform(value_type):
             yield stop(
@@ -2251,7 +2254,7 @@ class _Records:
             yield stop(
                 "behaviour-invalid",
                 f"`momentary` on a channel model {models} wires",
-                f"remove `momentary`; model `{models}` serves {address}",
+                "remove `momentary`; the model gives the channel its value",
             )
         elif not command:
             yield stop(
@@ -2483,6 +2486,18 @@ class _Records:
         if not isinstance(seed, dict):
             return
         files = self._seed_files(channel)
+        wired = self.index.wired.get(address)
+        refused = [key for key in _NOT_ON_WIRED if key in seed] if wired else []
+        for key in refused:
+            yield self._error(
+                "behaviour-invalid",
+                "channel",
+                address,
+                files,
+                f"a `{key}` on a channel model {', '.join(sorted(wired or ()))} wires",
+                f"remove `{key}`; the model gives the channel its value",
+            )
+        seed = {key: value for key, value in seed.items() if key not in refused}
         value_type = self._type(address)
         role = channel.get("role")
         if value_type != "float":
@@ -2844,7 +2859,7 @@ class _Records:
             yield stop(
                 "behaviour-invalid",
                 f"a `stream` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `stream`; the model serves the channel",
+                "remove `stream`; the model gives the channel its value",
             )
             return
         if "pulse" in seed:
@@ -2905,14 +2920,6 @@ class _Records:
                 "remove `counts`, or make the channel an int",
             )
             return
-        wired = self.index.wired.get(address)
-        if wired:
-            yield stop(
-                "behaviour-invalid",
-                f"a `counts` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `counts`; the model serves the channel",
-            )
-            return
         if channel.get("role") == "setpoint":
             yield stop(
                 "behaviour-invalid",
@@ -2960,14 +2967,6 @@ class _Records:
                 f"a {value_type} channel carries `frame`; `frame` applies to waveform "
                 "channels only",
                 "remove `frame`, or make the channel a waveform",
-            )
-            return
-        wired = self.index.wired.get(address)
-        if wired:
-            yield stop(
-                "behaviour-invalid",
-                f"a `frame` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `frame`; the model serves the channel",
             )
             return
         if channel.get("role") == "setpoint":
@@ -3140,17 +3139,6 @@ class _Records:
         self, address: str, seed: Mapping[str, Any], files: list[str]
     ) -> Iterator[FacilityBuildError]:
         """A ``topoff`` decays and refills an unwired float channel; it holds its level."""
-        wired = self.index.wired.get(address)
-        if wired:
-            yield self._error(
-                "behaviour-invalid",
-                "channel",
-                address,
-                files,
-                f"a `topoff` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `topoff`; the model computes the channel's value",
-            )
-            return
         value_type = self._type(address)
         if value_type != "float":
             yield self._error(

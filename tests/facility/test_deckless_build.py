@@ -219,7 +219,7 @@ def test_topoff_seed_on_a_wired_channel_stops(tmp_path: Path) -> None:
     tree["simulation/behaviours.yaml"] = {"STORED:RD": copy.deepcopy(TOPOFF)}
     assert _lines(_run(tmp_path, tree, later=())) == [
         f"facility: behaviour-invalid: channel STORED:RD — a `topoff` on a channel model {MODEL} "
-        "wires; fix: remove `topoff`; the model computes the channel's value"
+        "wires; fix: remove `topoff`; the model gives the channel its value"
     ]
 
 
