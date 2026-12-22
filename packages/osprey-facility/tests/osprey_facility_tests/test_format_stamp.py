@@ -3,22 +3,32 @@
 A stamp file is a YAML mapping of ``<row>: <int>``. These tests write stamp
 files as literal text and pin what :func:`read_stamp_file` reports for each
 shape a file can take, then pin how :func:`current_facility_format` derives the
-number from the entry folders it is pointed at.
+number from the entry folders it is pointed at, then pin every rule of
+:func:`write_stamp_file` and the recorded release it keeps in the deployment
+stamp.
 """
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
+import osprey_facility.format_stamp as format_stamp
 from osprey_facility.format_stamp import (
+    _RELEASE_KEY,
     FACILITY_ENTRIES,
     FORMAT_STAMP_NAME,
     StampRead,
+    StampWriteError,
     current_facility_format,
     read_facility_stamp,
     read_stamp_file,
+    write_facility_stamp,
+    write_stamp_file,
 )
 
 HEADER = "# Written by OSPREY; never edit by hand.\n"
@@ -273,3 +283,302 @@ def test_the_default_entries_directory_sits_in_the_package() -> None:
     assert FACILITY_ENTRIES.name == "entries"
     assert FACILITY_ENTRIES.parent.name == "osprey_facility"
     assert current_facility_format() == current_facility_format(FACILITY_ENTRIES)
+
+
+# --- the recorded release -------------------------------------------------
+
+DEPLOYMENT = Path(".osprey") / "format"
+
+#: D5's read of the recorded release, exactly as the generated pipeline runs it.
+SED_READ = r's/^osprey_release: "\(.*\)"$/\1/p'
+
+
+def _deployment(tmp_path: Path, text: str | None = None) -> Path:
+    path = tmp_path / DEPLOYMENT
+    path.parent.mkdir(exist_ok=True)
+    if text is not None:
+        path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_the_release_key_is_osprey_release_and_not_exported() -> None:
+    assert _RELEASE_KEY == "osprey_release"
+    assert not hasattr(format_stamp, "RELEASE_KEY")
+    assert "_RELEASE_KEY" not in format_stamp.__all__
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'osprey_release: "2026.12.0"\n',
+        "osprey_release: '2026.12.0'\n",
+        "osprey_release: 2026.12.0\n",
+        "osprey_release: !!str 2026.12.0\n",
+    ],
+)
+def test_the_release_is_read_from_any_yaml_string_form(tmp_path: Path, line: str) -> None:
+    path = _deployment(tmp_path, HEADER + "deployment: 2\n" + line)
+    read = read_stamp_file(path, "deployment")
+    assert read == StampRead(
+        present=True, number=2, unknown_rows={}, error=None, release="2026.12.0"
+    )
+
+
+def test_a_pre_release_is_a_release(tmp_path: Path) -> None:
+    path = _deployment(tmp_path, HEADER + 'osprey_release: "2026.12.0rc1"\n')
+    assert read_stamp_file(path, "deployment").release == "2026.12.0rc1"
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["2026.12", '"not a version"', "[2026, 12]", '""', "null", '" 2026.12.0"'],
+)
+def test_a_release_that_is_not_a_pep440_string_is_an_error(tmp_path: Path, value: str) -> None:
+    path = _deployment(tmp_path, HEADER + f"deployment: 2\nosprey_release: {value}\n")
+    read = read_stamp_file(path, "deployment")
+    assert read.number is None
+    assert read.release is None
+    assert read.error is not None
+    assert read.error.startswith(f"{path}: `osprey_release` must be an OSPREY release")
+    assert "run osprey upgrade" in read.error
+
+
+def test_the_release_is_never_an_unknown_row_of_the_deployment_stamp(tmp_path: Path) -> None:
+    path = _deployment(tmp_path, HEADER + 'deployment: 2\nosprey_release: "2026.12.0"\nx: 1\n')
+    assert read_stamp_file(path, "deployment").unknown_rows == {"x": 1}
+
+
+def test_the_release_in_the_facility_stamp_is_an_unknown_row(tmp_path: Path) -> None:
+    path = _stamp(tmp_path, HEADER + 'facility: 2\nosprey_release: "not checked"\n')
+    read = read_stamp_file(path, "facility")
+    assert read == StampRead(
+        present=True,
+        number=2,
+        unknown_rows={"osprey_release": "not checked"},
+        error=None,
+        release=None,
+    )
+
+
+def test_a_stamp_without_the_release_reads_none(tmp_path: Path) -> None:
+    path = _deployment(tmp_path, HEADER + "deployment: 2\n")
+    assert read_stamp_file(path, "deployment").release is None
+
+
+# --- the writer -----------------------------------------------------------
+
+
+def test_a_fresh_file_gets_the_header_and_its_row(tmp_path: Path) -> None:
+    path = tmp_path / FORMAT_STAMP_NAME
+    write_stamp_file(path, "facility", 2, current=2)
+    assert path.read_text(encoding="utf-8") == HEADER + "facility: 2\n"
+
+
+def test_the_written_file_reads_back_with_the_same_row_and_number(tmp_path: Path) -> None:
+    path = _deployment(tmp_path)
+    write_stamp_file(path, "deployment", 3, current=4, release="2026.12.0")
+    assert read_stamp_file(path, "deployment") == StampRead(
+        present=True, number=3, unknown_rows={}, error=None, release="2026.12.0"
+    )
+
+
+def test_an_existing_row_is_raised(tmp_path: Path) -> None:
+    path = _stamp(tmp_path, HEADER + "facility: 1\n")
+    write_stamp_file(path, "facility", 2, current=2)
+    assert read_stamp_file(path, "facility").number == 2
+
+
+def test_unknown_keys_are_kept(tmp_path: Path) -> None:
+    path = _stamp(tmp_path, HEADER + "tool_names: 3\nfacility: 1\nfuture_row: [1, 2]\n")
+    write_stamp_file(path, "facility", 2, current=2)
+    read = read_stamp_file(path, "facility")
+    assert read.number == 2
+    assert read.unknown_rows == {"tool_names": 3, "future_row": [1, 2]}
+    assert path.read_text(encoding="utf-8").startswith(HEADER)
+
+
+def test_an_existing_unreadable_file_is_refused_with_the_readers_sentence(
+    tmp_path: Path,
+) -> None:
+    path = _stamp(tmp_path, HEADER + "facility: [1\n")
+    before = path.read_bytes()
+    expected = read_stamp_file(path, "facility").error
+    with pytest.raises(StampWriteError) as caught:
+        write_stamp_file(path, "facility", 2, current=2)
+    assert str(caught.value) == expected
+    assert path.read_bytes() == before
+
+
+def test_the_write_error_is_a_value_error() -> None:
+    assert issubclass(StampWriteError, ValueError)
+
+
+def test_a_number_above_current_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / FORMAT_STAMP_NAME
+    with pytest.raises(StampWriteError, match="newer than the 2 this OSPREY knows"):
+        write_stamp_file(path, "facility", 3, current=2)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("number", [0, -1, True])
+def test_a_number_that_is_not_a_positive_int_is_refused(tmp_path: Path, number: int) -> None:
+    with pytest.raises(StampWriteError, match="positive whole number"):
+        write_stamp_file(tmp_path / FORMAT_STAMP_NAME, "facility", number, current=5)
+
+
+def test_an_existing_row_above_current_is_refused_and_never_lowered(tmp_path: Path) -> None:
+    path = _stamp(tmp_path, HEADER + "facility: 5\n")
+    before = path.read_bytes()
+    with pytest.raises(StampWriteError, match="never lowered"):
+        write_stamp_file(path, "facility", 2, current=3)
+    assert path.read_bytes() == before
+
+
+def test_an_unknown_row_name_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(StampWriteError, match="not a stamp row"):
+        write_stamp_file(tmp_path / "x", "tool_names", 1, current=1)
+
+
+def test_a_missing_directory_is_refused_and_never_created(tmp_path: Path) -> None:
+    path = tmp_path / DEPLOYMENT
+    with pytest.raises(StampWriteError, match="does not exist"):
+        write_stamp_file(path, "deployment", 1, current=1)
+    assert not path.parent.exists()
+
+
+def test_a_failing_write_leaves_the_old_file_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _stamp(tmp_path, HEADER + "facility: 1\n")
+    before = path.read_bytes()
+
+    def refuse(_fd: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", refuse)
+    with pytest.raises(StampWriteError, match="No space left on device") as caught:
+        write_stamp_file(path, "facility", 2, current=2)
+    assert isinstance(caught.value.__cause__, OSError)
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == [FORMAT_STAMP_NAME]
+
+
+def test_an_existing_file_keeps_its_mode(tmp_path: Path) -> None:
+    path = _stamp(tmp_path, HEADER + "facility: 1\n")
+    path.chmod(0o600)
+    write_stamp_file(path, "facility", 2, current=2)
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_an_unchanged_write_leaves_the_file_untouched(tmp_path: Path) -> None:
+    path = _deployment(tmp_path)
+    write_stamp_file(path, "deployment", 2, current=2, release="2026.12.0")
+    os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+    inode = path.stat().st_ino
+    write_stamp_file(path, "deployment", 2, current=2, release="2026.12.0")
+    write_stamp_file(path, "deployment", 2, current=2)
+    assert path.stat().st_mtime_ns == 1_000_000_000
+    assert path.stat().st_ino == inode
+
+
+def test_a_hand_formatted_stamp_is_rewritten_canonical(tmp_path: Path) -> None:
+    path = _deployment(tmp_path, "deployment:   2\nosprey_release: '2026.12.0'\n")
+    write_stamp_file(path, "deployment", 2, current=2)
+    assert path.read_text(encoding="utf-8") == (
+        HEADER + 'deployment: 2\nosprey_release: "2026.12.0"\n'
+    )
+
+
+# --- the writer and the recorded release ------------------------------------
+
+
+def test_the_release_is_written_as_the_canonical_double_quoted_line(tmp_path: Path) -> None:
+    path = _deployment(tmp_path)
+    write_stamp_file(path, "deployment", 1, current=1, release="2026.12.0")
+    assert path.read_text(encoding="utf-8") == (
+        HEADER + 'deployment: 1\nosprey_release: "2026.12.0"\n'
+    )
+
+
+@pytest.mark.parametrize(
+    "line", ["osprey_release: '2026.12.0rc1'\n", "osprey_release: 2026.12.0rc1\n"]
+)
+def test_a_kept_release_is_kept_byte_for_byte_on_the_canonical_line(
+    tmp_path: Path, line: str
+) -> None:
+    path = _deployment(tmp_path, HEADER + "deployment: 1\n" + line)
+    write_stamp_file(path, "deployment", 2, current=2)
+    assert 'osprey_release: "2026.12.0rc1"\n' in path.read_text(encoding="utf-8")
+    assert read_stamp_file(path, "deployment").release == "2026.12.0rc1"
+
+
+def test_a_given_release_replaces_the_recorded_one_newer_or_older(tmp_path: Path) -> None:
+    path = _deployment(tmp_path, HEADER + 'deployment: 2\nosprey_release: "2026.12.0"\n')
+    write_stamp_file(path, "deployment", 2, current=2, release="2026.11.1")
+    assert read_stamp_file(path, "deployment").release == "2026.11.1"
+    assert path.read_text(encoding="utf-8").count("osprey_release") == 1
+
+
+def test_no_release_given_and_none_recorded_writes_none(tmp_path: Path) -> None:
+    path = _deployment(tmp_path)
+    write_stamp_file(path, "deployment", 1, current=1)
+    assert "osprey_release" not in path.read_text(encoding="utf-8")
+
+
+def test_a_release_for_the_facility_stamp_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / FORMAT_STAMP_NAME
+    with pytest.raises(StampWriteError, match="recorded only in .osprey/format"):
+        write_stamp_file(path, "facility", 1, current=1, release="2026.12.0")
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("release", ["not a version", "", " 2026.12.0", '2026.12.0"'])
+def test_a_release_that_is_not_pep440_is_refused(tmp_path: Path, release: str) -> None:
+    path = _deployment(tmp_path)
+    with pytest.raises(StampWriteError, match="must be an OSPREY release"):
+        write_stamp_file(path, "deployment", 1, current=1, release=release)
+    assert not path.exists()
+
+
+def test_the_release_in_a_facility_stamp_is_kept_as_an_unknown_row(tmp_path: Path) -> None:
+    path = _stamp(tmp_path, HEADER + 'facility: 1\nosprey_release: "x"\n')
+    write_stamp_file(path, "facility", 2, current=2)
+    assert read_stamp_file(path, "facility").unknown_rows == {"osprey_release": "x"}
+
+
+@pytest.mark.skipif(shutil.which("sed") is None, reason="needs sed")
+@pytest.mark.parametrize("release", ["2026.12.0", "2026.12.0rc1", "2027.1.3.post1"])
+def test_the_written_release_is_what_the_pipelines_sed_reads(tmp_path: Path, release: str) -> None:
+    path = _deployment(tmp_path, HEADER + "deployment: 1\nfuture_row: 2\n")
+    write_stamp_file(path, "deployment", 2, current=2, release=release)
+    read = subprocess.run(
+        ["sed", "-n", SED_READ, str(path)], capture_output=True, text=True, check=True
+    )
+    assert read.stdout == release + "\n"
+    # A later write without a release keeps the line the pipeline reads.
+    write_stamp_file(path, "deployment", 2, current=3)
+    read = subprocess.run(
+        ["sed", "-n", SED_READ, str(path)], capture_output=True, text=True, check=True
+    )
+    assert read.stdout == release + "\n"
+
+
+# --- write_facility_stamp ---------------------------------------------------
+
+
+def test_the_facility_stamp_is_written_at_the_tree_root(tmp_path: Path) -> None:
+    write_facility_stamp(tmp_path, 2, current=2)
+    assert read_facility_stamp(tmp_path).number == 2
+
+
+def test_the_facility_writer_defaults_current_to_the_shipped_format(tmp_path: Path) -> None:
+    write_facility_stamp(tmp_path, current_facility_format())
+    with pytest.raises(StampWriteError, match="newer than"):
+        write_facility_stamp(tmp_path, current_facility_format() + 1)
+
+
+def test_a_missing_facility_root_is_refused_and_never_created(tmp_path: Path) -> None:
+    root = tmp_path / "facility"
+    with pytest.raises(StampWriteError, match="facility tree does not exist"):
+        write_facility_stamp(root, 1, current=1)
+    assert not root.exists()
