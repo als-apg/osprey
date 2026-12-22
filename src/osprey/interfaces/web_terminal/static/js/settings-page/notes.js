@@ -27,6 +27,7 @@ import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { renderState } from '/design-system/js/panel-state.js';
 import {
   drawerBinder,
+  overviewChanged,
   registerSettingsDetail,
   registerSettingsGuard,
   textEl,
@@ -180,8 +181,9 @@ function notebookView(body, label) {
   }
 
   /**
-   * Act on a change's answer: a success or a 409 re-reads the notebook; any
-   * other refusal keeps the editor open with the reason.
+   * Act on a change's answer: a success or a 409 re-reads the notebook, and
+   * the overview's Notes row at the next show; any other refusal keeps the
+   * editor open with the reason.
    * @param {{ ok: boolean, status: number, detail: string }} result
    */
   async function settle(result) {
@@ -189,12 +191,14 @@ function notebookView(body, label) {
     if (result.ok) {
       close();
       error = '';
+      overviewChanged();
       await read();
       return;
     }
     error = result.detail || `The note could not be changed (HTTP ${result.status}).`;
     if (result.status === 409) {
       close();
+      overviewChanged();
       await read();
       return;
     }
