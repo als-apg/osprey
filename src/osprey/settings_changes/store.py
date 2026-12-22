@@ -640,31 +640,34 @@ class RequestStore:
                 self._write_decisions(login, id, decisions)
                 return None
             assert isinstance(to_state, DecisionState)
-            if from_state is RequesterState.SENT:
-                if expected_hash is not None and expected_hash != line_hash(current):
-                    raise StoreRefused("conflict", f"line {line!r} changed since it was read")
-                decision = Decision(
-                    request_id=id,
-                    line=line,
-                    state=to_state,
-                    by=by,
-                    line_hash=line_hash(current),
-                    base_fact=base_fact,
-                    marks=marks if marks is not None else current.marks,
-                    reason=reason,
-                )
-            else:
-                assert filed is not None
-                keep_branch = to_state is not DecisionState.ACCEPTED
-                decision = dataclasses.replace(
-                    filed,
-                    state=to_state,
-                    url=url if to_state is DecisionState.IN_PULL_REQUEST else None,
-                    branch=(branch or filed.branch) if keep_branch else None,
-                    preparing_since=(preparing_since or filed.preparing_since)
-                    if keep_branch
-                    else None,
-                )
+            try:
+                if from_state is RequesterState.SENT:
+                    if expected_hash is not None and expected_hash != line_hash(current):
+                        raise StoreRefused("conflict", f"line {line!r} changed since it was read")
+                    decision = Decision(
+                        request_id=id,
+                        line=line,
+                        state=to_state,
+                        by=by,
+                        line_hash=line_hash(current),
+                        base_fact=base_fact,
+                        marks=marks if marks is not None else current.marks,
+                        reason=reason,
+                    )
+                else:
+                    assert filed is not None
+                    keep_branch = to_state is not DecisionState.ACCEPTED
+                    decision = dataclasses.replace(
+                        filed,
+                        state=to_state,
+                        url=url if to_state is DecisionState.IN_PULL_REQUEST else None,
+                        branch=(branch or filed.branch) if keep_branch else None,
+                        preparing_since=(preparing_since or filed.preparing_since)
+                        if keep_branch
+                        else None,
+                    )
+            except ChangeModelError as exc:
+                raise StoreRefused("bad_move", str(exc)) from exc
             decisions[line] = decision
             self._write_decisions(login, id, decisions)
             return decision
