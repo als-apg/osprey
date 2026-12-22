@@ -1,0 +1,6 @@
+row: deployment
+format: 3
+kind: automatic
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "personas/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: The `requires_osprey_version` profile key is retired, and with it the build's version floor; the step deletes the key, hand-set floors included, from `profile.yml`, every `extends` base inside the repository and every variant overlay. CI now installs exactly the OSPREY release recorded in `.osprey/format`, so run `osprey scaffold ci` again to replace a `.gitlab-ci.yml` that still pins an `osprey-framework` floor.
