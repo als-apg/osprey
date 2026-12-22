@@ -327,7 +327,10 @@ def _read_record() -> Any:
 
 
 def _record_key(record: Any) -> tuple[str, int] | None:
-    return None if record is None else (record.target, record.generation)
+    """``(target, generation)`` of *record*; a record on no target names ``none``."""
+    from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
+
+    return None if record is None else (record.target or NO_TARGET_WORD, record.generation)
 
 
 def _fallback_target(section: dict[str, Any]) -> str:
@@ -349,16 +352,19 @@ def _fallback_target(section: dict[str, Any]) -> str:
     return types.TARGET_LIVE
 
 
-def served_target() -> str:
+def served_target() -> str | None:
     """The control target a session opened now would serve.
 
     The record's target when the deployment has a control context, otherwise
     the fallback a session takes without one. For a process that is not a
-    session and has to name the target the sessions beside it are on.
+    session and has to name the target the sessions beside it are on. ``None``
+    when the record says the login has no control target: a session opened now
+    serves nothing, and nothing is offered for the default target instead.
     """
     record = _read_record()
     if record is not None:
-        return str(record.target)
+        target: str | None = record.target
+        return target
     return _fallback_target(_control_system_section())
 
 
@@ -496,7 +502,20 @@ def judge_action(
                 message=MESSAGE_NO_RECORD,
             ),
         )
-    target = str(record.target)
+    if record.target is None:
+        from osprey.mcp_server.control_system.login_start import from_record
+
+        no_target = from_record(record)
+        return ActionJudgement(
+            None,
+            None,
+            SessionWriteResult(
+                outcome=OUTCOME_REFUSED,
+                reason=REASON_CONTEXT_UNAVAILABLE,
+                message=MESSAGE_NO_RECORD if no_target is None else no_target.sentence,
+            ),
+        )
+    target = record.target
     if binding_id != f"{target}@{record.generation}":
         return ActionJudgement(
             target,
@@ -715,16 +734,25 @@ class ControlSession:
         record_signature = _record_signature()
         record = _read_record()
         record_key = _record_key(record)
+        from osprey.mcp_server.control_system.login_start import (
+            NO_TARGET_WORD,
+            from_record,
+            no_control_target_at,
+        )
+
         if record is not None:
-            target, generation, state = record.target, record.generation, STATE_BOUND
+            # A record on no target binds to it, named "none", and is unservable
+            # below: nothing is built for the default target in its place.
+            target = record.target or NO_TARGET_WORD
+            generation, state = record.generation, STATE_BOUND
         else:
             target, generation, state = _fallback_target(section), None, STATE_FALLBACK
 
         connector: ControlSystemConnector | None = None
         connector_type: str | None = None
-        from osprey.mcp_server.control_system.login_start import no_control_target_at
-
-        no_target = no_control_target_at({"control_system": section}, target, record)
+        no_target = (None if record is None else from_record(record)) or no_control_target_at(
+            {"control_system": section}, target, record
+        )
         try:
             if no_target is not None:
                 # A login outside its own targets has no control target: nothing

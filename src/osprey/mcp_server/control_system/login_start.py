@@ -19,12 +19,17 @@ A login file may also name the targets the login may be on at all, in
 ``control_system.target_switch.targets``. A login with such a list is never on
 a target outside it: the switch gate refuses one
 (:data:`REASON_NOT_LOGIN_TARGET`), and a login whose record still sits outside
-the list, because its start was refused or has not been answered yet, has no
-control target at all (:func:`no_control_target`). Every path that reads or
-writes a channel for the login refuses in that state, naming the start's
-refusal; nothing falls back to the default target. A one-entry list that leaves
-the default out is the login's start as well, so ``targets: [live]`` alone says
-"this login is on the live machine or on nothing".
+the list has no control target at all. That is written into the record
+itself: the owner that claims the login's record writes it on no target
+(``target: null`` with a ``no_target`` block, see
+:func:`~osprey_connectors.control_context.claimed`) whenever the target it
+would otherwise hold is not on the list, so every reader of the record, one
+that knows nothing about lists included, resolves no connector, archiver or
+lane from it. :func:`no_control_target` is the reading a surface reports from.
+The start is asked again every :data:`REASK_INTERVAL_S` while the login has no
+target. A one-entry list that leaves the default out is the login's start as
+well, so ``targets: [live]`` alone says "this login is on the live machine or
+on nothing".
 """
 
 from __future__ import annotations
@@ -57,6 +62,12 @@ REASON_NOT_LOGIN_TARGET = "not_login_target"
 
 #: The refusal of a channel read or write while the login has no control target.
 REASON_NO_CONTROL_TARGET = "no_control_target"
+
+#: How a record on no target is named where a target's name is printed.
+NO_TARGET_WORD = "none"
+
+#: How often an owner asks for the start again while the login has no target.
+REASK_INTERVAL_S = 30.0
 
 
 def _leaf(config: Any, key: str, leaf: str) -> Any:
@@ -141,14 +152,15 @@ class NoControlTarget:
     """A login whose record sits outside the targets it may be on.
 
     Attributes:
-        on: The target the record sits on, which the login may not use.
+        on: The target the record sits on, which the login may not use, or
+            ``None`` when the record names no target.
         targets: The targets the login may be on.
         start: The target the login is started on, or ``None`` when it has none.
         reason: The start's refusal reason, or ``None`` while it is unanswered.
         detail: The start's refusal sentence, or ``None``.
     """
 
-    on: str
+    on: str | None
     targets: tuple[str, ...]
     start: str | None
     reason: str | None
@@ -161,16 +173,17 @@ class NoControlTarget:
         if self.start is None:
             middle = ", and it names no start to reach one."
         elif self.reason is None:
-            middle = f", and its start on `{self.start}` has not been answered yet."
+            middle = (
+                f", and its start on `{self.start}` has not been answered yet. "
+                "It is being asked now: try again in a few seconds."
+            )
         else:
             because = f": {self.detail}" if self.detail else ""
             middle = f", and its start on `{self.start}` was refused ({self.reason}){because}"
             if not middle.endswith("."):
                 middle += "."
-        return (
-            f"{head}{middle} Nothing falls back to another target; the start is asked "
-            "again when the login next opens."
-        )
+            middle += f" The start is asked again every {int(REASK_INTERVAL_S)} seconds."
+        return f"{head}{middle} Nothing falls back to another target."
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -186,10 +199,14 @@ class NoControlTarget:
 def no_control_target(config: Any, record: ControlContext | None) -> NoControlTarget | None:
     """The login's no-target state, or ``None`` while it is on a target it may use.
 
-    ``None`` too for a login with no list. A login without a readable record is
-    on its default target, as every reader falls back to, so it has no control
-    target when its list leaves the default out.
+    A record on no target answers from the record alone, whatever *config*
+    says: that state is the record's. Otherwise ``None`` for a login with no
+    list. A login without a readable record is on its default target, as every
+    reader falls back to, so it has no control target when its list leaves the
+    default out.
     """
+    if record is not None and record.no_target is not None:
+        return from_record(record)
     targets = login_targets(config)
     if targets is None:
         return None
@@ -203,6 +220,27 @@ def no_control_target(config: Any, record: ControlContext | None) -> NoControlTa
     if record.target in targets:
         return None
     return _no_target(config, targets, record.target, record.last_switch)
+
+
+def from_record(record: ControlContext) -> NoControlTarget | None:
+    """The no-target state a record states, or ``None`` when it names a target.
+
+    Needs no config: a record on no target carries the login's targets and
+    start, and its last switch says whether the start was refused.
+    """
+    block = record.no_target
+    if block is None:
+        return None
+    return _answered(block.targets, None, block.start, record.last_switch)
+
+
+def owner_claim_terms(config: Any) -> dict[str, Any]:
+    """``own`` and ``start`` for :func:`~osprey_connectors.control_context.claimed`.
+
+    What an owner passes when it claims the login's record, read from the
+    login's rendered config; ``own`` is ``None`` for a login with no list.
+    """
+    return {"own": login_targets(config), "start": effective_start(config)}
 
 
 def no_control_target_at(
@@ -220,9 +258,14 @@ def no_control_target_at(
 
 
 def _no_target(
-    config: Any, targets: tuple[str, ...], on: str, last: Mapping[str, Any] | None
+    config: Any, targets: tuple[str, ...], on: str | None, last: Mapping[str, Any] | None
 ) -> NoControlTarget:
-    start = effective_start(config)
+    return _answered(targets, on, effective_start(config), last)
+
+
+def _answered(
+    targets: tuple[str, ...], on: str | None, start: str | None, last: Mapping[str, Any] | None
+) -> NoControlTarget:
     reason = detail = None
     if (
         start is not None
@@ -239,8 +282,10 @@ def request_login_start(record: ControlContext | None, config: Any) -> str | Non
     """File the switch request for the login's start, when there is one to file.
 
     Filed for a record nobody has switched (generation 0) that is not already on
-    the start, and for a record that sits outside the login's own targets at any
-    generation, because that login has no control target until the start lands.
+    the start, and for a record on no target or outside the login's own targets
+    at any generation, because that login has no control target until the start
+    lands. An owner calls it again every :data:`REASK_INTERVAL_S` while that
+    holds (:func:`wants_start`).
     Only for a start the render configures. Named for this process, as every
     request is, so it lives exactly as long as the process that opened the
     record.
@@ -258,7 +303,11 @@ def request_login_start(record: ControlContext | None, config: Any) -> str | Non
     start = effective_start(config)
     if start is None or record is None or record.target == start:
         return None
-    if record.generation != 0 and login_permits(config, record.target):
+    if (
+        record.generation != 0
+        and record.target is not None
+        and login_permits(config, record.target)
+    ):
         return None
     section = config.get(_SECTION) if isinstance(config, dict) else None
     try:
@@ -284,3 +333,14 @@ def request_login_start(record: ControlContext | None, config: Any) -> str | Non
         return None
     logger.info("Asked for this login's start %r (request %s)", start, request_id)
     return request_id
+
+
+def wants_start(record: ControlContext | None, config: Any) -> bool:
+    """Whether an owner should ask for the login's start again now.
+
+    While the login has no control target (the record on no target, or outside
+    its own list) and it names a start that could reach one.
+    """
+    if record is None or effective_start(config) is None:
+        return False
+    return record.target is None or not login_permits(config, record.target)

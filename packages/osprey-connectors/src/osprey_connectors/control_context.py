@@ -32,6 +32,15 @@ absent, of the wrong type, or unrecognised, there is no record: this is a
 file that decides whether a real machine is written to, so a hand-edited or
 future-version payload must not be honoured in part.
 
+``target`` may also be ``null``, and then the payload must carry a
+``no_target`` block, ``{"targets": [...], "start": <target> | null}``: the
+login this record belongs to may be on the listed targets only and is on none
+of them, because its start was refused or has not been answered yet
+(:class:`NoTarget`). That is a state of the record, not a reading of it: a
+reader that knows nothing about a login's own targets reads ``target`` as
+``None`` and resolves no connector, archiver or lane from it. A ``null``
+target without a usable block is no record, like any other unusable identity.
+
 The other fields are annotations on that identity and degrade on their
 own, because each has a meaningful "not stated" value that a reader can act
 on safely:
@@ -172,7 +181,10 @@ __all__ = [
     "SWITCH_POSITIONS",
     "SWITCH_REFUSED",
     "ControlContext",
+    "NoTarget",
     "Owner",
+    "opened",
+    "without_target",
     "ServerReport",
     "StoppedSince",
     "applied_detail",
@@ -311,6 +323,38 @@ class Owner:
 
 
 @dataclass(frozen=True)
+class NoTarget:
+    """Why a record names no control target: the login's own targets, and its start.
+
+    Attributes:
+        targets: The targets the login may be on, in its login file's order.
+        start: The target the login is started on, or ``None`` when it names
+            none. Whether the start was refused, and why, is the record's
+            ``last_switch``.
+    """
+
+    targets: tuple[str, ...]
+    start: str | None = None
+
+    def to_payload(self) -> dict[str, object]:
+        """This block as the record's ``no_target`` object."""
+        return {"targets": list(self.targets), "start": self.start}
+
+
+def _parse_no_target(value: object) -> NoTarget | None:
+    """The ``no_target`` block, or ``None`` when it is absent or unusable."""
+    if not isinstance(value, dict):
+        return None
+    targets = value.get("targets")
+    if not isinstance(targets, list) or not all(isinstance(item, str) for item in targets):
+        return None
+    start = value.get("start")
+    if start is not None and not isinstance(start, str):
+        return None
+    return NoTarget(targets=tuple(targets), start=start)
+
+
+@dataclass(frozen=True)
 class ControlContext:
     """One deployment's control context. Treat an instance as immutable.
 
@@ -320,7 +364,9 @@ class ControlContext:
     process.
 
     Attributes:
-        target: The control target the deployment is pointed at.
+        target: The control target the deployment is pointed at, or ``None``
+            when the login this record belongs to has no control target
+            (:attr:`no_target` says why).
         generation: How many times that has moved. Minted by the owner and
             by nobody else; a reader pins its work to it.
         owner: The process allowed to write this file, or ``None`` when the
@@ -339,15 +385,28 @@ class ControlContext:
         switch_epoch: The ``time.time_ns()`` stamp of the last stop or loss
             of the record, or ``None`` for a record written before epochs
             existed. Kept by :func:`write_record` like ``switch``.
+        no_target: Set exactly when :attr:`target` is ``None``: the targets the
+            login may be on and its start. A record built with a target drops
+            it, so a switch that lands (:func:`terminus`) clears it.
+
+    Raises:
+        ValueError: On construction, a ``None`` target with no ``no_target``.
     """
 
-    target: str
+    target: str | None
     generation: int
     owner: Owner | None = None
     posture: dict[str, str] = field(default_factory=dict)
     last_switch: dict[str, object] | None = None
     switch: Mapping[str, str] = field(default_factory=dict)
     switch_epoch: int | None = None
+    no_target: NoTarget | None = None
+
+    def __post_init__(self) -> None:
+        if self.target is not None:
+            object.__setattr__(self, "no_target", None)
+        elif self.no_target is None:
+            raise ValueError("A control-context record with no target must say why (no_target)")
 
     def to_payload(self) -> dict[str, object]:
         """This record as the JSON object :func:`write_record` stores.
@@ -367,6 +426,7 @@ class ControlContext:
             "last_switch": None if self.last_switch is None else dict(self.last_switch),
             "switch": dict(self.switch),
             "switch_epoch": self.switch_epoch,
+            **({} if self.no_target is None else {"no_target": self.no_target.to_payload()}),
         }
 
 
@@ -409,7 +469,12 @@ def switch_position(
 
 
 def claimed(
-    record: ControlContext, baseline: str, targets: Collection[str] | None = None
+    record: ControlContext,
+    baseline: str,
+    targets: Collection[str] | None = None,
+    *,
+    own: Sequence[str] | None = None,
+    start: str | None = None,
 ) -> ControlContext:
     """*record* as a process claiming it holds it, given the deployment's *baseline* and *targets*.
 
@@ -429,7 +494,64 @@ def claimed(
     is returned as it is. So is every switched record when *targets* is not
     given: a caller that does not know what the deployment configures moves
     nothing on that ground.
+
+    *own* is the login's own targets (``None`` when its login file names none)
+    and *start* its start. A claim that would leave the record on a target
+    outside *own* leaves it on no target instead (:func:`without_target`). A
+    record already on no target stays there while *own* leaves *baseline* out,
+    and moves to *baseline* at a new generation once the login may be on it.
     """
+    if record.target is None:
+        if own is not None and baseline not in own:
+            return without_target(record, own, start)
+        return replace(record, target=baseline, generation=record.generation + 1)
+    placed = _claimed_on_a_target(record, baseline, targets)
+    if own is not None and placed.target not in own:
+        return without_target(placed, own, start)
+    return placed
+
+
+def without_target(record: ControlContext, own: Sequence[str], start: str | None) -> ControlContext:
+    """*record* on no control target: the login may be on *own* only and is on none.
+
+    A record that was on a target mints ``generation + 1``, because leaving a
+    target is a move and nothing still bound to it may read as arrived; one
+    already on none keeps its generation and has its block restated.
+    Everything else is kept, the last switch terminus with it, which is where
+    a refused start says why.
+    """
+    block = NoTarget(targets=tuple(own), start=start)
+    if record.target is None:
+        return replace(record, no_target=block)
+    return replace(record, target=None, generation=record.generation + 1, no_target=block)
+
+
+def opened(
+    baseline: str,
+    *,
+    owner: Owner | None = None,
+    own: Sequence[str] | None = None,
+    start: str | None = None,
+) -> ControlContext:
+    """The record a claim starts when there is none: *baseline*, generation 0.
+
+    On no target instead when *own*, the login's own targets, leaves *baseline*
+    out (see :func:`claimed`).
+    """
+    if own is not None and baseline not in own:
+        return ControlContext(
+            target=None,
+            generation=0,
+            owner=owner,
+            no_target=NoTarget(targets=tuple(own), start=start),
+        )
+    return ControlContext(target=baseline, generation=0, owner=owner)
+
+
+def _claimed_on_a_target(
+    record: ControlContext, baseline: str, targets: Collection[str] | None
+) -> ControlContext:
+    """:func:`claimed` for a record on a target, before the login's own targets apply."""
     if record.target == baseline:
         return record
     if record.generation == 0:
@@ -584,13 +706,15 @@ def parse_record(raw: object) -> ControlContext | None:
         # Identity comparison, so a JSON ``true`` cannot pass for schema 1.
         return None
     target = raw.get("target")
-    if target not in CONTROL_TARGETS:
+    no_target = _parse_no_target(raw.get("no_target")) if target is None else None
+    if target not in CONTROL_TARGETS and no_target is None:
         return None
     generation = raw.get("generation")
     if isinstance(generation, bool) or not isinstance(generation, int) or generation < 0:
         return None
     last_switch = raw.get("last_switch")
     return ControlContext(
+        no_target=no_target,
         target=target,
         generation=generation,
         owner=_parse_owner(raw.get("owner")),

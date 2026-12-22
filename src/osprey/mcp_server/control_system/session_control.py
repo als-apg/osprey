@@ -124,6 +124,7 @@ from typing import Any
 
 from osprey.audit import posture
 from osprey.mcp_server.control_system import target_state
+from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
 from osprey.mcp_server.http import (
     SWITCH_OUTCOME_FAILURE,
     SWITCH_OUTCOME_SUCCESS,
@@ -253,6 +254,10 @@ class SessionControlReconciler:
         # record as found; only a record that moves after it is a gesture this
         # server launches a child to answer.
         self._record_followed = False
+        #: When this server last asked for the login's start (monotonic); the
+        #: claim asks first, and :meth:`_reask_start` every ``REASK_INTERVAL_S``
+        #: after it while the login has no control target.
+        self._start_asked_at: float | None = None
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -308,10 +313,44 @@ class SessionControlReconciler:
             return
         record = self._own_or_follow(context)
         if record is not None:
+            self._reask_start(context, record)
             await self._reconcile_to_record(context, record)
         await self._reconcile_writes(context)
         if record is not None:
             await self._consume_requests(context)
+
+    def _reask_start(self, context: Any, record: control_context.ControlContext) -> None:
+        """Ask for the login's start again while this server owns a record with no target.
+
+        A start refused at open (the gateway down, the probe not yet published)
+        would otherwise leave the login with no control target until the server
+        restarted. Asked at most every ``REASK_INTERVAL_S``; never raises.
+        """
+        import time
+
+        from osprey.mcp_server.control_system.login_start import (
+            REASK_INTERVAL_S,
+            request_login_start,
+            wants_start,
+        )
+
+        try:
+            if not control_context.owned_here(record):
+                return
+            now = time.monotonic()
+            if self._start_asked_at is None:
+                # The claim asked; the interval runs from here.
+                self._start_asked_at = now
+                return
+            if now - self._start_asked_at < REASK_INTERVAL_S:
+                return
+            config = getattr(getattr(context, "config", None), "raw", None)
+            if config is None or not wants_start(record, config):
+                return
+            self._start_asked_at = now
+            request_login_start(record, config)
+        except Exception:
+            logger.debug("Could not ask for the login's start again", exc_info=True)
 
     def _context(self) -> Any:
         """The server context, or ``None`` when there is not one yet.
@@ -390,6 +429,11 @@ class SessionControlReconciler:
             logger.debug("No connector-host supervisor to reconcile to the control context")
             return
         launch, self._record_followed = self._record_followed, True
+        if record.target is None:
+            # The login has no control target. There is nothing to bring the
+            # child onto, and every call this server serves is refused while the
+            # record says so (``ControlSystemContext._refuse_without_a_target``).
+            return
         if record.target == on_target and record.generation == on_generation:
             return
 
@@ -796,7 +840,7 @@ class SessionControlReconciler:
             requested_by=requested_by,
         )
         await self._notify(
-            from_target=record.target,
+            from_target=record.target or NO_TARGET_WORD,
             to_target=wanted,
             status=status,
             reason=reason,

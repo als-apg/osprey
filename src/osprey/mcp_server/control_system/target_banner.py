@@ -70,6 +70,7 @@ from dataclasses import dataclass
 
 from osprey.mcp_server.control_system.login_start import (
     NoControlTarget,
+    from_record,
     login_targets,
     no_control_target_at,
 )
@@ -107,13 +108,14 @@ class TargetSituation:
     """The two targets a baseline-pinned holder has to talk about.
 
     Attributes:
-        control_target: The target the deployment is on (``live`` / ``va``).
+        control_target: The target the deployment is on (``live`` / ``va``), or
+            ``None`` when the login has no control target (:attr:`no_target`).
         default_target: The target the deployment config declares.
         no_target: Set while this login's record sits outside the targets its
             login file lists (:func:`~osprey.mcp_server.control_system.login_start.no_control_target`).
     """
 
-    control_target: str
+    control_target: str | None
     default_target: str
     no_target: NoControlTarget | None = None
 
@@ -143,8 +145,10 @@ def resolve_default_target() -> str:
     return connector_types.default_target(section)
 
 
-def resolve_control_target(default_target: str) -> str:
+def resolve_control_target(default_target: str) -> str | None:
     """The deployment's current target, or *default_target* when unknowable.
+
+    ``None`` when the record says the login has no control target.
 
     Read from :func:`osprey_connectors.control_context.read_record` — the one
     record every surface reads, so a refusal, a label and a chip cannot name
@@ -165,7 +169,7 @@ def resolve_target_situation() -> TargetSituation:
         return TargetSituation(control_target=TARGET_LIVE, default_target=TARGET_LIVE)
 
     try:
-        control_target = resolve_control_target(baseline)
+        control_target: str | None = resolve_control_target(baseline)
     except Exception:
         logger.debug("Could not resolve the deployment's target; assuming baseline", exc_info=True)
         control_target = baseline
@@ -177,13 +181,22 @@ def resolve_target_situation() -> TargetSituation:
     )
 
 
-def _no_target(control_target: str) -> NoControlTarget | None:
-    """This login's no-target state, read from its config and record. Never raises.
+def _no_target(control_target: str | None) -> NoControlTarget | None:
+    """This login's no-target state. Never raises.
 
-    Unlike the rest of this module, an unreadable config or record does not
-    collapse to "nothing to say" here: a login whose file lists its own targets
-    and whose state cannot be read is judged as standing on *control_target*.
+    The record's own statement first, which needs no config: a record on no
+    target says so whatever the config read finds. Otherwise a login whose file
+    lists its own targets is judged as standing on *control_target*.
     """
+    try:
+        record = control_context.read_record()
+    except Exception:
+        record = None
+    if record is not None and record.no_target is not None:
+        return from_record(record)
+    if control_target is None:
+        # The record named no target a moment ago and cannot be re-read: still none.
+        return NoControlTarget(on=None, targets=(), start=None, reason=None, detail=None)
     try:
         config = load_osprey_config()
         if login_targets(config) is None:
@@ -196,6 +209,45 @@ def _no_target(control_target: str) -> NoControlTarget | None:
     except Exception:
         logger.debug("Could not read this login's own targets", exc_info=True)
         return None
+
+
+def refuse_without_a_target(situation: TargetSituation | None = None, *, subject: str) -> None:
+    """Refuse a tool call with ``no_control_target`` while the login has no control target.
+
+    The one envelope every surface that answers about a machine raises in that
+    state, so the agent reads the same sentence from a channel read, an archive
+    read, a Phoebus screen, a health check or a plan lane. Returns quietly when
+    the login is on a target.
+
+    Args:
+        situation: The resolved situation; resolved here when omitted.
+        subject: What was refused, as a sentence's subject ("The archive read").
+
+    Raises:
+        ToolError: The login has no control target.
+    """
+    situation = resolve_target_situation() if situation is None else situation
+    if situation.no_target is None:
+        return
+    raise_no_control_target(situation.no_target, subject=subject)
+
+
+def raise_no_control_target(no_target: NoControlTarget, *, subject: str) -> None:
+    """Raise the ``no_control_target`` envelope for *no_target*. Always raises."""
+    from osprey.mcp_server.control_system.login_start import REASON_NO_CONTROL_TARGET
+    from osprey.mcp_server.errors import make_error
+
+    make_error(
+        REASON_NO_CONTROL_TARGET,
+        f"{subject} is refused. {no_target.sentence}",
+        [
+            "Do not read, write or report this on another target: this login is kept "
+            "off every target its login file does not list.",
+            "Ask control_target for the start's state, and try again once the login is "
+            "on one of its targets.",
+        ],
+        details=no_target.as_dict(),
+    )
 
 
 # -- rendering -------------------------------------------------------------

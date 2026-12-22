@@ -33,6 +33,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
 from pathlib import Path
 from typing import Any, TypeVar
 
+from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
 from osprey.services.channel_directory._connectors import (
     NO_SOURCE_REASON,
     SERVED_FIELD,
@@ -99,6 +100,10 @@ _MOVED_REASON = "the target moved"
 _ROW_FACETS = ("server", "record_type")
 #: The contract field of each served name.
 _CONTRACT_FIELD = {served: field for field, served in SERVED_FIELD.items()}
+
+
+#: The no-source reason of every section while the login has no control target.
+NO_TARGET_REASON = "this login has no control target"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -436,9 +441,10 @@ class DirectoryService:
     # -- target and backends ---------------------------------------------
 
     def _position(self) -> tuple[str, int]:
+        """``(target, generation)`` of the record, ``none`` for a login with no target."""
         record = control_context.read_record()
         if record is not None:
-            return record.target, record.generation
+            return record.target or NO_TARGET_WORD, record.generation
         return default_target(self._config.get("control_system")), 0
 
     async def _sync(self) -> str:
@@ -477,6 +483,10 @@ class DirectoryService:
         return built
 
     async def _build(self, kind: str, target: str) -> tuple[Any, Any, str | None]:
+        if target == NO_TARGET_WORD:
+            # No control target: every section answers its no-source form, and
+            # nothing of the default target's alarms or archive is shown.
+            return None, None, NO_TARGET_REASON
         table = service_targets(self._config)
         spec: Any = table[_TARGETS_ROW.get(kind, kind)][target]
         if spec is None:

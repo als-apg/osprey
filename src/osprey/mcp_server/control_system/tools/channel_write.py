@@ -132,6 +132,7 @@ from osprey.audit.posture import posture_session
 from osprey.mcp_server.approval_record import APPROVAL_MISSING, require_approval_record
 from osprey.mcp_server.control_system import target_state
 from osprey.mcp_server.control_system.error_handling import connector_error_handler
+from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
 from osprey.mcp_server.control_system.server import mcp
 from osprey.mcp_server.errors import NothingAnsweredError, make_error
 from osprey.mcp_server.http import notify_agent_activity_async
@@ -255,7 +256,7 @@ def _read_record() -> control_context.ControlContext | None:
 
 def _binding_of(record: control_context.ControlContext | None) -> tuple[str, int] | None:
     """The ``(target, generation)`` *record* names, or ``None`` without one."""
-    return None if record is None else (record.target, record.generation)
+    return None if record is None else ((record.target or NO_TARGET_WORD), record.generation)
 
 
 def _read_target_binding() -> tuple[str, int] | None:
@@ -602,7 +603,7 @@ def _check_convergence(record: control_context.ControlContext | None) -> None:
     make_error(
         SWITCH_IN_PROGRESS_ERROR,
         f"switch_in_progress:{named}. The deployment is on "
-        f"{_describe_binding((record.target, record.generation))}, and the controls server "
+        f"{_describe_binding(((record.target or NO_TARGET_WORD), record.generation))}, and the controls server "
         f"on pid {named} has not got there — so nothing was written.",
         [
             "Nothing was written: the refusal happened before the control system was touched.",

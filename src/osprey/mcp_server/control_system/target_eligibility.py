@@ -692,7 +692,7 @@ def evaluate_eligibility(
     )
 
 
-def switch_direction(target: str, control_target: str, default_target: str) -> str:
+def switch_direction(target: str, control_target: str | None, default_target: str) -> str:
     """Which way a switch to *target* runs, from where the deployment is standing.
 
     A switch is a *return* only when the target is this deployment's own baseline
@@ -708,7 +708,7 @@ def switch_direction(target: str, control_target: str, default_target: str) -> s
 def target_availability(
     config: Any,
     target: str,
-    control_target: str,
+    control_target: str | None,
     default_target: str,
     *,
     writes_enabled: bool | None = None,
@@ -1194,7 +1194,7 @@ def evaluate_switch(
     config: Any,
     wanted: str,
     *,
-    current_target: str,
+    current_target: str | None,
     baseline: str,
     in_flight: Sequence[Any] = (),
     reports: Sequence[Any] = (),
@@ -1238,7 +1238,7 @@ def evaluate_switch(
     Args:
         config: The full rendered config mapping.
         wanted: The target the deployment is being asked to move to.
-        current_target: The target it is on right now.
+        current_target: The target it is on right now, or ``None`` on none.
         baseline: The target this deployment's own config selects.
         in_flight: The live in-flight markers, oldest first. Entries that are
             not mappings are residue and are ignored.

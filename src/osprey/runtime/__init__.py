@@ -457,30 +457,40 @@ def _assert_not_refused() -> None:
 def _refuse_without_a_target() -> None:
     """Refuse the call when this login may not be on the target this process would reach.
 
-    The target is the stamp, or the deployment's default for an unstamped
-    process, the same one :func:`_get_connector` would build for. Only a login
-    whose file lists its own targets is judged; every other login passes.
+    First the record, which says so itself when the login has no control
+    target, whatever this process's stamp or config: a sandbox stamped before
+    the record moved is refused too. Then, for a login whose file lists its own
+    targets, the target this process would reach: the stamp, or the
+    deployment's default for an unstamped process, the same one
+    :func:`_get_connector` would build for. Every other login passes.
 
     Raises:
-        NoControlTargetError: The target is not one of the login's own.
+        NoControlTargetError: The login has no control target, or the target
+            is not one of its own.
     """
     from osprey.mcp_server.control_system.login_start import (
+        from_record,
         login_targets,
         no_control_target_at,
     )
     from osprey_connectors.types import default_target
 
+    record = _current_target_record()
+    stated = None if record is None else from_record(record)
+    if stated is not None:
+        raise NoControlTargetError(stated.sentence)
     try:
         section = _control_system_section()
     except Exception:
-        # No readable config is not this check's to report: the connector
-        # build below reads the same config and fails in its own words.
+        # No readable config cannot say which targets the login may be on, but
+        # the record, read above, already says whether it has none; the
+        # connector build below reads the same config and fails in its own words.
         return
     config = {"control_system": section}
     if login_targets(config) is None:
         return
     target = _stamped_target() or default_target(section)
-    no_target = no_control_target_at(config, target, _current_target_record())
+    no_target = no_control_target_at(config, target, record)
     if no_target is not None:
         raise NoControlTargetError(no_target.sentence)
 

@@ -62,6 +62,7 @@ from osprey.interfaces.web_terminal.operator_session import (
 from osprey.interfaces.web_terminal.routes.watchdog import session_is_live
 from osprey.interfaces.web_terminal.session_discovery import SessionDiscovery
 from osprey.interfaces.web_terminal.session_key import is_posture_key
+from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
 from osprey_connectors import control_context, posture_store
 from osprey_connectors.identity import acting_identity
 from osprey_connectors.posture_env import is_readonly_run
@@ -2986,7 +2987,12 @@ def _posture_view(
         # the verdict could not resolve still names a kind from the same reader.
         kind = verdict.kind or published_machine_kind(target)
         available_now, reason, reason_detail = _row_availability(
-            config, target, control_target, baseline, allowed, config_path=derive_path
+            config,
+            target,
+            control_target or NO_TARGET_WORD,
+            baseline,
+            allowed,
+            config_path=derive_path,
         )
         rows.append(
             {

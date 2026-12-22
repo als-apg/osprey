@@ -2314,6 +2314,13 @@ def _detail(status_code: int, sentence: str) -> JSONResponse:
     )
 
 
+#: The refusal of a saved value set while the login has no control target.
+NO_TARGET_VALUE_SETS = (
+    "This login has no control target, so no saved values are read or kept: "
+    "they belong to a target, and the default one is not this login's."
+)
+
+
 def _viewer_host_routes() -> dict[str, dict[str, str]]:
     """The ``config.json`` keys for what this terminal serves the viewer now.
 
@@ -2327,6 +2334,10 @@ def _viewer_host_routes() -> dict[str, dict[str, str]]:
         target = served_target()
     except Exception:
         logger.warning("The viewer is told no host route: no control target", exc_info=True)
+        return routes
+    if target is None:
+        # The login has no control target: no value sets and no plan queue
+        # are offered, least of all the default target's.
         return routes
     try:
         value_sets.value_sets_dir(target)
@@ -2416,6 +2427,8 @@ async def viewer_value_set(set_id: str, request: Request) -> Response:
     try:
         if request.method == "GET":
             target = await run_in_threadpool(served_target)
+            if target is None:
+                return _detail(409, NO_TARGET_VALUE_SETS)
             found = await run_in_threadpool(value_sets.read_set, target, set_id)
             if found is None:
                 return _detail(404, f"Nothing is saved under {set_id}.")
@@ -2428,6 +2441,8 @@ async def viewer_value_set(set_id: str, request: Request) -> Response:
         except (ValueError, RecursionError):
             return _detail(422, "A saved set is sent as JSON: its name and its values.")
         target = await run_in_threadpool(served_target)
+        if target is None:
+            return _detail(409, NO_TARGET_VALUE_SETS)
         stored, created = await run_in_threadpool(value_sets.write_set, target, set_id, body)
     except value_sets.ValueSetRefused as exc:
         return _detail(422, exc.detail)

@@ -80,6 +80,7 @@ from osprey_connectors.control_context import (
     file_signature,
     live_owner,
     live_reports,
+    opened,
     owned_here,
     read_record,
     record_path,
@@ -438,9 +439,10 @@ class ControlContextOwnerTask:
         self._task: asyncio.Task[None] | None = None
         self._follows: Any = _Unobserved
         self._signatures: tuple[Any, ...] | None = None
-        #: Whether this process has asked for the login's start. Once per open:
-        #: a refused start is asked again by the next process that owns the record.
-        self._start_asked = False
+        #: When this process last asked for the login's start (monotonic), or
+        #: ``None`` before the first ask. Asked once when the record opens, and
+        #: again every ``REASK_INTERVAL_S`` while the login has no target.
+        self._start_asked_at: float | None = None
 
     @property
     def identity(self) -> Owner:
@@ -490,9 +492,7 @@ class ControlContextOwnerTask:
         follows = await self._owner.mutate_record(self._claim_or_follow, verify_owner=False)
         self._publish(follows)
         if follows is None:
-            if not self._start_asked:
-                self._start_asked = True
-                await asyncio.to_thread(self._ask_login_start)
+            await asyncio.to_thread(self._ask_login_start)
             await self._consume_one_request()
         await self._push_if_moved()
 
@@ -523,11 +523,21 @@ class ControlContextOwnerTask:
             return Mutation.unchanged(None)
         if owner is not None and owner.kind == OWNER_WEB_TERMINAL:
             return Mutation.unchanged(owner)
+        terms = self._claim_terms()
         if record is None:
-            return Mutation(
-                record=ControlContext(target=self._baseline(), generation=0), result=None
-            )
-        return Mutation(record=claimed(record, self._baseline(), self._targets()), result=None)
+            return Mutation(record=opened(self._baseline(), **terms), result=None)
+        return Mutation(
+            record=claimed(record, self._baseline(), self._targets(), **terms), result=None
+        )
+
+    def _claim_terms(self) -> dict[str, Any]:
+        """The login's own targets and start, which a claim writes into the record."""
+        from osprey.mcp_server.control_system.login_start import owner_claim_terms
+
+        config = self._rendered_config()
+        if config is UNREADABLE:
+            raise ValueError(unreadable_config_refusal(self._config_path() or ""))
+        return owner_claim_terms(config)
 
     def _publish(self, follows: Owner | None) -> None:
         """Say on ``app.state`` what this terminal may do with the record.
@@ -591,19 +601,38 @@ class ControlContextOwnerTask:
         return configured_targets(config)
 
     def _ask_login_start(self) -> None:
-        """File the login's start as a switch request, on the first tick this terminal owns the record.
+        """File the login's start as a switch request, when it is due.
 
+        Due on the first tick this terminal owns the record, and again every
+        :data:`~osprey.mcp_server.control_system.login_start.REASK_INTERVAL_S`
+        while the login has no control target
+        (:func:`~osprey.mcp_server.control_system.login_start.wants_start`), so a
+        start refused because the gateway was down lands once it is back.
         :func:`~osprey.mcp_server.control_system.login_start.request_login_start`
         decides whether there is one to file; the request half below answers it
         through the switch gate like any other. An unreadable render asks for
         nothing. All disk work, so it runs in a worker thread.
         """
-        from osprey.mcp_server.control_system.login_start import request_login_start
+        import time
 
+        from osprey.mcp_server.control_system.login_start import (
+            REASK_INTERVAL_S,
+            request_login_start,
+            wants_start,
+        )
+
+        now = time.monotonic()
+        first = self._start_asked_at is None
+        if not first and now - (self._start_asked_at or now) < REASK_INTERVAL_S:
+            return
         config = self._rendered_config()
         if config is UNREADABLE:
             return
-        request_login_start(read_record(), config)
+        record = read_record()
+        if not first and not wants_start(record, config):
+            return
+        self._start_asked_at = now
+        request_login_start(record, config)
 
     # -- answering a switch request ----------------------------------------
 
@@ -671,7 +700,7 @@ class ControlContextOwnerTask:
         config_path = self._config_path()
         # An unreadable render carries through, so the gate refuses the request
         # with a reason the requester can read instead of leaving it to expire.
-        baseline = record.target if config is UNREADABLE else self._baseline()
+        baseline = (record.target or "") if config is UNREADABLE else self._baseline()
         for path in paths:
             request = self._triage(path, config, baseline, reports, config_path=config_path)
             if request is not None:

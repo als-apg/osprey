@@ -114,8 +114,8 @@ class LaneSituation:
         return len(self.lanes) > 1
 
     @property
-    def control_target(self) -> str:
-        """The control target this deployment is pointed at."""
+    def control_target(self) -> str | None:
+        """The control target this deployment is pointed at; ``None`` when the login has none."""
         return self.target_situation.control_target
 
     @property

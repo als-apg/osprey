@@ -365,7 +365,9 @@ def rendered_for(record: Any) -> str:
     """*record* as DATA compares it: ``<target>@<generation>``, or ``none``."""
     if record is None:
         return NO_RECORD
-    return f"{record.target}@{record.generation}"
+    from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
+
+    return f"{record.target or NO_TARGET_WORD}@{record.generation}"
 
 
 def carried_reach(key_dir: Path, record: Any) -> str | None:
