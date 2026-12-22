@@ -63,7 +63,6 @@ from osprey.services.watchdog.config import INSTRUCTIONS_FILENAME
 from osprey.settings_changes.handles import (
     LIMITS,
     PERSON_SKILL,
-    PERSON_TEXT,
     SKILLS,
     TEXT,
     WATCHDOG,
@@ -81,7 +80,7 @@ from osprey.settings_changes.judge import (
     person_choice_render_fault,
     row_refusal,
 )
-from osprey.settings_changes.line_words import opening_heading
+from osprey.settings_changes.line_words import opening_heading, text_target
 from osprey.settings_changes.marks import handle_fields
 from osprey.settings_changes.model import (
     ChangeModelError,
@@ -1197,17 +1196,9 @@ _EVERY_SESSION = frozenset({"everyone", "main"})
 _TEXT, _MADE, _ABSENT = "text", "settings", "absent"
 
 
-def _text_target(piece: InstructionFact) -> str:
-    """The change target of an authored text: a person's own file, else the piece."""
-    owner, _, login = piece.owner.partition(":")
-    if owner == _PERSON_OWNER:
-        return PERSON_TEXT.target(login or piece.name.removeprefix(f"{_PERSON_OWNER}-"))
-    return TEXT.target(piece.name)
-
-
 def _text_change(viewer: _Viewer, piece: InstructionFact) -> dict[str, Any]:
     """The ``change`` object of an authored text; its value is the text, placeholders unfilled."""
-    target = _text_target(piece)
+    target = text_target(piece)
     handle, name = handle_of(target) or (TEXT, piece.name)
     fields = handle_fields(handle, name)
     return _change(
@@ -1317,7 +1308,7 @@ def _outline(body: str) -> list[dict[str, Any]]:
 
 def _change_flag(piece: InstructionFact, viewer: _Viewer | None) -> str | None:
     """A part's change, whatever its mark: ``waiting`` in the tray, ``changed`` here, or ``None``."""
-    if viewer is not None and piece.kind == "authored" and _text_target(piece) in viewer.waiting:
+    if viewer is not None and piece.kind == "authored" and text_target(piece) in viewer.waiting:
         return "waiting"
     return "changed" if piece.changed else None
 
