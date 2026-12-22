@@ -33,7 +33,7 @@ from osprey.services.bluesky_bridge.figure import (
     RowWindow,
     Series,
 )
-from osprey.services.bluesky_bridge.plans_core import grid_scan
+from osprey.services.bluesky_bridge.plans_core import grid_scan, orm
 from tests.mcp_server.conftest import assert_raises_error, extract_response_dict, get_tool_fn
 
 _MOD = "osprey.mcp_server.bluesky.tools.read_tools"
@@ -916,6 +916,30 @@ async def test_a_grid_and_dense_lines_both_keep_useful_content(monkeypatch):
     assert min(kept) >= 20
 
 
+@pytest.mark.parametrize("size", [10, 12, 16])
+async def test_an_orbit_response_keeps_its_matrix_before_its_curves(monkeypatch, size):
+    """The matrix is what the plan measures, so series go before its cells do."""
+    correctors = [f"SR:MAG:HCM:{i:03d}:CURRENT:SP" for i in range(size)]
+    monitors = [f"SR:DIAG:BPM:{i:03d}:POSITION:X" for i in range(size)]
+    rows = [
+        {
+            **dict.fromkeys(correctors, 0.0),
+            corrector: current,
+            **{name: 0.0123456789012345 * (i - j) * current for i, name in enumerate(monitors)},
+        }
+        for j, corrector in enumerate(correctors)
+        for current in (-1.0, -0.5, 0.0, 0.5, 1.0)
+    ]
+    window = RowWindow(rows, list(rows[0]), rows_complete=True, total_seen=len(rows))
+    params = orm.PARAMS(correctors=correctors, readbacks=monitors, span=1.0, num=5)
+
+    projected = await _bounded(monkeypatch, orm.render(window, params).model_dump())
+
+    matrix = next(p for p in projected["panels"] if p["title"] == "Response matrix")
+    assert matrix["mark"]["kind"] == "heatmap"
+    assert "note" not in projected
+
+
 async def test_a_figure_whose_first_panel_cannot_fit_is_refused(monkeypatch):
     """An answer with nothing in it would read as a run with no data."""
     panel = _lines_panel(title="x" * FIGURE_MAX_BYTES, series=[_series("det1", 10)])
@@ -925,6 +949,7 @@ async def test_a_figure_whose_first_panel_cannot_fit_is_refused(monkeypatch):
         await _fn("get_run_figure")(run_id="run-1")
 
     assert "first panel" in ctx["envelope"]["error_message"]
+    assert "version" not in json.dumps(ctx["envelope"])
     assert len(json.dumps(ctx["envelope"])) < 2_000
 
 

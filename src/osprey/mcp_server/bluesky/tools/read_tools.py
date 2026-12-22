@@ -632,9 +632,9 @@ async def get_run_figure(run_id: str) -> str:
     and how wide they ran, does not survive the stride. Grids larger than 40x40 come back as a summary
     instead of cells (see ``"heatmap_summary"`` below). The answer is also at
     most 40000 characters. A figure over that is thinned to a smaller
-    ``point_budget``; where 20 points per series are still too many, grids are
-    summarized if that saves much, then each panel keeps its first 6 series,
-    then only the leading panels are shown. Annotations and ``note`` say what
+    ``point_budget``; where 20 points per series are still too many, each
+    panel keeps its first 6 series, then grids are summarized if that saves
+    much, then only the leading panels are shown. Annotations and ``note`` say what
     was left out. Backed by ``GET /runs/{id}/figure``, which serves a live run
     as it goes and a finished one from durable storage.
 
@@ -751,6 +751,13 @@ async def get_run_figure(run_id: str) -> str:
                 details={"reason": figure.reason, "source": figure.source},
             )
         projected = _fit_figure(figure)
+    except _FigureTooLargeError:
+        return make_error(
+            "bluesky_bridge_error",
+            f"Run {run_id}'s figure is too large to show: its first panel alone is "
+            "larger than one answer.",
+            ["get_run_data serves this run's rows as a table."],
+        )
     except ValueError as exc:
         return make_error(
             "bluesky_bridge_error",
@@ -1080,6 +1087,10 @@ def _restride_bars(mark: BarsMark, budget: int) -> BarsMark:
     )
 
 
+class _FigureTooLargeError(Exception):
+    """Not even the figure's first panel fits one answer."""
+
+
 class _Cut(NamedTuple):
     """What a figure too large for one answer leaves out, besides points."""
 
@@ -1155,13 +1166,13 @@ def _fit_figure(figure: Figure) -> dict:
 
     A figure whose plain projection fits is returned as projected. Otherwise
     the first of a list of cuts, each leaving out more than the one before,
-    that fits with `FIGURE_MIN_POINTS` per series is taken: grids to summaries
-    from the last one forward, then `FIGURE_MAX_SERIES` series per panel, then
+    that fits with `FIGURE_MIN_POINTS` per series is taken: `FIGURE_MAX_SERIES`
+    series per panel, then grids to summaries from the last one forward, then
     panels from the last one forward. Points are then added up to the largest
     budget that fits, which ``point_budget`` states.
 
     Raises:
-        ValueError: If not even the first panel fits.
+        _FigureTooLargeError: If not even the first panel fits.
     """
     projected = _project_figure(figure)
     if _fits(projected):
@@ -1176,15 +1187,16 @@ def _fit_figure(figure: Figure) -> dict:
     only_grids = all(isinstance(panel.mark, HeatmapMark) for panel in figure.panels)
     least = min(grids, 1) if only_grids else 0
     cuts = [
-        *(_Cut(panels, kept) for kept in range(grids, least - 1, -1)),
-        *(_Cut(shown, least, FIGURE_MAX_SERIES) for shown in range(panels, 0, -1)),
+        _Cut(panels, grids),
+        *(_Cut(panels, kept, FIGURE_MAX_SERIES) for kept in range(grids, least - 1, -1)),
+        *(_Cut(shown, least, FIGURE_MAX_SERIES) for shown in range(panels - 1, 0, -1)),
         _Cut(1, 0, FIGURE_MAX_SERIES),
     ]
     # `bisect_left` only ever returns an index whose key it found true, or the
     # end of the list, so what is returned below has been checked to fit.
     index = bisect_left(cuts, True, key=lambda cut: _fits(_project_figure(figure, cut)))
     if index == len(cuts):
-        raise ValueError("its first panel alone is larger than one answer")
+        raise _FigureTooLargeError
     cut = cuts[index]
     least_points = _project_figure(figure, cut)["point_budget"]
     budgets = range(least_points + 1, FIGURE_POINT_BUDGET + 1)
