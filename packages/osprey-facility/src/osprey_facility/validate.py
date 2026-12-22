@@ -95,6 +95,7 @@ from osprey_facility.wiring_records import (
     entry_addresses,
     node_text,
     record_channels,
+    same_element_quantity,
     shared_node,
 )
 
@@ -3696,6 +3697,7 @@ class _Records:
             yield from self._channels_of(wid, record)
             yield from self._node(wid, record)
             yield from self._inputs(wid, record)
+        yield from self._one_writer()
         for _model, entry in self.index.wiring:
             wid = str(entry.get("id"))
             yield from self._also(wid, entry)
@@ -3716,6 +3718,38 @@ class _Records:
                         f"`endpoint_of` device {', '.join(unnamed)} is named by no slice",
                         "name each `endpoint_of` device in a slice, or remove it from `endpoint_of`",
                     )
+
+    def _one_writer(self) -> Iterator[FacilityBuildError]:
+        """One record of a model writes an element quantity.
+
+        Two records with ``inputs`` on one element quantity would each set the
+        element, the later write over the earlier, with no readback that
+        follows both. They stop, whatever node the channels are on and
+        whatever ``on`` states. A record with only ``reads`` on the quantity,
+        or on one slice of it, reads what the one writer set and stays.
+        """
+        by_model: dict[str, list[Mapping[str, Any]]] = {}
+        for model, stated in self.index.records:
+            by_model.setdefault(str(model), []).append(stated)
+        for records in by_model.values():
+            writing = [record for record in records if record.get(INPUTS)]
+            for number, record in enumerate(writing):
+                for other in writing[:number]:
+                    quantity = same_element_quantity(record, other)
+                    if quantity is None:
+                        continue
+                    wid, other_id = str(record.get("id")), str(other.get("id"))
+                    yield self._error(
+                        "wiring-conflict",
+                        "wiring",
+                        wid,
+                        sorted({*stating_files(record, None), *stating_files(other, None)}),
+                        f"writes {quantity}, which record {other_id} writes too: "
+                        "two records write one quantity",
+                        f"state one record with the setpoints of both under `inputs`, "
+                        f"or keep one of {other_id} and {wid}",
+                    )
+                    break
 
     def _channels_of(self, wid: str, record: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
         """A record names a channel; its inputs are setpoints and its reads are not."""

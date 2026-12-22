@@ -51,10 +51,12 @@ from osprey_facility import PN_LOCAL, source_tree
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.retired import refuse_retired, refuse_retired_wiring
 from osprey_facility.wiring_records import (
+    INPUTS,
     channel_entries,
     is_retired,
     node_text,
     record_channels,
+    same_element_quantity,
     shared_node,
     wiring_id,
 )
@@ -1244,6 +1246,21 @@ class _Reader:
             if key in reported:
                 continue
             reported.add(key)
+            if (
+                record.kind == "wiring"
+                and record.fields.get(INPUTS)
+                and first[key].fields.get(INPUTS)
+                and (quantity := same_element_quantity(record.fields, first[key].fields))
+            ):
+                self._error(
+                    "wiring-conflict",
+                    record.kind,
+                    record.id,
+                    (first[key].file, record.file),
+                    f"two records on one node write {quantity}: two records write one quantity",
+                    "state one record with the setpoints of both under `inputs`, or keep one",
+                )
+                continue
             self._error(
                 "layer-duplicate",
                 record.kind,

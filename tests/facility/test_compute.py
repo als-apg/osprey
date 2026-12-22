@@ -27,6 +27,8 @@ QUAD = "Quadrupole"
 BPM = "BeamPositionMonitor"
 SETTING = {"attribute": "PolynomB", "index": 1}
 READING = {"attribute": "PolynomB", "index": 0}
+#: Another quantity of an element than :data:`SETTING`, for a second record that writes it.
+OTHER_QUANTITY = {"attribute": "PolynomA", "index": 1}
 
 #: The periodic deck: QF split in two halves at its start and end.
 QF_HALF = 0.25
@@ -209,7 +211,7 @@ class TestPositions:
             {
                 "inputs": [{"address": "LP:SP"}],
                 "slices": [{"element": "Q1"}, {"element": "M0"}],
-                "engine": SETTING,
+                "engine": OTHER_QUANTITY,
             }
         )
         pair = _devices(_ok(tmp_path, files))["LINE/PAIR"]
@@ -553,7 +555,7 @@ class TestWiringConflicts:
     def test_an_address_wired_by_two_models(self, tmp_path):
         files = _tree()
         _model(files, "LINE")["wiring"].append(
-            {"inputs": [{"address": "QD:SP"}], "element": "Q1", "engine": SETTING}
+            {"inputs": [{"address": "QD:SP"}], "element": "Q1", "engine": OTHER_QUANTITY}
         )
         assert ("wiring-conflict", "channel", "QD:SP") in _stops(tmp_path, files)
 
@@ -561,7 +563,7 @@ class TestWiringConflicts:
         files = _tree()
         files["records/channels.yaml"].append(_setpoint("QD2:SP", "SR/QD"))
         _model(files, "LINE")["wiring"].append(
-            {"inputs": [{"address": "QD2:SP"}], "element": "Q1", "engine": SETTING}
+            {"inputs": [{"address": "QD2:SP"}], "element": "Q1", "engine": OTHER_QUANTITY}
         )
         assert _stops(tmp_path, files) == [("wiring-conflict", "device", "SR/QD")]
 

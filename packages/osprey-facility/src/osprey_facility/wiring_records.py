@@ -35,6 +35,7 @@ __all__ = [
     "node_text",
     "one_input_channels",
     "record_channels",
+    "same_element_quantity",
     "shared_node",
     "target_key",
     "wiring_id",
@@ -44,6 +45,11 @@ __all__ = [
 INPUTS = "inputs"
 #: The record key listing the channels a quantity is read back on.
 READS = "reads"
+
+#: The words of an engine block that say which quantity of an element a record
+#: writes. Two records naming one element with the same values for these write
+#: the same quantity of it, whatever else their blocks state.
+_WRITTEN_QUANTITY_WORDS: tuple[str, ...] = ("attribute", "index")
 
 
 def channel_entries(record: Mapping[str, Any]) -> Iterator[tuple[str, int, dict[str, Any]]]:
@@ -97,6 +103,48 @@ def target_key(record: Mapping[str, Any]) -> str:
     return json.dumps(
         [record.get("element"), elements, record.get("engine")], sort_keys=True, default=str
     )
+
+
+def _element_quantity(record: Mapping[str, Any]) -> tuple[frozenset[str], str] | None:
+    """The elements a record names and the engine quantity it is on them.
+
+    Returns:
+        The names of its ``element`` or of its ``slices``, and what its engine
+        block states for the words that tell the quantities of an element
+        apart (its attribute and index), as text. ``None`` for a record
+        that names no element, and for one whose engine block states a
+        ``signal`` or none of those words: a held setting is a quantity of
+        its own, however many records state the same block.
+    """
+    block = record.get("engine")
+    if not isinstance(block, Mapping) or block.get("signal") is not None:
+        return None
+    words = {word: block[word] for word in _WRITTEN_QUANTITY_WORDS if block.get(word) is not None}
+    if not words:
+        return None
+    slices = record.get("slices")
+    named = [record.get("element")] + [
+        entry.get("element") if isinstance(entry, Mapping) else entry
+        for entry in (slices if isinstance(slices, list | tuple) else ())
+    ]
+    elements = frozenset(str(name) for name in named if name is not None)
+    if not elements:
+        return None
+    return elements, _quantity({"engine": words})
+
+
+def same_element_quantity(first: Mapping[str, Any], second: Mapping[str, Any]) -> str | None:
+    """The element quantity two records both name, as ``<elements>.<quantity>``; ``None`` for none.
+
+    Two records name one element quantity when their engine blocks state the
+    same attribute and index and an element one names,
+    alone or as a slice, is an element the other names.
+    """
+    one, other = _element_quantity(first), _element_quantity(second)
+    if one is None or other is None or one[1] != other[1]:
+        return None
+    common = sorted(one[0] & other[0])
+    return f"{'+'.join(common)}.{one[1]}" if common else None
 
 
 def _quantity(record: Mapping[str, Any]) -> str:

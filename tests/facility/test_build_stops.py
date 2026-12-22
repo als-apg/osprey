@@ -44,7 +44,6 @@ from tests.facility._synthetic_trees import (
     LINE_TWISS,
     QUAD,
     READING,
-    SETTING,
     deck_tree,
     model,
     plain_tree,
@@ -68,6 +67,10 @@ Edit = Callable[[Tree], None]
 
 def _plain(*edits: Edit) -> Callable[[], Tree]:
     return _from(plain_tree, edits)
+
+
+#: Another quantity of an element than ``SETTING``, for a second record that writes it.
+OTHER_QUANTITY = {"attribute": "PolynomA", "index": 1}
 
 
 def _deck(*edits: Edit) -> Callable[[], Tree]:
@@ -2904,7 +2907,10 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
                 "records/channels.yaml",
                 {"id": "QD2:SP", "role": "setpoint", "on": {"device": "SR/QD"}},
             ),
-            wire("LINE", {"inputs": [{"address": "QD2:SP"}], "element": "Q1", "engine": SETTING}),
+            wire(
+                "LINE",
+                {"inputs": [{"address": "QD2:SP"}], "element": "Q1", "engine": OTHER_QUANTITY},
+            ),
         ),
         (
             "facility: wiring-conflict: device SR/QD — models LINE, SR each wire an element of "
@@ -2936,7 +2942,10 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
                     "engine": {"attribute": "PolynomA", "index": 1},
                 },
             ),
-            wire("LINE", {"inputs": [{"address": "QD2:SP"}], "element": "Q1", "engine": SETTING}),
+            wire(
+                "LINE",
+                {"inputs": [{"address": "QD2:SP"}], "element": "Q1", "engine": OTHER_QUANTITY},
+            ),
         ),
         (
             "facility: wiring-conflict: channel QD2:SP — models LINE, SR each wire the address; "

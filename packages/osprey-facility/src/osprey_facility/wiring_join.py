@@ -18,7 +18,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from osprey_facility import DEFAULT_ROLE
-from osprey_facility.wiring_records import INPUTS, READS, node_text, target_key, wiring_id
+from osprey_facility.wiring_records import (
+    INPUTS,
+    READS,
+    node_text,
+    same_element_quantity,
+    target_key,
+    wiring_id,
+)
 
 __all__ = ["Joined", "Joining", "join_channels", "names_quantity", "records_by_quantity"]
 
@@ -133,13 +140,31 @@ def join_channels(
             node = _place(model, position, old, channels, is_setpoint, out)
         key = (node if node is not None else f"\0{address}", target_key(entry))
         groups.setdefault(key, []).append(position)
+    clashing: set[int] = set()
+    written = [
+        p for p in range(len(old)) if address_of(p) not in held and is_setpoint(address_of(p))
+    ]
+    for number, position in enumerate(written):
+        if position in clashing:
+            continue
+        same = [p for p in written[number + 1 :] if same_element_quantity(old[position], old[p])]
+        if same:
+            clashing.update([position, *same])
+            names = ", ".join(address_of(p) for p in [position, *same])
+            quantity = same_element_quantity(old[position], old[same[0]])
+            out.problems.append(
+                f"model {model}: setpoints {names} set one quantity ({quantity}); merge them "
+                "into one record with both under `inputs`, or keep one"
+            )
     for key, members in groups.items():
         setpoints = [p for p in members if is_setpoint(address_of(p))]
+        if clashing.intersection(setpoints):
+            continue
         if len(setpoints) > 1:
             names = ", ".join(address_of(p) for p in setpoints)
             out.problems.append(
                 f"model {model}: setpoints {names} are on one node and set one quantity; "
-                "put them on different devices, or keep one"
+                "merge them into one record with both under `inputs`, or keep one"
             )
             continue
         lead = setpoints[0] if setpoints else members[0]

@@ -1130,8 +1130,14 @@ they are on different ones, the record states its own, as
 ``wiring-conflict`` on a wired channel that is on neither. The build gives
 each record the id ``<model>/<device or place>/<quantity>``, here
 ``SR/SR/QF01/QF01.PolynomB[1]``. Its messages name a record by that id, and
-so does a fix. A layer states a quantity once: a second record of the same
-id stops the build with ``layer-duplicate``.
+so does a fix. One record of a model writes an element quantity: a second
+record with ``inputs`` on the same element, or on a slice of it, with the
+same ``attribute`` and ``index``, stops the build with ``wiring-conflict``
+on any device or place. Setpoints that add into one
+quantity are the ``inputs`` of one record. A held setting that names no
+element is a quantity of its own. A
+layer states a record once: a second one of the same id that is no second
+writer stops the build with ``layer-duplicate``.
 
 A record's ``calibration`` converts between the channels' hardware
 value and the engine's physics value, as a ``linear`` gain and offset or a
