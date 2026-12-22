@@ -69,6 +69,7 @@ from osprey_connectors_tests._harness._ports import hold_ports, reserved_port
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
 from tests._facility_file import demo_facility_document
+from tests._simulator_view import channel_record
 from tests.e2e._deploy_support import find_osprey_console_script
 from tests.e2e._facility_select import LaneSelection, lane_selection, second_model
 
@@ -358,7 +359,7 @@ def _monitor_addresses(facility: Path) -> list[str]:
             continue
         describe = metadata.entry_points(group=ENGINE_GROUP)[str(model["engine"])].load()
         for record in wired_channels(model["wiring"]):
-            described = describe.describe({**record, "direction": "read"})
+            described = describe.describe(channel_record({**record, "direction": "read"}))
             if described["engine_role"] == "monitor" or (
                 described["engine_role"] == "output" and described["plane"] is not None
             ):
