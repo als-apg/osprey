@@ -56,9 +56,11 @@ service rather than kept in prose that would rot.
 
 The entrypoint, the runner and the model surface read the view through
 ``osprey_connectors.simulation.view.SimulatorView``, the one reader every
-consumer of a view opens it with. Each wiring record of ``variables.json``
-states what its engine's ``describe()`` said of it at build time, written
-into the facility file:
+consumer of a view opens it with. A wiring record of ``variables.json`` is
+one quantity of a device or place, with the channels that set it under
+``inputs`` and those that read it under ``reads``. Each record states what its
+engine's ``describe()`` said of it at build time, written into the facility
+file:
 
 - its ``engine_role``: ``setpoint``, ``readback``, ``monitor`` or ``output``;
 - the transverse ``plane`` it steers or reads: ``x``, ``y`` or none;
@@ -68,11 +70,13 @@ into the facility file:
   ``event``, one that changes with each event the engine raises, such as a
   shot.
 
-A wiring record that states further addresses under ``also`` is still one
-record and one engine variable, named by its ``address``. The served composite
-answers a read, a write or a readout group under a further address as it
-answers the record's address, so every address of a record shows one value at
-one instant; no engine sees a further address.
+The reader lists a record's channels one by one, as *bindings*: a record with
+a setpoint and a readback gives a binding of direction ``write`` and one of
+direction ``read``. A channel entry that states further addresses under
+``also`` is still one binding and one engine variable, named by its
+``address``. The served composite answers a read, a write or a readout group
+under a further address as it answers that address, so every address of an
+entry shows one value at one instant; no engine sees a further address.
 
 Each channel also names the node it is ``on``.
 
@@ -145,8 +149,9 @@ together in the first slice, however many, so no timed pass posts a later
 step between two of them.
 
 A view an older OSPREY wrote is refused before the ready line, with a message
-asking for ``osprey build``. The one exception is a view of the previous
-schema, ``osprey.facility.simulator/3``, which loads with no model inputs.
+asking for ``osprey build``. The current schema is
+``osprey.facility.simulator/5``; a view of an earlier one states wiring one
+record per address and is rebuilt, not read.
 
 Two transports, one write path
 ==============================
@@ -376,9 +381,11 @@ machine declares the package that carries it in ``simulation/engines.yaml``
 (:ref:`machine-repository-engine-packages`), and ``osprey build`` installs it
 into the virtual accelerator's image; the entrypoint stays the shipped one.
 
-Either way the serving layer does not change. Each variable is named for the
-channel address its wiring record claims before the engine sees it, so a
-backend parses no channel names. The extension seam is under
+Either way the serving layer does not change. Each variable is named for a
+channel address its wiring record lists before the engine sees it, so a
+backend parses no channel names. An engine that serves one variable per
+channel reads the records through
+``osprey_connectors.simulation.engines.wired_channels``. The extension seam is under
 :ref:`extending-lume-model`.
 
 Served and model-only variables
@@ -392,8 +399,8 @@ Model-only variables sit on no channel at all; the model RPC is the only way to
 reach them, as ``<model>/<name>``.
 
 Where the line falls here is not a judgement call. The pyat engine names every
-variable it builds from a wiring record for the channel address that record
-claims, so the served half is exactly the model's wired addresses. Everything
+variable it builds from a wiring record for a channel address that record
+lists, so the served half is exactly the model's wired addresses. Everything
 on the model-only half is something the model declares beside them: the errors
 every wired monitor and magnet can carry, and the optics of the whole solved
 lattice.

@@ -198,9 +198,9 @@ its fields:
      - On a float setpoint, how close its readback must come before a move
        counts as done: ``{absolute: <x>}`` in the channel's unit or
        ``{relative: <fraction>}`` of its seed's ``start``. The setpoint and
-       its readback must both state a ``unit``. An address under a wiring
-       record's ``also`` settles within the tolerance of the record's
-       ``address`` and states none of its own.
+       its readback must both state a ``unit``. An address under the
+       ``also`` of a wired channel settles within the tolerance of that
+       channel's ``address`` and states none of its own.
    * - ``idle``
      - On a readback a command pairs with, its status: what it reads while no
        act runs, typed by the channel: a label on a bool or enum channel, an
@@ -267,6 +267,7 @@ its fields:
      pair: SR:MAG:QF:01:CURRENT:RB
      tolerance:
        absolute: 0.01
+     on: {device: SR/QF01}
      unit: A
      label: focusing quadrupole current setpoint
      description: Focusing quadrupole current setpoint
@@ -426,7 +427,8 @@ steps; each is described in :doc:`/how-to/import-mml-export`.
    ``element_field``, the family field the model wires; ``engine``, the deck
    attribute, index or axis the field acts on; and ``calibration``,
    ``linear`` or ``table``. From it the import writes one wiring record per
-   address into ``imported/mml/models.yaml``, and the deck it serves, its
+   quantity of a device into ``imported/mml/models.yaml``, a setpoint and its
+   readback together, and the deck it serves, its
    wired elements renamed, into ``imported/mml/decks/<model>.json``;
    ``osprey build`` copies both into the simulator view the simulator serves.
 
@@ -605,7 +607,9 @@ channel list above:
 
 ``set`` replaces the fields it names, each whole; ``add`` adds a record;
 ``drop`` removes one. ``kind`` is ``place``, ``device``, ``channel``,
-``wiring``, ``group``, ``model`` or ``relation``. A ``set`` states under ``was`` the value
+``wiring``, ``group``, ``model`` or ``relation``; a wiring record is named by
+the id the build gives it, ``<model>/<node>/<quantity>``
+(``osprey facility show`` prints it). A ``set`` states under ``was`` the value
 each layer held when the fix was written. When ``was`` is missing, or a later
 import changes that value, the build stops with ``fix-stale`` and prints the
 corrected fix to paste in its place, so a fix never silently outlives the fact it corrected. The result
@@ -1065,7 +1069,11 @@ Models and decks
 
 ``simulation/models.yaml`` lists the simulation models. A model has a ``name``, the
 ``engine`` that runs it, the ``deck`` it runs over, the engine's ``settings``
-and a ``wiring`` list that ties channel addresses to elements of the deck:
+and a ``wiring`` list. The model computes quantities of devices, not
+addresses: the strength of a magnet, the position at a monitor. So a wiring
+record is one quantity of a device or place. It states what the quantity is in
+the model (an ``element`` of the deck and an ``engine`` block), the channels
+that set it under ``inputs`` and the channels that read it under ``reads``:
 
 .. code-block:: yaml
 
@@ -1080,7 +1088,8 @@ and a ``wiring`` list that ties channel addresses to elements of the deck:
            alpha: [-0.32, 2.42]
            dispersion: [0.074, 0.018, 0.0, 0.0]
      wiring:
-     - address: BTS:DIAG:BPM:01:POSITION:X
+     - reads:
+       - {address: BTS:DIAG:BPM:01:POSITION:X}
        element: BPM1
        engine:
          axis: x
@@ -1094,7 +1103,34 @@ The ``pyat`` settings may also carry ``error_elements``, a list of
 record binds that a scenario may still misalign or give a multipole error; see
 *Element errors* in :doc:`/architecture/virtual-accelerator`.
 
-A wiring record's ``calibration`` converts between the channel's hardware
+A setpoint and the readback of the same quantity are one record, the setpoint
+under ``inputs`` and the readback under ``reads``:
+
+.. code-block:: yaml
+
+   - inputs:
+     - {address: SR:MAG:QF:01:CURRENT:SP}
+     reads:
+     - {address: SR:MAG:QF:01:CURRENT:RB}
+     element: QF01
+     engine:
+       attribute: PolynomB
+       index: 1
+     calibration:
+       curve:
+         linear: {gain: 0.006006155556990854, offset: 0.0}
+       energy_scaling: brho
+
+The record belongs to the device or place its channels are ``on``. Where the
+channels are on different nodes, the record states its own, as
+``on: {device: <id>}`` or ``on: {place: <id>}``. The
+build stops with ``wiring-conflict`` on a wired channel that is on no device
+or place, and when two records of one model name the same quantity of the
+same node. The build gives each record the id
+``<model>/<node>/<quantity>``, for example ``SR/SR/CAVITY01/CAV.Frequency``;
+a fix names a record by that id.
+
+A record's ``calibration`` converts between the channels' hardware
 value and the engine's physics value, as a ``linear`` gain and offset or a
 ``table``.
 
@@ -1118,57 +1154,69 @@ that machine. Two slices of a family, each stating its magnet's ``factor``:
 
 .. code-block:: yaml
 
-   - address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP
+   - inputs:
+     - {address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP}
      slices:
      - {element: BU1, device: BR/DIPOLE01, factor: 1.003}
      - {element: BU2, device: BR/DIPOLE02, factor: 0.998}
 
-A readback record reads the setpoint record that names the same element (or
-the same elements in its slices), engine ``attribute`` and ``index``. How a
-value is split between the elements is the setpoint's to state: a readback's
-slices need no ``weight``, and one that states weights other than its
-setpoint's stops the build. A readback that states the
-setpoint's calibration, or none, reads the setpoint's value on the setpoint's
-way back. A readback that states another calibration reads the same physics
-value through its own: the setpoint's ``curve`` gives the physics value, and
-the readback's ``inverse`` (or, with none, the inverse of its ``linear``
-curve) gives the reading. So one quantity can be read in a second unit. The
-voltage of the quadrupole's circuit, 0.1 V per ampere, is a channel of its own:
+A channel under ``reads`` reads the value the record's inputs set, on the
+record's way back. A read may state a ``calibration`` of its own and then
+reads the same physics value through it: the record's ``curve`` gives the
+physics value, and the read's ``inverse`` (or, with none, the inverse of its
+``linear`` curve) gives the reading. So one quantity can be read in a second
+unit. The voltage of the quadrupole's circuit, 0.1 V per ampere, is a channel
+of its own:
 
 .. code-block:: yaml
 
    - id: SR:MAG:QF:01:VOLTAGE:RB
+     on: {device: SR/QF01}
      unit: V
      label: focusing quadrupole circuit voltage
 
-and a third record on the element the current setpoint and its readback are
-wired to, with the strength a volt stands for as its curve:
+and a second entry under the ``reads`` of the quadrupole's record, with the
+strength a volt stands for as its curve:
 
 .. code-block:: yaml
 
-   - address: SR:MAG:QF:01:VOLTAGE:RB
+   - inputs:
+     - {address: SR:MAG:QF:01:CURRENT:SP}
+     reads:
+     - {address: SR:MAG:QF:01:CURRENT:RB}
+     - address: SR:MAG:QF:01:VOLTAGE:RB
+       calibration:
+         curve:
+           linear: {gain: 0.06006155556990854, offset: 0.0}
+         energy_scaling: brho
      element: QF01
      engine:
        attribute: PolynomB
        index: 1
      calibration:
        curve:
-         linear: {gain: 0.06006155556990854, offset: 0.0}
+         linear: {gain: 0.006006155556990854, offset: 0.0}
        energy_scaling: brho
 
-The readback's ``curve`` runs the way every curve does, from its own unit to
-the physics value; a ``table`` needs an ``inverse``. State the setpoint's
+A read's ``curve`` runs the way every curve does, from its own unit to
+the physics value; a ``table`` needs an ``inverse``. State the record's
 ``energy_scaling`` on it unless its unit does not move with the beam energy
 as the setpoint's does. Its computed ``default`` is the value it is served
 with at start, and its seed's noise and drift act in its own unit.
 
-A setpoint may drive a property of the whole deck: a record that names no
+A record may be a property of the whole deck: one that names no
 element and the engine ``attribute: energy`` is the deck's energy, set through
 the curve from its unit to electron-volts. The deck is at its own energy while
-that setpoint holds its ``default``, and moves from there as the curve's value
-does. A readback record with the same engine block reads that setpoint, and it
-too may state its own calibration. The current of a string of bending magnets
-and the string's voltage, 0.5 V per ampere, are two channels:
+the setpoint holds its ``default``, and moves from there as the curve's value
+does. The current of a string of bending magnets and the string's voltage,
+0.5 V per ampere, are two channels on the string's supply, a device of
+``records/devices.yaml``:
+
+.. code-block:: yaml
+
+   - id: SR/BEND-PS
+     class: PowerSupply
+     place: SR
 
 .. code-block:: yaml
 
@@ -1176,47 +1224,55 @@ and the string's voltage, 0.5 V per ampere, are two channels:
      role: setpoint
      unit: A
      label: bending magnet string current
+     on: {device: SR/BEND-PS}
    - id: SR:MAG:BEND:VOLTAGE:RB
      unit: V
      label: bending magnet string voltage
+     on: {device: SR/BEND-PS}
 
-and two records that name no element:
+and one record that names no element:
 
 .. code-block:: yaml
 
-   - address: SR:MAG:BEND:CURRENT:SP
+   - inputs:
+     - {address: SR:MAG:BEND:CURRENT:SP}
+     reads:
+     - address: SR:MAG:BEND:VOLTAGE:RB
+       calibration:
+         curve:
+           linear: {gain: 8.0e+6, offset: 0.0}
+         energy_scaling: none
      engine:
        attribute: energy
      calibration:
        curve:
          linear: {gain: 4.0e+6, offset: 0.0}
        energy_scaling: none
-   - address: SR:MAG:BEND:VOLTAGE:RB
-     engine:
-       attribute: energy
-     calibration:
-       curve:
-         linear: {gain: 8.0e+6, offset: 0.0}
-       energy_scaling: none
 
-The voltage reads the value of the setpoint's curve at the current the
+The voltage reads the value of the record's curve at the current the
 setpoint holds, through its own way back: 250 V at 500 A here. Both curves end
-in the same unit, the one the setpoint's curve states, so write the readback's
-curve against the setpoint's curve and not against the deck, whose energy may
-differ from the curve's by a constant factor. Such a readback states
-``energy_scaling: none``, as the value of the setpoint's curve does not move
+in the same unit, the one the record's curve states, so write the read's
+curve against the record's curve and not against the deck, whose energy may
+differ from the curve's by a constant factor. Such a read states
+``energy_scaling: none``, as the value of the record's curve does not move
 with the beam rigidity; the build stops on any other with ``engine-invalid``.
 
-The model computes a wired readback from the setpoint record on its element,
-so it reads that setpoint whether or not the channels ``pair`` the two, where
-several setpoints name it, and where its seed states ``follows: none``; its
-``default`` is the value it is served with in each case.
+The model computes a read from the inputs of its record, so it reads them
+whether or not the channels ``pair`` the two and where its seed states
+``follows: none``; its ``default`` is the value it is served with in each
+case.
+
+A quantity several setpoints add up to lists them all under ``inputs``, each
+with the ``weight`` its value is taken with (``1`` by default; a number, or
+the address of a setpoint whose value is the weight). The inputs state one
+unit. Each written value is served as written, and a channel under ``reads``
+reads the sum.
 
 Channels no served model wires are served by the texture model from
 their seeds. Which models a deployment serves, and what a failed one looks like, is
 in :ref:`architecture-simulation-models`.
 
-A value served under more than one address has one wiring record. Each
+A value served under more than one address is still one channel entry. Each
 further address is a channel of its own:
 
 .. code-block:: yaml
@@ -1224,12 +1280,12 @@ further address is a channel of its own:
    - id: BTS:RACK:03:UNIT:01:X
      label: BPM 01 horizontal position, as the rack unit names it
 
-and the record lists it under ``also``:
+and the entry lists it under ``also``:
 
 .. code-block:: yaml
 
-   - address: BTS:DIAG:BPM:01:POSITION:X
-     also: [BTS:RACK:03:UNIT:01:X]
+   - reads:
+     - {address: BTS:DIAG:BPM:01:POSITION:X, also: [BTS:RACK:03:UNIT:01:X]}
      element: BPM1
      engine:
        axis: x
@@ -1237,19 +1293,29 @@ and the record lists it under ``also``:
 Each address under ``also`` is a channel of ``records/channels.yaml`` that
 states only its ``id``, its place (``on``, ``endpoint_of``), its names
 (``names``, ``former_addresses``), its ``label`` and its ``description``.
-Every other slot is the record's, ``role`` and ``unit`` included: the build
-writes the record's ``role``, ``value_type``, ``options`` and ``shape`` on it,
-and stops when a source states any slot but its own on it, naming the slot
-and the record's ``address``. It reads what ``address`` reads at the same instant,
-with the same calibration, motion and readout noise, a write to it is a write
-to ``address``, it reads back the ``pair`` of ``address`` and settles within
-its ``tolerance``, and on a command it has the time bound and the status of
-``address``; a limit is still stated per address, and the build stops when a
-setpoint's ``pair`` names an address under ``also``. An error target is named by ``address``
-only; a scenario block that names channels by address (``overrides``, ``noise``,
-``couple``, ``channel_faults``, ``still``, ``errors.channels``) may name
-either. An address belongs to one wiring record: the build stops when two
-records name it, and when two records read the same axis of one monitor.
+Every other slot is that of the entry's ``address``, ``role`` and ``unit``
+included: the build writes its ``role``, ``value_type``, ``options`` and
+``shape`` on the further address, and stops when a source states any slot but
+its own on it, naming the slot and the ``address``. It reads what ``address``
+reads at the same instant, with the same calibration, motion and readout
+noise, a write to it is a write to ``address``, it reads back the ``pair`` of
+``address`` and settles within its ``tolerance``, and on a command it has the
+time bound and the status of ``address``; a limit is still stated per address,
+and the build stops when a setpoint's ``pair`` names an address under
+``also``. An error target is named by ``address`` only; a scenario block that
+names channels by address (``overrides``, ``noise``, ``couple``,
+``channel_faults``, ``still``, ``errors.channels``) may name either. A read
+belongs to one record of a model: the build stops when two records read
+through the same address, and when two records read the same axis of one
+monitor. A setpoint may be an input of several records.
+
+A facility written for an earlier OSPREY states one wiring record per address.
+The build stops on such a tree and names the command that rewrites it:
+``osprey init --revalidate <repo>`` rewrites ``simulation/models.yaml``, each
+``imported/<layer>/models.yaml`` and the wiring fixes of
+``provenance/fixes.yaml`` in place, keeping the comments and the order of the
+files. It gives a wired channel that is on no device or place a device named
+``<model>/<address>``; rename that device as you see fit.
 
 Measurement
 ===========

@@ -25,8 +25,10 @@ The facility file
 under a ``schema`` header: ``identity``, ``classes``, the ``signals`` and
 ``relation_types`` tables, ``places``, ``devices``, ``channels``, ``groups``,
 ``models`` with their wiring and inputs, ``limits`` and ``scenarios``. A model's *deck* is the lattice file its simulation engine
-loads, and its *wiring* is the set of records that tie channel addresses to
-elements of that deck.
+loads, and its *wiring* is the set of records that tie the quantities of
+devices to elements of that deck: each record is one quantity of a device or
+place, with the channels that set it under ``inputs`` and the channels that
+read it under ``reads``.
 
 The file holds two things no source file does. The first is what the build
 computes:
@@ -34,8 +36,9 @@ computes:
 - the readback a setpoint is paired with, when no source names one;
 - for each device, its place and position along its model's deck, its ordinal
   among its class in its place and in its model, and the groups that name it;
-- for each wiring record, its unit, direction, value range and operating
-  point, and what its model's engine says it is: engine_role, plane and refresh.
+- for each wiring record, its id, the node it is on, its direction and value
+  range and what its model's engine says it is (engine_role, plane and
+  refresh); for each channel of the record, its unit and operating point.
 
 The second is ``provenance``: per record, which layer and file stated each field
 (and, where the layer's record says so, the rule the field rests on), which fixes
@@ -119,19 +122,19 @@ place or a group, never a model.
      - Document order, each once.
      - Empty, also for an unknown id.
    * - ``wired(address)``
-     - The one wiring record naming an address, as its ``address`` or under ``also``, as the file holds it.
+     - The wiring of an address: the fields of the one record that names it under ``inputs`` or ``reads`` (as an entry's ``address`` or under its ``also``), then those of that entry.
      -
      - ``None`` for an address no model wires.
    * - ``record_address(address)``
-     - The address of the wiring record naming an address under ``also``.
+     - The ``address`` of the wiring entry naming an address under ``also``.
      -
-     - The address itself for an address no record names under ``also``.
+     - The address itself for an address no entry names under ``also``.
    * - ``channel(address)``
-     - The channel at an address, read as its record: a further address keeps its own id, place, names, label and description and reads every other slot from the channel of its record's ``address``.
+     - The channel at an address, read as its record: a further address keeps its own id, place, names, label and description and reads every other slot from the channel of its entry's ``address``.
      -
-     - The channel's own row for an address no record names under ``also``; ``None`` for no channel.
+     - The channel's own row for an address no entry names under ``also``; ``None`` for no channel.
    * - ``wiring_model(address)``
-     - The model whose wiring names an address, as a record's ``address`` or under ``also``.
+     - The model whose wiring names an address, as an entry's ``address`` or under its ``also``.
      -
      - ``None`` for an address no model wires.
    * - ``resolve(target)``
@@ -197,8 +200,8 @@ stages and a stage runs only when every earlier one is clean:
    * - records
      - The pair, value, limits and seed rules.
    * - wiring
-     - Fills each wiring record's direction, unit, value range and start
-       value from its model's engine, and marks each command channel; then
+     - Fills each wiring record's direction and value range and each of its
+       channels' unit and start value from its model's engine, and marks each command channel; then
        checks each command's ``timeout_s`` and its status's ``idle``, each
        setpoint's ``started_by`` and ``stopped_by``, each detector's ``acquire`` and
        ``results`` as :doc:`/how-to/describe-your-facility` states them, and
@@ -424,8 +427,8 @@ Simulation models
 
 A facility file's ``models`` are what stands behind the channels when the
 deployment runs against a simulator. Each model record names an ``engine``, a
-``deck`` and the ``wiring`` that ties channel addresses to elements of the
-deck; a model of the ``injection`` engine names no deck.
+``deck`` and the ``wiring`` that ties each wired quantity and its channels
+to elements of the deck; a model of the ``injection`` engine names no deck.
 
 **Engines are plug-ins.** An engine is a module registered in the
 ``osprey_connectors.simulation.engines`` entry-point group under the name a model's

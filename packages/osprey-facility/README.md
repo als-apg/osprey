@@ -106,3 +106,5 @@ retired paths, and its move machinery assumes nothing about the facility tree:
 | `osprey_facility.source_tree` | framework job: `osprey.cli`, `osprey.facility`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.simulation` |
 | `osprey_facility.sources` | framework job: `osprey.facility.views` |
 | `osprey_facility.validate` | framework job: `osprey.cli`, `osprey.facility.views`, `osprey.mcp_server.channel_finder_graph`, `osprey.registry` |
+| `osprey_facility.wiring_records` | framework job: `osprey.simulation.engines` |
+| `osprey_facility.wiring_rewrite` | framework job: `osprey.cli.init_revalidate` |

@@ -206,6 +206,17 @@ for a facility tree in another repository, such as a mounted machine repository
 (:ref:`upgrade order <machine-repository-upgrade>`). The retired paths and what
 the run leaves to you are under :ref:`profile-root-migration`.
 
+A facility tree that states its wiring one record per address is rewritten to
+one record per quantity of a device, since the build refuses the earlier form:
+``simulation/models.yaml``, each ``imported/<layer>/models.yaml`` and the
+wiring fixes of ``provenance/fixes.yaml``, with the comments and the order of
+the files kept. A wired channel on no device or place is given a device named
+``<model>/<address>`` in ``records/devices.yaml``. For a facility tree in
+another repository the output names the command to run there,
+``python -m osprey_facility.wiring_rewrite <facility directory>``. A record
+the run cannot rewrite stops it with the reason, and the wiring files of that
+tree are left as they were.
+
 The step is one-way: an older OSPREY refuses the revalidated repository. To go
 back, check out the repository as it was before the commit and install the
 previous release.
@@ -1453,7 +1464,8 @@ The operator screens drawn from the built facility are written by
    Write a pyAML configuration as the pyaml layer's sources under
    ``facility/imported/pyaml/`` and seed the limit, identity and measurement
    files that do not exist yet. Each magnet is a device named as the configuration
-   names it, magnets on one setpoint share its wiring record, and every array
+   names it, magnets on one setpoint share its wiring record, a setpoint and
+   its readback are one record, and every array
    is a group. ``CONFIGURATION`` is the configuration's top
    file (``.yaml``, ``.yml`` or ``.json``); pyAML reads the files it includes
    and the lattice its simulator names relative to it. The import prints three
