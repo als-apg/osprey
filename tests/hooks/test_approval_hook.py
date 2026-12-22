@@ -2212,6 +2212,7 @@ _VIEW_BYTES = b"type: pyaml.accelerator\nmachine: SR\n"
 _VIEW_RELATIVE = "data/pyaml/SR/configuration.yaml"
 _HCOR = [f"SR:HCM:{index:02d}:SP" for index in range(1, 23)]
 _VCOR = ["SR:VCM:01:SP"]
+_VCOR_DEVICE = "SR/VCM01"
 _QUADS = ["SR:QF:01:SP", "SR:QF:02:SP"]
 
 
@@ -2228,6 +2229,10 @@ def _measurement_block(**changes):
             "hcor": _HCOR,
             "vcor": _VCOR,
             "quad": _QUADS,
+        },
+        "devices": {
+            "hcor": {f"SR/HCM{index:02d}": [address] for index, address in enumerate(_HCOR, 1)},
+            "vcor": {_VCOR_DEVICE: _VCOR},
         },
         "by_kinds": ["crm", "trm"],
         "corrector_roles": {"orm": ["hcor", "vcor"]},
@@ -2311,12 +2316,40 @@ def test_the_named_correctors_are_the_ones_listed(tmp_path, hook_runner, make_co
         hook_runner,
         make_config,
         tmp_path,
-        {"kind": "orm", "correctors": [_VCOR[0]], "modulation": "unipolar"},
+        {"kind": "orm", "correctors": [_VCOR_DEVICE], "modulation": "unipolar"},
     )
 
     reason = _reason(result)
     assert 'Modulation: "unipolar"' in reason
     assert f'Setpoints stepped: 1\n  "{_VCOR[0]}"' in reason
+
+
+@pytest.mark.parametrize("correctors", [[_VCOR[0]], ["SR/QF01"], _VCOR_DEVICE])
+def test_a_corrector_that_is_no_device_of_the_groups_is_refused_unasked(
+    tmp_path, hook_runner, make_config, correctors
+):
+    _plant_view(tmp_path)
+
+    result = _measure(hook_runner, make_config, tmp_path, {"kind": "orm", "correctors": correctors})
+
+    assert "is no corrector device of SR; correctors are device ids" in _reason(result)
+    assert "Setpoints stepped" not in _reason(result)
+
+
+def test_a_corrector_set_from_shared_supplies_lists_every_supply(
+    tmp_path, hook_runner, make_config
+):
+    _plant_view(tmp_path)
+    supplies = ["SR:SH1:PS1:SP", "SR:SH1:PS2:SP"]
+    block = _measurement_block(
+        devices={"hcor": {"SR/SH1-H": supplies}, "vcor": {"SR/SH1-V": supplies}}
+    )
+
+    result = _measure(
+        hook_runner, make_config, tmp_path, {"kind": "orm", "correctors": ["SR/SH1-H"]}, block=block
+    )
+
+    assert f'Setpoints stepped: 2\n  "{supplies[0]}"\n  "{supplies[1]}"' in _reason(result)
 
 
 def test_a_group_step_shows_the_group_it_expands(tmp_path, hook_runner, make_config):
@@ -2397,7 +2430,7 @@ def test_named_correctors_add_no_corrector_to_a_dispersion(tmp_path, hook_runner
         hook_runner,
         make_config,
         tmp_path,
-        {"kind": "dispersion", "correctors": [_VCOR[0]]},
+        {"kind": "dispersion", "correctors": [_VCOR_DEVICE]},
         block=_rf_block(),
     )
 
@@ -2753,7 +2786,7 @@ def test_by_follows_the_blocks_by_kinds(tmp_path, hook_runner, make_config):
 
 def test_correctors_narrow_only_the_blocks_corrector_roles(tmp_path, hook_runner, make_config):
     _plant_view(tmp_path)
-    named = {"kind": "orm", "correctors": [_VCOR[0]]}
+    named = {"kind": "orm", "correctors": [_VCOR_DEVICE]}
 
     narrowed = _measure(hook_runner, make_config, tmp_path, named)
     whole = _measure(

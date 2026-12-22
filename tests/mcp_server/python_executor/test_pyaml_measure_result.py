@@ -343,7 +343,7 @@ def _labels(render: Path) -> Any:
     return measure_labels(render, "SR", render / "data/pyaml/SR/configuration.yaml")
 
 
-def test_orm_rows_and_columns_are_labelled_by_address_and_device(render: Path):
+def test_orm_rows_and_columns_are_labelled_by_device_and_address(render: Path):
     labelled = label_result(_orm(), _labels(render))
 
     assert labelled["rows"] == [
@@ -354,7 +354,8 @@ def test_orm_rows_and_columns_are_labelled_by_address_and_device(render: Path):
         {"name": "SR_COR1_h", "address": "SCOR:H:SP", "device": "SR/COR1"},
         {"name": "SR_COR1_v", "address": "SCOR:V:SP", "device": "SR/COR1"},
     ]
-    assert labelled["deltas"] == {"SCOR:H:SP": 1e-5, "SCOR:V:SP": 1e-5}
+    # One device steering both planes is two magnets: each step goes by its magnet's name.
+    assert labelled["deltas"] == {"SR_COR1_h": 1e-5, "SR_COR1_v": 1e-5}
     assert "observables" not in labelled and "variables" not in labelled
 
 

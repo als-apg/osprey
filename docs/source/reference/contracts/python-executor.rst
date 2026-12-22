@@ -116,8 +116,9 @@ is refused without asking.
        pyAML view.
    * - ``correctors``
      - every corrector
-     - Corrector setpoint addresses, for a kind that takes them; of the
-       shipped ones, ``orm`` alone.
+     - Corrector device ids, for a kind that takes them; of the shipped
+       ones, ``orm`` alone. A device that steers both planes is stepped in
+       both.
    * - ``modulation``
      - ``"bipolar"``; ``"unipolar"`` with ``by`` ``"group"``
      - ``"bipolar"`` steps each setting to both sides of its present value,
@@ -157,7 +158,10 @@ step is refused.
 The run starts only on the view the build recorded and the approval record
 names (``approved_view_sha256``), and every write runs under the target's run
 lock. The result
-names every row, column and step by address and device id and carries the
+names every row and column by device id and address (a corrector set from
+shared supplies has no address of its own and answers ``null``), keys each
+step by the corrector's device id, by the magnet's name for a device the view
+holds as one magnet per plane, and by the address for the RF, and carries the
 view's ``sha256``, the ``shape``, ``data_file`` and ``artifact_id``. The file
 saved is the one the run left in its own execution folder under the script's
 fixed name; a run that names any other file saves nothing, answers
@@ -166,8 +170,8 @@ carries ``moved``, each setpoint the call moved as ``{address, device, before}``
 with its value before the call, ``restored``, the addresses of ``moved`` whose
 last write put that value back (every other one is where the run left it), and
 ``missing``: ``{}`` for a completed run;
-for a stopped run each setpoint address not measured, or the kind when none is
-left, mapped to the first line of what stopped the run, or ``null`` when
+for a stopped run each step not measured, keyed as the steps are, or the kind
+when none is left, mapped to the first line of what stopped the run, or ``null`` when
 nothing raised (see
 :doc:`partial-answers`); a killed run's failure names ``written_channels``. A
 refusal means no setpoint moved; a completed run whose result cannot be read

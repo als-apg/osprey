@@ -149,7 +149,7 @@ The result
 
 A completed measurement answers with three things:
 
-- its rows and columns, named by address and device id;
+- its rows and columns, named by device id and address;
 - the steps it used;
 - the measurement, saved to the artifact store.
 

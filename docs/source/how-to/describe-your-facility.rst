@@ -1460,6 +1460,17 @@ and each strength device states a ``part_of`` relation to it in
 Each strength device carries its own setpoint, and the model wires each to the
 one lattice element, on its own engine quantity.
 
+Some magnets have no setpoint per strength: a few supplies feed the windings
+together, and each strength is a weighted sum of their currents. The supply
+setpoints are then channels of the magnet device, and a strength device holds
+no channel. Its wiring record names it with ``on: {device: SR/SH1-S}``, takes
+the supplies as ``inputs``, each with its ``weight``, and converts their sum
+by its ``calibration``. A measurement role holds such a strength by its device,
+and ``pyaml_measure`` takes a corrector by its device id for that reason.
+The pyAML view writes the magnet with pyAML's matrix model when the
+calibration of every strength is a ``table`` with its ``inverse``; any other
+is left out of the view and named in a build note.
+
 Scenarios
 =========
 

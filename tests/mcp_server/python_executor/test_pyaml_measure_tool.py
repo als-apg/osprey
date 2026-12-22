@@ -132,7 +132,7 @@ def test_a_request_runs_its_script_readwrite_with_the_approved_fields(gated, ren
 
     _error(
         kind="orm",
-        correctors=["SCOR:H:SP"],
+        correctors=["SR/COR1"],
         approved_target="live",
         approved_view_sha256="cd" * 32,
     )
@@ -143,7 +143,8 @@ def test_a_request_runs_its_script_readwrite_with_the_approved_fields(gated, ren
     assert kwargs["approved_view_sha256"] == "cd" * 32
     script = kwargs["code"]
     assert 'KIND = "orm"\n' in script
-    assert 'CORRECTORS = ["SR_COR1_h"]\n' in script
+    # One device steering both planes is stepped in both.
+    assert 'CORRECTORS = ["SR_COR1_h", "SR_COR1_v"]\n' in script
     assert f'APPROVED_VIEW = "{"cd" * 32}"\n' in script
     assert f'RENDER_ROOT = "{rendered}"\n' in script
     assert "SETTLE = 0.25\n" in script and "N_AVG_MEAS = 3\n" in script
@@ -212,7 +213,7 @@ def test_a_refusal_before_any_write_is_a_validation_error(gated):
     assert envelope["details"] == {"kind": "orm", "model": "SR"}
 
 
-def test_a_completed_orm_is_named_by_address_and_device(gated, monkeypatch):
+def test_a_completed_orm_is_named_by_device_and_address(gated, monkeypatch):
     saved: list[dict[str, Any]] = []
     monkeypatch.setattr(
         tool, "_save_measurement", lambda result, args, folder: saved.append(result)
@@ -236,12 +237,12 @@ def test_a_completed_orm_is_named_by_address_and_device(gated, monkeypatch):
         )
     )
 
-    answer = _call(kind="orm", correctors=["SCOR:H:SP"])
+    answer = _call(kind="orm", correctors=["SR/COR1"])
 
     assert answer["columns"] == [{"name": "SR_COR1_h", "address": "SCOR:H:SP", "device": "SR/COR1"}]
     assert [row["plane"] for row in answer["rows"]] == ["x", "y"]
     assert all(row["address"] for row in answer["rows"])
-    assert answer["deltas"] == {"SCOR:H:SP": 1e-5}
+    assert answer["deltas"] == {"SR_COR1_h": 1e-5}
     assert answer["moved"] == [{"address": "SCOR:H:SP", "device": "SR/COR1", "before": 0.25}]
     assert answer["restored"] == ["SCOR:H:SP"]
     assert answer["missing"] == {}
@@ -292,7 +293,7 @@ def test_the_measurement_file_saved_is_the_one_in_the_runs_own_folder(gated, sto
     measured.write_text('{"matrix": [[1.0], [2.0]]}', encoding="utf-8")
     gated.result = _result(_completed_orm_line(str(measured.resolve())), execution_folder=folder)
 
-    answer = _call(kind="orm", correctors=["SCOR:H:SP"])
+    answer = _call(kind="orm", correctors=["SR/COR1"])
 
     ((saved,),) = [store]
     assert saved["file_content"] == measured.read_bytes()
@@ -312,7 +313,7 @@ def test_a_printed_measurement_file_outside_the_runs_folder_is_never_opened(
     secret.write_text('{"token": "x"}', encoding="utf-8")
     gated.result = _result(_completed_orm_line(str(secret.resolve())), execution_folder=folder)
 
-    answer = _call(kind="orm", correctors=["SCOR:H:SP"])
+    answer = _call(kind="orm", correctors=["SR/COR1"])
 
     assert store == []
     assert answer["data_file"] is None
@@ -343,7 +344,7 @@ def test_a_run_notes_its_writes_on_the_call_record(gated, monkeypatch):
     )
 
     with call_scope("toolu_x", None) as call:
-        _call(kind="orm", correctors=["SCOR:H:SP"])
+        _call(kind="orm", correctors=["SR/COR1"])
 
     assert call.facts["channels"] == ["SCOR:H:SP"]
     assert call.facts["ca_user"] == pwd.getpwuid(os.getuid()).pw_name
@@ -354,7 +355,7 @@ def test_a_run_without_a_result_line_still_notes_its_writes(gated):
     gated.result = _result("", written_channels=["SCOR:H:SP"])
 
     with call_scope("toolu_x", None) as call:
-        _error(kind="orm", correctors=["SCOR:H:SP"])
+        _error(kind="orm", correctors=["SR/COR1"])
 
     assert call.facts["channels"] == ["SCOR:H:SP"]
 
@@ -370,7 +371,7 @@ def test_a_completed_run_whose_result_is_unreadable_names_its_saved_data(gated, 
     line = _completed_orm_line(str(measured.resolve()), observables=_PLANE_LESS)
     gated.result = _result(line, execution_folder=folder)
 
-    envelope = _error(kind="orm", correctors=["SCOR:H:SP"])
+    envelope = _error(kind="orm", correctors=["SR/COR1"])
 
     assert envelope["error_type"] == "execution_error"
     assert "ended without a usable result" in envelope["error_message"]
@@ -389,7 +390,7 @@ def test_a_failed_exit_after_the_run_saved_its_data_names_it(gated, tmp_path):
         line, "Traceback: the script failed", success=False, execution_folder=folder
     )
 
-    envelope = _error(kind="orm", correctors=["SCOR:H:SP"])
+    envelope = _error(kind="orm", correctors=["SR/COR1"])
 
     assert envelope["error_type"] == "execution_error"
     assert envelope["details"]["data_file"] == str(measured.resolve())
@@ -402,7 +403,7 @@ def test_a_run_that_saved_nothing_names_no_data_file(gated, tmp_path, success):
     folder.mkdir()
     gated.result = _result("", "the script failed", success=success, execution_folder=folder)
 
-    envelope = _error(kind="orm", correctors=["SCOR:H:SP"])
+    envelope = _error(kind="orm", correctors=["SR/COR1"])
 
     assert envelope["error_type"] == "execution_error"
     assert "data_file" not in envelope["details"]

@@ -130,8 +130,12 @@ class Configuration:
             with pyAML's reason.
         curves: Each magnet's curve as ``(hardware, value)`` points, by
             element name, for each magnet whose model names a curve.
-        unread_curves: Each magnet whose curve pyAML could not read, with
-            the reason.
+        unread_curves: Each magnet whose curve or matrix pyAML could not
+            read, with the reason.
+        strength_curves: Each combined-function magnet's curves, one per
+            multipole of its model, each as ``(pseudo current, value)`` points.
+        matrices: Each combined-function magnet's matrix, one row per
+            multipole and one column per power converter.
         arrays: Each array's members, every pattern resolved by pyAML's
             name matching against the configuration's element names.
         unresolved_arrays: Each array whose patterns pyAML could not
@@ -150,6 +154,8 @@ class Configuration:
     unlocated: dict[str, str] = field(default_factory=dict)
     curves: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
     unread_curves: dict[str, str] = field(default_factory=dict)
+    strength_curves: dict[str, list[list[tuple[float, float]]]] = field(default_factory=dict)
+    matrices: dict[str, list[list[float]]] = field(default_factory=dict)
     arrays: dict[str, list[str]] = field(default_factory=dict)
     unresolved_arrays: dict[str, str] = field(default_factory=dict)
 
@@ -364,7 +370,7 @@ def _locate(simulator: Any, devices: list[dict[str, Any]], read: Configuration) 
 
 
 def _read_curves(devices: list[dict[str, Any]], read: Configuration) -> None:
-    """The points of every curve a single-function magnet model names."""
+    """The points of every curve, and the rows of every matrix, a magnet model names."""
     from pyaml.configuration.factory import PyAMLFactory
 
     for device in devices:
@@ -373,11 +379,19 @@ def _read_curves(devices: list[dict[str, Any]], read: Configuration) -> None:
         if not isinstance(model, dict) or not isinstance(name, str):
             continue
         curve = model.get("curve")
-        if not isinstance(curve, dict):
-            continue
+        curves = model.get("curves")
+        matrix = model.get("matrix")
         try:
-            points = PyAMLFactory().build(dict(curve)).get_curve()
+            if isinstance(curve, dict):
+                points = PyAMLFactory().build(dict(curve)).get_curve()
+                read.curves[name] = [(float(x), float(y)) for x, y in points]
+            if isinstance(curves, list) and all(isinstance(one, dict) for one in curves):
+                read.strength_curves[name] = [
+                    [(float(x), float(y)) for x, y in PyAMLFactory().build(dict(one)).get_curve()]
+                    for one in curves
+                ]
+            if isinstance(matrix, dict):
+                rows = PyAMLFactory().build(dict(matrix)).get_matrix()
+                read.matrices[name] = [[float(value) for value in row] for row in rows]
         except Exception as failure:  # an unreadable curve is a miss, not a stop
             read.unread_curves[name] = str(failure)
-            continue
-        read.curves[name] = [(float(x), float(y)) for x, y in points]

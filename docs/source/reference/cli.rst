@@ -1528,8 +1528,13 @@ The operator screens drawn from the built facility are written by
    is a group. A combined-function magnet whose channels hold its strengths
    (``identity_cfm_model`` on ``physics``) is one device of class
    ``CombinedFunctionMagnet`` and one device per strength, named as its
-   ``mapping`` names it and ``part_of`` the magnet; one calibrated by a matrix
-   is listed under ``could not express``. ``CONFIGURATION`` is the configuration's top
+   ``mapping`` names it and ``part_of`` the magnet. One whose strengths share
+   its supplies (``linear_cfm_model``) is the same devices, with the supplies
+   as setpoints of the magnet and one wiring record per strength that sums
+   them, each weighted by the strength's matrix row over its pseudo factor; it
+   is listed under ``could not express`` when it states pseudo offsets or when
+   its supplies at zero do not give the strength its lattice element holds.
+   ``CONFIGURATION`` is the configuration's top
    file (``.yaml``, ``.yml`` or ``.json``); pyAML reads the files it includes
    and the lattice its simulator names relative to it. The import prints three
    groups: ``mapped:``, ``left empty:`` (what the facility file holds that

@@ -34,6 +34,9 @@ pytest.importorskip("pyaml")
 #: The hardware values each magnet's conversion is sampled at, as fractions
 #: of a span that stays inside every curve of the ring.
 _CFM_TYPE = "pyaml.magnet.cfm_magnet"
+_LINEAR_CFM_TYPE = "pyaml.magnet.linear_cfm_model"
+#: The supply current a matrix model is compared up to, inside every example curve.
+_MATRIX_SPAN = 0.2
 _SAMPLES = (0.1, 0.45, 0.9)
 _SPAN = 140.0
 
@@ -176,6 +179,14 @@ def assert_round_trip(source: Path, view: Path, names: set[str] | dict[str, str]
     for name, held in sorted(combined.items()):
         assert held in shown, f"the view lacks {held}"
         assert_combined(stated[name], shown[held], read.catalog)
+        if _type(stated[name]["model"]) == _LINEAR_CFM_TYPE:
+            assert_matrix_model(
+                _model(source, stated[name], float(source_document["energy"])),
+                _model(view, shown[held], float(view_document["energy"])),
+                stated[name],
+                shown[held],
+                read.catalog,
+            )
     missing = set(names.values()) - set(shown)
     assert not missing, f"the view lacks {sorted(missing)}"
     for name, held in sorted(names.items()):
@@ -205,6 +216,11 @@ def assert_combined(stated: dict[str, Any], shown: dict[str, Any], catalog: dict
     assert _type(shown) == _CFM_TYPE, name
     assert _type(shown["model"]) == _type(stated["model"]), name
 
+    if _type(stated["model"]) == _LINEAR_CFM_TYPE:
+        assert sorted(map(list, shown["mapping"])) == sorted(map(list, stated["mapping"])), name
+        assert sorted(_supplies(shown, {})) == sorted(_supplies(stated, catalog)), name
+        return
+
     def channels(section: dict[str, Any]) -> dict[str, tuple[str, Any, Any]]:
         model = section["model"]
         channel = dict(zip(model["multipoles"], model["physics"], strict=True))
@@ -219,6 +235,47 @@ def assert_combined(stated: dict[str, Any], shown: dict[str, Any], catalog: dict
         return found
 
     assert channels(shown) == channels(stated), name
+
+
+def _supplies(section: dict[str, Any], catalog: dict[str, Any]) -> list[str]:
+    """The address of each power converter of a matrix model, in the model's order."""
+    found = []
+    for stated in section["model"]["powerconverters"]:
+        reference = parse_reference(stated)
+        assert reference is not None, section["name"]
+        entry = catalog.get(reference.address)
+        found.append(entry.address if entry is not None else reference.address)
+    return found
+
+
+def assert_matrix_model(
+    theirs: Any, ours: Any, stated: dict[str, Any], shown: dict[str, Any], catalog: dict[str, Any]
+) -> None:
+    """The view's matrix model converts as the source's does, supply by supply.
+
+    The view lists the supplies and the strengths in its own order and folds
+    each pseudo factor into its matrix row, so the two are compared by address
+    and by multipole, at supply currents inside every curve.
+    """
+    name = stated["name"]
+    source_supplies, view_supplies = _supplies(stated, catalog), _supplies(shown, {})
+    column = [view_supplies.index(address) for address in source_supplies]
+    row = [shown["model"]["multipoles"].index(m) for m in stated["model"]["multipoles"]]
+    pattern = np.array([1.0, -0.6, 0.4, 0.8, -0.3, 0.5, -0.9, 0.2])
+    for fraction in _SAMPLES:
+        currents = _MATRIX_SPAN * (fraction - 0.5) * np.resize(pattern, len(source_supplies))
+        placed = np.zeros(len(view_supplies))
+        placed[column] = currents
+        strengths = theirs.compute_strengths(currents)
+        found = ours.compute_strengths(placed)
+        np.testing.assert_allclose(found[row], strengths, rtol=1e-9, atol=1e-15, err_msg=name)
+        np.testing.assert_allclose(
+            ours.compute_hardware_values(found)[column],
+            theirs.compute_hardware_values(strengths),
+            rtol=1e-9,
+            atol=1e-12,
+            err_msg=name,
+        )
 
 
 def assert_arrays(source: Path, view: Path, names: dict[str, str]) -> None:
@@ -342,6 +399,57 @@ def test_the_measurement_file_carries_each_tools_own_steps(tmp_path: Path) -> No
     }
     assert seeded["instruments"] == {"rf": "RF:FREQ", "tune": "TUNE:X"}
     assert (seeded["corrector_delta"], seeded["n_step"]) == (2.0e-6, 7)
+
+
+#: The strengths of the combined-function magnet :func:`_with_matrix` adds, its
+#: supplies, the matrix from supply currents to pseudo currents (one row per
+#: strength) and each strength's pseudo factor.
+_MATRIX_STRENGTHS = {"B0": "HC1-H", "A0": "HC1-V", "A1": "HC1-SQ"}
+_MATRIX_SUPPLIES = ["HC1:PS1", "HC1:PS2", "HC1:PS3", "HC1:PS4"]
+_MATRIX = [[0.5, 0.5, 0.5, 0.5], [0.4, -0.4, 0.4, -0.4], [1.0, -1.0, -1.0, 1.0]]
+_PSEUDO = [1.0, -1.0, 2.0]
+
+
+def _odd_curve(slope: float) -> dict[str, Any]:
+    """A strictly rising excitation curve through zero that saturates a little."""
+    points = [-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0]
+    return {
+        "type": "pyaml.magnet.inline_curve",
+        "mat": [[x, slope * (x - 0.02 * x**3)] for x in points],
+    }
+
+
+def _with_matrix(**model: Any) -> dict[str, Any]:
+    """The ring with ``HC1`` a combined-function magnet whose three strengths share four supplies."""
+    configuration = ring()
+    configuration["devices"] = [d for d in configuration["devices"] if d.get("name") != "HC1"]
+    configuration["devices"].insert(
+        0,
+        {
+            "type": "pyaml.magnet.cfm_magnet",
+            "name": "HC1",
+            "mapping": [[multipole, name] for multipole, name in _MATRIX_STRENGTHS.items()],
+            "model": {
+                "type": "pyaml.magnet.linear_cfm_model",
+                "multipoles": list(_MATRIX_STRENGTHS),
+                "units": ["rad", "rad", "1/m"],
+                "hardware_units": ["A", "A", "A", "A"],
+                "pseudo_factors": list(_PSEUDO),
+                "curves": [_odd_curve(1.0e-3), _odd_curve(1.2e-3), _odd_curve(4.0e-2)],
+                "matrix": {"type": "pyaml.magnet.inline_matrix", "mat": _MATRIX},
+                "powerconverters": list(_MATRIX_SUPPLIES),
+                **model,
+            },
+        },
+    )
+    members = {
+        "HCorr": ["HC1-H", "HC2", "HC3", "HC4"],
+        "VCorr": ["HC1-V", "VC1", "VC2", "VC3", "VC4"],
+    }
+    for array in configuration["arrays"]:
+        if array["name"] in members:
+            array["elements"] = members[array["name"]]
+    return configuration
 
 
 # -- skew and combined-function magnets -------------------------------------------
@@ -519,6 +627,163 @@ def test_a_contested_part_of_stops_the_view(tmp_path: Path) -> None:
     assert stop.value.kind == "view-unsupported"
     assert "HC1-S" in str(stop.value.detail)
     assert "contested" in str(stop.value.detail)
+
+
+# -- a combined-function magnet whose strengths share its supplies ---------------------
+
+
+def test_a_matrix_magnet_round_trips_through_the_view(tmp_path: Path) -> None:
+    source = write_configuration(tmp_path / "source", _with_matrix())
+    plan, _ = _plan(source)
+    assert plan.report.unexpressed == []
+
+    view = _view(_import(source, tmp_path))
+
+    names = {d["name"] for d in _with_matrix()["devices"] if "tuning_tools" not in d["type"]}
+    # the conversion is compared supply by supply, pseudo factors included
+    assert_round_trip(source, view, names)
+    assert_arrays(source, view, {name: name for name in (*names, *_MATRIX_STRENGTHS.values())})
+    shown = {d["name"]: d for d in _document(view)["devices"]}
+    assert _type(shown["HC1"]["model"]) == _LINEAR_CFM_TYPE
+    assert "pseudo_factors" not in shown["HC1"]["model"], "the factors are folded into the rows"
+    assert not set(_MATRIX_STRENGTHS.values()) & set(shown), "a strength is no section of its own"
+
+
+def test_a_matrix_magnet_is_supplies_on_the_magnet_and_one_record_per_strength(
+    tmp_path: Path,
+) -> None:
+    from osprey_connectors import yaml_loader
+
+    facility = _import(write_configuration(tmp_path / "source", _with_matrix()), tmp_path)
+
+    (relations,) = facility.rglob("relations.yaml")
+    claims = yaml_loader.safe_load(relations.read_text())
+    assert {(c["subject"]["device"], c["type"], c["object"]["device"]) for c in claims} == {
+        (strength, "part_of", "HC1") for strength in _MATRIX_STRENGTHS.values()
+    }
+    (devices,) = facility.rglob("devices.yaml")
+    classes = {d["id"]: d["class"] for d in yaml_loader.safe_load(devices.read_text())}
+    assert classes["HC1"] == "CombinedFunctionMagnet"
+    assert [classes[name] for name in _MATRIX_STRENGTHS.values()] == [
+        "HCorrector",
+        "VCorrector",
+        "SkewQuadrupole",
+    ]
+    (channels,) = facility.rglob("channels.yaml")
+    owner = {c["id"]: c["on"]["device"] for c in yaml_loader.safe_load(channels.read_text())}
+    assert {owner[supply] for supply in _MATRIX_SUPPLIES} == {"HC1"}, "a supply is the magnet's"
+    (models,) = facility.rglob("models.yaml")
+    (model,) = yaml_loader.safe_load(models.read_text())
+    records = {w["on"]["device"]: w for w in model["wiring"] if "device" in (w.get("on") or {})}
+    # each strength sums the supplies, its matrix row over its pseudo factor
+    for (multipole, strength), row, factor in zip(
+        _MATRIX_STRENGTHS.items(), _MATRIX, _PSEUDO, strict=True
+    ):
+        record = records[strength]
+        assert record["element"] == "HC1", multipole
+        assert [i["address"] for i in record["inputs"]] == _MATRIX_SUPPLIES, multipole
+        weights = [i.get("weight", 1.0) for i in record["inputs"]]
+        assert weights == pytest.approx([w / factor for w in row]), multipole
+        assert set(record["calibration"]) == {"curve", "inverse"}, multipole
+    served = [w for w in wired_channels(model["wiring"]) if w.get("element") == "HC1"]
+    assert sorted(w["on"]["device"] for w in served if w.get("mixed")) == sorted(
+        _MATRIX_STRENGTHS.values()
+    )
+
+
+def test_pyaml_steps_each_strength_of_the_views_matrix_magnet(tmp_path: Path) -> None:
+    from pyaml.accelerator import Accelerator
+
+    view = _view(_import(write_configuration(tmp_path / "source", _with_matrix()), tmp_path))
+
+    design = Accelerator.load(str(view)).design
+    element = next(e for e in design.get_lattice() if e.FamName == "HC1")
+    length = float(element.Length)
+    skew = design.magnet.get("HC1-SQ")
+    skew.strength.set(-0.02)
+    assert element.PolynomA[1] * length == pytest.approx(-0.02, rel=1e-9)
+
+    bpm = design.diagnostic.bpm.get("BPM1A")
+    before = np.array(bpm.position.get())
+    kick = design.magnet.get("HC1-H")
+    kick.strength.set(kick.strength.get() + 1.0e-5)
+    moved = np.array(bpm.position.get()) - before
+    assert abs(moved[0]) > 1.0e-8
+    # the skew term set above stays as the kick is stepped
+    assert element.PolynomA[1] * length == pytest.approx(-0.02, rel=1e-9)
+
+
+def test_a_measurement_names_a_matrix_corrector_by_its_device(tmp_path: Path) -> None:
+    """A strength set from shared supplies has no setpoint; a step of it writes every supply."""
+    from osprey.facility.views.facts import hook_measurement
+    from osprey.facility.views.pyaml import kind_records
+    from osprey_facility.build import build_facility
+    from osprey_facility.records import FacilityRecords
+
+    facility = _import(write_configuration(tmp_path / "source", _with_matrix()), tmp_path)
+    view = _view(facility)
+    document = build_facility(facility, project_name="demo", extra_checks=FRAMEWORK_CHECKS)
+
+    block = kind_records(FacilityRecords(document), view.parent.name, _document(view), [])
+
+    members = block["kinds"]["orm"]["members"]
+    assert members["hcor"]["devices"]["HC1-H"] == _MATRIX_SUPPLIES
+    assert members["vcor"]["devices"]["HC1-V"] == _MATRIX_SUPPLIES
+    assert list(members["hcor"]["devices"])[1:] == ["HC2", "HC3", "HC4"]
+    assert not set(members["hcor"]["devices"]) & {"HC1", "HC1-SQ"}
+    hook = hook_measurement({"measurement_models": {"sr": block}}, tmp_path)["sr"]
+    assert hook["devices"]["hcor"]["HC1-H"] == _MATRIX_SUPPLIES
+
+
+def test_a_matrix_magnet_pyaml_cannot_hold_is_left_out_and_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """pyAML's matrix model converts by a curve; a strength with a plain gain is none."""
+    from osprey_connectors import yaml_loader
+
+    facility = _import(write_configuration(tmp_path / "source", _with_matrix()), tmp_path)
+    (models,) = facility.rglob("models.yaml")
+    held = yaml_loader.safe_load(models.read_text())
+    (record,) = [w for w in held[0]["wiring"] if w.get("on") == {"device": "HC1-SQ"}]
+    record["calibration"] = {"curve": {"linear": {"gain": 0.001, "offset": 0.0}}}
+    models.write_text(yaml_loader.safe_dump(held, sort_keys=False))
+    capsys.readouterr()
+
+    document = _document(_view(facility))
+
+    shown = {d["name"] for d in document["devices"]}
+    assert not shown & {"HC1", *_MATRIX_STRENGTHS.values()}
+    members = {name for array in document["arrays"] for name in array["elements"]}
+    assert not members & set(_MATRIX_STRENGTHS.values())
+    assert (
+        "1 combined-function magnet pyAML cannot hold as one and left out"
+        in capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize(
+    ("model", "gap"),
+    [
+        # pyAML replaces stated pseudo offsets by the factors, so none is carried
+        ({"pseudo_offsets": [0.0, 0.0, 0.0]}, mapping.MATRIX_CALIBRATION),
+        # the supplies at zero give a strength the lattice element does not hold
+        ({"calibration_offsets": [0.0, 0.0, 1.0]}, mapping.MATRIX_CALIBRATION),
+        (
+            {"matrix": {"type": "pyaml.magnet.inline_matrix", "mat": _MATRIX[:2]}},
+            mapping.MATRIX_CALIBRATION,
+        ),
+        ({"powerconverters": [_MATRIX_SUPPLIES[0]] * 4}, mapping.SHARED_SETPOINT),
+    ],
+    ids=["pseudo-offsets", "rest-value", "matrix-shape", "supply-twice"],
+)
+def test_a_matrix_magnet_the_wiring_cannot_state_is_reported_whole(
+    tmp_path: Path, model: dict[str, Any], gap: str
+) -> None:
+    plan, _ = _plan(write_configuration(tmp_path, _with_matrix(**model)))
+
+    assert (gap, "HC1") in {(item.gap, item.element) for item in plan.report.unexpressed}
+    assert not {"HC1", *_MATRIX_STRENGTHS.values()} & set(plan.devices)
+    assert not set(_MATRIX_SUPPLIES) & set(plan.channels)
 
 
 # -- the gaps -------------------------------------------------------------------
@@ -768,7 +1033,6 @@ PUBLIC: dict[str, set[str]] = {
         mapping.UNSUPPORTED,
     },
     "esrf/esrf.yaml": {
-        mapping.MATRIX_CALIBRATION,
         mapping.BPM_OFFSET,
         mapping.RF_TRANSMITTER,
         mapping.CROSSTALK,

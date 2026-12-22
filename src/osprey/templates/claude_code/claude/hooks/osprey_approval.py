@@ -4454,7 +4454,7 @@ _PYAML_RF = "rf"
 
 #: The request values an omitted argument takes; ``by`` ``group`` steps once
 #: from the present setting, so an omitted modulation is unipolar there. Which
-#: kinds take ``by`` and whose setpoints ``correctors`` may name are the
+#: kinds take ``by`` and whose devices ``correctors`` may name are the
 #: measurement block's ``by_kinds`` and ``corrector_roles``, which the build
 #: writes from the model's kind block.
 _PYAML_DEFAULT_MODULATION = "bipolar"
@@ -4513,8 +4513,9 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
 
     Raises:
         _MeasureRefused: The view's bytes differ from the digest the
-            build recorded, or the call steps more setpoints than a prompt
-            lists.
+            build recorded, the call names a corrector that is no device of
+            the kind's corrector groups, or it steps more setpoints than a
+            prompt lists.
     """
     measurement = load_hook_config().get("measurement") or {}
     models = sorted(measurement)
@@ -4532,6 +4533,20 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
     groups = block.get("groups") or {}
     corrector_roles = (block.get("corrector_roles") or {}).get(kind) or []
     correctors = tool_input.get("correctors")
+    owned = block.get("devices") or {}
+    if correctors and corrector_roles:
+        held = {str(device) for role in corrector_roles for device in owned.get(role) or {}}
+        strangers = (
+            [str(device) for device in correctors if str(device) not in held]
+            if isinstance(correctors, list)
+            else [str(correctors)]
+        )
+        if strangers:
+            raise _MeasureRefused(
+                f"pyaml_measure: {strangers[0]} is no corrector device of {model}; "
+                "correctors are device ids",
+                _PYAML_VIEW_AUDIT_REASON,
+            )
     setpoints: list[str] = []
     for role in sorted(stepped):
         if role == _PYAML_RF:
@@ -4544,8 +4559,10 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
                 )
             setpoints.extend(rf)
         elif correctors and role in corrector_roles:
-            named = (str(address) for address in correctors)
-            setpoints.extend(address for address in named if address not in setpoints)
+            members = owned.get(role) or {}
+            for device in correctors:
+                written = members.get(str(device)) or []
+                setpoints.extend(str(a) for a in written if str(a) not in setpoints)
         else:
             setpoints.extend(str(address) for address in groups.get(role) or [])
     if len(setpoints) > _PROMPT_MAX_LISTED:

@@ -31,8 +31,8 @@ The checks:
   its present setting, so ``by`` ``group`` is ``unipolar`` when modulation is
   omitted and refuses ``bipolar``; every other omitted modulation is
   ``bipolar``;
-* ``correctors`` are setpoint addresses of the kind's ``corrector_roles``
-  groups, each named once, taken by the kinds that name corrector roles alone;
+* ``correctors`` are device ids of the kind's ``corrector_roles`` groups,
+  each named once, taken by the kinds that name corrector roles alone;
 * the view's configuration resolves under ``<render>/data/pyaml/`` (symlinks
   followed) and exists;
 * the execution timeout (``python_executor.execution_timeout_seconds``) is a
@@ -96,7 +96,7 @@ class MeasureArgs:
     Attributes:
         kind: A kind the model's measurement file allows.
         model: The model measured, one with a pyAML view.
-        correctors: The corrector setpoint addresses given, in the order given;
+        correctors: The corrector device ids given, in the order given;
             ``None`` when none were given.
         modulation: One of :data:`MODULATIONS`.
         by: One of :data:`BYS` for a kind that takes ``by``; ``None`` for
@@ -318,38 +318,36 @@ def _correctors(
         )
     if isinstance(correctors, str | bytes) or not isinstance(correctors, Sequence):
         _refuse(
-            f"correctors must be a list of setpoint addresses, got {correctors!r}",
-            "Pass correctors as a list of corrector setpoint addresses.",
+            f"correctors must be a list of device ids, got {correctors!r}",
+            "Pass correctors as a list of corrector device ids.",
         )
     if not correctors:
         _refuse(
             "correctors is empty",
-            "Name the corrector setpoints to step, or omit correctors to step every one.",
+            "Name the corrector devices to step, or omit correctors to step every one.",
         )
     members = block.get("members") or {}
     known = {
-        str(address)
-        for role in roles
-        for address in (members.get(role) or {}).get("addresses") or []
+        str(device) for role in roles for device in (members.get(role) or {}).get("devices") or []
     }
     seen: set[str] = set()
-    for address in correctors:
-        if not isinstance(address, str):
+    for device in correctors:
+        if not isinstance(device, str):
             _refuse(
-                f"correctors entry {address!r} is not a string",
-                "Pass every corrector as its setpoint address.",
+                f"correctors entry {device!r} is not a string",
+                "Pass every corrector as its device id.",
             )
-        if address not in known:
+        if device not in known:
             _refuse(
-                f"{address} is no corrector setpoint of {model}'s {' or '.join(roles)} group",
-                f"Use the setpoint addresses of {model}'s corrector groups.",
+                f"{device} is no corrector device of {model}'s {' or '.join(roles)} group",
+                f"Use the device ids of {model}'s corrector groups.",
             )
-        if address in seen:
+        if device in seen:
             _refuse(
-                f"corrector setpoint {address} appears more than once in correctors",
+                f"corrector device {device} appears more than once in correctors",
                 "Name each corrector once.",
             )
-        seen.add(address)
+        seen.add(device)
     return tuple(correctors)
 
 
@@ -369,8 +367,8 @@ def resolve_measure_args(
         kind: The measurement kind, one of the render's :func:`kinds`.
         model: The model to measure, or ``None`` when exactly one model has a
             pyAML view.
-        correctors: Corrector setpoint addresses for a kind that takes them,
-            or ``None``.
+        correctors: Corrector device ids for a kind that takes them, or
+            ``None``.
         modulation: One of :data:`MODULATIONS`, or ``None`` for ``unipolar``
             with ``by`` ``group`` and ``bipolar`` otherwise.
         by: One of :data:`BYS` for a kind that takes ``by``, or ``None`` for

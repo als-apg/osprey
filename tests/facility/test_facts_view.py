@@ -640,6 +640,10 @@ def test_the_measurement_block_reads_each_view_the_facts_record(tmp_path: Path) 
         "LINE": {
             "kinds": {"orm": {"hcor": "LINE_HCM", "vcor": "LINE_VCM"}},
             "groups": {role: line[role] for role in ("bpm", "hcor", "vcor")},
+            "devices": {
+                "hcor": {"LINE/COR1": ["LCOR:H:SP"]},
+                "vcor": {"LINE/COR1": ["LCOR:V:SP"]},
+            },
             "rf": [],
             "by_kinds": [],
             "corrector_roles": {"orm": ["hcor", "vcor"]},
@@ -648,6 +652,7 @@ def test_the_measurement_block_reads_each_view_the_facts_record(tmp_path: Path) 
         "SR": {
             "kinds": {"trm": {"quad": "SR_Q"}},
             "groups": {"quad": sr["quad"]},
+            "devices": {},
             "rf": [],
             "by_kinds": ["trm"],
             "corrector_roles": {},

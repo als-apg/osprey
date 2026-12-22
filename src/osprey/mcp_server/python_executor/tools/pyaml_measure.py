@@ -14,7 +14,7 @@ One call:
 1. refuses when the session's posture refuses writes, before anything is read;
 2. resolves the arguments against the render
    (:func:`~._pyaml_measure_args.resolve_measure_args`) and each corrector
-   address to its pyAML magnet name through the view's one name mapping;
+   device to its pyAML magnet names through the view's one name mapping;
 3. renders the measurement script (:func:`~._pyaml_measure_script.build_measure_script`)
    and runs it through :func:`~._execution_gates.run_gated_execution` in
    ``readwrite`` mode, so it meets every gate ``execute`` meets, carrying the
@@ -24,7 +24,7 @@ One call:
    record names (:func:`~osprey.mcp_server.python_executor.executor._check_approved_call`);
 4. notes who the run wrote as and which channels it attempted on the call's
    audit record, then parses what the script printed, names every row, column
-   and step by its address and device id, and copies a completed run's saved
+   and step by its device id and, where it has one, its address, and copies a completed run's saved
    measurement, read from the run's own execution folder under its fixed
    name, into the artifact store.
 
@@ -200,7 +200,6 @@ def _script(args: MeasureArgs, approved_view_sha256: str | None) -> MeasureScrip
     """The script inputs: the request plus the names and waits the render states."""
     from osprey.facility.views.pyaml import view_names
     from osprey_facility.records import FacilityRecords
-    from pyaml_cs_osprey.names import UnmappedName
 
     document = _facility(args.render_root)
     record: dict[str, Any] = next(
@@ -210,10 +209,15 @@ def _script(args: MeasureArgs, approved_view_sha256: str | None) -> MeasureScrip
     names = None
     if args.correctors is not None:
         mapping = view_names(FacilityRecords(document), args.model)
-        try:
-            names = [name for address in args.correctors for name in mapping.magnet_names(address)]
-        except UnmappedName as exc:
-            _refuse(str(exc), f"Use the corrector setpoints of {args.model}'s pyAML view.")
+        names = []
+        for wanted in args.correctors:
+            found = [name for (device, _), name in mapping.magnets.items() if device == wanted]
+            if not found:
+                _refuse(
+                    f"{wanted} is no magnet of {args.model}'s pyAML view",
+                    f"Use the corrector devices of {args.model}'s pyAML view.",
+                )
+            names.extend(found)
     waits = {key: measurement.get(key, default) for key, default in _SETTLE_KEYS.items()}
     return MeasureScript(
         kind=args.kind,
@@ -377,7 +381,7 @@ async def pyaml_measure(
     Args:
         kind: The measurement kind; one of the kinds the measured model lists.
         model: The model measured; omit when exactly one model has a pyAML view.
-        correctors: Corrector setpoint addresses to step, for a kind that steps
+        correctors: Corrector device ids to step, for a kind that steps
             correctors; omit for every corrector.
         modulation: ``bipolar`` steps each setting to both sides of its present
             value, ``unipolar`` to one; omit for bipolar, or for unipolar with
@@ -393,15 +397,16 @@ async def pyaml_measure(
 
     Returns:
         JSON summary: ``kind``, ``model``, ``completed``, ``sha256`` of the view,
-        ``modulation`` (and ``by``), the steps used by address or group, and for
-        a completed run ``rows`` and ``columns`` named by address and device id,
+        ``modulation`` (and ``by``), the steps used by device id or group, and for
+        a completed run ``rows`` and ``columns`` named by device id and, where
+        one exists, address (a corrector set from shared supplies has none),
         ``shape``, ``data_file`` and ``artifact_id``; a ``data_file`` that is not
         the run's own measurement file is answered as ``null`` with
         ``data_file_refused``; every result has ``moved``, each entry
         ``{address, device, before}``, ``restored``, the addresses of
         ``moved`` whose last write put ``before`` back (every other one is
         where the run left it), and ``missing``: ``{}`` for a
-        completed run; for a stopped run each setpoint address not measured,
+        completed run; for a stopped run each device not measured,
         or the kind when none is left, mapped to the first line of what
         stopped the run, or ``null`` when nothing raised.
     """

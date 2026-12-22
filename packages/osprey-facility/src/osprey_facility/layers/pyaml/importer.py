@@ -140,7 +140,10 @@ def _write_records(plan: Plan, deck: Any, facility_dir: Path) -> list[Path]:
         "name": plan.model,
         "engine": _ENGINE,
         "deck": f"{_DECKS_DIR}/{plan.model}.json",
-        "wiring": records_by_quantity(plan.model, plan.wiring, plan.channels),
+        "wiring": [
+            *records_by_quantity(plan.model, plan.wiring, plan.channels),
+            *plan.records,
+        ],
     }
     written = [
         _dump(_entry(facility_dir, "devices"), _sorted(plan.devices.values())),
