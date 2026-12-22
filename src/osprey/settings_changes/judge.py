@@ -738,10 +738,10 @@ def judge_at_accept(reg: SettingsRegistry, line: Any) -> Refusal | None:
 def needs_typed_name(reg: SettingsRegistry, line: Any) -> bool:
     """Whether accepting ``line`` needs the admin to type the setting's name.
 
-    A loosening change to a setting the registry marks ``strict``; for a
-    handle, an operation its handle table names strict (removing a limits
-    entry, or switching to a value the handle names); and any change to a
-    piece OSPREY's instruction catalog names a safety piece.
+    A loosening change to a setting the registry marks ``strict``; removing
+    an entry of a handle whose table names removal strict (a limits entry);
+    and any change to a piece OSPREY's instruction catalog names a safety
+    piece.
     """
     found = handle_of(line.handle)
     if found is not None:
@@ -749,9 +749,7 @@ def needs_typed_name(reg: SettingsRegistry, line: Any) -> bool:
         if kind is TEXT:
             bundled = _bundled_piece(name)
             return bundled is not None and bundled.safety
-        if kind is LIMITS:
-            return "remove" in kind.strict_on and line.new is None
-        return any(type(line.new) is type(value) and line.new == value for value in kind.strict_on)
+        return kind.remove_strict and line.new is None
     fields = reg.change_fields(line.handle)
     return fields is not None and fields.strict and _LOOSENS in line.marks
 

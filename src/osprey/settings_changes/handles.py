@@ -124,8 +124,8 @@ class Handle:
         loosening_on: The arguments whose turning on loosens (for the other
             arguments a skill switch carries no mark).
         field_directions: For an entry handle, each field's direction.
-        strict_on: The operations whose acceptance needs the name typed
-            (``remove`` for an entry, or the unsafe value of a switch).
+        remove_strict: Whether accepting the removal of an entry needs the
+            name typed.
         add_loosens_in_mode: The limits mode in which adding an entry loosens
             (an entry added in any other mode tightens), or ``None``.
         accept_all_skips: Whether "accept all" leaves every line on this
@@ -140,7 +140,7 @@ class Handle:
     direction: Direction | None = None
     loosening_on: frozenset[str] = frozenset()
     field_directions: Mapping[str, Direction] = field(default_factory=lambda: _frozen({}))
-    strict_on: frozenset[Any] = frozenset()
+    remove_strict: bool = False
     add_loosens_in_mode: str | None = None
     accept_all_skips: bool = False
 
@@ -186,7 +186,7 @@ LIMITS = Handle(
             "confirm": Direction(DirectionKind.SAFE, True),
         }
     ),
-    strict_on=frozenset({"remove"}),
+    remove_strict=True,
     # Under `exclusive` a channel with no entry is refused, so an added entry
     # opens it; under `optional` it was written unchecked, so an entry narrows it.
     add_loosens_in_mode=LIMITS_MODE_EXCLUSIVE,
