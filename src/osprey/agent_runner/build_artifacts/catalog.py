@@ -6,7 +6,7 @@ metadata.  The catalog enables:
 
 * ``osprey scaffold list`` — show all artifacts and their override status
 * ``osprey scaffold claim <name>`` — create an editable override copy
-* Override resolution during ``_create_claude_code_integration()``
+* Override resolution in ``osprey build``'s render
 """
 
 from __future__ import annotations

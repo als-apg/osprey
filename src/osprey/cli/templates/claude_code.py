@@ -3765,9 +3765,8 @@ def assemble_helper_prompts(
 
     Every ``.claude/agents/*.md`` with a frontmatter block is a helper, whoever
     wrote it: OSPREY, an application or the deployment. The key keeps
-    ``CLAUDE.md`` and the rule files from the helper, so its prompt is all it
-    reads: its own body, then :data:`EVERYONE_MARKER` and
-    :func:`helper_everyone_text`. A bundled helper's body is composed from its
+    ``CLAUDE.md`` from the helper, so its prompt is all it reads: its own body,
+    then :data:`EVERYONE_MARKER` and :func:`helper_everyone_text`. A bundled helper's body is composed from its
     ``helper:<name>`` pieces; any other body (an application's, the
     deployment's, an operator's claimed copy) is kept as written.
 
