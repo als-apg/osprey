@@ -382,7 +382,8 @@ than zero, rather than being clamped. A typo therefore shows up in
 The simulator in process reads the same two settings from the rendered config
 and tells its subscriptions by the same passes: a subscription to a
 ``periodic`` channel fires at the periodic pass, one to a ``fast`` channel at
-the fast period.
+the fast period. In process, a ``fast`` reading is told every
+``simulation.fast_tick_s``, at a repeated value too, with or without ``evolve``.
 
 .. _how-to-run-scenarios:
 

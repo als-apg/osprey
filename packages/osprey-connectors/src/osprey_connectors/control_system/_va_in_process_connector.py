@@ -77,6 +77,7 @@ import hashlib
 import inspect
 import json
 import math
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -549,11 +550,14 @@ class VAInProcessConnector(ControlSystemConnector):
         self._connected = True
         self._posted = {}
         self._udf_posted = frozenset()
+        # A timed pass tells the ``fast`` channels, and what the time-driven
+        # models emit only when the composite evolves: with neither, nothing
+        # wakes for one.
         self._passes = PassScheduler(
             self._tick_s,
             self._fast_tick_s,
-            timed=bool(self._roster.timed),
-            now=self._composite.now(),
+            timed=bool(self._roster.fast) or (self._evolve and bool(self._roster.timed)),
+            now=time.monotonic(),
         )
         self._tick_task = asyncio.create_task(self._tick())
         logger.debug(f"In-process simulator serving {view.path}")
@@ -1321,6 +1325,9 @@ class VAInProcessConnector(ControlSystemConnector):
         _tell_connection(channel_address, on_connection, connected)
         if connected:
             value = composite.get(channel_address)
+            # The value the channel's other subscriptions were last told stays:
+            # the next pass tells them what changed since. A channel with no
+            # other subscription has no entry (unsubscribe drops it).
             self._posted.setdefault(channel_address, value)
             reading = self._reading(channel_address, held=False, read={channel_address: value})
             await _deliver(channel_address, callback, reading)
@@ -1329,9 +1336,16 @@ class VAInProcessConnector(ControlSystemConnector):
     @override
     async def unsubscribe(self, subscription_id: str) -> None:
         """Unsubscribe from channel changes."""
-        if subscription_id in self._subscriptions:
-            del self._subscriptions[subscription_id]
-            logger.debug(f"In-process subscription removed: {subscription_id}")
+        subscription = self._subscriptions.pop(subscription_id, None)
+        if subscription is None:
+            return
+        logger.debug(f"In-process subscription removed: {subscription_id}")
+        address = subscription.address
+        if all(other.address != address for other in self._subscriptions.values()):
+            # What it was told is forgotten with the last subscription, so the
+            # next one is told its value once, as it subscribes.
+            self._posted.pop(address, None)
+            self._udf_posted = self._udf_posted - {address}
 
     # -- passes ----------------------------------------------------------------
 
@@ -1380,16 +1394,28 @@ class VAInProcessConnector(ControlSystemConnector):
         )
 
     async def _tell(self, values: Mapping[str, object], udf_now: frozenset[str]) -> None:
-        """Tell each subscription of a channel in ``values`` the value its pass read."""
+        """Tell each subscription of a channel in ``values`` the value its pass read.
+
+        A callback may pause the delivery, and a write or another pass may run
+        meanwhile, from that callback too. Each subscription is therefore told
+        a channel's value only while it is still the one last told for the
+        channel: a later pass that told a newer value has told every
+        subscription already, and this one hands on nothing older.
+        """
         if not values:
             return
         self._posted.update(values)
         self._udf_posted = (self._udf_posted - values.keys()) | (udf_now & values.keys())
-        for subscription in list(self._subscriptions.values()):
+        for sub_id, subscription in list(self._subscriptions.items()):
             address = subscription.address
-            if address in values and subscription.connected:
-                reading = self._reading(address, held=False, read=values)
-                await _deliver(address, subscription.callback, reading)
+            if address not in values or not subscription.connected:
+                continue
+            if self._subscriptions.get(sub_id) is not subscription:
+                continue
+            if address not in self._posted or self._posted[address] is not values[address]:
+                continue
+            reading = self._reading(address, held=False, read=values)
+            await _deliver(address, subscription.callback, reading)
 
     async def _write_pass(self, written: Sequence[str]) -> None:
         """The pass after a write: the write's readback, less the periodic channels.
@@ -1482,27 +1508,40 @@ class VAInProcessConnector(ControlSystemConnector):
         if self._composite is None or self._passes is None:
             return
         self._sync()
-        now = self._composite.now()
-        due: Due = self._passes.due(now, self._composite.next_deadline())
+        now, deadline = self._instants()
+        due: Due = self._passes.due(now, deadline)
         if due.periodic:
             self._passes.periodic_started()
             try:
                 await self._periodic_pass()
             finally:
-                self._passes.periodic_ended(self._composite.now())
+                self._passes.periodic_ended(time.monotonic())
         if due.timed:
             try:
                 await self._timed_pass(due.fast)
             finally:
                 self._passes.timed_ran(now, fast=due.fast)
 
+    def _instants(self) -> tuple[float, float | None]:
+        """The passes' instant now, on the monotonic clock, and the composite's deadline on it.
+
+        The composite keeps its deadline on its own clock, the wall clock; it
+        is taken as far ahead of now as the composite has it.
+        """
+        assert self._composite is not None
+        now = time.monotonic()
+        deadline = self._composite.next_deadline()
+        if deadline is None:
+            return now, None
+        return now, now + (deadline - self._composite.now())
+
     def _wait_s(self) -> float:
         """How long the pass task sleeps: until the next pass is due, never under
         :data:`_MIN_TICK_S` when one is due already."""
         if self._composite is None or self._passes is None:
             return self._tick_s
-        now = self._composite.now()
-        wake = self._passes.wake(now, self._composite.next_deadline())
+        now, deadline = self._instants()
+        wake = self._passes.wake(now, deadline)
         return min(max(wake - now, _MIN_TICK_S), self._tick_s)
 
     async def _tick(self) -> None:
