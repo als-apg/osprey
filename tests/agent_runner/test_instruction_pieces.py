@@ -555,7 +555,11 @@ def test_known_helper_and_skill_homes_are_accepted():
 
 def test_default_catalog_knows_every_bundled_helper_and_skill():
     catalog = BuildArtifactCatalog.default()
-    helpers = {n.split("/", 1)[1] for n in catalog.all_names() if n.startswith("agents/")}
+    helpers = {
+        a.canonical_name.split("/", 1)[1]
+        for a in catalog.all_artifacts()
+        if a.canonical_name.startswith("agents/")
+    }
     skills = {
         a.canonical_name.split("/")[1]
         for a in catalog.all_artifacts()
@@ -632,9 +636,9 @@ def test_pieces_are_frozen():
 
 #: Every bundled helper, from the artifact catalog.
 HELPERS = sorted(
-    n.split("/", 1)[1]
-    for n in BuildArtifactCatalog.default().all_names()
-    if n.startswith("agents/")
+    a.canonical_name.split("/", 1)[1]
+    for a in BuildArtifactCatalog.default().all_artifacts()
+    if a.canonical_name.startswith("agents/")
 )
 HELPER_PIECES = [p for p in instruction_pieces().all() if _helper_piece(p)]
 

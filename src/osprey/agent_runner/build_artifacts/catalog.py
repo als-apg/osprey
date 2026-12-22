@@ -800,8 +800,8 @@ class BuildArtifactCatalog:
 
         catalog = BuildArtifactCatalog.default()
         artifact = catalog.get("agents/channel-finder")
-        for name in catalog.all_names():
-            print(name)
+        for a in catalog.all_artifacts():
+            print(a.canonical_name)
     """
 
     def __init__(
@@ -927,10 +927,6 @@ class BuildArtifactCatalog:
     def all_artifacts(self) -> list[BuildArtifact]:
         """Return all artifacts in registration order."""
         return list(self._by_name.values())
-
-    def all_names(self) -> list[str]:
-        """Return all canonical names, sorted."""
-        return sorted(self._by_name.keys())
 
     @property
     def categories(self) -> set[str]:
