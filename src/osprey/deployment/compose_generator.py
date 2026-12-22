@@ -7681,7 +7681,7 @@ def setup_build_dir(
             # The container will expand ${VAR} placeholders at runtime from environment variables
             try:
                 with quiet_logger(["registry", "CONFIG"]):
-                    global_config = ConfigBuilder()
+                    global_config = ConfigBuilder(load_env=False)
                     # Preserves ${VAR} placeholders - secrets not written to disk
                     flattened_config = global_config.get_unexpanded_config()
 
