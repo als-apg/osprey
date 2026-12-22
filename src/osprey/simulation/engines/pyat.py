@@ -23,7 +23,8 @@ These functions read a deck -- a lattice file pyAT loads with
   response -- or, on a turn-by-turn ring, the first-turn trajectory
   response -- at the wired monitors, naming each corrector whose step has no
   solve;
-* :func:`polynomial_kicks` copies a deck so named kick elements carry their
+* :data:`deck_format` says the deck is a pyAT lattice file, and
+  :func:`polynomial_kicks` copies a deck so named kick elements carry their
   kicks as dipole polynomials;
 * :func:`error_text` gives the one line a failed build or solve reports;
 * :func:`undefined` says why a built model has no solve as it stands, and
@@ -83,6 +84,7 @@ from osprey_connectors.simulation.engines import (
     to_physics,
     wired_channels,
 )
+from osprey_facility import PYAT_DECK
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.wiring_records import described_channel
 
@@ -100,6 +102,7 @@ __all__ = [
     "advance",
     "build",
     "client_write",
+    "deck_format",
     "deck_length",
     "element_index",
     "error_text",
@@ -118,6 +121,9 @@ __all__ = [
     "take_inputs",
     "undefined",
 ]
+
+#: The deck is a lattice file ``at.load_lattice`` reads.
+deck_format = PYAT_DECK
 
 #: The ``pyat`` settings key that makes the model's copy of the deck radiate.
 RADIATION_KEY = "radiation"
@@ -2396,41 +2402,13 @@ def _loss_text(
     )
 
 
-#: The pass method of an element that applies its ``KickAngle`` and no polynomial.
-_KICK_PASS = "CorrectorPass"  # noqa: S105 -- names a tracking pass method, holds no secret
-
-#: The attributes a kick element's polynomial replacement does not carry over.
-_KICK_ONLY_ATTRIBUTES = frozenset(
-    {"FamName", "Length", "PassMethod", "KickAngle", "PolynomA", "PolynomB", "MaxOrder"}
-)
-
-
 # Stand-in until pyAML reads a dipole kick held in KickAngle; polynomial_kicks and its EnginePlugin row go with it.
 def polynomial_kicks(deck: Deck, elements: Iterable[str]) -> str:
     """Copy a deck so each named element carries its kick as its dipole polynomials.
 
-    A reader that takes a corrector's strength as ``PolynomB[0]`` (horizontal,
-    the kick's negative) and ``PolynomA[0]`` (vertical) times the element's
-    length, or as the terms themselves for a zero-length element, reads
-    nothing off an element that kicks by ``KickAngle``. The convention is the
-    one pyAT's passes apply: a zero-length element's dipole terms are its
-    integrated kick. In the copy each named element holding a ``KickAngle``
-    carries the same integrated kick as polynomials, so stepping them moves
-    the orbit the deck's kick moves:
-
-    * an element that applies its kick alone becomes a multipole of the same
-      length with ``PolynomB = [-KickAngle[0] / L]`` and
-      ``PolynomA = [KickAngle[1] / L]``; one of zero length becomes a thin
-      multipole with ``PolynomB = [-KickAngle[0]]`` and
-      ``PolynomA = [KickAngle[1]]``;
-    * an element whose pass applies its polynomials and adds its kick to them
-      (``sin(KickAngle)``, over its length when it has one) has the kick
-      folded into ``PolynomB[0]`` and ``PolynomA[0]`` and its ``KickAngle``
-      zeroed.
-
-    Every element keeps the deck's length and place. An element the deck does
-    not hold, or one holding no ``KickAngle``, is copied as it is. The deck's
-    file is never written to.
+    The copy is :func:`osprey_facility.layers.pyaml.kicks.polynomial_kicks`
+    of the deck's lattice, elements named by ``FamName``. The deck's file is
+    never written to.
 
     Args:
         deck: The lattice file.
@@ -2440,77 +2418,9 @@ def polynomial_kicks(deck: Deck, elements: Iterable[str]) -> str:
         The copy as pyAT's JSON, two-space indented, without pyAT's version
         key, ending in a newline.
     """
-    import at
-    import numpy as np
+    from osprey_facility.layers.pyaml.kicks import polynomial_kicks as carry_kicks
 
-    lattice = _load(deck).lattice.deepcopy()
-    wanted = set(elements)
-    for index in range(len(lattice)):
-        element = lattice[index]
-        name = str(element.FamName)
-        kick = getattr(element, "KickAngle", None)
-        if name not in wanted or kick is None:
-            continue
-        horizontal, vertical = (float(value) for value in np.ravel(kick)[:2])
-        length = float(element.Length)
-        if element.PassMethod != _KICK_PASS:
-            _fold_kick(element, horizontal, vertical, length or 1.0)
-        elif length == 0.0:
-            kept = {
-                key: value
-                for key, value in vars(element).items()
-                if key not in _KICK_ONLY_ATTRIBUTES
-            }
-            lattice[index] = at.ThinMultipole(name, [vertical], [-horizontal], **kept)
-        else:
-            lattice[index] = _polynomial_kick(element, horizontal, vertical, length)
-    return _json_text(lattice)
-
-
-def _polynomial_kick(element: Any, horizontal: float, vertical: float, length: float) -> Any:
-    """A multipole of ``length`` applying ``element``'s kick, its other attributes kept."""
-    import at
-
-    kept = {key: value for key, value in vars(element).items() if key not in _KICK_ONLY_ATTRIBUTES}
-    return at.Multipole(
-        element.FamName, length, [vertical / length], [-horizontal / length], **kept
-    )
-
-
-def _fold_kick(element: Any, horizontal: float, vertical: float, length: float) -> None:
-    """Move a multipole's ``KickAngle`` into its dipole polynomial terms, as its pass adds it.
-
-    ``length`` is the element's length, or 1 for a zero-length element, whose
-    terms are the integrated kick its thin pass applies.
-    """
-    import numpy as np
-
-    for name, term in (
-        ("PolynomB", -math.sin(horizontal) / length),
-        ("PolynomA", math.sin(vertical) / length),
-    ):
-        polynomial = np.array(getattr(element, name, np.zeros(1)), dtype=float, copy=True)
-        if polynomial.size == 0:
-            polynomial = np.zeros(1)
-        polynomial[0] += term
-        setattr(element, name, polynomial)
-    element.KickAngle = np.zeros(2)
-
-
-def _json_text(lattice: Any) -> str:
-    """``lattice`` as pyAT's JSON without its version key, so equal decks give equal text."""
-    import contextlib
-    import io
-    import json
-
-    import at
-
-    rendered = io.StringIO()
-    with contextlib.redirect_stdout(rendered):
-        at.save_json(lattice)
-    document = json.loads(rendered.getvalue())
-    document.pop("at_version", None)
-    return json.dumps(document, indent=2) + "\n"
+    return carry_kicks(_load(deck).lattice, elements)
 
 
 def error_text(exc: BaseException) -> str:

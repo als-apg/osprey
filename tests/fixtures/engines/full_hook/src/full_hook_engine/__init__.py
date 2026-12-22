@@ -72,6 +72,9 @@ REFUSAL_ERRORS: tuple[type[BaseException], ...] = tuple(_pyat().REFUSAL_ERRORS)
 #: The exceptions meaning the request has no solve: pyat's.
 SOLVE_ERRORS: tuple[type[BaseException], ...] = tuple(_pyat().SOLVE_ERRORS)
 
+#: The deck is pyat's: a lattice file ``at.load_lattice`` reads.
+deck_format: str = _pyat().deck_format
+
 #: A model with no deck still gets start values: zero for every setpoint.
 deckless_start_values = True
 
