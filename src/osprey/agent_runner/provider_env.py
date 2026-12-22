@@ -805,7 +805,7 @@ class ClaudeCodeModelSpec:
         shell_exports: Shell export lines the user must add to their profile
             (e.g. ``export ANTHROPIC_AUTH_TOKEN="$CBORG_API_KEY"``).
         gateway: ``"litellm"`` when a LiteLLM proxy fronts the provider, else
-            ``None``; the built-ins ``als-apg`` and ``cborg`` are, and a custom
+            ``None``; the built-ins ``als-apg``, ``amsc-mag`` and ``cborg`` are, and a custom
             provider declares it with ``gateway: litellm``.
         supports_images: The provider entry's own ``supports_images``, or
             ``None`` when the entry says nothing and the adapter's declaration
