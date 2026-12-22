@@ -657,7 +657,8 @@ class AlarmAnswer(BaseModel):
     """The alarm state the answer reports."""
 
     severity: Literal["MAJOR", "MINOR", "INVALID", "OK"] | None = Field(
-        default=None, description="The alarm severity the answer reports; OK for no alarm"
+        default=None,
+        description="The severity of the active or latched alarm the answer reports; OK for none",
     )
     latched: bool | None = Field(
         default=None, description="The answer says the alarm is latched (condition cleared)"
@@ -668,8 +669,10 @@ class AlarmAnswer(BaseModel):
 
 
 ALARM_INSTRUCTIONS = (
-    "severity: the alarm severity the answer reports for the channel (MAJOR, MINOR, INVALID), "
-    "or OK when it says the channel is not in alarm. latched: true if the answer says the alarm "
+    "severity: the severity of the alarm the answer reports for the channel (MAJOR, MINOR, "
+    "INVALID). An alarm that is latched after its condition cleared still has its severity: "
+    "report that one, not the live reading's. OK only when the answer reports no alarm at "
+    "all, neither active nor latched. latched: true if the answer says the alarm "
     "is latched, that is it stays raised although the condition has cleared; false if it says "
     "the alarm is not latched or is still active; null if it does not say. acknowledged: true "
     "if the answer says an operator acknowledged the alarm, false if it says it is "
