@@ -257,9 +257,9 @@ class ModelRunner(Runner):
 
     _cycle_requested_names: tuple[str, ...]
 
-    #: When the ``fast`` names were last posted by a timed pass.
+    #: When the ``fast`` names were last posted by a timed pass, on the monotonic clock.
     _fast_posted_at: float = 0.0
-    #: When a timed pass run between the slices of a post last posted them.
+    #: When a timed pass run between the slices of a post last posted them, likewise.
     _fast_sliced_at: float = 0.0
     #: Whether a sliced post is under way, so a timed pass run between its
     #: slices posts whole.
@@ -270,10 +270,11 @@ class ModelRunner(Runner):
     _streams: frozenset[str] = frozenset()
     #: What ties the put record to the driver's writes; ``None`` records nothing.
     _put_recorder: PutRecorder | None = None
-    #: When each pass is due; set by the pass thread, held under ``_tick_lock``.
-    _passes: PassScheduler | None = None
-    #: Whether a periodic pass is queued or under way; held under ``_tick_lock``.
-    _periodic_under_way: bool = False
+    #: When each pass is due, and the one record of whether a periodic pass is
+    #: queued or under way; held under ``_tick_lock``.
+    _passes: PassScheduler
+    #: The composite's next deadline as it gave it, on the wall clock.
+    _deadline_at: float | None = None
 
     # The stock driver comes with the CA extra; a stand-in runner without it serves no CA.
     if getattr(Runner, "CaDriver", None) is not None:
@@ -409,13 +410,14 @@ class ModelRunner(Runner):
         self._needs_timed = bool(self._timed_names)
         self._forced: frozenset[str] = frozenset()
         self._last_ok: bool | None = None
+        #: The composite's next deadline on the monotonic clock the passes run on.
         self._deadline: float | None = None
+        self._deadline_at = None
         self._timed_lock = threading.Lock()
         self._timed_pending = False
         self._scheduler: threading.Thread | None = None
         self._scheduler_stop: threading.Event | None = None
         self._rearm = threading.Event()
-        self._periodic_under_way = False
         #: Set while no periodic pass is queued or under way.
         self._periodic_idle = threading.Event()
         self._periodic_idle.set()
@@ -449,6 +451,12 @@ class ModelRunner(Runner):
         )
         serve_value_field_names()
         super().__init__(model=composite, config=config)
+        self._passes = PassScheduler(
+            self._tick_interval_s,
+            self._fast_interval_s,
+            timed=self._needs_timed,
+            now=time.monotonic(),
+        )
 
     def first_pass(self) -> str | None:
         """Run the start-up publishing pass; the error it failed on, or ``None``.
@@ -782,7 +790,7 @@ class ModelRunner(Runner):
 
     def _timed_between_slices(self) -> frozenset[str]:
         """Run a timed pass if one is due; the names it posted, else none."""
-        now = time.time()
+        now = time.monotonic()
         fast_due = now - self._fast_posted_at >= self._fast_interval_s
         if not fast_due and (self._deadline is None or self._deadline > now):
             return frozenset()
@@ -942,21 +950,38 @@ class ModelRunner(Runner):
         )
 
     def _note_deadline(self) -> None:
-        """Take the composite's next deadline on the run loop; wake the scheduler if it moved."""
+        """Take the composite's next deadline on the run loop; wake the scheduler if it moved.
+
+        The composite gives it on its own clock, the wall clock; it is kept on
+        the monotonic clock the passes are scheduled on, as far ahead of now
+        as the composite has it.
+        """
         if not self._needs_timed:
             return
         next_deadline = getattr(self.model, "next_deadline", None)
         deadline = next_deadline() if callable(next_deadline) else None
-        if deadline != self._deadline:
-            self._deadline = deadline
-            self._rearm.set()
+        if deadline == self._deadline_at:
+            return
+        self._deadline_at = deadline
+        if deadline is None:
+            self._deadline = None
+        else:
+            model_now = getattr(self.model, "now", None)
+            wall = model_now() if callable(model_now) else time.time()
+            self._deadline = time.monotonic() + (deadline - wall)
+        self._rearm.set()
 
     def _start_periodic(self) -> bool:
-        """Queue the first slice of a periodic pass; false while one is queued or under way."""
+        """Queue the first slice of a periodic pass; false while one is queued or under way.
+
+        The scheduler is told the pass started before the slice is queued, so
+        the pass's end, which the run loop may reach before this returns,
+        always comes after its start.
+        """
         with self._tick_lock:
-            if self._periodic_under_way:
+            if self._passes.periodic_running:
                 return False
-            self._periodic_under_way = True
+            self._passes.periodic_started()
             self._periodic_idle.clear()
         self._enqueue({}, jobs=[self._periodic_slice])
         return True
@@ -992,14 +1017,10 @@ class ModelRunner(Runner):
             self._write_health(error)
         finally:
             with self._tick_lock:
-                self._periodic_under_way = False
-                passes = self._passes
-                if passes is not None:
-                    passes.periodic_ended(time.time())
+                self._passes.periodic_ended(time.monotonic())
                 self._periodic_idle.set()
-            if passes is not None:
-                # The pass thread counts the next tick from now.
-                self._rearm.set()
+            # The pass thread counts the next tick from now.
+            self._rearm.set()
 
     def _timed_pass(self, fast_due: bool = True) -> None:
         """One timed pass, run on the run loop as a job; frees the scheduler to queue the next.
@@ -1008,7 +1029,7 @@ class ModelRunner(Runner):
         finds the ``fast`` names posted between slices less than half a period
         ago, and leaves them to the next period.
         """
-        if fast_due and time.time() - self._fast_sliced_at < self._fast_interval_s / 2:
+        if fast_due and time.monotonic() - self._fast_sliced_at < self._fast_interval_s / 2:
             fast_due = False
         try:
             self._run_timed(fast_due)
@@ -1053,7 +1074,7 @@ class ModelRunner(Runner):
             self._post_forced(values, ts, forced_names(fast, emitted, faulted), emitted)
             posted = frozenset(values)
             if fast_due:
-                self._fast_posted_at = time.time()
+                self._fast_posted_at = time.monotonic()
             self._note_deadline()
         except Exception as exc:
             error = str(exc) or type(exc).__name__
@@ -1070,8 +1091,8 @@ class ModelRunner(Runner):
             self._timed_pending = True
         self._enqueue({}, jobs=[partial(self._timed_pass, fast_due)])
 
-    def _queue_due_passes(self, passes: PassScheduler, now: float) -> float:
-        """Queue the passes ``passes`` has due at ``now``; the instant the next falls due.
+    def _queue_due_passes(self, now: float) -> float:
+        """Queue the passes due at ``now``, a monotonic instant; the instant the next falls due.
 
         One round of the pass thread: a periodic pass unless one is queued or
         under way, and a timed pass unless one is waiting. The passes run on
@@ -1079,15 +1100,16 @@ class ModelRunner(Runner):
         """
         deadline = self._deadline
         with self._tick_lock:
+            passes = self._passes
             due: Due = passes.due(now, deadline)
-        if due.periodic and self._start_periodic():
-            with self._tick_lock:
-                passes.periodic_started()
+        if due.periodic:
+            self._start_periodic()
         with self._timed_lock:
             pending = self._timed_pending
         if due.timed and not pending:
             self._queue_timed_pass(due.fast)
-            passes.timed_ran(now, fast=due.fast)
+            with self._tick_lock:
+                passes.timed_ran(now, fast=due.fast)
             pending = True
         with self._tick_lock:
             return passes.wake(now, deadline, timed=not pending)
@@ -1118,12 +1140,12 @@ class ModelRunner(Runner):
             self._tick_interval_s,
             self._fast_interval_s,
             timed=self._needs_timed,
-            now=time.time(),
+            now=time.monotonic(),
         )
         with self._tick_lock:
-            self._passes = passes
-            if self._periodic_under_way:
+            if self._passes.periodic_running:
                 passes.periodic_started()
+            self._passes = passes
         stop = threading.Event()
         rearm = self._rearm
 
@@ -1132,8 +1154,15 @@ class ModelRunner(Runner):
                 rearm.clear()
                 if stop.is_set():
                     return
-                now = time.time()
-                wake = self._queue_due_passes(passes, now)
+                now = time.monotonic()
+                try:
+                    wake = self._queue_due_passes(now)
+                except Exception:
+                    # The one thread that queues every periodic and timed
+                    # pass: a failed round is logged and the next one tried
+                    # after the usual wait.
+                    LOG.exception("Pass thread round failed; trying again")
+                    wake = now + _PASS_POLL_S
                 rearm.wait(min(wake - now, _PASS_POLL_S))
 
         scheduler = threading.Thread(target=schedule, name=SCHEDULER_THREAD, daemon=True)

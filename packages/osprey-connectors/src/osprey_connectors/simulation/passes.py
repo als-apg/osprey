@@ -87,6 +87,10 @@ class Due:
 class PassScheduler:
     """When each pass is due, from the instants its caller hands it.
 
+    The instants are read from a monotonic clock, so a wall clock set back
+    or forward moves no pass; a deadline read on the wall clock is handed in
+    on the same monotonic clock.
+
     The next periodic pass is due a tick after the last one ended, so however
     long a pass takes the simulator rests a tick between two. Fast passes fall
     on a grid one fast period apart, so their rate holds however long each
@@ -134,6 +138,11 @@ class PassScheduler:
     def timed(self) -> bool:
         """Whether timed passes run at all."""
         return self._timed
+
+    @property
+    def periodic_running(self) -> bool:
+        """Whether a periodic pass is under way (:meth:`periodic_started` to :meth:`periodic_ended`)."""
+        return self._periodic_running
 
     def due(self, now: float, deadline: float | None = None) -> Due:
         """What is due at ``now``.

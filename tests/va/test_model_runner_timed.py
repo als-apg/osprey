@@ -119,6 +119,9 @@ def _runner(
     runner._scheduler = None
     runner._scheduler_stop = None
     runner._rearm = threading.Event()
+    runner._passes = module.PassScheduler(
+        None, fast_interval_s, timed=runner._needs_timed, now=time.monotonic()
+    )
     runner._served = dict(VALUES)
     runner._written = frozenset()
     runner._write_pass = False
@@ -356,12 +359,16 @@ def test_a_timed_pass_records_its_outcome_only_when_it_changes() -> None:
 def test_a_timed_pass_takes_the_next_deadline_and_wakes_the_scheduler() -> None:
     _, module = _serving()
     model = _Model()
+    model.now = lambda: 100.0  # type: ignore[attr-defined]
     model.deadline = 123.0
     runner = _runner(module, model)
 
     runner._timed_pass()
 
-    assert runner._deadline == 123.0
+    # Kept on the monotonic clock the passes run on, as far ahead as the model has it.
+    assert runner._deadline_at == 123.0
+    assert runner._deadline is not None
+    assert runner._deadline - time.monotonic() == pytest.approx(23.0, abs=1.0)
     assert runner._rearm.is_set()
 
 
@@ -476,7 +483,7 @@ def test_a_deadline_sooner_than_the_fast_period_queues_the_timed_pass_at_the_dea
     monkeypatch.setattr(Runner, "_start_ticker", lambda self: None)
     monkeypatch.setattr(Runner, "_stop_ticker", lambda self: None)
     runner = _runner(module, _Model(), fast_interval_s=30.0)
-    runner._deadline = time.time() + 0.05
+    runner._deadline = time.monotonic() + 0.05
 
     runner._start_ticker()
     try:

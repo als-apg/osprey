@@ -98,6 +98,7 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.passes.PassScheduler.due",
         "osprey_connectors.simulation.passes.PassScheduler.fast_tick_s",
         "osprey_connectors.simulation.passes.PassScheduler.periodic_ended",
+        "osprey_connectors.simulation.passes.PassScheduler.periodic_running",
         "osprey_connectors.simulation.passes.PassScheduler.periodic_started",
         "osprey_connectors.simulation.passes.PassScheduler.tick_s",
         "osprey_connectors.simulation.passes.PassScheduler.timed",
