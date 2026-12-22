@@ -651,10 +651,12 @@ class TestCurrentValues:
 
     @pytest.fixture
     def pool(self, monkeypatch):
-        import osprey_connectors.ipc
+        # Patched where it is defined: the ipc package resolves the name on every
+        # access, and undoing a patch there would leave it bound for later tests.
+        from osprey_connectors.ipc import _pool
 
         def install(read_s: float, close_s: float = 0.0) -> None:
-            monkeypatch.setattr(osprey_connectors.ipc, "ConnectorHostPool", _Pool(read_s, close_s))
+            monkeypatch.setattr(_pool, "ConnectorHostPool", _Pool(read_s, close_s))
 
         monkeypatch.setattr(routes, "VALUES_TIMEOUT_S", 0.5)
         return install
