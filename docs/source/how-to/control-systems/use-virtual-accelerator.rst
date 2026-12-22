@@ -1256,7 +1256,7 @@ client moves it while the ring is served:
      SIM:RING:INJ:OFFSET:PX: -8.0e-5
      SIM:RING:INJ:MISMATCH:X: 1.5
 
-The engine draws no static error: a seed's draw is the scenario author's to
+The engine draws no static error: a random draw is the scenario author's to
 make and write down, as for magnet errors. A ``mismatch`` record written
 ``0`` or below fails the next shots as any failed tracking does, until it is
 written above ``0`` again. The trajectory response matrix is computed from

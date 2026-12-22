@@ -45,12 +45,12 @@ The served list is the simulator view's ``addresses.json``: its ``channels``,
 every channel address the facility declares, then one
 ``<code>:SIM:<model>:STATUS`` address for each served physics model, then the
 view's ``server_health`` list: read-only ``<code>:SIM:<model>:HEARTBEAT``,
-``UPTIME`` and ``ENGINEER`` addresses for every served model, texture
-included. Which models are served is the view's ``simulated_models.json``, with
+``UPTIME`` and ``ENGINEER`` addresses for every served model, the behaviour
+model included. Which models are served is the view's ``simulated_models.json``, with
 the behaviour model (``texture``) always last. A physics model is one child of the composite,
 built from the view's ``variables.json`` and its deck,
 ``decks/<model>.<its suffix>``, through the engine plug-in its record names;
-the texture serves every channel no model wires. The container's ready line
+the behaviour model serves every channel no model wires. The container's ready line
 prints how many channels it serves, so the count is read off the running
 service rather than kept in prose that would rot.
 
@@ -121,7 +121,7 @@ start-up, the periodic passes, and the timed passes of a view holding a
   option (``streams``) that the in-process connector does not set.
 - **What a frame is.** A stream whose behaviour states ``frame`` shows a picture
   computed for a grid point of its rate: the point of its last post, and
-  where nothing posts it the point before the read. The texture computes the
+  where nothing posts it the point before the read. The behaviour model computes the
   picture at the first read after the post and holds it until the next post,
   so no pass computes a picture nobody reads and every read of one post is
   one array. It reads the channels the behaviour names as a client would, its own
@@ -376,7 +376,7 @@ copies it byte for byte into the view. How a tree comes to carry one is in
 **Any other backend is a plug-in.** A surrogate, Cheetah or Bmad is a different
 ``LUMEModel``, so it arrives as an engine module registered under that group,
 whose ``build(model, wiring, deck, settings, active=...)`` returns it. The
-machine declares the package that carries it in ``simulation/engines.yaml``
+facility declares the package that carries it in ``simulation/engines.yaml``
 (:ref:`machine-repository-engine-packages`), and ``osprey build`` installs it
 into the virtual accelerator's image; the entrypoint stays the shipped one.
 
@@ -481,16 +481,16 @@ declares neither of the first two. They are computed when one of them is read
 and served from memory until the next solve, so a setpoint write never pays
 for them.
 
-The imperfections a machine starts from are scenario errors. A scenario under
+The imperfections a model starts from are scenario errors. A scenario under
 ``facility/simulation/scenarios/`` states them in its ``errors`` block, where
 each sits: on a channel, a device, an element under a place, or a place
 (:ref:`scenario-errors`). The build resolves each to its model and the target
-the model keys it by, and the composite seeds them into its models when the
+the model keys it by, and the composite writes them into its models when the
 scenario is active. Channel
 faults, named in the scenario's ``channel_faults`` block, are faults of the
-composite's channel layer rather than of a model, and act on wired and
-texture channels alike. A ``stuck`` setpoint accepts a write, reads the value
-written, and forwards none of it; its readback shows the machine where it
+composite's channel layer rather than of a model, and act on channels a model wires and
+those the behaviour model answers alike. A ``stuck`` setpoint accepts a write, reads the value
+written, and forwards none of it; its readback shows the model where it
 was. A ``frozen`` reading serves the value it served when the scenario became
 active. A ``disconnected`` channel holds writes as ``stuck`` does, and its
 reading serves not-a-number, or for a non-float the value it served when the
@@ -511,7 +511,7 @@ device, or on one element, ``errors.elements`` as
 Each takes an explicit value; ``dx`` and ``dy`` are bounded to 1 cm and
 ``roll`` to 0.1 rad, and a multipole delta must be finite. The engine draws
 nothing at random: a random realisation of errors is the scenario author's to
-draw and write down, so the same scenario always boots the same machine.
+draw and write down, so the same scenario always boots the same model.
 
 A magnet no wiring record names by ``element`` carries none of these on its
 own: a bend whose only channel is wired to the deck's ``energy``, say, or a

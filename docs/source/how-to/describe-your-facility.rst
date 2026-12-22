@@ -972,7 +972,7 @@ archive's start state see. The build stops with ``value-invalid`` when
 ``topoff`` sits on a channel that is not float or ``lifetime_h`` or
 ``period_s`` is not above zero, and with ``behaviour-invalid`` when ``topoff`` has
 a ``start`` beside it or ``topoff_lifetime.of`` names no channel with a
-``topoff`` seed. Live reads and the archive show the same sawtooth.
+``topoff`` behaviour. Live reads and the archive show the same sawtooth.
 
 ``follows`` says whether the simulation copies a setpoint's writes into this
 readback. By default it does when exactly one setpoint names the readback as
@@ -1270,7 +1270,7 @@ differ from the curve's by a constant factor. Such a read states
 with the beam rigidity; the build stops on any other with ``engine-invalid``.
 
 The model computes a read from the inputs of its record, so it reads them
-whether or not the channels ``pair`` the two and where its seed states
+whether or not the channels ``pair`` the two and where its behaviour states
 ``follows: none``; its ``default`` is the value it is served with in each
 case.
 

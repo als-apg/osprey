@@ -232,10 +232,11 @@ and writes nothing into the repo. Login and image renders are checked by
 Settings the facility decides
 =============================
 
-A few profile settings take their value from the facility: the build derives
-each one from the facility file or tree when the profile leaves it unstated. A
-stated value is an override checked against the facility, the one block of
-derived keys where a stated value is not refused.
+A few profile settings depend on the facility. The build derives each one from
+the facility file or tree when the profile leaves it unstated, except
+``simulation.default_scenarios``, which has no derived value. A stated value is
+an override checked against the facility, the one block of derived keys where a
+stated value is not refused.
 
 .. list-table::
    :header-rows: 1
@@ -452,11 +453,11 @@ view's ``simulated_models.json``. Every model's record and deck are in the view
 whether or not it is served, so the set can change without a different view
 shape.
 
-**A failed model does not take the machine down.** Each served physics model
+**A failed model does not take the simulator down.** Each served physics model
 has a status channel, ``<code>:SIM:<model>:STATUS``, which exists in no other
 view. A model whose engine raises while building or reading it (over a deck
 that does not load, say) is left failed: its status channel carries the
-engine's error text, and every other model and every texture channel is still
+engine's error text, and every other model and every channel of the behaviour model is still
 served. ``osprey sim status`` prints one ``<model>: <status>`` line per served
 model, ``ok`` or ``FAILED:`` and that text, then the simulated models the
 facility declares that the deployment does not run, exits 1 when a model
@@ -466,8 +467,8 @@ targets) and reports a failed model as an ``error`` row of its ``simulator``
 category, since the container itself keeps serving and stays healthy.
 
 A model that names no deck and wires no channel is not a failure: nothing is
-built for it, its status is ``no_deck``, and every channel of that machine is
-the texture's.
+built for it, its status is ``no_deck``, and every channel of that model is
+the behaviour model's.
 
 Every served model, ``texture`` included, also has read-only health channels
 for its simulated server, ``<code>:SIM:<model>:HEARTBEAT``, ``UPTIME`` and
@@ -489,7 +490,7 @@ the consuming engine's own words:
 
 A model's input is never wiring, and is not the ``inputs`` of a wiring
 record: the consumer reads its value, and wires nothing.
-A channel no model wires is served by the texture in every render. The view
+A channel no model wires is served by the behaviour model in every render. The view
 carries each model's ``inputs`` only when it declares some. The build stops
 on the consuming model, naming the input, when:
 
