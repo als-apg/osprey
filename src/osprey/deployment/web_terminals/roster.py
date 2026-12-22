@@ -1141,23 +1141,6 @@ def config_declares_bluesky_panel(config: Any) -> bool:
     return config_declares_panel(config, BLUESKY_PANEL_ID)
 
 
-def renders_declaring_bluesky_panel(
-    config: Any, project_root: Any, layer_root: Any = None
-) -> set[str]:
-    """Names of catalog renders whose rendered project declares the BLUESKY tab.
-
-    :param config: The parsed deploy config.
-    :param project_root: Deploy project root; relative ``project_path`` values
-        resolve against it.
-    :param layer_root: Where a build in flight has rendered its renders;
-        see :func:`_render_configs`.
-    :return: The subset of referenced render names whose users' operator
-        secrets the bluesky-web sidecar is handed (see
-        :func:`config_declares_bluesky_panel`).
-    """
-    return renders_declaring_panel(config, project_root, BLUESKY_PANEL_ID, layer_root)
-
-
 @dataclass(frozen=True)
 class PanelRosterGrant:
     """One row of the panel roster-grant table: where a panel's grant is rendered.
