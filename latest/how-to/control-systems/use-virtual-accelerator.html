@@ -916,6 +916,11 @@ default to fall back on — set it in the deployment’s <code class="docutils l
 <p>Either interval is refused at boot if it is not a number, or not greater
 than zero, rather than being clamped. A typo therefore shows up in
 <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">logs</span></code> instead of quietly changing what the machine looks like.</p>
+<p>The simulator in process reads the same two intervals from the rendered config
+and tells its subscriptions by the same passes, so a test against it sees what
+a monitor on the IOC sees: a subscription to a <code class="docutils literal notranslate"><span class="pre">periodic</span></code> channel fires at
+the periodic pass, and one to a <code class="docutils literal notranslate"><span class="pre">fast</span></code> channel every
+<code class="docutils literal notranslate"><span class="pre">simulation.fast_tick_s</span></code>, at a repeated value too, with or without <code class="docutils literal notranslate"><span class="pre">evolve</span></code>.</p>
 </section>
 <section id="scenarios">
 <span id="how-to-run-scenarios"></span><h2>Scenarios<a class="headerlink" href="#scenarios" title="Link to this heading">#</a></h2>
@@ -1323,10 +1328,10 @@ states <code class="docutils literal notranslate"><span class="pre">evolve:</spa
 </pre></div>
 </div>
 <p>A request write then takes a shot. Every read and write advances the models
-to the clock, and a subscription to a channel a shot steps fires when the
-step lands, between ticks too. Tracking a ring’s shot runs inside the read,
-write or tick that reaches it, and holds the process’s event loop for its
-length.</p>
+to the clock, and a subscription to a channel a shot steps fires at the timed
+pass of the step, as a Channel Access monitor does on the container. Tracking
+a ring’s shot runs inside the read, write or pass that reaches it, and holds
+the process’s event loop for its length.</p>
 <p>The setting is for a test that drives one backend with no container
 (<a class="reference internal" href="../apps/build-your-own-app.html"><span class="doc">Build Your Own App</span></a>), and it has a limit the container
 does not have. What a shot changed lives in the one connector that took the
@@ -1340,12 +1345,13 @@ written setpoint back as a held value. A request among them reads as
 written and starts no shot, so a shot is never taken twice.</p></li>
 </ul>
 <p>A deployment whose sessions span processes serves the simulator from its
-container.</p>
-<p>A waveform whose behaviour states <code class="docutils literal notranslate"><span class="pre">stream</span></code> is posted at its rate by the container
-alone. In process, with or without <code class="docutils literal notranslate"><span class="pre">evolve</span></code>, it holds its value, a
-subscription to it fires when the value changes, and a channel that <code class="docutils literal notranslate"><span class="pre">counts</span></code>
-it reads 0. One whose behaviour states <code class="docutils literal notranslate"><span class="pre">frame</span></code> reads, in process, the picture of
-the grid point of its rate before the read.</p>
+container, which always runs its time-driven models; the build refuses
+<code class="docutils literal notranslate"><span class="pre">evolve</span></code> and <code class="docutils literal notranslate"><span class="pre">response_delay_ms</span></code> there, and under the stand-in’s block.</p>
+<p>A waveform whose behaviour states <code class="docutils literal notranslate"><span class="pre">stream</span></code> is posted at its rate in the container,
+and in process with <code class="docutils literal notranslate"><span class="pre">evolve:</span> <span class="pre">true</span></code>. In process without it, it holds its
+value, a subscription to it fires when the value changes, and a channel that
+<code class="docutils literal notranslate"><span class="pre">counts</span></code> it reads 0. One whose behaviour states <code class="docutils literal notranslate"><span class="pre">frame</span></code> reads there the
+picture of the grid point of its rate before the read.</p>
 </section>
 <section id="a-device-state-its-commands-set">
 <span id="va-state-ladder"></span><h3>A device state its commands set<a class="headerlink" href="#a-device-state-its-commands-set" title="Link to this heading">#</a></h3>

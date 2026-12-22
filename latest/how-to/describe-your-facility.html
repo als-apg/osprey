@@ -1551,9 +1551,9 @@ of its own:</p>
 <p>The counter, the <code class="docutils literal notranslate"><span class="pre">uniqueId</span></code> of the array PVAccess carries and the monitor
 events a client receives after its first are the same number. Posts fall on a
 grid of the rate counted from the epoch, so a stream switched on between two
-grid points first posts at the next one. A served virtual accelerator posts
-streams; the in-process connector does not, and there the waveform holds its
-value and the counter reads 0. A channel that <code class="docutils literal notranslate"><span class="pre">counts</span></code> is left out of the
+grid points first posts at the next one. The simulator in a container posts
+streams, and in process only with <code class="docutils literal notranslate"><span class="pre">evolve:</span> <span class="pre">true</span></code>; without it the waveform
+holds its value and the counter reads 0. A channel that <code class="docutils literal notranslate"><span class="pre">counts</span></code> is left out of the
 seeded archive history, which records no posts; the archive recorder samples
 it like any other int channel.</p>
 <p>The build stops with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when <code class="docutils literal notranslate"><span class="pre">stream</span></code> sits on a channel that
@@ -1643,9 +1643,9 @@ and the pixel alone: the same post in another run is the same picture.
 Without noise, a post whose background and spot are those of the post before
 is the same array again, and the spot is computed on the pixels within five
 sizes of its centre alone. While the stream is switched off the channel shows
-its last picture. In process, where nothing posts the stream, a read shows
-the picture of the grid point before it. The rate limit on a large waveform
-holds for a <code class="docutils literal notranslate"><span class="pre">frame</span></code> as for any stream.</p>
+its last picture. In process without <code class="docutils literal notranslate"><span class="pre">evolve</span></code>, where nothing posts the
+stream, a read shows the picture of the grid point before it. The rate limit
+on a large waveform holds for a <code class="docutils literal notranslate"><span class="pre">frame</span></code> as for any stream.</p>
 <p>The build stops with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when <code class="docutils literal notranslate"><span class="pre">frame</span></code> sits on a channel that
 is no waveform of two dimensions and an integer type, a background file is
 not the channel’s array, a <code class="docutils literal notranslate"><span class="pre">used_while</span></code> or <code class="docutils literal notranslate"><span class="pre">shown_while</span></code> is not one bool

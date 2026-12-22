@@ -517,6 +517,7 @@
     <span class="s2">&quot;ENGINEER&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ENGINE_ROLES&quot;</span><span class="p">,</span>
     <span class="s2">&quot;HEARTBEAT&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;INACTIVE_NOT_SIMULATED&quot;</span><span class="p">,</span>
     <span class="s2">&quot;MARKS&quot;</span><span class="p">,</span>
     <span class="s2">&quot;MONITOR&quot;</span><span class="p">,</span>
     <span class="s2">&quot;OUTPUT&quot;</span><span class="p">,</span>
@@ -578,6 +579,9 @@
 <span class="c1">#: answer as ``unreachable`` under ``channel_faults``; the ``stopped_servers``</span>
 <span class="c1">#: of schema 4 is not read.</span>
 <span class="n">SCENARIOS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.scenarios/5&quot;</span>
+<span class="c1">#: The ``inactive`` a scenario&#39;s errors and channel faults carry when they are</span>
+<span class="c1">#: on a model the render does not serve.</span>
+<span class="n">INACTIVE_NOT_SIMULATED</span> <span class="o">=</span> <span class="s2">&quot;model not simulated&quot;</span>
 <span class="c1">#: The view&#39;s directory holding a byte copy of each deck-bearing model&#39;s deck.</span>
 <span class="c1">#: An output name of the view, not the facility tree&#39;s decks source path.</span>
 <span class="n">DECKS_DIR</span> <span class="o">=</span> <span class="s2">&quot;decks&quot;</span>

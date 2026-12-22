@@ -543,14 +543,16 @@ the dotted form; the reason is under “Configuration overrides” in
 and <code class="docutils literal notranslate"><span class="pre">[]</span></code> serve no physics. Every shipped preset sets <code class="docutils literal notranslate"><span class="pre">null</span></code>.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">simulation.tick_s</span></code></p></td>
-<td><p>Seconds between the simulator’s ticks; the served simulator counts a
-tick from the end of one periodic pass to the start of the next. Absent
+<td><p>Seconds between the simulator’s periodic passes, in a container and in
+process alike, counted from the end of one pass to the start of the
+next. Absent
 means <code class="docutils literal notranslate"><span class="pre">1.0</span></code>; every shipped preset sets <code class="docutils literal notranslate"><span class="pre">1.0</span></code>. A value of <code class="docutils literal notranslate"><span class="pre">0</span></code> or
 less stops the build with a <code class="docutils literal notranslate"><span class="pre">profile-invalid</span></code> line naming the key.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">simulation.fast_tick_s</span></code></p></td>
-<td><p>The served simulator’s fast period: seconds between publications of
-the readings a model serves faster than the tick, such as an
+<td><p>The simulator’s fast period, in a container and in process alike:
+seconds between publications of the readings a model serves faster
+than the tick, such as an
 injection chain’s fast current. Absent means <code class="docutils literal notranslate"><span class="pre">0.1</span></code>; no shipped
 preset sets it. A value of <code class="docutils literal notranslate"><span class="pre">0</span></code> or less stops the build with a
 <code class="docutils literal notranslate"><span class="pre">profile-invalid</span></code> line naming the key.</p></td>
