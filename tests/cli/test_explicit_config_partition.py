@@ -43,7 +43,8 @@ preset admits), the keys of the frozen root render are partitioned into:
     tools a dispatch job is denied.
 ``B``
     Keys a profile SECTION other than ``config:`` stands for — the ``bluesky:``
-    bridge and its panel, the ``va_archiver:`` store and recorder, the
+    bridge and its panel, the ``optimizer:`` service and its panel, the
+    ``va_archiver:`` store and recorder, the
     ``virtual_accelerator:`` soft IOC and its stand-in, the ``dispatch:``
     services and panel, the ``agent_record:`` block every deployment renders
     (defaulted when absent), an ``mcp_servers:`` entry, the ``web_panels:``
@@ -237,6 +238,11 @@ def _block_derived_prefixes(document: Mapping[str, Any]) -> dict[str, str]:
     if "bluesky_web" in document:
         prefixes["services.bluesky_web"] = "bluesky_web:"
         prefixes["web.panels.bluesky"] = "bluesky_web:"
+    if "optimizer" in document:
+        prefixes["services.optimizer"] = "optimizer:"
+    if "optimizer_web" in document:
+        prefixes["services.optimizer_web"] = "optimizer_web:"
+        prefixes["web.panels.optimizer"] = "optimizer_web:"
     if isinstance(document.get("va_archiver"), Mapping):
         for prefix in (
             "va_archiver",
