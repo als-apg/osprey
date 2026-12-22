@@ -238,6 +238,7 @@ class TestStartStop:
             forward_headers=frozenset(),
             supports_images=False,
             usage_per_chunk=False,
+            openai_route="chat_completions",
         )
 
     @pytest.mark.usefixtures("clean_proxy_state")
@@ -264,6 +265,7 @@ class TestStartStop:
             forward_headers=frozenset(),
             supports_images=True,
             usage_per_chunk=False,
+            openai_route="responses",
         )
 
     @pytest.mark.usefixtures("clean_proxy_state")
@@ -287,6 +289,7 @@ class TestStartStop:
             forward_headers=frozenset(),
             supports_images=False,
             usage_per_chunk=False,
+            openai_route="chat_completions",
         )
 
     @pytest.mark.parametrize(("declared", "provider"), [(True, "ollama"), (False, "openai")])

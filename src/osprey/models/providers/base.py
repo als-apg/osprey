@@ -136,6 +136,11 @@ class BaseProvider(ABC):  # noqa: B024 - every endpoint has a "not served" defau
         usage_per_chunk: Whether the OpenAI-protocol route reports token usage
             on every stream chunk when asked; the translation proxy then asks,
             so a streamed reply starts with the prompt size. False by default.
+        openai_route: The OpenAI-protocol route the translation proxy calls,
+            "chat_completions" (the default) or "responses". OpenAI's newest
+            reasoning models take tool calls only on Responses, and refuse
+            the one reasoning effort (``none``) that would let Chat
+            Completions carry them.
 
     Embedding Attributes:
         default_embedding_model_id: Default embedding model for templates.
@@ -207,6 +212,10 @@ class BaseProvider(ABC):  # noqa: B024 - every endpoint has a "not served" defau
     # asked (vLLM's ``stream_options.continuous_usage_stats``). The translation
     # proxy asks for it so a streamed reply starts with the prompt size.
     usage_per_chunk: bool = False
+    # The OpenAI route the translation proxy calls: "chat_completions"
+    # (``/chat/completions``) or "responses" (``/responses``), which OpenAI's
+    # reasoning models need to take tool calls.
+    openai_route: Literal["chat_completions", "responses"] = "chat_completions"
 
     # Provider facts. Every built-in adapter states each one in its own class body.
     api_key_env_var: str | None = None
