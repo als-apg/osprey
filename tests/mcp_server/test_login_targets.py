@@ -5,19 +5,19 @@ targets that login may be on. The switch gate refuses any other; a login whose
 record still sits outside the list (its start refused, or not answered yet) has
 no control target, and every path that would build a connector for it refuses
 with the start's reason instead of falling back to the deployment default.
+Those paths are driven through their entry points in
+``test_login_no_target_paths.py`` and, for the window in which the record is
+ahead of the serving child, ``tests/integration/test_login_targets_pair.py``.
 
 The build's checks of the key are pinned in ``tests/cli/test_login_start_key.py``.
 """
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from osprey.mcp_server.control_system import login_start, target_banner, target_state
 from osprey.mcp_server.control_system import target_eligibility as te
-from osprey.mcp_server.control_system.server_context import ControlSystemContext
 from osprey_connectors import control_context
 from osprey_connectors.control_context import ControlContext
 from tests.mcp_server._report_root import state_root as state_root
@@ -209,27 +209,6 @@ def _record_refusing_live(monkeypatch) -> None:
         "va", 0, last_switch=_refused("live", "operator_ack_missing", "No gateway ack.")
     )
     monkeypatch.setattr(control_context, "read_record", lambda *a, **k: record)
-
-
-def test_a_channel_read_is_refused_with_the_start_s_reason(monkeypatch):
-    from fastmcp.exceptions import ToolError
-
-    _record_refusing_live(monkeypatch)
-    context = SimpleNamespace(config=SimpleNamespace(raw=_config(["live"])))
-
-    with pytest.raises(ToolError) as caught:
-        ControlSystemContext._refuse_without_a_target(context)
-
-    text = str(caught.value)
-    assert login_start.REASON_NO_CONTROL_TARGET in text
-    assert "operator_ack_missing" in text
-
-
-def test_a_channel_read_on_a_listed_target_is_not_refused(monkeypatch):
-    monkeypatch.setattr(control_context, "read_record", lambda *a, **k: ControlContext("live", 1))
-    context = SimpleNamespace(config=SimpleNamespace(raw=_config(["live"])))
-
-    ControlSystemContext._refuse_without_a_target(context)
 
 
 def test_a_script_is_refused_rather_than_routed_to_the_default(monkeypatch):

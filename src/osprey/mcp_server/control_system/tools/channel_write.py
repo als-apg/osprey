@@ -638,7 +638,8 @@ def _check_write_verdict(record: control_context.ControlContext | None, config: 
     """Refuse a write the write verdict refuses for the session's target.
 
     Asked at entry for the target *record* names (the baseline without one,
-    where every switch is off), over the deployment's ``control_system``
+    where every switch is off; a record on no target refuses as
+    ``no_control_target`` before any verdict), over the deployment's ``control_system``
     section, with the owner left to the verdict's ladder. A verdict that cannot
     be reached refuses as ``record_unavailable``. The message is the verdict's
     phrase, which says who can lift the refusal and names no config key.
@@ -647,6 +648,16 @@ def _check_write_verdict(record: control_context.ControlContext | None, config: 
         fastmcp.ToolError: Carrying the standard envelope. Nothing has been
             sent to the control system at this point.
     """
+    if record is not None and record.target is None:
+        # The record says the login has no control target: the refusal is that,
+        # in the start's own words, not an unknown machine.
+        from osprey.mcp_server.control_system.login_start import NoControlTarget, from_record
+        from osprey.mcp_server.control_system.target_banner import raise_no_control_target
+
+        stated = from_record(record) or NoControlTarget(
+            on=None, targets=(), start=None, reason=None, detail=None
+        )
+        raise_no_control_target(stated, subject="This write")
     section = config.get("control_system") if isinstance(config, dict) else None
     target = _write_target(record, section)
     try:
