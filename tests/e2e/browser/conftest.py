@@ -373,6 +373,7 @@ def operator(demo_stack: DemoStack) -> Iterator[Operator]:
     from playwright.sync_api import sync_playwright
 
     from tests._playwright import chromium_available
+    from tests.interfaces._browser import wait_for_page_ready
 
     if not chromium_available():
         pytest.fail("Playwright Chromium is not installed; this lane needs it")
@@ -382,6 +383,7 @@ def operator(demo_stack: DemoStack) -> Iterator[Operator]:
             context = browser.new_context(viewport={"width": 1440, "height": 900})
             page = context.new_page()
             page.goto(f"{demo_stack.terminal}/", wait_until="load")
+            wait_for_page_ready(page)
             # An own card states the user and asks only for the password; a
             # shared card also asks the opener's name.
             if page.locator("#username").count():
@@ -390,7 +392,9 @@ def operator(demo_stack: DemoStack) -> Iterator[Operator]:
             with page.expect_navigation():
                 page.click("button.login-submit")
             # The driver: a same-origin page of the terminal that opens no window.
-            page.goto(f"{demo_stack.terminal}/health", wait_until="load")
+            page.goto(  # page-ready: /health is a JSON document, not a page OSPREY dresses
+                f"{demo_stack.terminal}/health", wait_until="load"
+            )
             yield Operator(stack=demo_stack, context=context, driver=page)
         finally:
             browser.close()

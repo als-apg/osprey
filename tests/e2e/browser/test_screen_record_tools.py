@@ -40,7 +40,12 @@ from tests.e2e.browser.conftest import (
     scripted_agent,
 )
 
-pytestmark = [pytest.mark.browser, pytest.mark.slow, pytest.mark.model_free]
+pytestmark = [
+    pytest.mark.browser,
+    pytest.mark.slow,
+    pytest.mark.model_free,
+    pytest.mark.harness_benchmark,
+]
 
 _REPO = Path(__file__).resolve().parents[3]
 SCHEMA = json.loads(
