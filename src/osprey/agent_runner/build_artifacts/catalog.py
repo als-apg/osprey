@@ -41,9 +41,8 @@ class BuildArtifact:
             than a single rendered file.  Directory artifacts are never
             Jinja-rendered at build time — their ``.j2`` files are rendered
             later, by ``osprey up``.
-        requires: The canonical names of the sibling rows this file imports,
-            reads beside itself or points the reader at.  A build that ships
-            this row ships those rows with it.
+        requires: The canonical names of the rows that ship with this one: a
+            build that ships this row ships those rows too.
     """
 
     canonical_name: str
