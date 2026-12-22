@@ -30,14 +30,12 @@ def _errors(
     web_terminals: dict[str, Any],
     *,
     app_renders: tuple[str, ...] = (),
-    rendered_roster: tuple[str, ...] = (),
 ) -> list[str]:
     return person_binding_errors(
         _files(*names),
         web_terminals,
         tier_stems=_TIERS,
         app_renders=app_renders,
-        rendered_roster=rendered_roster,
     )
 
 
@@ -121,12 +119,6 @@ def test_a_name_not_on_the_roster_names_the_nearest_and_the_fix() -> None:
     assert "users/alcie.yml" in message
     assert "not on the roster" in message
     assert "rename it to `users/alice.yml` or delete it" in message
-    assert "osprey users remove" not in message
-
-
-def test_a_name_still_on_the_rendered_roster_names_users_remove() -> None:
-    (message,) = _errors(("carol",), _terminals(["alice"]), rendered_roster=("carol",))
-    assert "osprey users remove carol" in message
 
 
 def test_a_name_with_no_near_roster_name_is_told_to_delete_it() -> None:

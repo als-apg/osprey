@@ -64,7 +64,6 @@ def person_binding_errors(
     *,
     tier_stems: Collection[str],
     app_renders: Collection[str],
-    rendered_roster: Collection[str] = (),
     roster_refused: bool = False,
 ) -> list[str]:
     """Every refusal of the deployment's person files; empty when all of them bind.
@@ -75,8 +74,6 @@ def person_binding_errors(
         web_terminals: The deployment's ``modules.web_terminals`` subtree.
         tier_stems: The stems of the deployment's ``tiers/`` files.
         app_renders: The names of the renders the deployment's apps add.
-        rendered_roster: The roster names of the last build's rendered catalog. A
-            name still there is one ``osprey users remove`` can clear.
         roster_refused: Whether the deployment's roster lint already refuses this
             config. A card that does not resolve to an access level is then that
             lint's refusal, the one the build stops on, and is not said a second
@@ -90,7 +87,6 @@ def person_binding_errors(
         web_terminals,
         tier_stems=tier_stems,
         app_renders=app_renders,
-        rendered_roster=rendered_roster,
         roster_refused=roster_refused,
     )[1]
 
@@ -118,7 +114,6 @@ def bind_person_files(
     *,
     tier_stems: Collection[str],
     app_renders: Collection[str],
-    rendered_roster: Collection[str] = (),
     roster_refused: bool = False,
     group_renders: Collection[str] = (),
 ) -> tuple[dict[str, str], list[str]]:
@@ -134,9 +129,7 @@ def bind_person_files(
     levels: dict[str, str] = {}
     errors: list[str] = []
     for name in sorted(person_files):
-        level, refusal = _bind_one(
-            name, subtree, tier_stems, app_renders, rendered_roster, group_renders
-        )
+        level, refusal = _bind_one(name, subtree, tier_stems, app_renders, group_renders)
         if isinstance(refusal, _Unresolved):
             if not roster_refused:
                 errors.append(str(refusal))
@@ -170,7 +163,6 @@ def _bind_one(
     subtree: Mapping[str, Any],
     tier_stems: Collection[str],
     app_renders: Collection[str],
-    rendered_roster: Collection[str],
     group_renders: Collection[str] = (),
 ) -> tuple[str | None, str | None]:
     """``(access level, None)`` when *name* binds, else ``(None, refusal)``."""
@@ -224,8 +216,6 @@ def _bind_one(
             if nearest
             else "delete it"
         )
-        if name in rendered_roster:
-            fix += f", or run `osprey users remove {name}`"
         return None, (f"{where}: {name!r} is not on the roster ({_ROSTER}); {fix}.")
 
     entry = cards[name]
