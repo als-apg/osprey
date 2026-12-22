@@ -1,5 +1,5 @@
 {
-  "cli_version": "2.1.322",
+  "cli_version": "2.1.355",
   "tools": [
     "Bash",
     "CronCreate",
@@ -33,7 +33,6 @@
     "CronCreate",
     "CronDelete",
     "CronList",
-    "DesignSync",
     "Edit",
     "EnterWorktree",
     "ExitWorktree",
