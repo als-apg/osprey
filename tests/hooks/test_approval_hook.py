@@ -2332,7 +2332,11 @@ def test_a_corrector_that_is_no_device_of_the_groups_is_refused_unasked(
 
     result = _measure(hook_runner, make_config, tmp_path, {"kind": "orm", "correctors": correctors})
 
-    assert "is no corrector device of SR; correctors are device ids" in _reason(result)
+    named = correctors[0] if isinstance(correctors, list) else correctors
+    assert (
+        f'pyaml_measure: "{named}" is no corrector device of SR; correctors are device ids'
+        in _reason(result)
+    )
     assert "Setpoints stepped" not in _reason(result)
 
 

@@ -644,7 +644,7 @@ def hook_measurement(facts: Mapping[str, Any], render_root: Path) -> dict[str, d
         ``devices`` each corrector role's member devices with the addresses a
         step of that device writes, which ``correctors`` names them by;
         ``by_kinds`` the kinds that take ``by``; ``corrector_roles`` the roles
-        whose setpoints ``correctors`` may name, for each kind that takes them.
+        whose devices ``correctors`` may name, for each kind that takes them.
     """
     del render_root
     block: dict[str, dict[str, Any]] = {}

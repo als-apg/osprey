@@ -4543,8 +4543,8 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
         )
         if strangers:
             raise _MeasureRefused(
-                f"pyaml_measure: {strangers[0]} is no corrector device of {model}; "
-                "correctors are device ids",
+                f"pyaml_measure: {_prompt_text(strangers[0])} is no corrector device of "
+                f"{model}; correctors are device ids",
                 _PYAML_VIEW_AUDIT_REASON,
             )
     setpoints: list[str] = []
