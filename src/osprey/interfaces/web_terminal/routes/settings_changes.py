@@ -162,6 +162,7 @@ from osprey.settings_changes.model import (
     RequesterState,
     dump_request,
     line_hash,
+    pull_request_url,
 )
 from osprey.settings_changes.model import Request as Request_
 from osprey.settings_changes.store import (
@@ -230,6 +231,10 @@ _PREPARE_REFUSED: Final[Mapping[str, str]] = {
     "refused": "A change could not be written; the changes are accepted again.",
     "timed_out": "Preparing the pull request took too long; the changes are accepted again.",
 }
+_BAD_LINK: Final = (
+    "The pull request service answered without a web address for the pull request; "
+    "the changes are accepted again."
+)
 _STILL_PREPARING: Final = (
     "The pull request is still being prepared; reload in a few minutes to see it."
 )
@@ -1297,12 +1302,13 @@ def _refusal_sentence(detail: Mapping[str, Any]) -> str:
 async def _propose(request: Request, store: RequestStore, login: str, group: _Group) -> _Outcome:
     """Ask the service to open the pull request of ``group``, all ``preparing``; record it.
 
-    Opened: every line ``in_pull_request`` with the URL. Base moved: the moved
-    lines back to ``sent`` (their decisions void), the rest to ``accepted``.
-    Not set up, not reached, or refused: back to ``accepted``, a refusal
-    carrying the page's sentence for it. A call that may
-    have arrived and did not answer leaves the group ``preparing`` for the
-    next prepare to resolve once it is stale.
+    Opened: every line ``in_pull_request`` with the URL. An answer whose URL is
+    not an http or https address records no link: back to ``accepted``, so the
+    admin can prepare again. Base moved: the moved lines back to ``sent``
+    (their decisions void), the rest to ``accepted``. Not set up, not reached,
+    or refused: back to ``accepted``, a refusal carrying the page's sentence
+    for it. A call that may have arrived and did not answer leaves the group
+    ``preparing`` for the next prepare to resolve once it is stale.
     """
     refs = [(entry.request.id, line.id) for entry, line in group]
     try:
@@ -1317,6 +1323,12 @@ async def _propose(request: Request, store: RequestStore, login: str, group: _Gr
         return _Outcome("unreachable")
     url = answer.body.get("url") if isinstance(answer.body, Mapping) else None
     if answer.status == 200 and isinstance(url, str) and url:
+        try:
+            pull_request_url(url)
+        except ChangeModelError:
+            logger.warning("change-proposals service answered a pull request url %r", url)
+            _back(store, login, group)
+            return _Outcome("refused", sentence=_BAD_LINK)
         for entry, line in group:
             _move(
                 store,

@@ -59,6 +59,7 @@ __all__ = [
     "line_hash",
     "load_decisions",
     "load_request",
+    "pull_request_url",
     "scope_of",
 ]
 
@@ -181,7 +182,12 @@ def _dump_marks(marks: frozenset[str]) -> list[str]:
     return [mark for mark in CHANGE_MARKS if mark in marks]
 
 
-def _url(value: Any) -> str | None:
+def pull_request_url(value: Any) -> str | None:
+    """``value`` as a pull request's link; ``None`` stays ``None``.
+
+    Raises:
+        ChangeModelError: ``value`` is not an http or https address with a host.
+    """
     if value is None:
         return None
     text = _text(value, "a pull request url")
@@ -433,7 +439,7 @@ class Decision:
             _set(self, "base_fact", _freeze(self.base_fact))
         _set(self, "marks", _marks(self.marks))
         _text(self.reason, "a decision's reason", empty=True)
-        _set(self, "url", _url(self.url))
+        _set(self, "url", pull_request_url(self.url))
         if (self.url is None) is (self.state is DecisionState.IN_PULL_REQUEST):
             raise ChangeModelError(
                 "a decision has a pull request url exactly when in a pull request"
