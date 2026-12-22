@@ -9,7 +9,7 @@ through :func:`~osprey.deployment.web_terminals.roster.effective_tier`, the one
 answer every roster reader uses for "which render does this card run as".
 
 A person's render is ``build/<project>-<p>``, so ``<p>`` must also be a name a
-render can carry and one no tier file, shared login or app render already
+render can carry and one no tier file, shared login or render group already
 renders under.
 """
 
@@ -62,16 +62,13 @@ def person_access_levels(
     web_terminals: Any,
     *,
     tier_stems: Collection[str],
-    app_renders: Collection[str],
 ) -> dict[str, str]:
     """``{name: access level}`` for every person file :func:`bind_person_files` accepts.
 
     The access level is the stem of the ``tiers/`` file the person's card runs as.
     A refused person is absent.
     """
-    return bind_person_files(
-        person_files, web_terminals, tier_stems=tier_stems, app_renders=app_renders
-    )[0]
+    return bind_person_files(person_files, web_terminals, tier_stems=tier_stems)[0]
 
 
 def bind_person_files(
@@ -79,7 +76,6 @@ def bind_person_files(
     web_terminals: Any,
     *,
     tier_stems: Collection[str],
-    app_renders: Collection[str],
     roster_refused: bool = False,
     group_renders: Collection[str] = (),
 ) -> tuple[dict[str, str], list[str]]:
@@ -90,7 +86,6 @@ def bind_person_files(
             lists them.
         web_terminals: The deployment's ``modules.web_terminals`` subtree.
         tier_stems: The stems of the deployment's ``tiers/`` files.
-        app_renders: The names of the renders the deployment's apps add.
         roster_refused: Whether the deployment's roster lint already refuses this
             config. A card that does not resolve to an access level is then that
             lint's refusal, the one the build stops on, and is not said a second
@@ -107,7 +102,7 @@ def bind_person_files(
     levels: dict[str, str] = {}
     errors: list[str] = []
     for name in sorted(person_files):
-        level, refusal = _bind_one(name, subtree, tier_stems, app_renders, group_renders)
+        level, refusal = _bind_one(name, subtree, tier_stems, group_renders)
         if isinstance(refusal, _Unresolved):
             if not roster_refused:
                 errors.append(str(refusal))
@@ -140,7 +135,6 @@ def _bind_one(
     name: str,
     subtree: Mapping[str, Any],
     tier_stems: Collection[str],
-    app_renders: Collection[str],
     group_renders: Collection[str] = (),
 ) -> tuple[str | None, str | None]:
     """``(access level, None)`` when *name* binds, else ``(None, refusal)``."""
@@ -161,20 +155,16 @@ def _bind_one(
             f"roster name."
         )
 
-    shared = subtree.get("shared")
-    shared_names = {s for s in shared if isinstance(s, str)} if isinstance(shared, list) else set()
-    if name in shared_names:
+    # A shared app renders from its own login file, tiers/<app>.yml, so its
+    # name is a tier stem as well: it is named first, as the shared login.
+    if name in app_render_names(subtree):
         return None, (
             f"{where}: {name!r} is a shared login in modules.web_terminals.shared, a card "
             f"everyone on the roster opens; a person file is laid over one person's own "
             f"card only. Delete {where}."
         )
-    # An app renders from its own login file, tiers/<app>.yml, so an app's name
-    # is a tier stem as well: the app is named first, as the render it adds.
     clash = (
-        f"the app render {name!r}"
-        if name in app_renders
-        else f"tiers/{name}.yml"
+        f"tiers/{name}.yml"
         if name in tier_stems
         else f"the render group {name!r}"
         if name in group_renders

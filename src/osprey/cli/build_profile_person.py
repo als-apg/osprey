@@ -376,13 +376,12 @@ def judge_person_files(
     from osprey.settings_registry import registry
 
     from .build_profile_load import load_person_document
-    from .build_profile_person_binding import app_render_names, bind_person_files, roster_cards
+    from .build_profile_person_binding import bind_person_files, roster_cards
 
     levels, errors = bind_person_files(
         files,
         web_terminals,
         tier_stems=tier_stems,
-        app_renders=app_render_names(web_terminals),
         roster_refused=roster_refused,
         group_renders=set((card_render or {}).values()) - set(tier_stems),
     )
