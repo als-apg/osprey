@@ -3545,26 +3545,6 @@ def helper_body_text(
     return compose_pieces(jinja_env, pieces, own_ctx, texts)
 
 
-def bundled_helper_text(
-    jinja_env,
-    name: str,
-    ctx: Mapping[str, Any],
-    catalog: InstructionPieceCatalog | None = None,
-) -> str:
-    """Bundled helper *name* as its row and its pieces give it: frontmatter, then own text.
-
-    The row template is the helper file's frontmatter; its own text is
-    :func:`helper_body_text`. Neither ``omitClaudeMd`` nor the everyone text
-    is added (:func:`assemble_helper_text` does that). Empty when the row
-    renders nothing (the helper is off).
-    """
-    row = jinja_env.get_template(f"claude_code/claude/agents/{name}.md.j2").render(**ctx)
-    if not row.strip():
-        return ""
-    body = helper_body_text(jinja_env, name, ctx, catalog)
-    return f"{row.rstrip()}\n\n{body}" if body else row
-
-
 def framework_helper_text(
     project_dir: Path,
     output_path: str,
