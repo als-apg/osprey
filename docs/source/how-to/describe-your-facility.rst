@@ -1315,6 +1315,13 @@ reads the sum. Only the ``pyat`` engine sums: on ``injection``, ``ladder``,
 ``pyorbit`` and ``dt4acc`` a record takes one input of weight 1, and the build
 stops with ``engine-invalid`` on any other.
 
+A record's first input is its own setpoint, the channel the quantity is written
+by name, when it has weight 1 and its channel is ``on`` the device or place the
+record is on. A first input on another device, such as a supply that feeds
+several magnets, is one more input of the sum: the quantity is then named by
+the record's ``id``. The build writes ``on`` on each input whose channel is
+elsewhere than the record, so each view reads the difference from the record.
+
 Channels no simulated model wires are served by the behaviour model from
 their behaviours. Which models a deployment serves, and what a failed one looks like, is
 in :ref:`architecture-simulation-models`.
@@ -1418,9 +1425,40 @@ unless its channel names the magnet in ``endpoint_of``.
 The build stops on a magnet
 role naming a setpoint that supplies a device that is no corrector, quadrupole,
 sextupole or
-octupole (a device stating no class is a corrector when its setpoint steers a
-plane), and on the ``bpm`` role naming a device that is no BPM. The tools
-that run these measurements are in :doc:`pyaml/index`.
+octupole, upright or skew (a device stating no class is a corrector when its
+setpoint steers a plane), and on the ``bpm`` role naming a device that is no
+BPM. The tools that run these measurements are in :doc:`pyaml/index`.
+
+A magnet with several strengths, such as a sextupole with corrector and skew
+quadrupole windings, is one device per strength, since a magnet is named and
+typed by its device. The magnet itself is a device of class
+``CombinedFunctionMagnet`` in ``records/devices.yaml``:
+
+.. code-block:: yaml
+
+   - id: SR/SH1
+     class: CombinedFunctionMagnet
+   - id: SR/SH1-S
+     class: Sextupole
+   - id: SR/SH1-H
+     class: HCorrector
+
+and each strength device states a ``part_of`` relation to it in
+``records/relations.yaml``:
+
+.. code-block:: yaml
+
+   - id: SH1-S-part-of-SH1
+     type: part_of
+     subject: {device: SR/SH1-S}
+     object: {device: SR/SH1}
+   - id: SH1-H-part-of-SH1
+     type: part_of
+     subject: {device: SR/SH1-H}
+     object: {device: SR/SH1}
+
+Each strength device carries its own setpoint, and the model wires each to the
+one lattice element, on its own engine quantity.
 
 Scenarios
 =========

@@ -468,6 +468,22 @@ def _entries(record: Mapping[str, _EngineAny], side: str) -> list[Mapping[str, _
     return [_as_mapping(entry) for entry in stated if entry is not None]
 
 
+#: The keys of an input that say how it feeds its record, and nothing of the channel.
+_INPUT_ONLY = frozenset({"weight", "on"})
+
+
+def _on_the_node(record: Mapping[str, _EngineAny], entry: Mapping[str, _EngineAny]) -> bool:
+    """Whether an input's channel is on the node its record is a quantity of.
+
+    The build states an input's ``on`` only where the channel is on another
+    device or place than the record, so an input that states none is on it.
+    """
+    stated = entry.get("on")
+    if stated is None:
+        return True
+    return dict(_as_mapping(stated)) == dict(_as_mapping(record.get("on") or {}))
+
+
 def _weight_address(entry: Mapping[str, _EngineAny]) -> str | None:
     weight = entry.get("weight")
     return weight if isinstance(weight, str) and weight else None
@@ -523,9 +539,12 @@ def wired_channels(wiring: Iterable[_EngineAny]) -> list[dict[str, _EngineAny]]:
       carries ``inputs``, each ``{address, weight}`` in stated order, the
       record's ``calibration`` and, where the record has them,
       ``value_range`` and ``marks``. Its ``address`` is the first input's when
-      that input has weight 1 and no earlier record of the list is named by
-      it: a write to that channel is then the quantity's own setpoint and the
-      other inputs add to it. Otherwise the entry is ``mixed``: its ``address`` is
+      that input has weight 1, its channel is on the record's node and no
+      earlier record of the list is named by it: a write to that channel is
+      then the quantity's own setpoint and the other inputs add to it. A
+      strength set from supplies on another device, such as one row of a
+      magnet's matrix, has no setpoint of its own whatever the first weight
+      is. Otherwise the entry is ``mixed``: its ``address`` is
       the record's ``id``, no channel is written under that name and it
       carries no ``default``.
     * Every other input, and every channel a weight names, gives one entry of
@@ -564,8 +583,8 @@ def wired_channels(wiring: Iterable[_EngineAny]) -> list[dict[str, _EngineAny]]:
             weight = first.get("weight")
             unweighted = weight is None or (not isinstance(weight, bool | str) and weight == 1)
             written: dict[str, _EngineAny] = dict(shared)
-            if unweighted and str(first.get("address")) not in own:
-                written.update({k: v for k, v in first.items() if k != "weight"})
+            if unweighted and _on_the_node(record, first) and str(first.get("address")) not in own:
+                written.update({k: v for k, v in first.items() if k not in _INPUT_ONLY})
                 own.add(str(first.get("address")))
                 rest = inputs[1:]
             else:
@@ -588,7 +607,7 @@ def wired_channels(wiring: Iterable[_EngineAny]) -> list[dict[str, _EngineAny]]:
                 if address not in held:
                     held[address] = {
                         "id": record.get("id"),
-                        **{k: v for k, v in entry.items() if k != "weight"},
+                        **{k: v for k, v in entry.items() if k not in _INPUT_ONLY},
                         "direction": "write",
                         "held": True,
                         **_held_description(record),

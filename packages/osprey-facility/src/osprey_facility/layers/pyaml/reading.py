@@ -48,6 +48,7 @@ _LOCATED = (
     "pyaml.magnet.skewquad",
     "pyaml.magnet.skewsext",
     "pyaml.magnet.skewoctu",
+    "pyaml.magnet.cfm_magnet",
     "pyaml.diagnostics.bpm",
 )
 

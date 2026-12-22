@@ -8,7 +8,9 @@ that names a deck and has a ``simulation/measurement/<model>.yaml``::
                          and BPM the model wires and per instrument the
                          measurement file names, each magnet and BPM named
                          after its device and typed by the device's class,
-                         one array per group role, named
+                         one ``cfm_magnet`` per combined-function magnet whose
+                         strength devices it can hold (:func:`_combined`), in
+                         place of their magnets, one array per group role, named
                          after its group, or after the role when the role
                          names several (one group named as both ``hcor`` and
                          ``vcor`` is two arrays, one per plane; a group role
@@ -94,6 +96,9 @@ MAGNET_TYPES: dict[str, str] = {
     "Quadrupole": "pyaml.magnet.quadrupole",
     "Sextupole": "pyaml.magnet.sextupole",
     "Octupole": "pyaml.magnet.octupole",
+    "SkewQuadrupole": "pyaml.magnet.skewquad",
+    "SkewSextupole": "pyaml.magnet.skewsext",
+    "SkewOctupole": "pyaml.magnet.skewoctu",
 }
 
 #: Each of those classes and the unit of the integrated strength pyAML steps it in.
@@ -103,7 +108,28 @@ STRENGTH_UNITS: dict[str, str] = {
     "Quadrupole": "1/m",
     "Sextupole": "1/m**2",
     "Octupole": "1/m**3",
+    "SkewQuadrupole": "1/m",
+    "SkewSextupole": "1/m**2",
+    "SkewOctupole": "1/m**3",
 }
+
+#: Each of those classes and the multipole pyAML names its strength by in a
+#: combined-function magnet, in the order the view lists them.
+MULTIPOLES: dict[str, str] = {
+    "HCorrector": "B0",
+    "VCorrector": "A0",
+    "Quadrupole": "B1",
+    "SkewQuadrupole": "A1",
+    "Sextupole": "B2",
+    "SkewSextupole": "A2",
+    "Octupole": "B3",
+    "SkewOctupole": "A3",
+}
+
+#: The device class of a combined-function magnet, and the relation each of its
+#: strength devices states to it.
+_CFM_CLASS = "CombinedFunctionMagnet"
+_PART_OF = "part_of"
 
 #: The corrector class of each plane a setpoint steers.
 _STEERING: dict[str, str] = {"x": "HCorrector", "y": "VCorrector"}
@@ -122,6 +148,8 @@ BPM_TYPE = "pyaml.diagnostics.bpm"
 BPM_ARRAY_TYPE = "pyaml.arrays.bpm"
 MAGNET_ARRAY_TYPE = "pyaml.arrays.magnet"
 ELEMENT_ARRAY_TYPE = "pyaml.arrays.element"
+CFM_TYPE = "pyaml.magnet.cfm_magnet"
+IDENTITY_CFM_MODEL_TYPE = "pyaml.magnet.identity_cfm_model"
 LINEAR_MODEL_TYPE = "pyaml.magnet.linear_model"
 INLINE_CURVE_TYPE = "pyaml.magnet.inline_curve"
 RF_PLANT_TYPE = "pyaml.rf.rf_plant"
@@ -526,12 +554,15 @@ class _Elements:
             magnet's ``(device, address)``, a BPM's device id.
         groups: Each group holding an element of the view to its members, a
             magnet's ``(device, address)`` or a BPM's device id.
+        bodies: Each combined-function magnet's device id to the magnets that
+            are its strengths, along the lattice.
     """
 
     magnets: tuple[_Magnet, ...]
     bpms: tuple[_Bpm, ...]
     roles: Mapping[str, tuple[Any, ...]]
     groups: Mapping[str, tuple[Any, ...]]
+    bodies: Mapping[str, tuple[_Magnet, ...]]
 
 
 def _stop(records: FacilityRecords, model: str, detail: str, remedy: str) -> Exception:
@@ -641,6 +672,114 @@ def _wired_magnets(
     return magnets
 
 
+def _bodies(
+    records: FacilityRecords,
+    model: str,
+    magnets: Sequence[_Magnet],
+    lineage: Callable[[str | None], tuple[str, ...]],
+) -> dict[str, tuple[_Magnet, ...]]:
+    """Each combined-function magnet of the view and the magnets that are its strengths.
+
+    A magnet is a strength of the combined-function magnet its device is
+    ``part_of``, by the accepted claim.
+
+    Raises:
+        FacilityBuildError: ``view-unsupported``: the claim naming a magnet's
+            device part of a combined-function magnet is contested, so the
+            facility does not say which magnet the strength belongs to.
+    """
+    from osprey_facility.relations import ACCEPTED, CONTESTED
+
+    on_view = {magnet.device for magnet in magnets}
+    whole: dict[str, str] = {}
+    for claim in records.document.get("relations") or []:
+        if not isinstance(claim, Mapping) or claim.get("type") != _PART_OF:
+            continue
+        part = (claim.get("subject") or {}).get("device")
+        body = (claim.get("object") or {}).get("device")
+        if part not in on_view or body is None or _CFM_CLASS not in lineage(str(body)):
+            continue
+        if claim.get("standing") == CONTESTED:
+            raise _stop(
+                records,
+                model,
+                f"the claim {claim.get('id')} that device {part} is part of the "
+                f"combined-function magnet {body} is contested",
+                f"settle which device {part} is part of",
+            )
+        if claim.get("standing") == ACCEPTED:
+            whole[str(part)] = str(body)
+    bodies: dict[str, list[_Magnet]] = {}
+    for magnet in magnets:
+        if magnet.device in whole:
+            bodies.setdefault(whole[magnet.device], []).append(magnet)
+    return {body: tuple(strengths) for body, strengths in bodies.items()}
+
+
+def _combined(
+    body: str,
+    strengths: Sequence[_Magnet],
+    models: Mapping[tuple[str, str], Mapping[str, Any] | None],
+    names: ViewNames,
+    deck: _Deck,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """A combined-function magnet's ``cfm_magnet`` section, or why the view writes none.
+
+    pyAML's combined-function magnet is one lattice element, found by the
+    magnet's name, and the model of it that keeps one channel per strength is
+    the identity: each channel holds the integrated strength itself. A magnet
+    that is not all of that keeps its strengths as magnets of their own, which
+    drive the same element.
+
+    Returns:
+        ``(section, None)``, or ``(None, reason)``.
+    """
+    from pyaml_cs_osprey.names import pyaml_name
+
+    name = pyaml_name(body)
+    brho = deck.energy_ev / _SPEED_OF_LIGHT
+    elements = {element for magnet in strengths for element, _ in magnet.pieces}
+    kinds = [magnet.kind for magnet in strengths]
+    held = [models.get(magnet.key) for magnet in strengths]
+    if any(model is None for model in held):
+        return None, "a strength pyAML has no magnet model for"
+    if len(elements) != 1 or any(len(magnet.pieces) != 1 for magnet in strengths):
+        return None, "strengths on several lattice elements"
+    if elements != {name}:
+        return None, f"its lattice element named {next(iter(elements))}, not {name}"
+    if len(set(kinds)) != len(kinds):
+        return None, "two strengths of one kind"
+    for model in held:
+        assert model is not None
+        factor = model.get("calibration_factor")
+        if (
+            "curve" in model
+            or "calibration_offset" in model
+            or factor is None
+            or not math.isclose(float(factor), brho, rel_tol=1e-9)
+        ):
+            return None, "a strength channel that does not hold the strength itself"
+    listed = sorted(
+        zip(strengths, held, strict=True), key=lambda pair: list(MULTIPOLES).index(pair[0].kind)
+    )
+    section = {
+        "type": CFM_TYPE,
+        "name": name,
+        "mapping": [
+            [MULTIPOLES[magnet.kind], names.magnet_name(*magnet.key)] for magnet, _ in listed
+        ],
+        "model": {
+            "type": IDENTITY_CFM_MODEL_TYPE,
+            "multipoles": [MULTIPOLES[magnet.kind] for magnet, _ in listed],
+            "units": [
+                str(magnet.entry.get("unit") or STRENGTH_UNITS[magnet.kind]) for magnet, _ in listed
+            ],
+            "physics": [str(model["powerconverter"]) for _, model in listed if model is not None],
+        },
+    }
+    return section, None
+
+
 def _wired_bpms(
     records: FacilityRecords, model: str, lineage: Callable[[str | None], tuple[str, ...]]
 ) -> list[_Bpm]:
@@ -733,7 +872,8 @@ def _elements(records: FacilityRecords, model: str) -> _Elements:
             members.update(dict.fromkeys(magnet.key for magnet in own))
         if members:
             groups[str(group["id"])] = tuple(members)
-    return _Elements(tuple(magnets), tuple(bpms), roles, groups)
+    bodies = _bodies(records, model, magnets, lineage)
+    return _Elements(tuple(magnets), tuple(bpms), roles, groups, bodies)
 
 
 def check_view_elements(inputs: ViewInputs) -> None:
@@ -1071,7 +1211,32 @@ def _configuration(
     configuration["arrays"] = arrays
 
     devices: list[dict[str, Any]] = []
+    whole: dict[tuple[str, str], dict[str, Any]] = {}
+    taken = {names.magnet_name(*magnet.key) for magnet in magnets}
+    taken |= {names.bpm_name(bpm.device) for bpm in bpms}
+    split: list[str] = []
+    for body, strengths in elements.bodies.items():
+        combined, reason = _combined(body, strengths, models, names, deck)
+        if combined is None:
+            split.append(f"{body} ({reason})")
+            continue
+        if combined["name"] in taken:
+            raise _stop(
+                records,
+                model,
+                f"the combined-function magnet {body} and another element of the view "
+                f"would both be named {combined['name']} in pyAML",
+                "rename one of the two",
+            )
+        taken.add(combined["name"])
+        whole.update(dict.fromkeys((magnet.key for magnet in strengths), combined))
+    written: set[str] = set()
     for magnet in magnets:
+        if magnet.key in whole:
+            if whole[magnet.key]["name"] not in written:
+                written.add(whole[magnet.key]["name"])
+                devices.append(whole[magnet.key])
+            continue
         section: dict[str, Any] = {
             "type": MAGNET_TYPES[magnet.kind],
             "name": names.magnet_name(*magnet.key),
@@ -1136,6 +1301,11 @@ def _configuration(
         ),
     )
     tools, extras, kind_files, notes = _kind_sections(kinds, context, measurement)
+    if split:
+        notes.append(
+            f"{len(split)} combined-function magnet{'' if len(split) == 1 else 's'} pyAML "
+            f"cannot hold as one, each strength written as a magnet of its own: {_shown(split)}"
+        )
     if unheld:
         unheld = list(dict.fromkeys(unheld))
         notes.append(
@@ -1280,10 +1450,9 @@ def kind_records(
         for role in measurement.get("groups") or {}
         if role in GROUP_ROLES and names.array_name(str(role)) in arrays
     }
+    stood_for = _member_addresses(configuration.get("devices") or [])
     group_addresses = {
-        role: [
-            address for member in arrays[array] for address in _member_addresses(devices[member])
-        ]
+        role: [address for member in arrays[array] for address in stood_for[member]]
         for role, array in array_of.items()
     }
     declared = registered()
@@ -1356,11 +1525,27 @@ def _is_referable(model: Mapping[str, Any] | None) -> bool:
     return True
 
 
-def _member_addresses(device: Mapping[str, Any]) -> list[str]:
-    """The addresses an array member stands for: a magnet's setpoint, a BPM's readbacks."""
-    if "model" in device:
-        return [_parse_reference(device["model"]["powerconverter"])]
-    return sorted(_parse_reference(device[key]) for key in ("x_pos", "y_pos") if key in device)
+def _member_addresses(devices: Iterable[Mapping[str, Any]]) -> dict[str, list[str]]:
+    """Each array member's name to the addresses it stands for.
+
+    A magnet stands for its setpoint, a BPM for its readbacks, and each element
+    a combined-function magnet's ``mapping`` names for the channel of its
+    multipole.
+    """
+    found: dict[str, list[str]] = {}
+    for device in devices:
+        model = device.get("model")
+        if device.get("type") == CFM_TYPE and isinstance(model, Mapping):
+            channel = dict(zip(model["multipoles"], model["physics"], strict=True))
+            for multipole, name in device["mapping"]:
+                found[str(name)] = [_parse_reference(channel[multipole])]
+        elif isinstance(model, Mapping):
+            found[str(device["name"])] = [_parse_reference(model["powerconverter"])]
+        else:
+            found[str(device["name"])] = sorted(
+                _parse_reference(device[key]) for key in ("x_pos", "y_pos") if key in device
+            )
+    return found
 
 
 def _design_lattice(

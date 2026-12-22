@@ -320,6 +320,53 @@ class TestNoWayBack:
             )
 
 
+class TestOwnSetpointIsOnTheNode:
+    """A first input of weight 1 is a record's own setpoint only on the record's node.
+
+    Row 1 of the matrix starts with a weight of 1 on the first supply, and row
+    2 with one on the second once its zero is dropped. Neither supply is the
+    kick's own setpoint: all five are on the magnet, each strength on a device
+    of its own.
+    """
+
+    BODY = {"device": "SR/C04/SH1A"}
+
+    def _records(self, *, stated: bool) -> list[dict[str, Any]]:
+        """The four strengths as wiring records, each input's node ``stated`` or not."""
+        node = {"on": self.BODY} if stated else {}
+        return [
+            {
+                "id": f"RING/{name}/strength",
+                "on": {"device": f"SR/C04/{name}"},
+                "element": ELEMENT,
+                "engine": {"attribute": attribute, "index": index},
+                "inputs": [
+                    {"address": supply, **({} if weight == 1.0 else {"weight": weight}), **node}
+                    for supply, weight in zip(SUPPLIES, MATRIX[row].tolist(), strict=True)
+                    if weight
+                ],
+            }
+            for row, (name, attribute, index, _factor) in enumerate(STRENGTHS)
+        ]
+
+    def test_no_strength_takes_a_supply_of_the_magnet_as_its_own(self):
+        served = wired_channels(self._records(stated=True))
+        mixed = [entry for entry in served if entry.get("mixed")]
+        assert [entry["address"] for entry in mixed] == [f"RING/{name}/strength" for name in NAMES]
+        held = [entry for entry in served if entry.get("held")]
+        assert sorted(entry["address"] for entry in held) == sorted(SUPPLIES)
+
+    def test_a_served_entry_keeps_its_records_node(self):
+        served = wired_channels(self._records(stated=True))
+        (kick,) = [entry for entry in served if entry["address"] == "RING/SH1A-C04-H/strength"]
+        assert kick["on"] == {"device": "SR/C04/SH1A-C04-H"}
+
+    def test_an_input_that_states_no_node_is_on_the_records(self):
+        served = wired_channels(self._records(stated=False))
+        own = [entry for entry in served if not entry.get("mixed") and not entry.get("held")]
+        assert [entry["address"] for entry in own] == SUPPLIES[:2]
+
+
 class TestInputsAreChannelsOfTheModel:
     def test_an_input_the_model_does_not_hold_is_refused(self):
         supplies = _supplies()[:4]

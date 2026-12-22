@@ -33,6 +33,7 @@ pytest.importorskip("pyaml")
 
 #: The hardware values each magnet's conversion is sampled at, as fractions
 #: of a span that stays inside every curve of the ring.
+_CFM_TYPE = "pyaml.magnet.cfm_magnet"
 _SAMPLES = (0.1, 0.45, 0.9)
 _SPAN = 140.0
 
@@ -162,6 +163,19 @@ def assert_round_trip(source: Path, view: Path, names: set[str] | dict[str, str]
     source_document, view_document = _document(source), _document(view)
     stated = {d["name"]: d for d in read.devices}
     shown = {d["name"]: d for d in view_document["devices"]}
+    # A strength of a combined-function magnet is held by its magnet's section.
+    strengths = {
+        str(pair[1])
+        for section in stated.values()
+        if _type(section) == _CFM_TYPE
+        for pair in section["mapping"]
+    }
+    names = {name: held for name, held in names.items() if name not in strengths}
+    combined = {name: held for name, held in names.items() if _type(stated[name]) == _CFM_TYPE}
+    names = {name: held for name, held in names.items() if name not in combined}
+    for name, held in sorted(combined.items()):
+        assert held in shown, f"the view lacks {held}"
+        assert_combined(stated[name], shown[held], read.catalog)
     missing = set(names.values()) - set(shown)
     assert not missing, f"the view lacks {sorted(missing)}"
     for name, held in sorted(names.items()):
@@ -183,6 +197,28 @@ def assert_round_trip(source: Path, view: Path, names: set[str] | dict[str, str]
             np.testing.assert_allclose(
                 ours.compute_hardware_values(strength), hardware, rtol=1e-9, err_msg=name
             )
+
+
+def assert_combined(stated: dict[str, Any], shown: dict[str, Any], catalog: dict[str, Any]) -> None:
+    """The view's combined-function magnet names each strength and its channel as the source does."""
+    name = stated["name"]
+    assert _type(shown) == _CFM_TYPE, name
+    assert _type(shown["model"]) == _type(stated["model"]), name
+
+    def channels(section: dict[str, Any]) -> dict[str, tuple[str, Any, Any]]:
+        model = section["model"]
+        channel = dict(zip(model["multipoles"], model["physics"], strict=True))
+        unit = dict(zip(model["multipoles"], model["units"], strict=True))
+        found = {}
+        for multipole, strength in section["mapping"]:
+            reference = parse_reference(channel[multipole])
+            assert reference is not None, name
+            entry = catalog.get(reference.address)
+            address = entry.address if entry is not None else reference.address
+            found[str(strength)] = (multipole, address, reference.readback, unit[multipole])
+        return found
+
+    assert channels(shown) == channels(stated), name
 
 
 def assert_arrays(source: Path, view: Path, names: dict[str, str]) -> None:
@@ -308,6 +344,183 @@ def test_the_measurement_file_carries_each_tools_own_steps(tmp_path: Path) -> No
     assert (seeded["corrector_delta"], seeded["n_step"]) == (2.0e-6, 7)
 
 
+# -- skew and combined-function magnets -------------------------------------------
+
+
+def test_a_skew_magnet_round_trips_through_the_view(tmp_path: Path) -> None:
+    configuration = ring()
+    configuration["devices"].append(
+        {
+            "type": "pyaml.magnet.skewquad",
+            "name": "SQ1",
+            "lattice_names": "list(OC1)",
+            "model": {
+                "type": "pyaml.magnet.linear_model",
+                "unit": "1/m",
+                "hardware_unit": "A",
+                "powerconverter": "SQ1[A]",
+                "calibration_factor": 0.004,
+            },
+        }
+    )
+    source = write_configuration(tmp_path / "source", configuration)
+    assert _plan(source)[0].report.unexpressed == []
+
+    view = _view(_import(source, tmp_path))
+
+    assert_round_trip(source, view, {"SQ1"})
+    shown = {d["name"]: d for d in _document(view)["devices"]}
+    assert _type(shown["SQ1"]) == "pyaml.magnet.skewquad"
+
+
+def test_a_combined_function_magnet_round_trips_through_the_view(tmp_path: Path) -> None:
+    source = write_configuration(tmp_path / "source", _with_combined())
+    plan, _ = _plan(source)
+    assert plan.report.unexpressed == []
+
+    view = _view(_import(source, tmp_path))
+
+    names = {d["name"] for d in _with_combined()["devices"] if "tuning_tools" not in d["type"]}
+    assert_round_trip(source, view, names)
+    assert_arrays(source, view, {name: name for name in (*names, *_STRENGTHS.values())})
+    shown = {d["name"]: d for d in _document(view)["devices"]}
+    assert not set(_STRENGTHS.values()) & set(shown), "a strength is no section of its own"
+    arrays = {a["name"]: a["elements"] for a in _document(view)["arrays"]}
+    assert arrays["HCorr"][0] == "HC1-H"
+    assert arrays["VCorr"][0] == "HC1-V"
+
+
+def test_a_combined_function_magnet_is_its_strength_devices_part_of_it(tmp_path: Path) -> None:
+    from osprey_connectors import yaml_loader
+
+    source = write_configuration(tmp_path / "source", _with_combined())
+    facility = _import(source, tmp_path)
+
+    (relations,) = facility.rglob("relations.yaml")
+    claims = yaml_loader.safe_load(relations.read_text())
+    assert {(c["subject"]["device"], c["type"], c["object"]["device"]) for c in claims} == {
+        (strength, "part_of", "HC1") for strength in _STRENGTHS.values()
+    }
+    (devices,) = facility.rglob("devices.yaml")
+    classes = {d["id"]: d["class"] for d in yaml_loader.safe_load(devices.read_text())}
+    assert classes["HC1"] == "CombinedFunctionMagnet"
+    assert [classes[name] for name in _STRENGTHS.values()] == [
+        "HCorrector",
+        "VCorrector",
+        "SkewQuadrupole",
+        "Sextupole",
+    ]
+    (models,) = facility.rglob("models.yaml")
+    (model,) = yaml_loader.safe_load(models.read_text())
+    served = [w for w in wired_channels(model["wiring"]) if w.get("element") == "HC1"]
+    written = [w for w in served if w["direction"] == "write"]
+    # each strength is its own setpoint: none is a sum of another device's channels
+    assert sorted(w["address"] for w in written) == ["HC1:H", "HC1:S", "HC1:SQ", "HC1:V"]
+    assert not any(w.get("mixed") or w.get("held") for w in written)
+
+
+def test_a_reimport_without_the_magnet_drops_its_relations(tmp_path: Path) -> None:
+    facility = _import(write_configuration(tmp_path / "source", _with_combined()), tmp_path)
+    assert list(facility.rglob("relations.yaml"))
+
+    import_pyaml(write_configuration(tmp_path / "again", ring()), facility, echo=lambda _: None)
+
+    assert list(facility.rglob("relations.yaml")) == []
+
+
+def test_pyaml_steps_each_strength_of_the_views_combined_function_magnet(tmp_path: Path) -> None:
+    from pyaml.accelerator import Accelerator
+
+    source = write_configuration(tmp_path / "source", _with_combined())
+    view = _view(_import(source, tmp_path))
+
+    design = Accelerator.load(str(view)).design
+    element = next(e for e in design.get_lattice() if e.FamName == "HC1")
+    length = float(element.Length)
+    sextupole = design.magnet.get("HC1-S")
+    skew = design.magnet.get("HC1-SQ")
+    sextupole.strength.set(0.3)
+    skew.strength.set(-0.02)
+    assert element.PolynomB[2] * length == pytest.approx(0.3, rel=1e-9)
+    assert element.PolynomA[1] * length == pytest.approx(-0.02, rel=1e-9)
+
+    bpm = design.diagnostic.bpm.get("BPM1A")
+    before = np.array(bpm.position.get())
+    kick = design.magnet.get("HC1-H")
+    kick.strength.set(kick.strength.get() + 1.0e-5)
+    moved = np.array(bpm.position.get()) - before
+    assert abs(moved[0]) > 1.0e-8
+    # the sextupole term set above stays as the kick is stepped
+    assert element.PolynomB[2] * length == pytest.approx(0.3, rel=1e-9)
+
+
+def test_a_strength_channel_that_is_not_the_strength_keeps_its_own_magnet(tmp_path: Path) -> None:
+    """pyAML's combined-function model on one channel per strength is the identity one."""
+    from osprey_connectors import yaml_loader
+
+    facility = _import(write_configuration(tmp_path / "source", _with_combined()), tmp_path)
+    (models,) = facility.rglob("models.yaml")
+    held = yaml_loader.safe_load(models.read_text())
+    (record,) = [
+        w for w in held[0]["wiring"] if [i["address"] for i in w.get("inputs", [])] == ["HC1:SQ"]
+    ]
+    record["calibration"]["curve"]["linear"]["gain"] *= 0.5
+    models.write_text(yaml_loader.safe_dump(held, sort_keys=False))
+
+    shown = {d["name"]: d for d in _document(_view(facility))["devices"]}
+
+    assert "HC1" not in shown
+    assert {name: _type(shown[name]) for name in _STRENGTHS.values()} == {
+        "HC1-H": "pyaml.magnet.hcorrector",
+        "HC1-V": "pyaml.magnet.vcorrector",
+        "HC1-SQ": "pyaml.magnet.skewquad",
+        "HC1-S": "pyaml.magnet.sextupole",
+    }
+    assert {shown[name]["lattice_names"] for name in _STRENGTHS.values()} == {"list(HC1)"}
+
+
+def test_a_contested_part_of_stops_the_view(tmp_path: Path) -> None:
+    from osprey_connectors import yaml_loader
+    from osprey_facility.errors import FacilityBuildError
+
+    configuration = _with_combined()
+    second = {
+        "type": "pyaml.magnet.cfm_magnet",
+        "name": "VC1",
+        "mapping": [["B0", "VC1-H"], ["A0", "VC1-V"]],
+        "model": {
+            "type": "pyaml.magnet.identity_cfm_model",
+            "multipoles": ["B0", "A0"],
+            "units": ["rad", "rad"],
+            "physics": ["VC1:H", "VC1:V"],
+        },
+    }
+    configuration["devices"] = [d for d in configuration["devices"] if d.get("name") != "VC1"]
+    configuration["devices"].insert(1, second)
+    for array in configuration["arrays"]:
+        if array["name"] == "VCorr":
+            array["elements"] = ["HC1-V", "VC1-V", "VC2", "VC3", "VC4"]
+    facility = _import(write_configuration(tmp_path / "source", configuration), tmp_path)
+    (relations,) = facility.rglob("relations.yaml")
+    claims = yaml_loader.safe_load(relations.read_text())
+    claims.append(
+        {
+            "id": "HC1-S-part-of-VC1",
+            "type": "part_of",
+            "subject": {"device": "HC1-S"},
+            "object": {"device": "VC1"},
+        }
+    )
+    relations.write_text(yaml_loader.safe_dump(claims, sort_keys=False))
+
+    with pytest.raises(FacilityBuildError) as stop:
+        _view(facility)
+
+    assert stop.value.kind == "view-unsupported"
+    assert "HC1-S" in str(stop.value.detail)
+    assert "contested" in str(stop.value.detail)
+
+
 # -- the gaps -------------------------------------------------------------------
 
 
@@ -369,9 +582,50 @@ _CFM = {
     },
 }
 
+#: The strengths of the combined-function magnet :func:`_with_combined` adds.
+_STRENGTHS = {"B0": "HC1-H", "A0": "HC1-V", "A1": "HC1-SQ", "B2": "HC1-S"}
+
+
+def _with_combined(**model: Any) -> dict[str, Any]:
+    """The ring with ``HC1`` a combined-function magnet: two kicks, a skew quadrupole, a sextupole.
+
+    Each strength is on a channel holding the strength itself, and stands in
+    the corrector arrays where a corrector of its plane would.
+    """
+    configuration = ring()
+    configuration["devices"] = [d for d in configuration["devices"] if d.get("name") != "HC1"]
+    configuration["devices"].insert(
+        0,
+        {
+            "type": "pyaml.magnet.cfm_magnet",
+            "name": "HC1",
+            "mapping": [[multipole, name] for multipole, name in _STRENGTHS.items()],
+            "model": {
+                "type": "pyaml.magnet.identity_cfm_model",
+                "multipoles": list(_STRENGTHS),
+                "units": ["rad", "rad", "1/m", "1/m**2"],
+                "physics": ["HC1:H", "HC1:V", "HC1:SQ", "(HC1:S:RB, HC1:S)"],
+                **model,
+            },
+        },
+    )
+    members = {
+        "HCorr": ["HC1-H", "HC2", "HC3", "HC4"],
+        "VCorr": ["HC1-V", "VC1", "VC2", "VC3", "VC4"],
+    }
+    for array in configuration["arrays"]:
+        if array["name"] in members:
+            array["elements"] = members[array["name"]]
+    return configuration
+
+
 #: Each gap, a configuration that hits it, and the element the report names.
 GAP_FIXTURES: list[tuple[str, Any, str]] = [
-    (mapping.COMBINED_FUNCTION, lambda: _with_device(**_CFM), "CF1"),
+    (
+        mapping.COMBINED_FUNCTION,
+        lambda: _with_combined(physics=None, powerconverters=["A", "B", "C", "D"]),
+        "HC1",
+    ),
     (mapping.MATRIX_CALIBRATION, lambda: _with_device(**_CFM), "CF1"),
     (mapping.WAVEFORM_INDEX, lambda: _with_change("BPM1A", x_pos="ORBIT:X@0"), "BPM1A"),
     (mapping.BPM_OFFSET, lambda: _with_change("BPM1A", x_offset="BPM1A:XOFF"), "BPM1A"),
@@ -399,11 +653,6 @@ GAP_FIXTURES: list[tuple[str, Any, str]] = [
         mapping.CURVE_MODEL,
         lambda: _with_change("SD2", model={"type": "pyaml.magnet.spline_model", "unit": "1/m2"}),
         "SD2",
-    ),
-    (
-        mapping.MAGNET_ROLE,
-        lambda: _with_device(type="pyaml.magnet.skewquad", name="SQ1", lattice_names="D1A"),
-        "SQ1",
     ),
     (
         mapping.SHARED_SETPOINT,
@@ -519,21 +768,21 @@ PUBLIC: dict[str, set[str]] = {
         mapping.UNSUPPORTED,
     },
     "esrf/esrf.yaml": {
-        mapping.COMBINED_FUNCTION,
         mapping.MATRIX_CALIBRATION,
         mapping.BPM_OFFSET,
         mapping.RF_TRANSMITTER,
         mapping.CROSSTALK,
         mapping.VIEW_NAME,
+        mapping.VIEW_ORDER,
         mapping.MEASUREMENT_TOOL,
         mapping.UNSUPPORTED,
     },
     "soleil_ii/p.yaml": {
-        mapping.COMBINED_FUNCTION,
         mapping.RF_TRANSMITTER,
         mapping.VIEW_NAME,
+        mapping.VIEW_SCOPE,
+        mapping.VIEW_ORDER,
         mapping.MEASUREMENT_TOOL,
-        mapping.UNSUPPORTED,
     },
 }
 

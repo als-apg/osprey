@@ -264,6 +264,8 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
         source_path("models"),
         _wired_in("SR"),
     ),
+    "- id: SR/SH1": ("records/devices.yaml", _by("id")),
+    "- id: SH1-S-part-of-SH1": ("records/relations.yaml", _by("id")),
 }
 
 

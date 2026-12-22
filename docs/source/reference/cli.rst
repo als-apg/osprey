@@ -1525,7 +1525,11 @@ The operator screens drawn from the built facility are written by
    files that do not exist yet. Each magnet is a device named as the configuration
    names it, magnets on one setpoint share its wiring record, a setpoint and
    its readback are one record, and every array
-   is a group. ``CONFIGURATION`` is the configuration's top
+   is a group. A combined-function magnet whose channels hold its strengths
+   (``identity_cfm_model`` on ``physics``) is one device of class
+   ``CombinedFunctionMagnet`` and one device per strength, named as its
+   ``mapping`` names it and ``part_of`` the magnet; one calibrated by a matrix
+   is listed under ``could not express``. ``CONFIGURATION`` is the configuration's top
    file (``.yaml``, ``.yml`` or ``.json``); pyAML reads the files it includes
    and the lattice its simulator names relative to it. The import prints three
    groups: ``mapped:``, ``left empty:`` (what the facility file holds that
@@ -1535,8 +1539,8 @@ The operator screens drawn from the built facility are written by
    and the group stays printed. A configuration pyAML cannot read, or one
    that names no simulator, exits 1 with nothing written. Before it writes,
    the import runs the same step as the mml import under the prefix
-   ``import pyaml:``. The pyaml format writes channel, device, group, model,
-   deck, limit, identity and measurement records.
+   ``import pyaml:``. The pyaml format writes channel, device, relation, group,
+   model, deck, limit, identity and measurement records.
 
 ``osprey facility import list FILE [--repo DIRECTORY]``
    Write a CSV channel list as the list layer's sources,

@@ -219,3 +219,42 @@ class TestLimits:
         (mixed,) = [entry for entry in served if entry.get("mixed")]
         assert "value_range" not in mixed
         assert self._ranges(served)["Q1:SP"] == [-10.0, 10.0]
+
+
+class TestOwnSetpoint:
+    """A record's first input is its own setpoint only where its channel is on the record's node."""
+
+    def _built(self, tmp_path: Path, owner: str) -> Any:
+        files = _files()
+        files["records/devices.yaml"].append({"id": "SR/PS", "class": "PowerSupply"})
+        files["records/channels.yaml"].append(
+            {"id": "PS:SP", "role": "setpoint", "on": {"device": owner}}
+        )
+        setpoint = files["simulation/models.yaml"][0]["wiring"][0]
+        setpoint["on"] = {"device": "SR/Q1"}
+        setpoint["inputs"] = [{"address": "PS:SP"}]
+        result = _run(tmp_path, files)
+        assert result.ok, _lines(result)
+        return result
+
+    def test_an_input_on_another_device_states_its_node(self, tmp_path):
+        record = _record(self._built(tmp_path, "SR/PS"))
+        (entry,) = record["inputs"]
+        assert entry["on"] == {"device": "SR/PS"}
+        assert record["on"] == {"device": "SR/Q1"}
+
+    def test_a_supply_beside_the_magnet_is_held_and_the_quantity_is_the_records(self, tmp_path):
+        records = FacilityRecords(self._built(tmp_path, "SR/PS").validated.document)
+        (served,) = [e for e in simulator_wiring(records, "SR") if e["id"] == RECORD]
+        entries = wired_channels([served])
+        (mixed,) = [entry for entry in entries if entry.get("mixed")]
+        assert mixed["address"] == RECORD
+        assert [e["address"] for e in entries if e.get("held")] == ["PS:SP"]
+
+    def test_an_input_on_the_records_device_states_none_and_is_its_setpoint(self, tmp_path):
+        result = self._built(tmp_path, "SR/Q1")
+        (entry,) = _record(result)["inputs"]
+        assert "on" not in entry
+        own = _records(result)["SR/PS:SP"]
+        assert not own.get("mixed")
+        assert own["engine_role"] == "setpoint"
