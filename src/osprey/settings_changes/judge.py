@@ -59,6 +59,7 @@ from types import MappingProxyType
 from typing import Any, Final
 
 from osprey.settings_changes.handles import (
+    LIMIT_FIELDS,
     LIMITS,
     PERSON_SKILL,
     PERSON_TEXT,
@@ -132,17 +133,6 @@ _REMOVAL_MARKS: Final = ("-", "!", "~")
 
 #: Characters that make one limits target name several channels.
 _BULK_CHARACTERS: Final = frozenset("*?[],") | frozenset(" \t\n")
-
-#: The fields a limits entry may carry, and the JSON types each takes.
-_LIMIT_FIELDS: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "min_value": "number",
-        "max_value": "number",
-        "max_step": "number",
-        "writable": "bool",
-        "confirm": "bool",
-    }
-)
 
 #: The skill that edits the deployment's settings through the setup tool.
 _SETTINGS_EDITING_SKILL: Final = "setup-mode"
@@ -537,9 +527,9 @@ def _limits_entry_in_domain(entry: Any) -> bool:
     if not isinstance(entry, Mapping):
         return False
     for name, value in entry.items():
-        kind = _LIMIT_FIELDS.get(name)
-        if kind is None:
+        if name not in LIMIT_FIELDS:
             return False
+        kind = LIMIT_FIELDS[name][0]
         if value is None:
             continue
         if kind == "number" and not _number(value):

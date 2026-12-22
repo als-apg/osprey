@@ -39,6 +39,7 @@ from osprey_connectors.types import LIMITS_MODE_EXCLUSIVE
 __all__ = [
     "HANDLES",
     "KEY_BASE_SOURCE",
+    "LIMIT_FIELDS",
     "LOOSENING_SKILLS",
     "BaseSource",
     "FileKind",
@@ -104,6 +105,19 @@ LOOSENING_SKILLS = frozenset({"setup-mode"})
 
 def _frozen(mapping: Mapping[str, Any]) -> Mapping[str, Any]:
     return MappingProxyType(dict(mapping))
+
+
+#: The fields of a limits entry: the JSON type each takes, and the value an
+#: entry that leaves one out holds (the limits loader's own defaults).
+LIMIT_FIELDS: Mapping[str, tuple[str, Any]] = _frozen(
+    {
+        "min_value": ("number", None),
+        "max_value": ("number", None),
+        "max_step": ("number", None),
+        "writable": ("bool", None),
+        "confirm": ("bool", True),
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
