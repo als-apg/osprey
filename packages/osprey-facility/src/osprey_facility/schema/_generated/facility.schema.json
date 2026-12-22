@@ -103,7 +103,7 @@
       "type": "string"
     },
     "Behaviour": {
-      "description": "How an unwired channel behaves when simulated.",
+      "description": "What the facility states about how one channel is simulated apart from any model: motion (noise, drift), clamp, responses to other channels, and, on a channel no model wires, its start value.",
       "properties": {
         "alarm_limits": {
           "anyOf": [

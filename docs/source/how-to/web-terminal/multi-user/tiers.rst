@@ -34,11 +34,11 @@ A tier is the answer to two independent questions.
 
 **How far may this login write?** That is the tier key,
 ``control_system.writes: never | asked | allowed`` (:ref:`write-safety-config`),
-the furthest position the login's switch may take. On ``never`` every write
+the furthest position the login's write switch may take. On ``never`` every write
 surface refuses — channel writes, read-write Python execution, plan arming, all
-of it. Otherwise the login may write to any machine the deployment configures,
-but only where its own switch is armed: every machine starts at off, and the
-person moves one from the chip. A write still passes the writes-check hook and
+of it. Otherwise the login may write to any control target the deployment
+configures, but only where its own write switch is armed: every target starts at
+off, and the person moves one from the chip. A write still passes the writes-check hook and
 the per-channel limits, and at *asked* a human approval prompt.
 
 **May this session change the deployment it runs in?** That is a different
@@ -63,10 +63,10 @@ Put the two side by side and the tiers name themselves:
    * - **Writes never**
      - **readonly**
      - —
-   * - **Writes asked** (switch per machine, every write prompts)
+   * - **Writes asked** (write switch per target, every write prompts)
      - **readwrite**
      - —
-   * - **Writes allowed** (switch per machine, may run unprompted)
+   * - **Writes allowed** (write switch per target, may run unprompted)
      - —
      - **admin**
 
@@ -96,7 +96,7 @@ permissions, because permissions are a property of a project's ``config.yml``
        admin switches are off
      - Operator chat, without the EVENTS and BLUESKY panels
    * - **readwrite** (alice)
-     - ``asked``. Alice writes to a machine once she moves its switch to
+     - ``asked``. Alice writes to a target once she moves its write switch to
        *asked* from the chip, and nowhere else. A channel write still passes the
        writes-check hook, the per-channel limits, and a human approval prompt
        before it executes
@@ -159,7 +159,7 @@ read-only tier.
         - as readwrite
       * - Bluesky arming tools
         - kill-switch deny
-        - ask; refused ``switch_off`` where the lane's machine is off
+        - ask; refused ``switch_off`` where the write switch for the lane's target is off
         - as readwrite
         - as readwrite
       * - ``mcp__python__execute``
@@ -202,12 +202,12 @@ read-only tier.
         - refused (4403)
         - enabled
         - refused (4403)
-      * - Control-target chip: move a machine to *asked*
+      * - Control-target chip: move a target to *asked*
         - locked (*kept read-only by the deployment*)
         - confirm modal
         - as readwrite
         - confirm modal
-      * - Control-target chip: move a machine to *allowed*
+      * - Control-target chip: move a target to *allowed*
         - locked
         - disabled (*your tier caps writes at asked*)
         - confirm modal, every time
@@ -280,8 +280,8 @@ their lists are the whole selection rather than additions to the
 deployment's. Which applications a card shows is each application's
 ``shown`` line in ``profile.yml``, which names a shared login by its card name
 (:ref:`how-to-apps-logins`); a shown application writes only where the
-login's tier is ``asked`` or ``allowed`` and the operator's switch is on for
-that machine. :doc:`Build Profiles <../../build-profiles>` lists every key a
+login's tier is ``asked`` or ``allowed`` and the operator's write switch for that
+target is not at off. :doc:`Build Profiles <../../build-profiles>` lists every key a
 login file may carry, and ``osprey init --revalidate`` moves a login an older
 repository keeps under ``apps/`` into ``tiers/``.
 
@@ -423,7 +423,7 @@ project's rendered permissions, and his chip has no switch to turn on.
 **Switch.** In alice's terminal, use the control-target chip to switch to the
 Live machine or the Rehearsal, and ask for the same write. It is refused —
 by the safety hook and the connector, not by a rendered deny — because her
-switch for that machine is still off.
+write switch for that target is still off.
 
 Both agents carry the *same* tool surface — the readonly tier is not a
 stripped-down agent that never heard of writing. It is the same agent whose

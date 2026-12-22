@@ -2076,7 +2076,7 @@ keys:
       eligible — the fail-closed direction. A build that sets
       `virtual_accelerator.standin` fills it in: the derivation in
       `cli/build_profile_standin.py` copies the channel the VA block proves
-      into this one, because the stand-in serves that same simulated machine
+      into this one, because the stand-in serves that same simulated facility
       and a `live` target that refuses itself is the one thing a rehearsal
       deployment cannot ship. With the VA block naming none, none is written
       and the fail-closed direction is unchanged.
@@ -2164,7 +2164,7 @@ keys:
       Per-connector-type override of the deployment-wide
       `control_system.limits_checking` block above, and the reason that block
       grew a per-type shape at all: a deployment running a live machine beside
-      a virtual accelerator holds one limits posture per machine, not one per
+      a virtual accelerator holds one limits posture per control target, not one per
       deployment. It overrides WHOLE -- a block that is present states both
       leaves below and then answers alone, inheriting nothing -- so a
       deployment-wide `optional` meant for a simulator can never complete a

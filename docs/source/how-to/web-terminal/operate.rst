@@ -58,7 +58,7 @@ The window has a sidebar on the left and two panes:
 
 - **Sidebar** (left) — the list of everything you can open:
   the :ref:`control-target chip <web-terminal-session-posture>` (which
-  machine this deployment writes to, and whether it may), search, the
+  control target your login is on, and whether it may write), search, the
   **Sessions** row, the **Apps** and **System** sections, and a footer with **Docs**,
   **Feedback** (see :doc:`send-feedback`), **Sign out** (multi-user
   deployments only) and **☰ More**. See
@@ -465,7 +465,7 @@ check has no switch, and other logins have none.
 
 A live switch is not a proposed change. It acts at once, it adds no line to
 **proposed changes**, and it reaches your login only: every other login keeps
-its checks, and nobody else sees your switches.
+its checks, and nobody else sees your write switches.
 
 **Turn off** opens a dialog that says what goes unwatched meanwhile (with code
 review off, the assistant's Python and notebook code runs unreviewed; with the
@@ -695,7 +695,7 @@ Clearing a conversation
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 Run ``/clear`` in the terminal to start a new conversation under the same
-session. The write state and the machine you are standing on carry over, and
+session. The write state and the control target you are on carry over, and
 the chat shows the cleared conversation too.
 
 Beneath the composer, a context meter shows how full the context window is.
@@ -732,12 +732,12 @@ that you attach but never send is deleted after 24 hours.
 The control-target chip
 -----------------------
 
-The chip shows which machine the agent writes to and whether it may. It sits
-in the sidebar and answers, at a glance, the question every write depends on:
-*if the agent writes now, which machine does it land on, and may it?*
+The chip shows which control target the agent writes to and whether it may.
+It sits in the sidebar and answers, at a glance, the question every write
+depends on: *if the agent writes now, which target does it land on, and may it?*
 
-It is one row: an icon for the machine, the machine's name, the write state
-with the machine's dot before it, and an arrow. It reads like this::
+It is one row: an icon for the target, the target's name, the write state
+with the target's dot before it, and an arrow. It reads like this::
 
    ⌖ Rehearsal  • asked  ⇕
 
@@ -751,7 +751,7 @@ waiting · Review*, and an accent outline. The number stays on the icon when
 the sidebar shows icons only. With no request, the row has no number and no
 second line.
 
-The first part names the machine this deployment stands on, by what it **is**:
+The first part names the control target your login is on, by what it **is**:
 
 - **Live** --- the facility's own. Writes move hardware.
 - **Rehearsal** --- a copy of the real machine's controls, same channel names,
@@ -759,69 +759,68 @@ The first part names the machine this deployment stands on, by what it **is**:
 - **Virtual** --- the virtual accelerator: a physics model with beam in it,
   served from its container or in process. Nothing moves.
 
-A deployment can put its own names on its machines (*Example Research
-Facility storage ring* rather than *Live*). What the machine is stays behind
+A deployment can put its own names on its targets (*Example Research
+Facility storage ring* rather than *Live*). What the target is stays behind
 the small ⓘ beside its name either way. That tooltip also keeps the controls
 server's own technical label.
 
-The second part is **your login's** write switch for that machine, and what
+The second part is **your login's** write switch for that target, and what
 the next write would get:
 
-- **writes asked** --- every machine write asks you first, in the approval card.
+- **writes asked** --- every control-system write asks you first, in the approval card.
 - **writes allowed** --- the same writes run without a prompt.
 - **writes off** --- writes are refused. Reads are untouched: the agent keeps
   its full view of the control system and of the project, and can still run
   analysis, plots and read-only Python.
-- **writes locked** --- your switch is armed, but something the chip cannot lift
+- **writes locked** --- your write switch is armed, but something the chip cannot lift
   refuses the write. The popover shows the phrase for it and who lifts it.
 - **· program** after any of these --- for example **writes off · program**:
-  a program's write authorization you approved is in force on this machine
+  a program's write authorization you approved is in force on this target
   (see :ref:`web-terminal-approve-program`). The word before it is still your
   own switch. The program may write the channels you approved, inside their
-  ranges, until it ends, whatever your switch says. Its dot is a ring around a
-  centre rather than a solid dot. The machine's *off* control revokes it, and
+  ranges, until it ends, whatever your write switch says. Its dot is a ring around a
+  centre rather than a solid dot. The target's *off* control revokes it, and
   the program's next write is refused.
 
-A switch is one login's. Two logins on the same machine each have their own,
+A write switch is one login's. Two logins on the same target each have their own,
 and one login's position never changes the other's writes.
 
 Click the chip to open a popover next to the sidebar. It covers **every**
-control target the deployment configures, not only the one you are standing
-on. A click outside the popover, Escape, or a change of the window or sidebar
+control target the deployment configures, not only the one you are on. A click outside the popover, Escape, or a change of the window or sidebar
 width closes it. When a confirm dialog is open over the popover, the first
 Escape closes only the dialog.
 
-The machine you are on, and the others
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The target you are on, and the others
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The machine the agent stands on is a card at the top: its name and its write
-switch. Every other machine is a row below the card with the same shape and
+The target your login is on is a card at the top: its name and its write
+switch. Every other target is a row below the card with the same shape and
 the actions.
 
-What writing to a machine means (*Writes move hardware*, or one of the
+What writing to a target means (*Writes move hardware*, or one of the
 *nothing moves* lines) sits behind the small ⓘ beside each name, on hover or
-keyboard focus. The machine's endpoint and the server's own label sit there
+keyboard focus. The target's endpoint and the server's own label sit there
 too. The controls are:
 
-- **The write switch** --- per machine, for every session of this login:
+- **The write switch** --- per target, for every session of this login:
   *off*, *asked* or *allowed*. *Off* is always available. A position your tier
   or a lock forbids is disabled, with the reason on hover.
-- **Switch to** --- moves the deployment onto that machine. Where a switch is
+- **Switch to** --- moves your login onto that target. Where a target switch is
   not available, the button's place is taken by a short phrase for the reason
   --- ``not set up``, ``needs gateway ack`` --- with the server's full
   sentence on the tooltip. On a fresh deployment the real machine reading
   ``not set up`` is the normal state, not a fault: authoring its gateways is
   the go-live edit.
 
-A machine that stops answering says so --- ``not answering``, in red, next to
-its name. A machine that answers says nothing about it. Endpoints, gateway
+A target that stops answering says so --- ``not answering``, in red, next to
+its name. A target that answers says nothing about it. Endpoints, gateway
 roles and the age of the last probe stay on the tooltips and in the
 confirmation dialogs, where the decision is actually made.
 
-The foot has **Turn all writes off**. In one click, every switch of your login
-goes off, a machine no longer configured included, and every program
+The foot has **Turn all writes off**. In one click, every write switch of your login
+goes off, a target no longer configured included, and every program
 authorization you approved is revoked. It stops your login's writes only;
-other logins keep theirs. It is enabled while any of your switches is armed or
+other logins keep theirs. It is enabled while any of your write switches is armed or
 a program authorization of yours is in force.
 
 .. _web-terminal-approve-program:
@@ -846,7 +845,7 @@ writes, until this time. To approve a request that names your login:
    its number of channels and writes, and the time until it expires.
 
    The right side shows the selected request. While the current values are
-   read, it says *Reading current values*. A machine that does not answer
+   read, it says *Reading current values*. A target that does not answer
    within a few seconds leaves them *not read*. The request then shows:
 
    - every channel with the range asked for, the limits-database bound it sits
@@ -864,7 +863,7 @@ writes, until this time. To approve a request that names your login:
 
    Approving is the confirmation for every write the run makes inside it,
    even when your tier is *asked*: the program's writes are not prompted one
-   by one. Once approved, the machine's word reads **· program** after it.
+   by one. Once approved, the target's word reads **· program** after it.
    The authorization is listed under **Programs** with its steps used of its
    total, when it ends (the time left; hover for the exact time) and
    **Revoke**.
@@ -893,16 +892,16 @@ What can go wrong:
   - a range is outside the limits database;
   - a channel has no numeric range there, or a current value that is not a
     number;
-  - another program already holds one of the channels on this machine.
+  - another program already holds one of the channels on this target.
 
-- A program that issued its own authorization while your switch stood at
+- A program that issued its own authorization while your write switch stood at
   *allowed* is listed under **Programs** too, marked self-issued, and an
-  approval refuses to overlap it. It has no **Revoke**: moving the machine's
-  switch off *allowed* ends it.
+  approval refuses to overlap it. It has no **Revoke**: moving the target's
+  write switch off *allowed* ends it.
 - **Revoke** on an authorization that had already ended says
   *Already stopped*.
 - **Decline** is refused only for a request that already has an answer, that
-  names another login, or that names a machine that this deployment does not
+  names another login, or that names a target that this deployment does not
   configure. Your tier and the locks do not refuse it: a decline allows no
   write.
 
@@ -911,7 +910,7 @@ program stops renewing its lease, or at a stop. One whose steps are used or
 whose lease lapsed leaves the chip at once. Nothing renews an ended
 authorization; the program asks again.
 
-To stop an authorization, use **Revoke**, the machine's *off* control, or
+To stop an authorization, use **Revoke**, the target's *off* control, or
 **Turn all writes off**. The program's next write is refused.
 
 The same approval is available without a web terminal through
@@ -920,8 +919,8 @@ The same approval is available without a web terminal through
 Turn writes off, or on
 ~~~~~~~~~~~~~~~~~~~~~~
 
-The switch is **per machine**. Turn the real machine off and work on the
-simulator carries on. That is the point: you put the machine you are worried
+The write switch is **per target**. Turn the real machine off and work on the
+simulator carries on. That is the point: you put the target you are worried
 about out of reach without giving up the one you are working on.
 
 **Narrowing** (to *asked*, or to *off*) applies as you click, and nothing
@@ -929,16 +928,16 @@ refuses it --- no lock, no read-only run, no second terminal. If a stop cannot
 be recorded, you are told plainly that it did not take effect. The chip never
 shows an off that was not recorded.
 
-**Widening** asks first. The confirmation names the machine and says whether
+**Widening** asks first. The confirmation names the target and says whether
 writes will still prompt.
 
-- Tick *Don't ask again on any machine* to skip the confirmation for every
+- Tick *Don't ask again on any target* to skip the confirmation for every
   move to *asked* or *allowed*, the live machine included.
 - Shift-click, or *Ask again* in the popover, brings it back.
 - If a stop lands while you are confirming, the move does not take effect.
   The chip re-reads and you click again.
 
-**Nothing is restarted.** Every gate reads the switch at the moment of the
+**Nothing is restarted.** Every gate reads the write switch at the moment of the
 write.
 
 - A narrowing reaches every next write, runs already going included: the
@@ -949,7 +948,7 @@ write.
   the next one follows (:doc:`notebooks`). The confirmation says so.
 
 **What the chip cannot lift.** A write is refused for one reason: the first
-that holds. Locks that no click lifts are checked before the switch. The chip
+that holds. Locks that no click lifts are checked before the write switch. The chip
 shows that reason's phrase on the row, and the agent is refused in the same
 words.
 Each phrase ends by naming the control target --- *(Concerns the
@@ -968,39 +967,39 @@ stand-in.)*:
      - The deployment admin.
    * - *this scheduled or triggered job runs for no login*
      - The deployment admin. No switch covers it.
-   * - *this machine's writes belong to another login*
+   * - *this target's writes belong to another login*
      - Only that login.
-   * - *the machine this connector writes to is not known*, *the write switch
-       cannot be read*, *the write gateway has not yet followed the switch*
+   * - *the control target this connector writes to is not known*, *the write
+       switch cannot be read*, *the write gateway has not yet followed the switch*
      - Retry, then the deployment admin.
    * - *this run was started with writes held off*
      - Run it again without the pin.
    * - *Writes are off*, *a stop came after the turn-on began*
-     - You: move the switch to asked or allowed.
+     - You: move the write switch to asked or allowed.
 
 A position past your login's tier (:doc:`multi-user/tiers`) acts as the tier
 until the tier is restored.
 
-Switch the deployment to another machine
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Switch to another control target
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**Switch to** on a row moves the whole deployment onto that machine. To
+**Switch to** on a row moves your login onto that target. To
 switch:
 
-#. Click **Switch to** on the machine's row.
+#. Click **Switch to** on the target's row.
 
    A confirmation opens. It says where every control read and write goes
-   next, and your switch's position there: the switch is per machine, and it
-   does not travel with you. This dialog too can be skipped with its own
-   *Don't ask again on any machine*.
+   next, and your write switch's position there: the write switch is per
+   target, and it does not travel with you. This dialog too can be skipped
+   with its own *Don't ask again on any target*.
 
 #. Confirm the move.
 
    The page that holds the control context runs the same checks the agent's
    own switch runs. It checks that the move is allowed, and that nothing is
-   mid-flight on the machine you are leaving. It records the outcome. The
-   deployment's control-system servers then move themselves onto the machine
-   and report when they have arrived.
+   mid-flight on the target you are leaving. It records the outcome. Your
+   login's control-system servers then move themselves onto the target and
+   report when they have arrived.
 
 #. Watch the row. It reads ``switching…`` until every server has arrived, and
    then ``✓ switched``. A bar under it, and on the chip, counts the steps:
@@ -1016,17 +1015,17 @@ What can go wrong:
 - A server that could not make the move says so by name, so you know which
   one to look at.
 - If nothing answers within 30 seconds, the row reads ``✗ no answer``:
-  nothing that could carry out the switch was alive to pick it up.
-- Ask for a second switch while one is still landing and it is refused
+  nothing that could carry out the target switch was alive to pick it up.
+- Ask for a second target switch while one is still landing and it is refused
   rather than queued, naming the servers still working. Wait for the chip to
   settle and ask again.
 
 **Switch to** is the one control a second web terminal of the same login does
-not hold. Only the process holding the control context moves the deployment,
+not hold. Only the process holding the control context moves the login,
 and elsewhere the button's place names the holder. The write switches work
 from either.
 
-What the switch itself is gated on --- the approval prompt, the limits
+What the target switch itself is gated on --- the approval prompt, the limits
 posture, the archive --- is :doc:`../control-systems/switch-control-target`.
 
 Where the control target and the write state live
@@ -1034,15 +1033,15 @@ Where the control target and the write state live
 
 Both belong to **the login the terminal acts as**, not to any one session,
 and nothing is written to ``config.yml``. Every session, window and notebook
-kernel of that login sees the same machine and the same switches. Turning
-writes off on a machine takes them away from all of them, and a switch made in
-one window applies in the other. That is the point --- a switch you can
-only see from the page you happen to be on is not a safety control.
+kernel of that login sees the same target and the same write switches.
+Turning writes off on a target takes them away from all of them, and a target
+or write switch made in one window applies in the other. That is the point ---
+a write switch you can only see from the page you happen to be on is not a safety control.
 
 Both are recorded together on disk. They are written as soon as you click and
 read back when a server starts. Restarting the container therefore never
-quietly widens a switch or moves the deployment off the machine somebody put
-it on. Coming back to the deployment's default target is a switch like any other.
+quietly widens a write switch or moves a login off the target somebody put it
+on. Coming back to the deployment's default target is a target switch like any other.
 
 That record sits in a directory named for whoever the terminal is acting as:
 ``var/agent_data/control_target/<name>/control_context.json``. On a multi-user
@@ -1081,30 +1080,30 @@ best-effort rather than enforced:
        refuse.
 
 Every layer speaks the phrase from the table above, so a refusal never sends
-you to the wrong control. A switch you turned off sounds like *"Writes are
+you to the wrong control. A write switch you turned off sounds like *"Writes are
 off; turn it on from the chip in the web terminal. (Concerns the live
 machine.)"* --- and the chip is where you move it. A read-only run says the
-chip cannot lift it, and a refusal nobody set --- a switch that cannot be read
+chip cannot lift it, and a refusal nobody set --- a write switch that cannot be read
 --- says to retry, then ask the deployment admin.
 
 .. note::
 
    **The other surfaces.** The operator chat and websocket run
    their agent through the Agent SDK rather than a terminal, and notebook
-   kernels run no agent at all. All of them read your login's switches at
-   write time, so a switch you set and a move you make reach every one of
+   kernels run no agent at all. All of them read your login's write switches at
+   write time, so a write switch you set and a move you make reach every one of
    them --- because what the chip changes is your login's record rather than
    anything belonging to the window you are looking at.
 
    A notebook kernel is the one surface where *when* is worth knowing. Off
    refuses the running cell's next write; a widening, or a move to another
-   machine, reaches the next cell you run. See :doc:`notebooks`.
+   target, reaches the next cell you run. See :doc:`notebooks`.
 
    .. _web-terminal-service-door:
 
    Where a deployment also serves a panel at an address of its own, that
    address is a **service door, not a terminal**. Log in there directly and the
-   deployment has no name to put on what you do, so no switch covers it: a
+   deployment has no name to put on what you do, so no write switch covers it: a
    plan queued from that page writes nothing (``owner_unknown``). Reaching the
    same panel from its place in the terminal is the named path, and the one the
    chip governs.
@@ -1117,8 +1116,8 @@ The sidebar
 The sidebar is on the left. From top to bottom, it shows:
 
 - The OSPREY mark and the label toggle.
-- The control-target chip. It is one row that shows the machine that this
-  deployment writes to, if the agent can write to it, and the health of the
+- The control-target chip. It is one row that shows the control target your
+  login is on, if the agent can write to it, and the health of the
   services. Click the chip to open the
   :ref:`control-target popover <web-terminal-session-posture>`.
 - **Search**. It opens the command palette. The shortcut is ⌘K on macOS and

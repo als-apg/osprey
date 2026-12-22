@@ -25,7 +25,7 @@ step that injects the two archiver services wants exactly one import.
 
 The build-time half of the honesty rule lives here too
 (:func:`va_mock_archiver_errors`): declining to declare a store is a legal
-choice for most deployments, but not for one serving a simulated machine, and
+choice for most deployments, but not for one serving a simulated facility, and
 the profile is the earliest place that pairing can be caught. Such a profile
 that wants no store says so with ``archiver.type: no_archiver``, which invents
 nothing and is accepted.
@@ -629,7 +629,7 @@ def _store_beside_no_archiver_errors(config: Any) -> list[str]:
 
 
 def va_mock_archiver_errors(config: Any) -> list[str]:
-    """Refuse a profile that gives a simulated machine an invented past.
+    """Refuse a profile that gives a simulated facility an invented past.
 
     The build is the earliest of the honesty rule's three sites and the only one
     that can name the *profile* keys to change, which is why the message here

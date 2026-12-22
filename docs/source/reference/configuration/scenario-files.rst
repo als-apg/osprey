@@ -26,7 +26,7 @@ Every key is optional.
        scenario is active. On an injection chain's setpoint it is the value
        the chain starts at, and an override of the request starts no shot.
    * - ``errors``
-     - What is physically wrong in the simulated machine, by where it sits:
+     - What is physically wrong in the simulated facility, by where it sits:
        ``channels``, ``devices``, ``elements`` and ``places``. `Errors`_ says
        what each block takes.
    * - ``channel_faults``
@@ -102,7 +102,7 @@ Errors
 ======
 
 An error is stated where it physically sits, so a scenario reads like the
-machine and names no model. The build finds the model that simulates each
+facility and names no model. The build finds the model that simulates each
 error and stops on one it cannot place, naming the fix.
 
 .. code-block:: yaml
@@ -226,7 +226,7 @@ The position is one of these:
 
 A ``step`` on a float channel may end with ``until``, ``until_offset`` or
 ``until_when``. The end must match the step's position and come later than it.
-After the end, the channel returns to its baseline. A daily ``at_time`` step
+After the end, the channel returns to the value it has without the step. A daily ``at_time`` step
 does not end.
 
 .. _scenario-channel-faults:
@@ -234,7 +234,7 @@ does not end.
 Channel faults
 ==============
 
-A channel fault breaks the channel, not the machine behind it. Each fault word
+A channel fault breaks the channel, not the device behind it. Each fault word
 lists the channels it breaks, as addresses and selections (`Select channels`_):
 
 .. code-block:: yaml
@@ -332,29 +332,32 @@ current ones.
      - Meaning
      - Current names
    * - scenario
-     - A named set of changes to the simulated machine, one file.
+     - A named set of changes to the simulated facility, one file.
      - scenario
    * - model
-     - One simulated machine. A variable belongs to its model alone: two
-       models may each hold a variable of one name.
+     - One unit of simulation: an engine, its settings, a deck if the
+       engine reads one, and its wiring. A variable belongs to its model
+       alone: two models may each hold a variable of one name.
      - model, served model, physics model
    * - errors
-     - What is wrong inside a machine, stated where it sits: a misalignment, a
-       field error, a wrong polarity.
+     - What is physically wrong in the simulated facility, stated where it
+       sits: a misalignment, a field error, a wrong polarity.
      - ``errors``, error target, error seed, engine variable
    * - channel fault
      - A channel that is stuck, frozen, disconnected or unreachable. The only
        meaning of "fault".
      - ``channel_faults``
    * - active set
-     - The scenarios switched on in one simulator.
+     - The scenarios last applied to one simulator target.
      - active set, active scenarios, scenario set, scenario state
    * - start set
-     - The set a simulator starts with when none was ever applied to it.
+     - The set ``osprey up`` applies to a simulator target that has never had
+       one.
      - start set, ``simulation.default_scenarios``, default set
-   * - base machine
-     - The simulated machine with no scenario active.
-     - the scenario ``nominal``, baseline scenario, clean model
+   * - base scenario
+     - The scenario in every active set (stored name ``nominal``). A target
+       that has never had a set applied runs it alone.
+     - ``nominal``, baseline scenario, clean model, base machine
    * - conflict
      - Two scenarios of one active set change the same thing: the value or
        the behaviour of one channel, or one error field of one channel or
@@ -362,7 +365,7 @@ current ones.
        channel, or the channel or element and the field.
      - overlap, collision, "does not compose", "touch", ``Overlap``
    * - target
-     - The control target only, the machine a session talks to: ``live``,
+     - The control target only, the one a login is on: ``live``,
        ``va``, ``standin``. A simulator is called by its control target.
      - control target; also "simulator target", instance,
        the connector type ``virtual_accelerator``; also what a scenario writes

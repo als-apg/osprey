@@ -1456,7 +1456,7 @@ The operator screens drawn from the built facility are written by
    ``import mml: replaced the bundled <name> facility (<n> files)``, everything
    else stays, the knowledge indexes are regenerated, and a blank
    ``knowledge/index.md`` is left when no page remains. The mml format
-   writes channel, device, group, model, deck, seed, limit, identity and
+   writes channel, device, group, model, deck, behaviour, limit, identity and
    measurement records.
 
 ``osprey facility import mml --print-exporter``
@@ -1587,7 +1587,7 @@ the current directory is used.
    Print one ``<model>: <status>`` line per served physics model, sorted by
    name, where the status is ``ok``, ``no_deck`` for a model that names no deck
    and wires no channel (it is not built, by design, and its channels are the
-   texture's), or ``FAILED:`` followed by the model's error text. The command
+   behaviour model's), or ``FAILED:`` followed by the model's error text. The command
    exits 1 when any model failed, after printing every line. A line
    ``not run here: <models> (their channels stay at their start values)``
    follows when the facility declares simulated models this deployment does

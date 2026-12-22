@@ -1897,7 +1897,7 @@ class Channel(ConfiguredBaseModel):
 
 class Behaviour(ConfiguredBaseModel):
     """
-    How an unwired channel behaves when simulated.
+    What the facility states about how one channel is simulated apart from any model: motion (noise, drift), clamp, responses to other channels, and, on a channel no model wires, its start value.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 

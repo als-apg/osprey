@@ -179,7 +179,7 @@ def test_pinned_line_is_none_on_baseline():
 def test_pinned_line_names_baseline_then_session():
     situation = target_banner.TargetSituation(control_target="va", default_target="live")
     assert target_banner.baseline_pinned_line("Phoebus", situation) == (
-        "Phoebus is pinned to the deployment baseline (live); the deployment is on the va target"
+        "Phoebus is pinned to the deployment baseline (live); this login is on the va target"
     )
 
 
@@ -201,7 +201,7 @@ def test_refusal_names_both_targets_and_the_way_back():
         "Phoebus", "Driving a Phoebus widget", situation
     )
     assert "deployment baseline (live)" in message
-    assert "the deployment is on the va target" in message
+    assert "this login is on the va target" in message
     assert "Driving a Phoebus widget" in message
     assert any("control_target_set(target='live')" in s for s in suggestions)
 
@@ -224,9 +224,7 @@ async def test_drive_refuses_while_switched():
     # The refusal is a decision, not a failed round trip: nothing was sent.
     post.assert_not_called()
     message = ctx["envelope"]["error_message"]
-    assert (
-        "deployment baseline (live)" in message and "the deployment is on the va target" in message
-    )
+    assert "deployment baseline (live)" in message and "this login is on the va target" in message
     assert any("control_target_set(target='live')" in s for s in ctx["envelope"]["suggestions"])
 
 
@@ -281,7 +279,7 @@ async def test_a_corrupt_record_passes_the_guard_and_the_verdict_refuses(
 
 # ── read tools: the informational line ──────────────────────────────────────
 _EXPECTED_LINE = (
-    "Phoebus is pinned to the deployment baseline (live); the deployment is on the va target"
+    "Phoebus is pinned to the deployment baseline (live); this login is on the va target"
 )
 
 

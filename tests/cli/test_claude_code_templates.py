@@ -160,8 +160,8 @@ _DEMO_SKILL = "claude_code/claude/skills/demo-ui/SKILL.md"
 
 #: The approval sentence every tier's connection skill carries, whatever its ceiling.
 _APPROVAL_SENTENCE = (
-    "a person approves each write while the machine is at asked; at allowed the "
-    "login's switch position approves it, and limits still apply"
+    "a person approves each write while the target is at asked; at allowed the "
+    "login's write switch position approves it, and limits still apply"
 )
 
 #: The one sentence each tier's roster says about its own ceiling.
@@ -240,8 +240,8 @@ def test_safety_rule_drops_one_approval_is_the_whole_gate(tmp_path, tier):
     for text in (skill, queue):
         assert "one approval is the whole gate" not in text
         assert "approval prompt is the whole gate" not in text
-        assert "`queue_start` follows the switch position of the lane's machine" in text
-        assert "at allowed the login's switch position approves it" in text
+        assert "`queue_start` follows the write switch position of the lane's target" in text
+        assert "at allowed the login's write switch position approves it" in text
     assert "`allowed` or `never`" not in queue
 
 

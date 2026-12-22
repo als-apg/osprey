@@ -50,7 +50,7 @@ everywhere:
    the deployment can be switched to the other one at run time
    (``control_target_set``). Queuing or starting a Bluesky PLAN while the two
    disagree would run it against a machine the deployment is not pointed at. This
-   layer is enforced HERE rather than at the bridge because the deployment's target
+   layer is enforced HERE rather than at the bridge because this login's target
    is host state: a bridge serves its lane's target and never learns which
    target the deployment is on. Halting is never gated by it, for the same reason
    it is never gated by the kill switch.
@@ -292,10 +292,10 @@ _REFUSAL_HINTS: dict[str, list[str]] = {
     # targets. This static entry is the fallback for the same code arriving
     # from a lane-aware bridge, so the two answers stay the same shape.
     REASON_CONTROL_TARGET_MISMATCH: [
-        "The deployment is on a control target its plan lane does not serve, so a "
+        "This login is on a control target its plan lane does not serve, so a "
         "Bluesky PLAN queued here would run somewhere else.",
         "Switch the deployment back to its default target with control_target_set, or do "
-        "this work with the control-system tools, which follow the deployment's target.",
+        "this work with the control-system tools, which follow this login's target.",
     ],
     "manager_not_configured": [
         "No queue manager is deployed for this bridge; this needs an operator.",
@@ -552,7 +552,7 @@ def _refuse_unarmed(tool: str) -> NoReturn:
 
 
 def _check_control_target(action: str, lanes: LaneSituation) -> None:
-    """Refuse *action* unless the deployment is on the target this lane serves.
+    """Refuse *action* unless this login is on the target this lane serves.
 
     The SINGLE-LANE branch, and only that one — a deployment with two lanes
     routes instead of refusing (see :func:`_bind_lane`).
@@ -571,8 +571,8 @@ def _check_control_target(action: str, lanes: LaneSituation) -> None:
     handles this one without a special case.
 
     Returns normally — permitting the operation — only when the lane is active:
-    the machine its wiring reaches, as the build declared it, is the
-    deployment's target. Every way the deployment's target can fail to be
+    the machine its wiring reaches, as the build declared it, is this
+    login's target. Every way this login's target can fail to be
     readable (no state file, a corrupt one, one owned by another session)
     reads as the baseline, as ``target_banner`` collapses it. A lane wired to
     another machine than the baseline, or to none the build could name, is
@@ -762,7 +762,7 @@ def _refuse_lane_required(action: str, situation: LaneSituation) -> NoReturn:
     message = (
         f"This deployment renders {len(situation.lanes)} Bluesky plan lanes, so "
         f"{action.lower()} has to name which one. The lane the item was queued on is "
-        f"in the queue_add result; the lane the deployment is on right now is "
+        f"in the queue_add result; the lane this login is on right now is "
         f"{active!r}."
     )
     make_error(
@@ -790,7 +790,7 @@ def _refuse_lane_mismatch(requested: str, action: str, situation: LaneSituation)
     active = situation.active
     message = (
         f"{action} on the {requested!r} lane would act on the '{lane_target}' target, "
-        f"while the deployment is on the '{situation.control_target}' target"
+        f"while this login is on the '{situation.control_target}' target"
     )
     message += f", which the {active.key!r} lane serves." if active else ", which no lane serves."
     make_error(
@@ -804,7 +804,7 @@ def _refuse_lane_mismatch(requested: str, action: str, situation: LaneSituation)
             *(
                 [
                     f"Or start the {active.key!r} lane instead, which serves the "
-                    f"target the deployment is on — but only if its queue is what "
+                    f"target this login is on — but only if its queue is what "
                     f"should run."
                 ]
                 if active
@@ -816,7 +816,7 @@ def _refuse_lane_mismatch(requested: str, action: str, situation: LaneSituation)
 
 
 def _refuse_no_active_lane(action: str, situation: LaneSituation) -> NoReturn:
-    """No single rendered lane serves the target this deployment is on.
+    """No single rendered lane serves the target this login is on.
 
     Unreachable in a correctly rendered two-lane deployment, whose lanes cover
     both targets by construction — this is the misrender (two lanes for one
@@ -826,7 +826,7 @@ def _refuse_no_active_lane(action: str, situation: LaneSituation) -> NoReturn:
     """
     rendered = ", ".join(f"{lane.key!r} ({lane.target})" for lane in situation.lanes)
     message = (
-        f"{action} is refused: the deployment is on the '{situation.control_target}' "
+        f"{action} is refused: this login is on the '{situation.control_target}' "
         f"target, and no single Bluesky plan lane in this deployment serves it "
         f"(rendered lanes: {rendered})."
     )
@@ -836,8 +836,8 @@ def _refuse_no_active_lane(action: str, situation: LaneSituation) -> NoReturn:
         [
             f"Switch the deployment to a target one of the rendered lanes serves, e.g. "
             f"control_target_set(target='{situation.lanes[0].target}').",
-            "Or do this work with the control-system tools, which follow the deployment's target.",
-            "A lane pair that does not cover the deployment's target is a deployment "
+            "Or do this work with the control-system tools, which follow this login's target.",
+            "A lane pair that does not cover this login's target is a deployment "
             "problem, not something to retry: only an operator can re-render it.",
         ],
         details=_lane_details(REASON_CONTROL_TARGET_MISMATCH, message, situation),
@@ -855,7 +855,7 @@ def _bind_lane(action: str, *, requested: str | None = None, require: bool = Fal
       is, and ``require`` is ignored — a lane parameter is not something a
       single-lane deployment can ask an agent for, and demanding one would
       change behavior no second lane exists to justify.
-    * **Two lanes.** The active lane — the one serving the deployment's target — is
+    * **Two lanes.** The active lane — the one serving this login's target — is
       the address. ``require`` (``queue_start``) makes naming it mandatory, and a
       named lane must be both rendered and currently active.
 
@@ -981,7 +981,7 @@ async def resolve_halt_lane() -> str | None:
 
     Never raises and never refuses: a lane that cannot be read is skipped, and
     when no lane reports motion (nothing is running anywhere, or every bridge is
-    unreachable) the answer falls back to the lane the deployment is on, whose
+    unreachable) the answer falls back to the lane this login is on, whose
     bridge then gives the honest ``nothing_running``. ``None`` means "the only
     lane there is" — the single-lane deployment, which resolves nothing and
     probes nothing, and equally a process with no resolved context at all: a
@@ -1106,11 +1106,11 @@ async def _lane_status_view(situation: LaneSituation) -> dict:
         view["status"] = active_entry.get("status")
         view["capability"] = active_entry.get("capability")
     else:
-        # No lane serves the deployment's target, so there is no capability to
+        # No lane serves this login's target, so there is no capability to
         # report as the deployment's — say so in the vocabulary every consumer
         # already branches on rather than borrowing another lane's answer.
         detail = (
-            f"The deployment is on the '{situation.control_target}' target, which no "
+            f"This login is on the '{situation.control_target}' target, which no "
             f"Bluesky plan lane in this deployment serves."
         )
         view["status"] = "ok"
@@ -1173,7 +1173,7 @@ async def queue_status() -> str:
         reader that ignores ``lanes`` still sees the deployment the session is
         actually on. The ``lane``/``lane_target`` inside each capability are the
         bridge's own render-time facts; ``active`` is the one field the host
-        adds, because only the host can see the deployment's target. A lane that
+        adds, because only the host can see this login's target. A lane that
         could not be read at all carries ``error`` instead of a capability —
         one lane's bad news never hides the others.
 
@@ -1324,8 +1324,8 @@ async def queue_add(draft_revision: int, lane: LaneKey | None = None) -> str:
             both and means two different plans. The pin is therefore ``(lane, revision)`` — pass the lane
             you read the revision from and a switch in between is refused
             (``lane_mismatch``) instead of silently queueing the other
-            machine's draft. Omitted, the add goes to whichever lane the
-            deployment is on now.
+            target's draft. Omitted, the add goes to whichever lane this
+            login is on now.
 
     Returns:
         JSON ``{"run_id", "revision", "item", "lane", "armed"}`` — ``run_id``
@@ -1393,16 +1393,16 @@ async def queue_add(draft_revision: int, lane: LaneKey | None = None) -> str:
           worker environment is not available right now. Retry only if the
           refusal says ``retryable``.
         - queue_request_rejected: the manager answered and refused the item.
-        - control_target_mismatch: this deployment is on a control target no plan
+        - control_target_mismatch: this login is on a control target no plan
           lane in this deployment serves, so the PLAN would run against another
           machine. On a single-lane deployment that is any switch away from the
           baseline; on a two-lane one it means the rendered pair does not cover
-          the deployment's target, which is a deployment problem. Refused before
+          this login's target, which is a deployment problem. Refused before
           the bridge is called. ``details.control_target`` /
           ``details.default_target`` name both targets, and ``details.lanes``
           lists what this deployment renders. Switch back with
           control_target_set, or do the work with the control-system tools,
-          which follow the deployment's target.
+          which follow this login's target.
         - unknown_bluesky_lane: the named lane is not one this deployment
           renders. ``details.lanes`` lists the ones it does.
 
@@ -1718,7 +1718,7 @@ async def queue_start(lane: LaneKey | None = None) -> str:
           ``retryable``.
         - queue_request_rejected: the manager refused the start (e.g. it is
           already running).
-        - control_target_mismatch: this deployment is on a control target that
+        - control_target_mismatch: this login is on a control target that
           this deployment's single plan lane does not serve, so starting would
           run the queue against the other machine. Refused before the bridge is
           called; nothing started. ``details.control_target`` /
@@ -1727,9 +1727,9 @@ async def queue_start(lane: LaneKey | None = None) -> str:
           two plan lanes and the start named neither. Pass the ``lane`` the
           ``queue_add`` result reported.
         - lane_mismatch (two-lane deployments only): the named lane is not the
-          one the deployment is on — typically because the deployment switched
-          targets after the item was queued. Starting it would drive a machine
-          the session has left. ``details.lanes`` shows every lane and which is
+          one this login is on — typically because the login switched
+          targets after the item was queued. Starting it would drive a target
+          the login has left. ``details.lanes`` shows every lane and which is
           active; switch back with control_target_set, or start the active
           lane's own queue if that is what should run.
         - unknown_bluesky_lane: the named lane is not one this deployment

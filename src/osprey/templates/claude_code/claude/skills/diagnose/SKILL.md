@@ -153,7 +153,7 @@ never an error). Note which of the two the transcript supports. `osprey health`
 probes the same store from outside (graphdb category: bolt reachability,
 resource count) — cite it when the user has run it.
 
-### 2e. Simulator Models (when the session reads a simulated machine)
+### 2e. Simulator Models (when the login is on a simulator target)
 
 If the failure involves channels served by a simulator — the `va` target, the
 `standin` target (the live stand-in) or the in-process mock — and readings came

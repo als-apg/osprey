@@ -299,8 +299,8 @@ _AUTHORED_SERVICE_KEYS = (
     "redis_image",
 )
 
-#: Service key of the second virtual accelerator a deployment stands up as its
-#: ``live`` target. Derived from the dotted path every READER of the stand-in
+#: Service key of the second simulator a deployment stands up as its
+#: ``standin`` target. Derived from the dotted path every READER of the stand-in
 #: walks, so the writer here and the honesty predicate that decides whether an
 #: endpoint is a stand-in cannot end up naming different keys.
 _STANDIN_SERVICE_KEY = STANDIN_PORT_KEY.split(".")[1]
@@ -1971,7 +1971,7 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
         logger.debug(
             "    Stand-in:   a second soft-IOC runs as container %s-standin "
             "on 127.0.0.1:%d and is this deployment's `standin` target — a third "
-            "target beside the sandbox VA and `live`, so the rehearsal costs the "
+            "target beside `va` and `live`, so the rehearsal costs the "
             "machine nothing.",
             resolve_project_name(config),
             va.standin,

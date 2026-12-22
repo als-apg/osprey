@@ -228,7 +228,7 @@ SWITCH_RULE_MARKERS = (
     "## Which Control Target You Are Talking To",
     "the real accelerator",
     "a simulation answering the same channel names",
-    "every approval prompt names it, and a session may already be switched",
+    "every approval prompt names it, and the login may already be on another target",
     "`control_target` reports the roster and is the authority on what exists and is active",
     "never infer either from config, an earlier endpoint or a channel that answered",
     "Only `control_target_set`, approval-gated, switches control targets",

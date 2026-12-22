@@ -419,7 +419,7 @@ def test_routing_section_with_bluesky_points_at_the_queue():
     assert "none of them is a loop of `channel_write` calls" in prose
     assert "The `operating-bluesky-plans` skill owns the rest of this path" in prose
     assert "## Starting a Bluesky Queue" in content
-    assert "`queue_start` follows the switch position of the lane's machine" in prose
+    assert "`queue_start` follows the write switch position of the lane's target" in prose
     assert "the queue starts without a prompt" in prose
 
 
@@ -691,7 +691,7 @@ def test_the_roster_renders_the_tier_and_the_machines_only_when_asked():
         "A denied channel stays denied on every control target; switching never unlocks it"
         in roster
     )
-    assert "a session may already be switched" in roster
+    assert "the login may already be on another target" in roster
     assert (
         "never infer either from config, an earlier endpoint or a channel that answered" in roster
     )

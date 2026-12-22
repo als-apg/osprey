@@ -10,9 +10,9 @@ This module is the host's half of the producer split the lane axis is built on:
 
 * each **bridge** publishes what it statically is — its lane key and the target
   that lane serves (``queue_backend.resolve_lane_identity``). It cannot do more:
-  the deployment's target lives in the control-context record on the host,
+  this login's target lives in the control-context record on the host,
   outside every bridge container's filesystem;
-* the **host** — here — compares that against the deployment's target, which it
+* the **host** — here — compares that against this login's target, which it
   alone can see, and composes the *active/inactive* view: the active lane is
   the lane whose target equals the deployment's.
 
@@ -27,7 +27,7 @@ The branch point is the LANE COUNT, and it is the only one:
   so the refusal and the routing decision are the same computed fact rather than
   two rules that could drift.
 * **Two lanes.** The switch is no longer a refusal but an address: the operation
-  is routed to the lane serving the deployment's target, and refused only when no
+  is routed to the lane serving this login's target, and refused only when no
   single lane serves it — a config that renders two lanes for the same target,
   or an ambiguity — which fails closed for the same reason a wrong-machine write
   is unrecoverable.
@@ -93,12 +93,12 @@ class LaneSituation:
     Attributes:
         lanes: The rendered lanes, in render order. Never empty — lane 1 always
             exists, including when the config cannot be read at all.
-        active: The lane serving the deployment's target, or ``None`` when no
+        active: The lane serving this login's target, or ``None`` when no
             single lane does. ``None`` is the refusal case on BOTH deployment
             shapes: on a single-lane deployment it means the deployment is
             switched away from the only lane there is, and on a two-lane one it
             means the
-            rendered lanes do not cover the deployment's target unambiguously.
+            rendered lanes do not cover this login's target unambiguously.
         target_situation: The session/baseline pair the active lane was resolved
             against, kept so a caller renders its refusal from the same facts
             rather than resolving them a second time.
@@ -173,7 +173,7 @@ def resolve_lane_situation() -> LaneSituation:
     which is the direction that keeps a deployment that never switches (today,
     nearly all of them) behaving exactly as it always has.
 
-    The active lane is the lane whose target equals the deployment's target, and it
+    The active lane is the lane whose target equals this login's target, and it
     is deliberately resolved by an EXACT match on exactly one lane: zero matches
     (no rendered lane serves where the deployment is pointed) and more than one
     (two lanes rendered for the same target) are both "no answer", and no answer
@@ -204,7 +204,7 @@ def compose_lane_capability(capability: object, *, active: bool) -> dict:
     reads the capability shape gains a field rather than losing one.
 
     :param capability: The ``capability`` object from a lane's ``/health``.
-    :param active: Whether this lane serves the deployment's target.
+    :param active: Whether this lane serves this login's target.
     """
     composed = dict(capability) if isinstance(capability, dict) else {}
     composed["active"] = active

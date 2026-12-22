@@ -158,7 +158,7 @@ class ArchiverPairing:
     """What a config says about its archive, judged the way its reader reads it."""
 
     is_invented_history: bool
-    """Whether this config gives a simulated machine an archiver that invents
+    """Whether this config gives a simulated facility an archiver that invents
     its past — the thing all three sites refuse."""
 
     archiver_phrase: str

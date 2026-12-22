@@ -264,7 +264,7 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             canonical_name="rules/target-roster",
             template_path="claude/rules/target-roster.md.j2",
             output_path=".claude/rules/target-roster.md",
-            description="How far the login's write tier goes, and which machine the session is talking to",
+            description="How far the login's write tier goes, and which control target the login is on",
         ),
         BuildArtifact(
             canonical_name="rules/opcua-safety",
@@ -2258,7 +2258,7 @@ _SEED_PARTS: Mapping[str, tuple[_SeedPart, ...]] = MappingProxyType(
             _SeedPart(
                 "target-roster-machines",
                 f"{_PARTS_DIR}/target-roster-machines.md",
-                "Which machine the session is talking to, and how machines are switched.",
+                "Which control target the login is on, and how targets are switched.",
                 condition="target-switch",
             ),
         ),

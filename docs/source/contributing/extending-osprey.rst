@@ -373,7 +373,7 @@ What a plug-in is given and asked for:
     returns the path the view serves the file under, relative to its copy
     of the deck, and the function returns the settings naming those copies.
     A plug-in without it gets its settings as authored and the deck alone.
-  - ``active`` holds the active scenarios' setpoint values and error seeds.
+  - ``active`` holds the active scenarios' setpoint values and errors.
 
 - **Set and get.** The composite reaches the model only through its ``set()``
   and ``get()``. Each variable is named for a channel address its wiring

@@ -162,13 +162,13 @@ Profile YAML reference
    * - ``virtual_accelerator``
      - mapping
      - absent
-     - Declares a simulated machine the deployment runs — and, optionally, a
+     - Declares a simulator the deployment runs — and, optionally, a
        second copy of it standing in for the live target
        (see :ref:`profile-virtual-accelerator`).
    * - ``va_archiver``
      - mapping
      - absent
-     - Declares a stored archive for a simulated machine: a MongoDB store and a
+     - Declares a stored archive for a simulator: a MongoDB store and a
        recorder the deploy stands up, seeds and records into
        (see :ref:`profile-va-archiver`).
    * - ``dispatch``
@@ -324,7 +324,7 @@ the framework reads and what it falls back to when no line spells it.
      # Control system: which backend the deployment talks to. Required — see
      # the posture floor below.
      control_system.type: virtual_accelerator
-     # The tier key: how far a login's switch may go. `never`, `asked` or
+     # The tier key: how far a login's write switch may go. `never`, `asked` or
      # `allowed` (silence is `never`); each login still arms a machine from the chip.
      control_system.writes: asked
      # Limits checking. This pair is the deployment's, and every type
@@ -1078,7 +1078,7 @@ generated, not authored, and no ``remove_deny`` reaches them. A ``never`` profil
 which is the point. A read-only posture that a later edit could quietly lift
 would not be a posture at all.
 
-An armed tier renders differently. The login's switch decides each write
+An armed tier renders differently. The login's write switch decides each write
 at run time, so nothing is denied up front. A write tool whose rule carries
 both the writes-check hook and an approval hook leaves ``ask``: with the switch
 off, writes-check refuses it before any operator is offered an approval for a
@@ -1436,7 +1436,7 @@ resolves every live client's endpoint the way the client does and knocks on it
 The ``virtual_accelerator`` block
 =================================
 
-Declaring ``virtual_accelerator:`` gives the deployment a simulated machine: a
+Declaring ``virtual_accelerator:`` gives the deployment a simulator: a
 soft-IOC container that speaks EPICS over a real Channel Access port, brought up
 by ``osprey up`` and served from the lattice the build renders (see
 :doc:`/how-to/control-systems/use-virtual-accelerator`).
@@ -1517,11 +1517,10 @@ The live stand-in
 port and gives the deployment a third control target, ``standin``, dialled
 through its own ``control_system.connector.standin`` block. Both containers
 run one image over the same simulator view, and each holds an active scenario
-set of its own (``osprey sim apply --target``). The
-two machines are told apart by a write to the sandbox not showing on the
-stand-in and by the model RPC status naming its instance.
+set of its own (``osprey sim apply --target``). A
+write on ``va`` does not show on the stand-in.
 
-The stand-in is a machine of its own, **not** a rewrite of ``live``. The build
+The stand-in is a control target of its own, **not** a rewrite of ``live``. The build
 never writes a key under ``control_system.connector.epics``, so ``live`` means
 the gateways the facility authored on a stand-in deployment exactly as on one
 without: a facility already pointed at its own control system can stand a
@@ -1592,7 +1591,7 @@ The ``va_archiver`` block
 A deployment that serves simulated channels still needs somewhere to keep what
 those channels did. Declaring ``va_archiver:`` is what gives it one: the build
 adds a MongoDB store and a recorder to the service stack, ``osprey up``
-seeds the store with history and then records the running machine into it, and
+seeds the store with history and then records the running simulator into it, and
 the ``mongodb_archiver`` connector reads it back.
 
 .. code-block:: yaml
@@ -1753,7 +1752,7 @@ store and then reads something else beside it.
 
    ``osprey build`` **refuses** a profile that pairs a ``virtual_accelerator``
    control system served from its container with the mock archiver, or with no
-   ``archiver.type`` at all (which resolves to the mock): a simulated machine
+   ``archiver.type`` at all (which resolves to the mock): a simulator
    whose history is synthesized at read time reports a past that never
    happened, and nothing can catch it. The error names the fix — declare this
    block and select ``mongodb_archiver``, or point the archiver at a store you
@@ -2089,7 +2088,7 @@ The agent reaches the service through the ``optimizer`` MCP server
 ``claude_code.servers.optimizer.enabled: true`` under ``config:``.
 
 A run writes only under one **write authorization** (:ref:`how-to-write-from-a-program`),
-never under the owner's switch alone, so the switch can stay off for the whole
+never under the owner's write switch alone, so the switch can stay off for the whole
 run and turning it on does not widen the run:
 
 * **What it asks for.** The setpoint channels the run writes, each with the
@@ -2101,7 +2100,7 @@ run and turning it on does not widen the run:
   just under 24 hours) and a lease the run renews every 20 seconds. An
   evaluation whose objective is re-measured only reads it again: it writes
   once and spends one step.
-* **How it gets it.** While the owner's switch for the machine stands at
+* **How it gets it.** While the owner's write switch for the target stands at
   *allowed*, the run writes its own. Otherwise it writes a request, its job's
   ``write_authorization.state`` reads ``awaiting``, and the owner approves it
   from the chip or with ``osprey write-authorization approve``. A request that
@@ -2141,7 +2140,7 @@ What these rules do not cover:
   plugins you would trust with the machine.
 * **The owner header is trusted.** ``X-Osprey-Owner`` is taken as given from
   any caller holding the launch token: a token holder can start runs, and
-  make manual writes while that login's switch is at *allowed*, as any login.
+  make manual writes while that login's write switch is at *allowed*, as any login.
   While the switch is at *allowed* a run issues its own write authorization,
   so the person who clicks Start is the only reviewer of its plan.
 * **Drafts are open to any caller.** Any caller that can reach the service can

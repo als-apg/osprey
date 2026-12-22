@@ -4,7 +4,7 @@ Run Your First Plan
 
 In this guide you ask the agent for a plan in plain words, watch the form
 fill itself in, press one button, and watch the points land. Everything runs
-against the Virtual Accelerator, a simulated machine, so nothing real can move.
+against the virtual accelerator, a simulator, so nothing real can move.
 
 .. dropdown:: What You'll Learn
    :color: primary
