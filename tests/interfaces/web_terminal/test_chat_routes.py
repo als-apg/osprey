@@ -1215,7 +1215,7 @@ def _req(registry, *, cwd: str = "/tmp", turn_timeout_s: float = 5.0):
         project_cwd=cwd, operator_registry=registry, chat_turn_timeout_s=turn_timeout_s
     )
     _seed_handoff_state(state)
-    return SimpleNamespace(app=SimpleNamespace(state=state), is_disconnected=_connected)
+    return SimpleNamespace(app=SimpleNamespace(state=state), headers={}, is_disconnected=_connected)
 
 
 async def _collect_sse(resp) -> list[dict]:

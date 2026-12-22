@@ -197,7 +197,9 @@ The config block
          read-only, so a hastily added user lands on the safe side; an entry with
          an explicit ``tier`` picks it, and an optional ``display_name``
          becomes that user's browser tab title and the name their sessions
-         are told at start. An entry may name a **role**
+         are told at start. An optional ``description`` says who the person is
+         in one line, such as a job in the facility; see
+         :ref:`multi-user-signed-in`. An entry may name a **role**
          instead of a tier — one mapping written once rather than a tier
          pinned per user, and the half a single sign-on provider's groups can
          decide; see :ref:`multi-user-role-from-sso`. Behind a login wall an
@@ -658,6 +660,71 @@ showing a gap.
    at the same level as ``config.yml`` itself — anyone who can edit a notice can
    already edit your deployment's configuration. The ``footer`` is a plain
    string and is always escaped.
+
+.. _multi-user-signed-in:
+
+How the assistant knows who it is working with
+----------------------------------------------
+
+When a session starts, the assistant is told who it is working with. The
+facts come from the roster, so you do not need a person file or a text of
+your own for it. Set ``display_name`` and, if you like, ``description`` on a
+roster entry:
+
+.. code-block:: yaml
+
+   modules.web_terminals:
+     users:
+     - name: alice
+       index: 0
+       display_name: Alice Example
+       description: accelerator physicist, injector lead
+
+Every session in Alice's terminal then starts with this line:
+
+.. code-block:: text
+
+   User: Alice Example (alice), accelerator physicist, injector lead.
+
+Without a ``display_name`` the line uses the login name, and without a
+``description`` it ends after the name. The description is one line of text.
+``osprey scaffold web-terminals lint`` and the build refuse a description with
+a line break inside it. A longer text about a person belongs in
+``agent/context/<name>/extra.md``.
+
+On a shared login several people open the same card, so the line names the
+person who started the session. Behind a login wall that is the roster person
+who signed in: under ``password`` the roster name they signed in with, and
+under single sign-on the entry whose ``oidc_subject`` matches the identity the
+provider asserted.
+
+.. code-block:: text
+
+   User: Alice Example (alice), accelerator physicist, injector lead, who started this session on the shared login Operations (ops).
+
+If the person is not on the roster, or the deployment has no login wall, the
+line says so instead:
+
+.. code-block:: text
+
+   User: not known from the roster; this session runs on the shared login Operations (ops).
+
+The assistant never sees the identity the sign-in asserted, only the roster
+entry it matched. No mail address is written into a shared login's container.
+
+Keep these limits in mind:
+
+- The line comes from the ``panels-context`` hook. A login whose hook list does
+  not name it gets no line.
+- On a shared login the line names the person who started the session. When a
+  second person continues that session, the assistant still knows only the
+  first.
+- The line tells the assistant who it is working with and grants nothing. What
+  a session may do is decided by its login and tier, as before.
+
+The facts travel in each login's container environment, not in a render, so
+everyone on a tier keeps sharing one image. A change reaches a terminal when
+``osprey up`` recreates its container.
 
 Logging out and switching users
 -------------------------------
