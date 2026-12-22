@@ -150,8 +150,8 @@ _agent_data/*
 .agents/plugins/*
 !.agents/plugins/marketplace.json
 
-# Local coding-agent guidance (kept out of git; see /CLAUDE.md below)
-AGENTS.md
+# A developer's own agent notes; the shared ones are AGENTS.md, which CLAUDE.md imports
+CLAUDE.local.md
 
 # Sample logbook data (large JSONL files)
 logbook_*.jsonl
@@ -166,7 +166,6 @@ docs/build/
 # Development services and applications (keep locally but not in git)
 /.claude
 _ISSUES
-/CLAUDE.md
 .mcp.json
 
 # Git worktrees
