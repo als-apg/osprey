@@ -11,13 +11,14 @@ around that failure mode.
 """
 
 import json
+import math
 
 import pytest
 from fastmcp.exceptions import ToolError
 
 from osprey.mcp_server.bluesky.server import mcp
 from osprey.mcp_server.bluesky.tools import read_tools
-from osprey.mcp_server.bluesky.tools.read_tools import FIGURE_POINT_BUDGET
+from osprey.mcp_server.bluesky.tools.read_tools import FIGURE_MAX_BYTES, FIGURE_POINT_BUDGET
 from osprey.mcp_server.errors import make_error
 from osprey.services.bluesky_bridge.figure import (
     FIGURE_REASONS,
@@ -29,8 +30,10 @@ from osprey.services.bluesky_bridge.figure import (
     LinesMark,
     Panel,
     Point,
+    RowWindow,
     Series,
 )
+from osprey.services.bluesky_bridge.plans_core import grid_scan
 from tests.mcp_server.conftest import assert_raises_error, extract_response_dict, get_tool_fn
 
 _MOD = "osprey.mcp_server.bluesky.tools.read_tools"
@@ -752,7 +755,7 @@ def _wide_run_figure():
 
 async def test_a_wide_runs_figure_fits_one_answer(monkeypatch):
     """The point budget alone lets a full-ring figure past what the agent is shown inline."""
-    from osprey.mcp_server.bluesky.tools.read_tools import FIGURE_MAX_BYTES, FIGURE_MAX_SERIES
+    from osprey.mcp_server.bluesky.tools.read_tools import FIGURE_MAX_SERIES
 
     body = _wide_run_figure()
     _serve(monkeypatch, body)
@@ -779,6 +782,150 @@ async def test_a_wide_runs_figure_fits_one_answer(monkeypatch):
     ]
     assert projected["points_returned"] == _total_points(projected)
     assert projected["points_returned"] <= projected["point_budget"] < FIGURE_POINT_BUDGET
+    assert "note" not in projected
+
+
+async def _bounded(monkeypatch, body):
+    """The projection of ``body``, checked against the bound as the tool sends it."""
+    _serve(monkeypatch, body)
+    sent = (await mcp.call_tool("get_run_figure", {"run_id": "run-1"})).structured_content
+    assert len(json.dumps(sent)) <= FIGURE_MAX_BYTES
+    projected = json.loads(sent["result"])
+    assert projected["points_returned"] == _total_points(projected)
+    assert projected["points_returned"] <= projected["point_budget"] <= FIGURE_POINT_BUDGET
+    return projected
+
+
+def _grid_scan_figure(readbacks, *num_points):
+    """grid_scan's own figure of a finished scan, one axis per ``num_points``."""
+    axes = [
+        grid_scan.GridAxis(
+            setpoint=f"SR:MAG:HCM:{i:03d}:CURRENT:SP", start=-1.0, stop=1.0, num_points=n
+        )
+        for i, n in enumerate(num_points)
+    ]
+    names = [f"SR:DIAG:BPM:{i:03d}:POSITION:X" for i in range(readbacks)]
+    positions = [()]
+    for axis in axes:
+        step = (axis.stop - axis.start) / (axis.num_points - 1)
+        positions = [
+            (*at, axis.start + i * step) for at in positions for i in range(axis.num_points)
+        ]
+    rows = [
+        {
+            **{axis.setpoint: value for axis, value in zip(axes, at, strict=True)},
+            **{name: 0.0123456789012345 * (n - row) for n, name in enumerate(names)},
+        }
+        for row, at in enumerate(positions)
+    ]
+    window = RowWindow(rows, list(rows[0]), rows_complete=True, total_seen=len(rows))
+    figure = grid_scan.render(window, grid_scan.PARAMS(readbacks=names, axes=axes))
+    assert len(figure.panels) == readbacks
+    return figure.model_dump()
+
+
+@pytest.mark.parametrize(
+    ("readbacks", "num_points", "kind"), [(144, (11,), "lines"), (40, (5, 5), "heatmap")]
+)
+async def test_a_figure_of_too_many_panels_keeps_the_leading_ones_whole(
+    monkeypatch, readbacks, num_points, kind
+):
+    """One panel per readback has no cap in the plan: the panels that fit keep
+    their data, and the answer says how many of how many they are."""
+    body = _grid_scan_figure(readbacks, *num_points)
+
+    projected = await _bounded(monkeypatch, body)
+
+    shown = len(projected["panels"])
+    assert 10 < shown < readbacks
+    assert projected["note"] == (
+        f"Only the first {shown} of {readbacks} panels are shown, so that the figure fits one answer."
+    )
+    assert projected["points_returned"] == shown * math.prod(num_points)
+    for panel, drawn in zip(projected["panels"], body["panels"], strict=False):
+        assert panel["title"] == drawn["title"]
+        assert panel["annotations"] == []
+        assert panel["mark"]["kind"] == kind
+
+
+async def test_small_grids_past_the_point_budget_are_left_out_not_summarized(monkeypatch):
+    """A summary of a 2x2 grid is larger than the grid it stands in for."""
+    grids = [_heatmap_panel(2, 2, title=f"g{i}", values=[[1, 2], [3, 4]]) for i in range(120)]
+
+    projected = await _bounded(monkeypatch, _figure(_heatmap_panel(40, 40), *grids))
+
+    assert all(panel["mark"]["kind"] == "heatmap" for panel in projected["panels"])
+
+
+async def test_grids_too_large_together_keep_the_leading_ones_as_cells(monkeypatch):
+    """The leading grids keep their cells, the others become summaries."""
+    value = 0.0123456789012345
+    grid = [[value * (i + 1) for i in range(15)] for _ in range(15)]
+    projected = await _bounded(
+        monkeypatch,
+        _figure(*(_heatmap_panel(15, 15, title=f"g{i}", values=grid) for i in range(8))),
+    )
+
+    kinds = [panel["mark"]["kind"] for panel in projected["panels"]]
+    cells = kinds.count("heatmap")
+    assert 1 <= cells < 8
+    assert kinds == ["heatmap"] * cells + ["heatmap_summary"] * (8 - cells)
+    assert all(
+        "so that the figure fits one answer" in panel["annotations"][0]
+        for panel in projected["panels"][cells:]
+    )
+
+
+async def test_every_series_is_kept_while_each_gets_enough_points(monkeypatch):
+    """A dense panel is thinned before any of its series is left out."""
+    series = [
+        Series(
+            label=f"step {step}",
+            points=[Point(x=float(i), y=0.0123456789012345 * (i + step)) for i in range(500)],
+            source_points=500,
+        )
+        for step in range(12)
+    ]
+
+    projected = await _bounded(monkeypatch, _figure(_lines_panel(series=series)))
+
+    panel = projected["panels"][0]
+    assert [entry["label"] for entry in panel["mark"]["series"]] == [s.label for s in series]
+    assert all(len(entry["points"]) >= 20 for entry in panel["mark"]["series"])
+    assert all(entry["source_points"] == 500 for entry in panel["mark"]["series"])
+    assert panel["annotations"] == []
+
+
+async def test_a_grid_and_dense_lines_both_keep_useful_content(monkeypatch):
+    """The grid's form is settled before the points are shared out, so the
+    lines are never left with none."""
+    grid = [[0.0123456789012345 * (i - j) for i in range(40)] for j in range(40)]
+    projected = await _bounded(
+        monkeypatch,
+        _figure(
+            _heatmap_panel(40, 40, values=grid),
+            _lines_panel(series=[_series(f"line {i}", 400) for i in range(3)]),
+        ),
+    )
+
+    grid_panel, lines_panel = projected["panels"]
+    assert grid_panel["mark"]["kind"] == "heatmap"
+    assert grid_panel["annotations"] == []
+    kept = [len(entry["points"]) for entry in lines_panel["mark"]["series"]]
+    assert len(kept) == 3
+    assert min(kept) >= 20
+
+
+async def test_a_figure_whose_first_panel_cannot_fit_is_refused(monkeypatch):
+    """An answer with nothing in it would read as a run with no data."""
+    panel = _lines_panel(title="x" * FIGURE_MAX_BYTES, series=[_series("det1", 10)])
+    _serve(monkeypatch, _figure(panel))
+
+    with assert_raises_error(error_type="bluesky_bridge_error") as ctx:
+        await _fn("get_run_figure")(run_id="run-1")
+
+    assert "first panel" in ctx["envelope"]["error_message"]
+    assert len(json.dumps(ctx["envelope"])) < 2_000
 
 
 async def test_a_figure_that_fits_keeps_every_series(monkeypatch):

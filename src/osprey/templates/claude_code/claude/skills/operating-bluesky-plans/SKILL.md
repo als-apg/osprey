@@ -454,8 +454,10 @@ it:
   it measured, as data rather than pixels. It comes back as panels, each with a
   title, axis labels and units, `annotations` worth relaying, and exactly one
   mark — `lines`, `bars`, `heatmap`, or a `heatmap_summary` standing in for a
-  grid too large to send as cells. The whole figure is point-bounded, so a
-  200k-row run and a 20-row run cost the same to read; **the tool's own
+  grid too large to send as cells. The whole figure is bounded in points and in
+  size, so a long or wide run comes back thinned, with series, cells or panels
+  left out where it is still too large. `annotations` name what a panel leaves
+  out and `note` says how many panels are shown; relay both. **The tool's own
   docstring states the bounds and the mark vocabulary in full** — read them
   there rather than assuming numbers. This is the same figure the human's
   BLUESKY panel is drawing, which is what lets you and them discuss one
