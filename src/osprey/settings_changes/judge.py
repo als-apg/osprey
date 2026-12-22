@@ -2,10 +2,10 @@
 
 A refusal is a fault identity, never a sentence: :class:`Refusal` carries a
 :class:`Fault` and its parameters. The settings page shows the manifest's copy
-for the fault (``change_copy.faults.<fault_id>``, :attr:`Refusal.copy_key`),
-which names no config key and no file; the build and ``osprey validate`` render
-their own sentence for the same fault, because both judge a person file
-through the same per-login rules (:func:`person_choice_registry_fault`,
+for the fault (``change_copy.faults.<fault_id>``), which names no config key
+and no file; the build and ``osprey validate`` render their own sentence for
+the same fault, because both judge a person file through the same per-login
+rules (:func:`person_choice_registry_fault`,
 :func:`person_choice_render_fault`, :func:`person_skill_fault`). The same
 input therefore fires the same fault wherever it is judged.
 
@@ -72,7 +72,6 @@ from osprey.settings_changes.handles import (
 from osprey.settings_registry import CHANGE_MARKS, Scope, SettingsRegistry, ValueType
 
 __all__ = [
-    "COPY_BLOCK",
     "LIMITS_MODE",
     "PERSON_CHOICES",
     "SOURCES_FIELD",
@@ -99,9 +98,6 @@ __all__ = [
 
 #: The mark of a change that loosens a setting.
 _LOOSENS: Final = CHANGE_MARKS[0]
-
-#: The manifest block holding the page's words for each fault, under ``faults``.
-COPY_BLOCK: Final = "change_copy"
 
 #: The approval choices a person may make, strictest first: never run, ask
 #: first, or run without asking.
@@ -226,11 +222,6 @@ class Refusal:
     def __post_init__(self) -> None:
         object.__setattr__(self, "fault_id", Fault(self.fault_id))
         object.__setattr__(self, "params", MappingProxyType(_jsonable(dict(self.params))))
-
-    @property
-    def copy_key(self) -> str:
-        """The manifest path of the page's sentence for this fault."""
-        return f"{COPY_BLOCK}.faults.{self.fault_id}"
 
 
 def _refuse(fault: Fault, **params: Any) -> Refusal:
