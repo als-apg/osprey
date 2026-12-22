@@ -70,7 +70,6 @@ from osprey.settings_changes.model import (
     Request,
     RequesterState,
     effective_state,
-    line_hash,
     thaw,
 )
 from osprey.settings_changes.store import RequestStore, StoreError, StoreRefused
@@ -186,8 +185,6 @@ def locate(store: RequestStore, owner: str, body: Any) -> list[Located]:
         line = request.line(line_id)
         if line is None:
             raise Refused(404, "not_found", "a named line is not in its request")
-        if decision is not None and decision.line_hash != line_hash(line):
-            decision = None
         found.append(Located(request, line, decision, request.sender))
     return found
 
@@ -598,12 +595,7 @@ def _branch(located: Sequence[Located]) -> str:
 
 def _admit_preparing(located: Sequence[Located]) -> None:
     for item in located:
-        decision = item.decision
-        if (
-            item.state is not DecisionState.PREPARING
-            or decision is None
-            or decision.line_hash != line_hash(item.line)
-        ):
+        if item.state is not DecisionState.PREPARING:
             raise Refused(
                 409,
                 "state",
