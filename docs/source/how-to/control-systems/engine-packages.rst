@@ -183,14 +183,15 @@ A record's ``element`` is the element's ``UUID`` attribute when the deck
 carries one, else its ``FamName``, and it must match exactly one element.
 A property record sets the property through the channel under ``inputs`` and
 reads the value the element holds through each channel under ``reads``. A
-channel under ``inputs`` has ``role: setpoint`` in ``records/channels.yaml``; a
-record takes one input.
+record takes one input. In ``records/channels.yaml`` a channel under
+``inputs`` has ``role: setpoint``, and each wired channel is ``on`` a device
+or place:
 
 .. code-block:: yaml
    :caption: facility/records/channels.yaml
 
-   - {id: RING:HCM01:KICK:SP, role: setpoint, pair: RING:HCM01:KICK:RB}
-   - {id: RING:HCM01:KICK:RB}
+   - {id: RING:HCM01:KICK:SP, role: setpoint, pair: RING:HCM01:KICK:RB, on: {place: RING}}
+   - {id: RING:HCM01:KICK:RB, on: {place: RING}}
 
 What can be wired
 -----------------

@@ -150,8 +150,7 @@ step between two of them.
 
 A view an older OSPREY wrote is refused before the ready line, with a message
 asking for ``osprey build``. The current schema is
-``osprey.facility.simulator/5``; a view of an earlier one states wiring one
-record per address and is rebuilt, not read.
+``osprey.facility.simulator/5``.
 
 Two transports, one write path
 ==============================
@@ -383,9 +382,7 @@ into the virtual accelerator's image; the entrypoint stays the shipped one.
 
 Either way the serving layer does not change. Each variable is named for a
 channel address its wiring record lists before the engine sees it, so a
-backend parses no channel names. An engine that serves one variable per
-channel reads the records through
-``osprey_connectors.simulation.engines.wired_channels``. The extension seam is under
+backend parses no channel names. The extension seam is under
 :ref:`extending-lume-model`.
 
 Served and model-only variables

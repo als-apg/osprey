@@ -336,13 +336,14 @@ What a plug-in is given and asked for:
   A wiring record is one quantity of a device or place: its ``element`` or
   ``slices`` and ``engine`` block, the channels that set it under ``inputs``
   (each an ``address`` and a ``weight``) and the channels that read it under
-  ``reads``. An engine that serves one variable per channel lists the
-  channels with ``osprey_connectors.simulation.engines.wired_channels(wiring)``:
-  one entry of direction ``write`` per record with inputs, one of direction
-  ``read`` per read, each with its ``address`` and the record's fields. An
-  engine that sums no inputs refuses a record with more than one as
-  ``engine-invalid``; ``osprey_facility.wiring_records.one_input_channels``
-  does both.
+  ``reads``. For an engine that serves one variable per channel,
+  ``osprey_connectors.simulation.engines.wired_channels(wiring)`` lists the
+  records channel by channel, each entry with its ``address``, its
+  ``direction`` (``write`` or ``read``) and the record's fields. An engine
+  that sums no inputs calls
+  ``osprey_facility.wiring_records.one_input_channels(wiring, engine=<name>)``
+  instead: the same list, and ``engine-invalid`` on a record with more than
+  one input or a weighted one.
 
   ``describe`` returns ``{engine_role, plane, refresh}``:
 

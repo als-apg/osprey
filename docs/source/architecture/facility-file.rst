@@ -25,10 +25,9 @@ The facility file
 under a ``schema`` header: ``identity``, ``classes``, the ``signals`` and
 ``relation_types`` tables, ``places``, ``devices``, ``channels``, ``groups``,
 ``models`` with their wiring and inputs, ``limits`` and ``scenarios``. A model's *deck* is the lattice file its simulation engine
-loads, and its *wiring* is the set of records that tie the quantities of
-devices to elements of that deck: each record is one quantity of a device or
-place, with the channels that set it under ``inputs`` and the channels that
-read it under ``reads``.
+loads, and its *wiring* is the set of records that tie channels to elements
+of that deck: each record is one quantity of a device or place, with the
+channels that set it under ``inputs`` and those that read it under ``reads``.
 
 The file holds two things no source file does. The first is what the build
 computes:
@@ -122,7 +121,7 @@ place or a group, never a model.
      - Document order, each once.
      - Empty, also for an unknown id.
    * - ``wired(address)``
-     - The wiring of an address: the fields of the one record that names it under ``inputs`` or ``reads`` (as an entry's ``address`` or under its ``also``), then those of that entry.
+     - The wiring of an address: the fields of the record that names it under ``inputs`` or ``reads`` (as an entry's ``address`` or under its ``also``), then those of that entry.
      -
      - ``None`` for an address no model wires.
    * - ``record_address(address)``
@@ -487,7 +486,8 @@ the consuming engine's own words:
      - address: UP:CHARGE
        engine: <the consuming engine's words for this input>
 
-An input is never wiring: the consumer reads its value, and wires nothing.
+A model's input is never wiring, and is not the ``inputs`` of a wiring
+record: the consumer reads its value, and wires nothing.
 A channel no model wires is served by the texture in every render. The view
 carries each model's ``inputs`` only when it declares some. The build stops
 on the consuming model, naming the input, when:

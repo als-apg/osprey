@@ -75,7 +75,9 @@ filled and the fixes applied. Both are described in full under
 
 A tree that still holds a file at a retired path is refused before anything is
 read, with the commands that move it (:ref:`profile-root-migration`).
-``osprey init --revalidate`` makes the same moves
+So is a tree that states one wiring record per address, as an earlier OSPREY
+had it (:ref:`facility-models-and-decks`). ``osprey init --revalidate`` makes
+the moves and rewrites the wiring
 (:ref:`--revalidate <cli-osprey-init-revalidate>`).
 
 Identity
@@ -608,8 +610,7 @@ channel list above:
 ``set`` replaces the fields it names, each whole; ``add`` adds a record;
 ``drop`` removes one. ``kind`` is ``place``, ``device``, ``channel``,
 ``wiring``, ``group``, ``model`` or ``relation``; a wiring record is named by
-the id the build gives it, ``<model>/<node>/<quantity>``
-(``osprey facility show`` prints it). A ``set`` states under ``was`` the value
+the id the build gives it (:ref:`facility-models-and-decks`). A ``set`` states under ``was`` the value
 each layer held when the fix was written. When ``was`` is missing, or a later
 import changes that value, the build stops with ``fix-stale`` and prints the
 corrected fix to paste in its place, so a fix never silently outlives the fact it corrected. The result
@@ -1064,16 +1065,18 @@ blocking label. An input the simulator does not serve never
 blocks. Live reads, change notifications and the archive's seeded history all
 see the same gated value.
 
+.. _facility-models-and-decks:
+
 Models and decks
 ================
 
 ``simulation/models.yaml`` lists the simulation models. A model has a ``name``, the
 ``engine`` that runs it, the ``deck`` it runs over, the engine's ``settings``
-and a ``wiring`` list. The model computes quantities of devices, not
-addresses: the strength of a magnet, the position at a monitor. So a wiring
-record is one quantity of a device or place. It states what the quantity is in
-the model (an ``element`` of the deck and an ``engine`` block), the channels
-that set it under ``inputs`` and the channels that read it under ``reads``:
+and a ``wiring`` list. A model computes quantities, not addresses: the
+strength of a magnet, the position at a monitor. So a wiring record is one
+quantity of a device or place. It states what the quantity is in the model (an
+``element`` of the deck and an ``engine`` block), the channels that set it
+under ``inputs`` and the channels that read it under ``reads``:
 
 .. code-block:: yaml
 
@@ -1121,14 +1124,14 @@ under ``inputs`` and the readback under ``reads``:
          linear: {gain: 0.006006155556990854, offset: 0.0}
        energy_scaling: brho
 
-The record belongs to the device or place its channels are ``on``. Where the
-channels are on different nodes, the record states its own, as
-``on: {device: <id>}`` or ``on: {place: <id>}``. The
-build stops with ``wiring-conflict`` on a wired channel that is on no device
-or place, and when two records of one model name the same quantity of the
-same node. The build gives each record the id
-``<model>/<node>/<quantity>``, for example ``SR/SR/CAVITY01/CAV.Frequency``;
-a fix names a record by that id.
+The record belongs to the device or place its channels are ``on``. Where
+they are on different ones, the record states its own, as
+``on: {device: <id>}`` or ``on: {place: <id>}``; the build stops with
+``wiring-conflict`` on a wired channel that is on neither. The build gives
+each record the id ``<model>/<device or place>/<quantity>``, here
+``SR/SR/QF01/QF01.PolynomB[1]``. Its messages name a record by that id, and
+so does a fix. A layer states a quantity once: a second record of the same
+id stops the build with ``layer-duplicate``.
 
 A record's ``calibration`` converts between the channels' hardware
 value and the engine's physics value, as a ``linear`` gain and offset or a
@@ -1266,7 +1269,9 @@ A quantity several setpoints add up to lists them all under ``inputs``, each
 with the ``weight`` its value is taken with (``1`` by default; a number, or
 the address of a setpoint whose value is the weight). The inputs state one
 unit. Each written value is served as written, and a channel under ``reads``
-reads the sum.
+reads the sum. Only the ``pyat`` engine sums: on ``injection``, ``ladder``,
+``pyorbit`` and ``dt4acc`` a record takes one input of weight 1, and the build
+stops with ``engine-invalid`` on any other.
 
 Channels no served model wires are served by the texture model from
 their seeds. Which models a deployment serves, and what a failed one looks like, is
@@ -1304,18 +1309,10 @@ time bound and the status of ``address``; a limit is still stated per address,
 and the build stops when a setpoint's ``pair`` names an address under
 ``also``. An error target is named by ``address`` only; a scenario block that
 names channels by address (``overrides``, ``noise``, ``couple``,
-``channel_faults``, ``still``, ``errors.channels``) may name either. A read
-belongs to one record of a model: the build stops when two records read
-through the same address, and when two records read the same axis of one
-monitor. A setpoint may be an input of several records.
-
-A facility written for an earlier OSPREY states one wiring record per address.
-The build stops on such a tree and names the command that rewrites it:
-``osprey init --revalidate <repo>`` rewrites ``simulation/models.yaml``, each
-``imported/<layer>/models.yaml`` and the wiring fixes of
-``provenance/fixes.yaml`` in place, keeping the comments and the order of the
-files. It gives a wired channel that is on no device or place a device named
-``<model>/<address>``; rename that device as you see fit.
+``channel_faults``, ``still``, ``errors.channels``) may name either. An
+address is read through one record: the build stops when two records name it
+under ``reads`` or ``also``. A setpoint may be an input of several records of
+its model.
 
 Measurement
 ===========

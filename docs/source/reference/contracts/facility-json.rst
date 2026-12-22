@@ -132,7 +132,7 @@ description's schema model, in ``osprey_facility/schema/_generated/`` of the
   additive form of ``N``.
 - ``facility-<N>.schema.json`` is the floor for version ``N``, written once
   when ``N`` first appears and never rewritten. It carries no ``$schema`` or
-  ``$id``. ``facility-5.schema.json`` is today's floor.
+  ``$id``. ``facility-6.schema.json`` is today's floor.
 - ``facility-<N>.final.schema.json`` is written at a bump of ``N``: the last
   current of the old ``N``, with its ``$id``, so the old URL keeps serving.
 

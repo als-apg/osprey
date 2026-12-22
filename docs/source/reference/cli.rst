@@ -206,16 +206,17 @@ for a facility tree in another repository, such as a mounted machine repository
 (:ref:`upgrade order <machine-repository-upgrade>`). The retired paths and what
 the run leaves to you are under :ref:`profile-root-migration`.
 
-A facility tree that states its wiring one record per address is rewritten to
-one record per quantity of a device, since the build refuses the earlier form:
-``simulation/models.yaml``, each ``imported/<layer>/models.yaml`` and the
-wiring fixes of ``provenance/fixes.yaml``, with the comments and the order of
-the files kept. A wired channel on no device or place is given a device named
-``<model>/<address>`` in ``records/devices.yaml``. For a facility tree in
-another repository the output names the command to run there,
-``python -m osprey_facility.wiring_rewrite <facility directory>``. A record
-the run cannot rewrite stops it with the reason, and the wiring files of that
-tree are left as they were.
+A facility tree that states its wiring one record per address, which the
+build refuses, is rewritten to one record per quantity
+(:ref:`facility-models-and-decks`): ``simulation/models.yaml``, each
+``imported/<layer>/models.yaml`` and the wiring fixes of
+``provenance/fixes.yaml``, keeping their order and comments but for the
+comment of a record that joins another. A wired channel on no device or
+place is given a device named ``<model>/<address>``; the output lists each
+with its channels, for you to rename. For a facility tree in another
+repository the output names the command to run there,
+``python -m osprey_facility.wiring_rewrite <facility directory>``. Records the
+run cannot rewrite stop it with the reason for each, and nothing is changed.
 
 The step is one-way: an older OSPREY refuses the revalidated repository. To go
 back, check out the repository as it was before the commit and install the
