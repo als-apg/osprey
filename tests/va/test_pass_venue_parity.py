@@ -219,14 +219,18 @@ def _serving() -> tuple[Any, Any]:
 
 
 class _QuietCaServer:
-    """A Channel Access server that serves nothing: no socket, and a thread that rests."""
+    """A Channel Access server that serves nothing: no socket, and a thread that rests.
+
+    The base class calls :meth:`process` from a daemon thread that loops for
+    the life of the process; each call here waits out its timeout and returns,
+    as the real server's does.
+    """
 
     def createPV(self, _prefix: str, _pvdb: dict[str, Any]) -> None:
         pass
 
-    def process(self, _timeout: float) -> None:
-        # The base class's server thread never ends; here it waits for good.
-        threading.Event().wait()
+    def process(self, timeout: float) -> None:
+        threading.Event().wait(timeout)
 
 
 class _QuietDriver:
@@ -273,6 +277,7 @@ def container(
         Runner, "_post_outputs", lambda _self, values, _ts: posted.extend(values.items())
     )
     monkeypatch.setattr(module, "time", SimpleNamespace(time=clock, monotonic=clock))
+    runners: list[Any] = []
 
     def run(path: Path) -> list[list[tuple[str, Any]]]:
         clock.t_s = T0
@@ -288,6 +293,7 @@ def container(
         )
         # The constructor queues the start-up item; the entrypoint serves it first.
         runner = _runner(module, composite, view, clock)
+        runners.append(runner)
         assert runner.first_pass() is None
 
         def serve() -> None:
@@ -311,7 +317,11 @@ def container(
             steps.append(_step(posted))
         return steps
 
-    yield run
+    try:
+        yield run
+    finally:
+        for runner in runners:
+            runner._stop_ticker()
 
 
 # -- the cases -------------------------------------------------------------------
