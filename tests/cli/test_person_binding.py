@@ -7,10 +7,7 @@ from typing import Any
 
 import pytest
 
-from osprey.cli.build_profile_person_binding import (
-    person_access_levels,
-    person_binding_errors,
-)
+from osprey.cli.build_profile_person_binding import bind_person_files, person_access_levels
 
 _TIERS = ("narrow", "operator", "physicist", "logbook")
 
@@ -31,12 +28,9 @@ def _errors(
     *,
     app_renders: tuple[str, ...] = (),
 ) -> list[str]:
-    return person_binding_errors(
-        _files(*names),
-        web_terminals,
-        tier_stems=_TIERS,
-        app_renders=app_renders,
-    )
+    return bind_person_files(
+        _files(*names), web_terminals, tier_stems=_TIERS, app_renders=app_renders
+    )[1]
 
 
 _ROLES = {"roles": {"op": {"tier": "operator"}, "expert": {"tier": "physicist"}}}
@@ -110,7 +104,7 @@ def test_any_person_file_is_refused_without_web_terminals(enabled: Any) -> None:
 
 
 def test_a_missing_web_terminals_block_refuses_person_files() -> None:
-    errors = person_binding_errors(_files("alice"), None, tier_stems=_TIERS, app_renders=())
+    _, errors = bind_person_files(_files("alice"), None, tier_stems=_TIERS, app_renders=())
     assert errors == [_NO_WEB_TERMINALS]
 
 
@@ -237,8 +231,6 @@ def test_every_refused_person_is_reported() -> None:
 
 def test_person_named_like_a_render_group_is_refused() -> None:
     """A person's render and a derived group's would share one directory."""
-    from osprey.cli.build_profile_person_binding import bind_person_files
-
     levels, errors = bind_person_files(
         _files("narrow-knob"),
         _terminals(["narrow-knob"]),

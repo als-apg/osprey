@@ -342,7 +342,7 @@ def judge_person_files(
     """Bind, read and judge every person file of a deployment.
 
     Each file is bound to its roster card
-    (:func:`~osprey.cli.build_profile_person_binding.person_binding_errors`),
+    (:func:`~osprey.cli.build_profile_person_binding.bind_person_files`),
     then read and judged over its access level (:func:`person_layer_errors`)
     with what *level_inputs* returns for that level and the render group the
     person's card is in: the level's resolved document without the person, and
@@ -362,7 +362,7 @@ def judge_person_files(
             it does not name is in its access level's base group.
         roster_refused: Whether the deployment's roster lint already refuses
             this config (see
-            :func:`~osprey.cli.build_profile_person_binding.person_binding_errors`).
+            :func:`~osprey.cli.build_profile_person_binding.bind_person_files`).
         repo_root: The deployment root, when *files* are all of its person
             files: the per-user text under ``agent/context/`` is judged
             against them too (:func:`person_context_errors`). ``None`` judges

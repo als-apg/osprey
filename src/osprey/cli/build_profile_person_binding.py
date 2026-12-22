@@ -38,7 +38,6 @@ __all__ = [
     "app_render_names",
     "bind_person_files",
     "person_access_levels",
-    "person_binding_errors",
     "roster_cards",
 ]
 
@@ -58,39 +57,6 @@ def app_render_names(web_terminals: Any) -> frozenset[str]:
     return frozenset(name for item in shared if (name := shared_app_name(item)) is not None)
 
 
-def person_binding_errors(
-    person_files: Mapping[str, Path],
-    web_terminals: Any,
-    *,
-    tier_stems: Collection[str],
-    app_renders: Collection[str],
-    roster_refused: bool = False,
-) -> list[str]:
-    """Every refusal of the deployment's person files; empty when all of them bind.
-
-    Args:
-        person_files: ``{name: path}``, as :func:`~osprey.cli.profile_root.person_files`
-            lists them.
-        web_terminals: The deployment's ``modules.web_terminals`` subtree.
-        tier_stems: The stems of the deployment's ``tiers/`` files.
-        app_renders: The names of the renders the deployment's apps add.
-        roster_refused: Whether the deployment's roster lint already refuses this
-            config. A card that does not resolve to an access level is then that
-            lint's refusal, the one the build stops on, and is not said a second
-            time here in other words.
-
-    Returns:
-        One message per refused person file, in name order.
-    """
-    return bind_person_files(
-        person_files,
-        web_terminals,
-        tier_stems=tier_stems,
-        app_renders=app_renders,
-        roster_refused=roster_refused,
-    )[1]
-
-
 def person_access_levels(
     person_files: Mapping[str, Path],
     web_terminals: Any,
@@ -98,7 +64,7 @@ def person_access_levels(
     tier_stems: Collection[str],
     app_renders: Collection[str],
 ) -> dict[str, str]:
-    """``{name: access level}`` for every person file :func:`person_binding_errors` accepts.
+    """``{name: access level}`` for every person file :func:`bind_person_files` accepts.
 
     The access level is the stem of the ``tiers/`` file the person's card runs as.
     A refused person is absent.
@@ -117,13 +83,25 @@ def bind_person_files(
     roster_refused: bool = False,
     group_renders: Collection[str] = (),
 ) -> tuple[dict[str, str], list[str]]:
-    """Both answers at once: :func:`person_access_levels` and :func:`person_binding_errors`.
+    """Bind every person file of a deployment to its roster card.
 
-    *group_renders* are the names of the deployment's derived render groups; a
-    person named like one is refused, since both would render to one directory.
+    Args:
+        person_files: ``{name: path}``, as :func:`~osprey.cli.profile_root.person_files`
+            lists them.
+        web_terminals: The deployment's ``modules.web_terminals`` subtree.
+        tier_stems: The stems of the deployment's ``tiers/`` files.
+        app_renders: The names of the renders the deployment's apps add.
+        roster_refused: Whether the deployment's roster lint already refuses this
+            config. A card that does not resolve to an access level is then that
+            lint's refusal, the one the build stops on, and is not said a second
+            time here in other words.
+        group_renders: The names of the deployment's derived render groups; a
+            person named like one is refused, since both would render to one
+            directory.
 
     Returns:
-        ``({name: access level}, refusals)``, each in name order.
+        ``({name: access level}, refusals)``, each in name order: one access
+        level per bound file, one message per refused one.
     """
     subtree = as_dict(web_terminals)
     levels: dict[str, str] = {}
