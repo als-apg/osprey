@@ -69,7 +69,7 @@ def _view() -> tuple[dict[str, Any], dict[str, Any]]:
                 "simulated": False,
                 "settings": {},
                 "deck": None,
-                "wiring": [{"id": "w1", "address": "P:IDLE:SP", "default": 2.5}],
+                "wiring": [{"id": "w1", "inputs": [{"address": "P:IDLE:SP", "default": 2.5}]}],
             },
             {
                 "name": "served",
@@ -77,7 +77,7 @@ def _view() -> tuple[dict[str, Any], dict[str, Any]]:
                 "simulated": True,
                 "settings": {},
                 "deck": None,
-                "wiring": [{"id": "w2", "address": "P:SERVED:RB", "default": 9.0}],
+                "wiring": [{"id": "w2", "reads": [{"address": "P:SERVED:RB", "default": 9.0}]}],
             },
         ],
         "channels": channels,

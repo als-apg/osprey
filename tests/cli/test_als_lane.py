@@ -474,7 +474,15 @@ class Install:
     def wired(self, model: str) -> list[str]:
         """Every address ``model`` wires in the simulator view, in wiring order."""
         (entry,) = [entry for entry in self.view["models"] if entry["name"] == model]
-        return list(dict.fromkeys(str(record["address"]) for record in entry.get("wiring") or []))
+        from osprey_connectors.simulation.engines import record_addresses
+
+        return list(
+            dict.fromkeys(
+                address
+                for record in entry.get("wiring") or []
+                for address in record_addresses(record)
+            )
+        )
 
 
 def install(lane: Lane, repo: Path, port: int) -> Install:

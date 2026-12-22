@@ -49,6 +49,7 @@ from typing import Any
 import pytest
 
 from osprey.facility.bundled import header_line
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility import source_tree
 from osprey_facility.records import FacilityRecords
 from osprey_facility.sources import read_yaml
@@ -358,7 +359,7 @@ def test_every_septum_channel_has_a_description() -> None:
 
 def test_no_model_wires_a_septum() -> None:
     for model in _committed(MODELS):
-        for record in model.get("wiring", []):
+        for record in wired_channels(model.get("wiring", [])):
             assert not str(record["address"]).startswith("SR:MAG:SEPTUM:"), model["name"]
 
 
@@ -612,7 +613,7 @@ def test_the_transmitted_charge_stands_in_with_a_nominal() -> None:
 
 def test_no_model_wires_a_gtl_or_ln_channel() -> None:
     for model in _committed(MODELS):
-        for record in model.get("wiring", []):
+        for record in wired_channels(model.get("wiring", [])):
             assert not _is_standin(str(record["address"])), model["name"]
 
 
@@ -927,7 +928,7 @@ def test_the_booster_septa_are_sen_and_sek_unwired_and_unpulsed() -> None:
         assert _channels()[address].get("value_type") != "waveform", address
         assert "pulse" not in seeds.get(address, {}), address
     for model in _committed(MODELS):
-        for record in model.get("wiring", []):
+        for record in wired_channels(model.get("wiring", [])):
             assert not str(record["address"]).startswith("BR:MAG:SEPTUM:"), model["name"]
 
 

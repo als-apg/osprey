@@ -12,6 +12,7 @@ from typing import Any
 import at
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_dt4acc import vocabulary
 from osprey_dt4acc.deck import ElementStop, LoadedDeck, load_deck
 from osprey_dt4acc_tests._harness.ring import (
@@ -44,7 +45,7 @@ def record(
     """A wiring record as the facility build hands it to the engine."""
     built: dict[str, Any] = {
         "id": record_id,
-        "address": address,
+        "inputs" if direction == "write" else "reads": [{"address": address}],
         "direction": direction,
         "engine": engine,
         **extra,
@@ -121,8 +122,7 @@ def test_a_tune_is_an_output_with_no_element(axis: str) -> None:
 def test_describe_reads_a_record_by_attribute_too() -> None:
     class Record:
         id = "wiring-attr"
-        address = "SR:ATTR"
-        direction = "write"
+        inputs = [{"address": "SR:ATTR"}]
         element = QUADRUPOLES[0]
         engine = {"property": "main_strength"}
 
@@ -182,18 +182,22 @@ def test_a_record_outside_the_vocabulary_is_refused_naming_its_address(
     assert says in str(caught.value)
 
 
-def test_a_record_that_states_a_sum_is_refused() -> None:
-    with pytest.raises(ValueError, match="sum"):
-        vocabulary.describe(record({"property": "main_strength"}, sum=["SR:A", "SR:B"]))
+def test_a_record_of_several_inputs_is_refused() -> None:
+    summing = record({"property": "main_strength"}, direction="write")
+    summing["inputs"].append({"address": "SR:B"})
+
+    with pytest.raises(ValueError, match="SR:TEST:1: states several inputs; the dt4acc engine"):
+        vocabulary.describe(summing)
 
 
 # --- parse ---------------------------------------------------------------------
 
 
 def test_parse_carries_the_block_and_the_description() -> None:
-    entry = vocabulary.parse(
-        record({"result": "twiss", "parameter": "beta", "axis": "y"}, element=MONITORS[2])
+    (channel,) = wired_channels(
+        [record({"result": "twiss", "parameter": "beta", "axis": "y"}, element=MONITORS[2])]
     )
+    entry = vocabulary.parse(channel)
 
     assert entry == vocabulary.WiredRecord(
         record_id="wiring-test-1",

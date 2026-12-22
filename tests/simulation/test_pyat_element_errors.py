@@ -32,6 +32,7 @@ from osprey.simulation.engines.pyat_faults import (
     error_variables,
     multipole_field,
 )
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.build import build_facility
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
@@ -45,20 +46,34 @@ SETTING = {"attribute": "PolynomB", "index": 1}
 
 SERIES = [
     {
-        "address": "SF:SP",
+        "inputs": [{"address": "SF:SP"}],
         "direction": "write",
         "slices": [{"element": "SF_1"}, {"element": "SF_2"}, {"element": "SF_3"}],
         "engine": {"attribute": "PolynomB", "index": 2},
     },
     {
-        "address": "HCM:SP",
+        "inputs": [{"address": "HCM:SP"}],
         "direction": "write",
         "element": "HCM1",
         "engine": {"attribute": "KickAngle", "index": 0},
     },
-    {"address": "BPM1:X", "direction": "read", "element": "BPM1", "engine": {"axis": "x"}},
-    {"address": "BPM1:Y", "direction": "read", "element": "BPM1", "engine": {"axis": "y"}},
-    {"address": "TUNE:X", "direction": "read", "engine": {"axis": "x", "attribute": "tune"}},
+    {
+        "reads": [{"address": "BPM1:X"}],
+        "direction": "read",
+        "element": "BPM1",
+        "engine": {"axis": "x"},
+    },
+    {
+        "reads": [{"address": "BPM1:Y"}],
+        "direction": "read",
+        "element": "BPM1",
+        "engine": {"axis": "y"},
+    },
+    {
+        "reads": [{"address": "TUNE:X"}],
+        "direction": "read",
+        "engine": {"axis": "x", "attribute": "tune"},
+    },
 ]
 
 
@@ -113,8 +128,18 @@ def test_a_monitor_and_an_optics_reading_carry_no_element_error() -> None:
 
 def test_an_element_named_like_a_wired_address_carries_none() -> None:
     wiring = [
-        {"address": "Q1", "direction": "write", "element": "Q1", "engine": dict(SETTING)},
-        {"address": "Q2:SP", "direction": "write", "element": "Q2", "engine": dict(SETTING)},
+        {
+            "inputs": [{"address": "Q1"}],
+            "direction": "write",
+            "element": "Q1",
+            "engine": dict(SETTING),
+        },
+        {
+            "inputs": [{"address": "Q2:SP"}],
+            "direction": "write",
+            "element": "Q2",
+            "engine": dict(SETTING),
+        },
     ]
 
     slots = _element_slots(wiring)
@@ -125,7 +150,11 @@ def test_an_element_named_like_a_wired_address_carries_none() -> None:
 
 # -- the roster, with elements the settings declare ---------------------------------
 
-ENERGY = {"address": "BEND:SP", "direction": "write", "engine": {"attribute": "energy"}}
+ENERGY = {
+    "inputs": [{"address": "BEND:SP"}],
+    "direction": "write",
+    "engine": {"attribute": "energy"},
+}
 
 
 def test_a_declared_element_no_record_binds_carries_the_slots_of_a_bound_one() -> None:
@@ -252,8 +281,8 @@ def _tree(errors: dict[str, Any], settings: dict[str, Any] | None = None) -> dic
             "engine": "pyat",
             **({} if settings is None else {"settings": settings}),
             "wiring": [
-                {"address": "Q1:SP", "element": "Q1", "engine": dict(SETTING)},
-                {"address": "BPM1:X", "element": "BPM1", "engine": {"axis": "x"}},
+                {"inputs": [{"address": "Q1:SP"}], "element": "Q1", "engine": dict(SETTING)},
+                {"reads": [{"address": "BPM1:X"}], "element": "BPM1", "engine": {"axis": "x"}},
             ],
         }
     ]
@@ -478,13 +507,14 @@ def demo(built_demo: Any) -> dict[str, Any]:
     (model,) = [entry for entry in facility["models"] if entry["name"] == MODEL]
     wiring = simulator_wiring(FacilityRecords(facility), MODEL)
     roster = error_variables(wiring)
+    channels = wired_channels(wiring)
     return {
         "wiring": wiring,
         "deck": built_demo.facility_dir / model["deck"],
         "settings": model.get("settings"),
         "quad": roster[f"{QUADRUPOLE}/cal_factor"].element,
-        "monitors": [e["address"] for e in wiring if engine._is_monitor_reading(e)],
-        "default": next(e for e in wiring if e["address"] == QUADRUPOLE)["default"],
+        "monitors": [e["address"] for e in channels if engine._is_monitor_reading(e)],
+        "default": next(e for e in channels if e["address"] == QUADRUPOLE)["default"],
     }
 
 

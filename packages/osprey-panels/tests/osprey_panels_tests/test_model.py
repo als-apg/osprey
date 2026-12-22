@@ -189,7 +189,10 @@ def _further(document: dict[str, Any]) -> None:
     )
     (texture,) = document["models"]
     texture["wiring"] = [
-        {"id": "XR01-QF1:Current-SP", "address": "XR01-QF1:Current-SP", "also": [FURTHER]}
+        {
+            "id": "XR01-QF1:Current-SP",
+            "inputs": [{"address": "XR01-QF1:Current-SP", "also": [FURTHER]}],
+        }
     ]
 
 

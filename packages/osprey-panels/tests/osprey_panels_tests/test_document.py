@@ -19,7 +19,7 @@ from osprey_panels.document import (
     end_identity,
 )
 
-HEADER = "osprey.facility.facility/5"
+HEADER = "osprey.facility.facility/6"
 REBUILD = "-- rebuild with osprey build"
 
 
@@ -95,7 +95,7 @@ def test_document_is_read_only() -> None:
     [
         ("osprey.facility.facility/3", "osprey.facility.facility/3"),
         ("osprey.facility.facility/4", "osprey.facility.facility/4"),
-        ("osprey.facility.facility/5 ", "'osprey.facility.facility/5 '"),
+        ("osprey.facility.facility/6 ", "'osprey.facility.facility/6 '"),
     ],
 )
 def test_other_headers_are_refused(header: str, found: str) -> None:
@@ -322,7 +322,12 @@ def test_a_further_address_reads_as_its_record() -> None:
                 {"id": "rack:I", "role": "setpoint", "label": "Rack", "on": {"device": "q1"}},
                 {"id": "q2:I", "unit": "T"},
             ],
-            models=[{"name": "lattice", "wiring": [{"address": "q1:I", "also": ["rack:I"]}]}],
+            models=[
+                {
+                    "name": "lattice",
+                    "wiring": [{"inputs": [{"address": "q1:I", "also": ["rack:I"]}]}],
+                }
+            ],
         )
     )
 

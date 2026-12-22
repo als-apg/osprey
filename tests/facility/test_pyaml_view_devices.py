@@ -17,12 +17,14 @@ import pytest
 import yaml
 
 from osprey.facility.views.pyaml import CONFIGURATION_FILE
+from osprey_connectors.simulation.engines import record_addresses
 from tests.facility._pyaml_trees import (
     measured_tree,
     view_inputs,
     with_written_input,
     write_view,
 )
+from tests.facility._synthetic_trees import unwired
 
 
 def _devices(tmp_path: Path, tree: dict[str, Any], model: str) -> dict[str, dict[str, Any]]:
@@ -89,8 +91,8 @@ def test_a_whole_tune_waveform_is_read_by_element(tmp_path: Path) -> None:
         {"id": "SR:TUNES", "value_type": "waveform", "shape": [3], "on": {"place": "SR"}}
     )
     (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
-    sr["wiring"] = [w for w in sr["wiring"] if not str(w["address"]).startswith("SR:TUNE")]
-    sr["wiring"].append({"address": "SR:TUNES", "engine": {"attribute": "tune"}})
+    sr["wiring"] = unwired(sr["wiring"], "SR:TUNE*")
+    sr["wiring"].append({"reads": [{"address": "SR:TUNES"}], "engine": {"attribute": "tune"}})
     tree["simulation/measurement/SR.yaml"]["instruments"]["tune"] = "SR:TUNES"
     monitor = _devices(tmp_path, tree, "SR")["BETATRON_TUNE"]
     assert (monitor["tune_h"], monitor["tune_v"]) == ("SR:TUNES@0", "SR:TUNES@1")
@@ -116,12 +118,19 @@ def _shared_supply_tree() -> dict[str, Any]:
     tree = measured_tree()
     channels = tree["records/channels.yaml"]
     channels[:] = [c for c in channels if c["id"] not in ("QF:SP", "QF:RB", "QD:SP")]
-    channels.append({"id": "Q:FAMILY:SP", "role": "setpoint", "endpoint_of": ["SR/QF", "SR/QD"]})
+    channels.append(
+        {
+            "id": "Q:FAMILY:SP",
+            "role": "setpoint",
+            "endpoint_of": ["SR/QF", "SR/QD"],
+            "on": {"place": "SR"},
+        }
+    )
     (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
-    sr["wiring"] = [w for w in sr["wiring"] if w["address"] not in ("QF:SP", "QF:RB", "QD:SP")]
+    sr["wiring"] = unwired(sr["wiring"], "QF:SP", "QF:RB", "QD:SP")
     sr["wiring"].append(
         {
-            "address": "Q:FAMILY:SP",
+            "inputs": [{"address": "Q:FAMILY:SP"}],
             "slices": [
                 {"element": "QFA", "device": "SR/QF"},
                 {"element": "QD", "device": "SR/QD"},
@@ -309,7 +318,7 @@ def test_a_role_naming_a_setpoint_that_supplies_a_device_of_no_magnet_class_name
     tree = measured_tree()
     tree["records/devices.yaml"].append({"id": "SR/B1", "class": "Dipole"})
     (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
-    (strength,) = [entry for entry in sr["wiring"] if entry["address"] == "QD:SP"]
+    (strength,) = [entry for entry in sr["wiring"] if "QD:SP" in record_addresses(entry)]
     del strength["element"]
     strength["slices"] = [{"element": "QD", "device": "SR/B1"}]
     with pytest.raises(FacilityBuildError, match="view-unsupported") as stopped:

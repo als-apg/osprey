@@ -26,6 +26,7 @@ from osprey.simulation.engines.pyat_faults import (
     MAX_CIRCUMFERENCE_ERROR_M,
     error_variables,
 )
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.build import build_facility
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
@@ -38,8 +39,12 @@ FREQUENCY = "SR:RF:CAVITY:01:FREQUENCY:SP"
 ERROR_M = 1.0e-4
 
 WIRING = [
-    {"address": "Q1:SP", "element": "Q1", "engine": {"attribute": "PolynomB", "index": 1}},
-    {"address": "BPM1:X", "element": "BPM1", "engine": {"axis": "x"}},
+    {
+        "inputs": [{"address": "Q1:SP"}],
+        "element": "Q1",
+        "engine": {"attribute": "PolynomB", "index": 1},
+    },
+    {"reads": [{"address": "BPM1:X"}], "element": "BPM1", "engine": {"axis": "x"}},
 ]
 
 # -- the roster ---------------------------------------------------------------------
@@ -126,8 +131,10 @@ def demo(built_demo: Any) -> dict[str, Any]:
         "wiring": wiring,
         "deck": built_demo.facility_dir / model["deck"],
         "settings": model.get("settings"),
-        "monitors": [e["address"] for e in wiring if engine._is_monitor_reading(e)],
-        "frequency": next(e for e in wiring if e["address"] == FREQUENCY)["default"],
+        "monitors": [e["address"] for e in wired_channels(wiring) if engine._is_monitor_reading(e)],
+        "frequency": next(e for e in wired_channels(wiring) if e["address"] == FREQUENCY)[
+            "default"
+        ],
     }
 
 

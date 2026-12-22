@@ -16,8 +16,9 @@ from lume.variables import ScalarVariable, Variable
 from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation.channel_faults import STUCK
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import REFRESH, SCHEMAS
-from tests._simulator_view import view_channel
+from tests._simulator_view import view_channel, view_record
 from tests.connectors._view_records import activate
 
 PASS, PERIODIC, FAST, EVENT = REFRESH
@@ -36,7 +37,7 @@ class TimedModel(LUMEModel):
     def __init__(self, wiring: list[Mapping[str, Any]], active: Mapping[str, Any]) -> None:
         self._variables: dict[str, Variable] = {}
         self._defaults: dict[str, float] = {}
-        for entry in wiring:
+        for entry in wired_channels(wiring):
             address = str(entry["address"])
             writable = entry.get("direction") == "write"
             self._variables[address] = ScalarVariable(name=address, read_only=not writable)
@@ -155,10 +156,9 @@ def _described(role: str, refresh: str) -> dict[str, Any]:
 
 def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] | None = None):
     wiring = [
-        {"id": "1", "address": "M:REQ", "direction": "write", "default": 0.0}
-        | _described("setpoint", PASS),
-        {"id": "2", "address": "M:FAST", "direction": "read"} | _described("output", FAST),
-        {"id": "3", "address": "M:STEP", "direction": "read"} | _described("output", EVENT),
+        view_record("1", "M:REQ", "write", default=0.0) | _described("setpoint", PASS),
+        view_record("2", "M:FAST", "read") | _described("output", FAST),
+        view_record("3", "M:STEP", "read") | _described("output", EVENT),
     ]
     channels = [
         view_channel("M:REQ", "M", role="setpoint", writable=True),

@@ -36,14 +36,14 @@ import os
 import re
 import shlex
 import subprocess
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
 from osprey_facility import source_tree
-from osprey_facility.errors import RetiredLayoutRefused
+from osprey_facility.errors import RetiredLayoutRefused, RetiredWiringRefused
 
 __all__ = [
     "Clash",
@@ -58,6 +58,7 @@ __all__ = [
     "move_script",
     "place_moves",
     "refuse_retired",
+    "refuse_retired_wiring",
     "render_script",
     "repository_root",
 ]
@@ -556,6 +557,30 @@ def refuse_retired(
         move_script(layout),
         (repo if repo is not None else _deployment_of(content or machine_dir)).resolve(),
     )
+
+
+def refuse_retired_wiring(
+    facility_dir: Path, files: Sequence[str], *, repo: Path | None = None
+) -> None:
+    """Stop when a facility directory still states wiring one record per address.
+
+    Args:
+        facility_dir: The ``facility`` directory.
+        files: The files the reader found the retired form in, relative to
+            the directory: a models file with a wiring record keyed by
+            ``address``, the fixes file with such a wiring fix.
+        repo: The deployment repo the refusal's closing command migrates;
+            ``None`` means the one :func:`_deployment_of` finds.
+
+    Raises:
+        RetiredWiringRefused: ``files`` names a file.
+    """
+    if files:
+        raise RetiredWiringRefused(
+            facility_dir.resolve(),
+            files,
+            (repo if repo is not None else _deployment_of(facility_dir)).resolve(),
+        )
 
 
 def _deployment_of(content_dir: Path) -> Path:

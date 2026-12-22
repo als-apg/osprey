@@ -29,6 +29,7 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
     setting_records,
     stream_addresses,
 )
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
     BEHAVIOURS_FILE,
@@ -61,7 +62,7 @@ VIEW: dict[str, Any] = {
                 _binding(
                     {
                         "id": "1",
-                        "address": "M:HCM:SP",
+                        "inputs": [{"address": "M:HCM:SP"}],
                         "direction": "write",
                         "element": "HCM1",
                         "engine": {"attribute": "KickAngle", "index": 0},
@@ -71,7 +72,12 @@ VIEW: dict[str, Any] = {
                     "pass",
                 ),
                 _binding(
-                    {"id": "2", "address": "M:BPM:X", "element": "BPM1", "engine": {"axis": "x"}},
+                    {
+                        "id": "2",
+                        "reads": [{"address": "M:BPM:X"}],
+                        "element": "BPM1",
+                        "engine": {"axis": "x"},
+                    },
                     "monitor",
                     "x",
                     "pass",
@@ -79,7 +85,7 @@ VIEW: dict[str, Any] = {
                 _binding(
                     {
                         "id": "3",
-                        "address": "M:TUNE:X",
+                        "reads": [{"address": "M:TUNE:X"}],
                         "engine": {"attribute": "tune", "axis": "x"},
                     },
                     "output",
@@ -89,7 +95,7 @@ VIEW: dict[str, Any] = {
                 _binding(
                     {
                         "id": "4",
-                        "address": "M:CHROM:X",
+                        "reads": [{"address": "M:CHROM:X"}],
                         "engine": {"attribute": "chromaticity", "axis": "x"},
                     },
                     "output",
@@ -99,7 +105,7 @@ VIEW: dict[str, Any] = {
                 _binding(
                     {
                         "id": "5",
-                        "address": "M:CHROM:Y",
+                        "reads": [{"address": "M:CHROM:Y"}],
                         "engine": {"attribute": "chromaticity", "index": 1},
                     },
                     "output",
@@ -107,7 +113,11 @@ VIEW: dict[str, Any] = {
                     "periodic",
                 ),
                 _binding(
-                    {"id": "6", "address": "M:CHROM", "engine": {"attribute": "chromaticity"}},
+                    {
+                        "id": "6",
+                        "reads": [{"address": "M:CHROM"}],
+                        "engine": {"attribute": "chromaticity"},
+                    },
                     "output",
                     None,
                     "periodic",
@@ -115,7 +125,7 @@ VIEW: dict[str, Any] = {
                 _binding(
                     {
                         "id": "7",
-                        "address": "M:SLICED",
+                        "reads": [{"address": "M:SLICED"}],
                         "slices": [{"element": "Q1"}],
                         "engine": {"attribute": "chromaticity"},
                     },
@@ -310,7 +320,8 @@ def _restamped(tmp_path: Path, refresh: dict[str, str]) -> SimulatorView:
     """The test view with the bindings at ``refresh``'s addresses stamped anew."""
     document = copy.deepcopy(VIEW)
     for record in document["models"][0]["wiring"]:
-        record["refresh"] = refresh.get(record["address"], record["refresh"])
+        for address in record_addresses(record):
+            record["refresh"] = refresh.get(address, record["refresh"])
     return SimulatorView.open(_write_view(tmp_path, document))
 
 
@@ -412,7 +423,7 @@ def test_periodic_addresses_equal_the_chromaticity_and_moving_health_on_the_demo
     chromaticity = {
         record["address"]
         for model in variables["models"]
-        for record in model.get("wiring") or []
+        for record in wired_channels(model.get("wiring") or [])
         if record.get("element") is None
         and not record.get("slices")
         and (record.get("engine") or {}).get("attribute") == "chromaticity"

@@ -34,6 +34,7 @@ from osprey_facility import source_tree
 from osprey_facility.errors import ImportStop
 from osprey_facility.layers.pyaml.mapping import Plan, Report, map_configuration
 from osprey_facility.layers.pyaml.reading import read_configuration
+from osprey_facility.wiring_join import records_by_quantity
 
 __all__ = ["import_pyaml"]
 
@@ -137,7 +138,7 @@ def _write_records(plan: Plan, deck: Any, facility_dir: Path) -> list[Path]:
         "name": plan.model,
         "engine": _ENGINE,
         "deck": f"{_DECKS_DIR}/{plan.model}.json",
-        "wiring": plan.wiring,
+        "wiring": records_by_quantity(plan.model, plan.wiring, plan.channels),
     }
     written = [
         _dump(_entry(facility_dir, "devices"), _sorted(plan.devices.values())),

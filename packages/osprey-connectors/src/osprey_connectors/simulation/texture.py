@@ -448,9 +448,12 @@ class TextureModel(LUMEModel):
             if model.get("simulated"):
                 continue
             for record in model.get("wiring") or []:
-                if "default" in record:
-                    for address in (record["address"], *(record.get("also") or ())):
-                        defaults.setdefault(str(address), record["default"])
+                for side in ("inputs", "reads"):
+                    for entry in cast("list[dict[str, object]]", record.get(side) or []):
+                        if "default" in entry:
+                            also = cast("list[str]", entry.get("also") or [])
+                            for address in (entry["address"], *also):
+                                defaults.setdefault(str(address), entry["default"])
         return defaults
 
     def _echoed(

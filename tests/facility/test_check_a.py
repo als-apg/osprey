@@ -42,6 +42,7 @@ import at
 import numpy as np
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from tests.facility._mml_built import BuiltModel
 from tests.facility._model_reference import (
     CIRCUMFERENCE_RTOL,
@@ -171,7 +172,7 @@ class Wiring:
             f"{family} devices share a DeviceList row"
         )
         found: dict[str, list[tuple[str, float]]] = {}
-        for entry in self.built.wiring:
+        for entry in wired_channels(self.built.wiring):
             if entry.get("direction") != direction or dict(entry.get("engine") or {}) != words:
                 continue
             own = self.on_device.get(str(entry["address"]))
@@ -915,8 +916,11 @@ def test_monitors_listed_out_of_ring_order_read_in_listed_order(mml_built: Built
 
 def test_a_wiring_entry_reads_as_its_slices_with_their_weights() -> None:
     """Each slice binds its element at its weight; an entry without slices is one piece."""
-    sliced = {"address": "Q:SP", "slices": [{"element": "QA"}, {"element": "QB", "weight": -1.0}]}
-    whole = {"address": "Q:SP", "element": "Q1"}
+    sliced = {
+        "inputs": [{"address": "Q:SP"}],
+        "slices": [{"element": "QA"}, {"element": "QB", "weight": -1.0}],
+    }
+    whole = {"inputs": [{"address": "Q:SP"}], "element": "Q1"}
 
     assert _pieces(sliced, "D1") == [("QA", "D1", 1.0), ("QB", "D1", -1.0)]
     assert _pieces(whole, "D1") == [("Q1", "D1", 1.0)]

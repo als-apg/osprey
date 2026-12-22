@@ -160,38 +160,38 @@ energy. The engine takes no settings.
      engine: dt4acc
      deck: simulation/decks/ring.json
      wiring:
-       - address: RING:HCM01:KICK:SP
+       - inputs: [{address: RING:HCM01:KICK:SP}]
+         reads: [{address: RING:HCM01:KICK:RB}]
          element: HCM_01
          engine: {property: x_kick}
-       - address: RING:HCM01:KICK:RB
-         element: HCM_01
-         engine: {property: x_kick}
-       - address: RING:QF01:K1:SP
+       - inputs: [{address: RING:QF01:K1:SP}]
          element: QF_01
          engine: {property: main_strength}
-       - address: RING:RF:FREQUENCY:SP
+       - inputs: [{address: RING:RF:FREQUENCY:SP}]
          element: RF
          engine: {property: frequency}
-       - address: RING:BPM01:POSITION:X
+       - reads: [{address: RING:BPM01:POSITION:X}]
          element: BPM_01
          engine: {result: orbit, axis: x}
-       - address: RING:BPM01:BETA:X
+       - reads: [{address: RING:BPM01:BETA:X}]
          element: BPM_01
          engine: {result: twiss, parameter: beta, axis: x}
-       - address: RING:TUNE:X
+       - reads: [{address: RING:TUNE:X}]
          engine: {result: tune, axis: x}
 
 A record's ``element`` is the element's ``UUID`` attribute when the deck
 carries one, else its ``FamName``, and it must match exactly one element.
-Whether a property record is a setpoint or a readback comes from its channel
-in ``records/channels.yaml``: one with ``role: setpoint`` is a setpoint, any
-other a readback of the value the element holds.
+A property record sets the property through the channel under ``inputs`` and
+reads the value the element holds through each channel under ``reads``. A
+record takes one input. In ``records/channels.yaml`` a channel under
+``inputs`` has ``role: setpoint``, and each wired channel is ``on`` a device
+or place:
 
 .. code-block:: yaml
    :caption: facility/records/channels.yaml
 
-   - {id: RING:HCM01:KICK:SP, role: setpoint, pair: RING:HCM01:KICK:RB}
-   - {id: RING:HCM01:KICK:RB}
+   - {id: RING:HCM01:KICK:SP, role: setpoint, pair: RING:HCM01:KICK:RB, on: {place: RING}}
+   - {id: RING:HCM01:KICK:RB, on: {place: RING}}
 
 What can be wired
 -----------------
@@ -276,7 +276,7 @@ What stops the build
 - a deck that states no beam energy, that pyAT cannot load, or that has no
   closed orbit as written;
 - a model that states settings;
-- an ``engine`` block outside the table above, or a record that states ``sum``;
+- an ``engine`` block outside the table above, or a record with more than one input;
 - a ``result`` record on a setpoint channel;
 - a ``tune`` record that names an element, or an ``orbit`` or ``twiss`` record
   that names none;

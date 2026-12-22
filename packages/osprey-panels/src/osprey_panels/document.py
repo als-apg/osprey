@@ -16,7 +16,7 @@ Stdlib only: the panels carry no dependency on the description code.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -32,7 +32,7 @@ __all__ = [
 ]
 
 #: The facility-document headers this reader reads, compared as exact strings.
-READS: frozenset[str] = frozenset({"osprey.facility.facility/5"})
+READS: frozenset[str] = frozenset({"osprey.facility.facility/6"})
 
 #: The name of the built facility document.
 FACILITY_FILE = "facility.json"
@@ -177,15 +177,16 @@ class FacilityDocument:
         self._record_of: dict[str, str] = {}
         for model in self._by_kind["model"]:
             wiring = model.get("wiring")
-            for entry in wiring if isinstance(wiring, list) else ():
-                address = entry.get("address") if isinstance(entry, Mapping) else None
-                if not isinstance(address, str):
-                    continue
-                also = entry.get("also")
-                self._record_of.setdefault(address, address)
-                for name in also if isinstance(also, list) else ():
-                    if isinstance(name, str):
-                        self._record_of.setdefault(name, address)
+            for record in wiring if isinstance(wiring, list) else ():
+                for entry in _channel_entries(record):
+                    address = entry.get("address")
+                    if not isinstance(address, str):
+                        continue
+                    also = entry.get("also")
+                    self._record_of.setdefault(address, address)
+                    for name in also if isinstance(also, list) else ():
+                        if isinstance(name, str):
+                            self._record_of.setdefault(name, address)
         self._signals = tuple(MappingProxyType(row) for row in document["signals"])
         self._relation_types = tuple(MappingProxyType(row) for row in document["relation_types"])
 
@@ -268,3 +269,14 @@ def end_identity(end: Mapping[str, Any]) -> tuple[str, str] | None:
         if end.get(kind) is not None:
             return kind, str(end[kind])
     return None
+
+
+def _channel_entries(record: Any) -> Iterator[Mapping[str, Any]]:
+    """The channel entries of one wiring record: its ``inputs``, then its ``reads``."""
+    if not isinstance(record, Mapping):
+        return
+    for side in ("inputs", "reads"):
+        entries = record.get(side)
+        for entry in entries if isinstance(entries, list) else ():
+            if isinstance(entry, Mapping):
+                yield entry

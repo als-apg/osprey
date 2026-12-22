@@ -162,7 +162,7 @@ from osprey_connectors.simulation import _typed_arrays, values
 from osprey_connectors.simulation.alarms import LimitAlarm, limit_alarm
 from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS, ChannelFault
 from osprey_connectors.simulation.engine_runtime import lookup_engine
-from osprey_connectors.simulation.engines import ENGINE_GROUP
+from osprey_connectors.simulation.engines import ENGINE_GROUP, wired_channels
 from osprey_connectors.simulation.state import (
     ACTIVE_SCENARIOS_FILENAME,
     composed_set,
@@ -609,7 +609,9 @@ class Composite(LUMEModel):
     def _child(self, source: Model) -> _Child:
         name = source.name
         owned = sorted(address for address, owner in self._owner.items() if owner == name)
-        wiring = [binding.record for binding in source.bindings]
+        # Start values and written channels are per channel; a record of
+        # weighted inputs alone has no channel of its own.
+        wiring = [entry for entry in wired_channels(source.wiring) if not entry.get("mixed")]
         defaults = {
             str(entry["address"]): entry.get("default")
             for entry in wiring
@@ -685,7 +687,7 @@ class Composite(LUMEModel):
             child.engine = self._engine(str(source.engine))
             child.model = child.engine.build(
                 child.name,
-                [binding.record for binding in source.bindings],
+                list(source.wiring),
                 source.deck,
                 source.settings,
                 active=dict(child.active),

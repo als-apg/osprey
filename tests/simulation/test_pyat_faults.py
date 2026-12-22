@@ -38,7 +38,7 @@ from osprey.simulation.engines.pyat_variables import (
     EV_PER_GEV,
     variable_from_wiring,
 )
-from osprey_connectors.simulation.engines import Linear, to_hardware, to_physics
+from osprey_connectors.simulation.engines import Linear, to_hardware, to_physics, wired_channels
 
 #: The committed demo's facility tree.
 DEMO = Path(__file__).resolve().parents[2] / "src/osprey/templates/facilities/example"
@@ -75,7 +75,7 @@ def attribute_of(keyword: str) -> str:
 def records() -> dict[str, dict[str, Any]]:
     models = yaml.safe_load((DEMO / "simulation" / "models.yaml").read_text(encoding="utf-8"))
     sr = next(model for model in models if model["name"] == "SR")
-    return {record["address"]: record for record in sr["wiring"]}
+    return {record["address"]: record for record in wired_channels(sr["wiring"])}
 
 
 def deck_energy(simulator: PyATSimulator) -> float:
