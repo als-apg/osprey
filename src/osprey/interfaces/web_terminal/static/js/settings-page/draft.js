@@ -424,7 +424,7 @@ export function subscribeDraft(fn) {
   };
 }
 
-/** Forget every line and subscriber (a new page, or a test). */
+/** Forget every line and subscriber: the page closed, or a test. */
 export function resetDraft() {
   lines.clear();
   errors.clear();

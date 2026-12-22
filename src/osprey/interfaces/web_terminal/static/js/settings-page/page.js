@@ -16,9 +16,10 @@
  * renderers. Where the panel is too narrow for both panes the tree folds
  * behind the header's Browse button, the header shows the selection's path,
  * and every show folds the tree again. Every read goes through
- * GET /api/settings once per opening; reset() drops it so the next opening
- * reads fresh. Every word it writes is served with that read, but the two
- * lines shown while there is none yet: the loading state and the failed read.
+ * GET /api/settings once per opening; reset() drops it and the proposed
+ * lines so the next opening reads both fresh. Every word it writes is served
+ * with that read, but the two lines shown while there is none yet: the
+ * loading state and the failed read.
  *
  * Every show selects and reveals the target's row in the tree (none for the
  * overview), and the header's path is that row's place in the tree. A row on
@@ -36,6 +37,7 @@ import { formatFacilityTime } from '/design-system/js/facility-time.js';
 import { icon } from '/design-system/js/icons.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { renderState } from '/design-system/js/panel-state.js';
+import { resetDraft } from './draft.js';
 import { rowValue } from './search.js';
 import { TARGET_FIELDS, covers, createTree, screenOf } from './tree.js';
 
@@ -649,6 +651,7 @@ export function createSettingsPage(mount, options = {}) {
     stopFooter();
     footer.replaceChildren();
     footer.hidden = true;
+    resetDraft();
   }
 
   /**
