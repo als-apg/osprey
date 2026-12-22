@@ -114,7 +114,7 @@ def test_the_v2_package_is_not_judged_and_a_v2_named_v1_module_is(tmp_path: Path
         {
             f"{PACKAGE}/__init__.py": "",
             f"{PACKAGE}/v2/__init__.py": '__all__ = ["unused"]\n',
-            f"{PACKAGE}/v2/model.py": '__all__ = ["unused"]\n',
+            f"{PACKAGE}/v2/record.py": '__all__ = ["unused"]\n',
             f"{PACKAGE}/control/v2.py": '__all__ = ["unused"]\n',
         },
     )

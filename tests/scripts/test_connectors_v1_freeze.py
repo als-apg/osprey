@@ -182,7 +182,7 @@ def test_the_v2_package_is_no_departure(repo: Path) -> None:
         repo,
         {
             "v2/__init__.py": "",
-            "v2/model.py": '__all__ = ["Record"]\nclass Record:\n    pass\n',
+            "v2/record.py": '__all__ = ["Record"]\nclass Record:\n    pass\n',
         },
     )
     assert _changed(repo) == []
