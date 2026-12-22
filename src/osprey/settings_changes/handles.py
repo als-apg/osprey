@@ -34,6 +34,7 @@ from types import MappingProxyType
 from typing import Any
 
 from osprey.settings_registry import Direction, DirectionKind
+from osprey_connectors.types import LIMITS_MODE_EXCLUSIVE
 
 __all__ = [
     "HANDLES",
@@ -189,7 +190,7 @@ LIMITS = Handle(
     strict_on=frozenset({"remove"}),
     # Under `exclusive` a channel with no entry is refused, so an added entry
     # opens it; under `optional` it was written unchecked, so an entry narrows it.
-    add_loosens_in_mode="exclusive",
+    add_loosens_in_mode=LIMITS_MODE_EXCLUSIVE,
 )
 
 WATCHDOG = Handle(

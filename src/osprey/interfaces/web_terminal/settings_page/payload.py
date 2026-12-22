@@ -108,6 +108,7 @@ from osprey.settings_registry import (
     ValueType,
     registry,
 )
+from osprey_connectors.types import LIMITS_MODE_EXCLUSIVE
 
 __all__ = [
     "NOT_LISTED_PAGE",
@@ -154,9 +155,6 @@ _FIXED_TOOLS = {
     "setup_patch": "mcp__osprey_workspace__setup_patch",
     "health_check_full": "mcp__health__health_check_full",
 }
-
-#: The limits mode a render that states none acts on: writes fail closed.
-_FALLBACK_MODE = "exclusive"
 
 #: The file the Fixed rows read for the servers the render serves; what it
 #: denies they read from :data:`~.render_reader.SETTINGS_FILE`.
@@ -676,8 +674,8 @@ def _permissions(
 
 
 def _mode(facts: RenderFacts, reg: SettingsRegistry) -> str:
-    refuse_secret(reg, ("control_system", "limits_checking", "mode"))
-    return facts.limits.mode if facts.limits.mode is not None else _FALLBACK_MODE
+    refuse_secret(reg, LIMITS_MODE)
+    return facts.limits.mode if facts.limits.mode is not None else LIMITS_MODE_EXCLUSIVE
 
 
 def _limits_on(facts: RenderFacts, reg: SettingsRegistry) -> bool:

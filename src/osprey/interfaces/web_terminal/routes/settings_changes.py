@@ -130,6 +130,7 @@ from osprey.settings_changes.handles import (
     text_handle_of,
 )
 from osprey.settings_changes.judge import (
+    LIMITS_MODE,
     ChangeFacts,
     Refusal,
     conflict_key,
@@ -174,6 +175,7 @@ from osprey.settings_changes.store import (
     tray_available,
 )
 from osprey.settings_registry import CHANGE_MARKS, Scope, registry
+from osprey_connectors.types import LIMITS_MODE_EXCLUSIVE
 
 __all__ = ["PREFIX", "REFRESH_FRAME", "router"]
 
@@ -186,9 +188,6 @@ PREFIX: Final = "/api/settings-changes"
 
 #: The broadcast frame type sent after every write to a tray.
 REFRESH_FRAME: Final = "settings_changes"
-
-_LIMITS_MODE: Final = ("control_system", "limits_checking", "mode")
-_DEFAULT_LIMITS_MODE: Final = "exclusive"
 
 #: The sentence for each store refusal; none names a key, file or tool.
 _STORE_SENTENCES: Final[Mapping[str, str]] = {
@@ -563,8 +562,8 @@ def _marks(facts: RenderFacts, handle: str, old: Any, new: Any, values: Any) -> 
         fields = registry().change_fields(handle)
         marks = mark_of(fields, old, new, MarkContext(tuple(values or ())))
     elif found[0] is LIMITS:
-        mode = lookup(facts.config, _LIMITS_MODE)
-        marks = mark_of_limit(old, new, mode if isinstance(mode, str) else _DEFAULT_LIMITS_MODE)
+        mode = lookup(facts.config, LIMITS_MODE.split("."))
+        marks = mark_of_limit(old, new, mode if isinstance(mode, str) else LIMITS_MODE_EXCLUSIVE)
     else:
         marks = mark_of(handle_fields(*found), old, new, MarkContext())
     return [mark for mark in CHANGE_MARKS if mark in marks]

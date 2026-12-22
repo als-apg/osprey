@@ -54,6 +54,7 @@ from osprey.settings_changes.handles import (
     text_handle_of,
 )
 from osprey.settings_changes.judge import (
+    LIMITS_MODE,
     Fault,
     Refusal,
     judge_line_registry,
@@ -74,6 +75,7 @@ from osprey.settings_changes.model import (
 )
 from osprey.settings_changes.store import RequestStore, StoreError, StoreRefused
 from osprey.settings_registry import CHANGE_MARKS, SettingsRegistry
+from osprey_connectors.types import LIMITS_MODE_EXCLUSIVE
 
 logger = logging.getLogger(__name__)
 
@@ -88,10 +90,6 @@ __all__ = [
     "text_diff",
 ]
 
-#: The limits mode a deployment that names none runs under.
-_DEFAULT_LIMITS_MODE = "exclusive"
-#: The deployment-wide limits mode key.
-_LIMITS_MODE_KEY = "control_system.limits_checking.mode"
 #: The longest sender, label or value text a pull request names.
 _TEXT_LIMIT = 200
 _REASON_LIMIT = 2000
@@ -201,10 +199,10 @@ def _limits_mode(tree: BaseTree) -> str:
     document = tree.document(PROFILE_FILE)
     config = document.get("config") if isinstance(document, Mapping) else None
     if isinstance(config, Mapping):
-        is_set, value = config_leaf(config, _LIMITS_MODE_KEY)
+        is_set, value = config_leaf(config, LIMITS_MODE)
         if is_set and isinstance(value, str):
             return value
-    return _DEFAULT_LIMITS_MODE
+    return LIMITS_MODE_EXCLUSIVE
 
 
 def recomputed_marks(
