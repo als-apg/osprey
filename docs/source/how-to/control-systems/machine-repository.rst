@@ -147,19 +147,27 @@ fix, on:
 Upgrade
 =======
 
-When an upgrade moves a facility path, upgrade OSPREY in
-every deployment that mounts the machine repository before the machine
+A machine repository upgrades itself. Run ``osprey upgrade`` from inside it:
+in its own clone, or in the submodule directory of a deployment that mounts it
+(``cd vendor/example-machine && osprey upgrade``). It takes the machine's
+facility tree to the format the installed OSPREY reads. ``osprey upgrade`` run
+in a mounting deployment never writes the machine: it lists the machine's steps
+and prints that command.
+
+The machine's facility row is one number that every deployment mounting it
+reads (:ref:`reference-versioned-things`), so the machine and its deployments
+move in lock-step. When an upgrade raises the machine's format, upgrade OSPREY
+in every deployment that mounts the machine repository before the machine
 repository changes: an older OSPREY reads a moved machine without the moved
-files, and says nothing.
+files, and says nothing. After the machine's row rises, ``osprey upgrade``
+prints the facility format its deployments need.
 
-``osprey upgrade --check`` shows whether the machine's facility tree is behind
-the installed OSPREY, and run in any mounting deployment it reads the same
-number (:ref:`reference-versioned-things`).
-
-#. In each mounting deployment, upgrade OSPREY and run
-   ``osprey init --revalidate``. It leaves the machine as it is and prints the
-   commands that move it under "Left for you to do by hand"; its builds refuse
-   the machine until it moves (:ref:`profile-root-migration`).
-#. In the machine repository, upgrade OSPREY, run
-   ``osprey init --revalidate`` (or the printed commands) and commit.
-#. In each deployment, commit the new submodule commit.
+#. In each mounting deployment, upgrade OSPREY and run ``osprey upgrade``. It
+   upgrades the deployment and leaves the machine as it is; the deployment's
+   builds refuse the machine until it moves.
+#. In the machine repository, run ``osprey upgrade`` with the same OSPREY, do
+   any step it leaves for you (a step that moves files is done with
+   ``osprey init --revalidate`` or the commands its guide prints,
+   :ref:`profile-root-migration`), and commit.
+#. In each deployment, commit the new submodule commit, then run
+   ``osprey build``.

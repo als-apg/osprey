@@ -25,7 +25,7 @@ names another one explicitly.
    osprey init               # Create a deployment repo from a preset
    osprey set KEY=VALUE      # Write a setting into profile.yml
    osprey validate           # Check profile.yml without building
-   osprey upgrade --check    # Check whether the repo needs an upgrade
+   osprey upgrade            # Bring the repo to the formats OSPREY reads
    osprey build              # Render build/ from profile.yml
    osprey up                 # Start the deployment, as built
    osprey down               # Stop it, keeping all data
@@ -135,8 +135,10 @@ handy for a second stack beside one already on the default 10000 block).
 ``--force`` — Re-materialize the source zone of an existing deployment
 repository, discarding edits to ``profile.yml``, ``facility/``, ``web/``, ``tiers/``,
 ``apps/``, ``triggers.yml``, ``agent/context/``, ``.env.example``,
-``agent/watchdogs/``, and ``agent/code_review/``, and rewriting ``.osprey/``. In ``providers.yml`` the entries OSPREY ships are reset to the
-packaged values and the ones you added are kept. Never touches ``users/``, ``.env``,
+``agent/watchdogs/``, and ``agent/code_review/``, and rewriting ``.osprey/`` except
+``.osprey/format``, which it keeps byte for byte: the format the repository is at
+and the OSPREY release its CI installs change only through ``osprey upgrade``.
+In ``providers.yml`` the entries OSPREY ships are reset to the packaged values and the ones you added are kept. Never touches ``users/``, ``.env``,
 ``.git``, ``var/``, ``build/``, ``.gitignore``, ``.env.shared``, ``README.md``,
 ``ops/ci-extra.yml``, the CI file, ``ops/scripts/verify.sh``, ``agent/mcp_servers/``,
 or ``agent/rules/``.
@@ -307,11 +309,12 @@ wrote it from is refused or listed, in ``profile.yml``, a login file, or
 osprey upgrade
 ==============
 
-Check whether the deployment repository needs an upgrade to work with the
-OSPREY installed.
+Bring the deployment repository to the formats the installed OSPREY reads, and
+record that release as the one its CI installs.
 
 .. code-block:: bash
 
+   osprey upgrade [--repo DIRECTORY]
    osprey upgrade --check [--json] [--repo DIRECTORY]
 
 A repository records which format its files are written in, in two rows of
@@ -321,6 +324,62 @@ the rest of the deployment's own files, and the **facility** row in
 The facility row sits with the facility tree, so deployments that mount one
 machine repository through ``machine:`` read the same number. A missing stamp,
 or a missing row in it, reads as format 1.
+
+Run it anywhere inside the repository; it upgrades the deployment whose
+``profile.yml`` is nearest, never crossing into another git repository. In a
+machine repository without a ``profile.yml`` it upgrades only the facility row
+of the tree that holds ``identity.yaml`` (:ref:`machine-repository-upgrade`).
+
+Running an upgrade
+------------------
+
+``osprey upgrade`` takes each row from its format to the current one, one step
+at a time, the deployment row first and then the facility row. Each step is
+one of three kinds:
+
+- **automatic** — the step rewrites the files itself. When anything in it
+  fails, the files it touched are put back exactly as they were and the row
+  stops there.
+- **guided** — a change you make by hand. When it is already done the run
+  passes it; otherwise the run stops at it and prints its guide and what is
+  left.
+- **notice** — something to know about; it is printed and passed.
+
+The report lists the rows with their old and new format, then:
+
+- **Applied automatically** — each step that ran, with the files it changed.
+  Review them with ``git diff`` and commit.
+- **Left for you** — the guided step the run stopped at: its guide and, under
+  "What is left", each item still to do. Do them and run ``osprey upgrade``
+  again.
+- **Notices** — the notices passed on the way.
+- **Not reached** — the steps after the one the run stopped at. A deployment
+  row that stops leaves the whole facility row unreached.
+
+A facility tree in another repository, such as a machine repository mounted as
+a submodule, is never written: the report says it lies outside this
+repository, lists its steps and prints the command that upgrades it from its
+own directory. When the run raises a facility row, it reminds you that every
+deployment mounting that tree needs an OSPREY release that reads the new
+format.
+
+Once the deployment row is current, the run records the installed release in
+``.osprey/format`` and prints the line ``CI installs osprey-framework==<release>``.
+Commit ``.osprey/format``: the pipeline ``osprey scaffold ci`` writes installs
+exactly that release, and moves to a new one only when ``osprey upgrade``
+records it. An OSPREY that is not a release (a development checkout) leaves
+the recorded release as it was and says so.
+
+Exits 0 when nothing is left to do, the same judgement ``--check`` makes, and 1
+otherwise.
+
+``osprey build`` and ``osprey validate`` refuse a repository that has a step
+still to take, before they read anything, and print each step left and
+``cd <repo> && osprey upgrade``. A step this release does not enforce yet,
+and every notice, prints as a warning and the command goes on.
+
+Checking without writing
+------------------------
 
 ``--check`` places each row against the format the installed packages read
 and shows one of:
@@ -346,12 +405,11 @@ Exits 0 when every row is current or has no tree, 1 otherwise. ``--check``
 writes nothing, needs no network, containers or build, and reads a repository
 this release would refuse to build. ``--json`` prints the same report as one
 JSON document (``ok``, ``rows``, ``contracts``) for a script or an agent to
-read.
-
-Without ``--check``, ``osprey upgrade`` refuses: this release can only check.
+read; it needs ``--check``.
 
 .. code-block:: bash
 
+   osprey upgrade
    osprey upgrade --check
    osprey upgrade --check --json --repo ~/my-assistant
 

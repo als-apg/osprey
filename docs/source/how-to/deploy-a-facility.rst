@@ -606,7 +606,9 @@ Two files appear:
    ``deploy:`` block) and ``OSPREY_DEPLOY_SSH_KEY``, a *File*-type variable
    holding the private key for the deploy-host account. The SSH key is CI-only —
    it authenticates the deploy job and is never part of the deployment's own
-   environment, which is why it is not in ``env.required``.
+   environment, which is why it is not in ``env.required``. The pipeline
+   installs the OSPREY release recorded in ``.osprey/format``, so commit that
+   file; a released ``osprey init`` or ``osprey upgrade`` records it.
 
 ``ops/scripts/verify.sh``
    The post-deploy health check, under ``ops/``: every container of the

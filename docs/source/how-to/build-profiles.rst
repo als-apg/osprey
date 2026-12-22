@@ -1218,11 +1218,24 @@ Upgrading OSPREY
 .. code-block:: bash
 
    pip install -U osprey-framework
-   osprey upgrade --check        # what this release changes for the repository
+   osprey upgrade                # brings the repository to this release's formats
    osprey init --revalidate      # applies the presets' changes, prints the diff
    # review the diff; drop any change you do not want; commit
    osprey validate
    osprey build
+
+``osprey upgrade`` applies the steps between the repository's format and this
+release's, and stops at a step you make by hand with its guide and what is
+left: do it and run ``osprey upgrade`` again. ``osprey build`` and
+``osprey validate`` refuse the repository until nothing is left.
+``osprey upgrade --check`` shows the same steps and writes nothing. The full
+report is in the ``osprey upgrade`` section of :doc:`/reference/cli`.
+
+No profile states which OSPREY it needs. Once the repository is current,
+``osprey upgrade`` records the release you installed in ``.osprey/format``, and
+the CI pipeline ``osprey scaffold ci`` writes installs exactly that release.
+Commit ``.osprey/format`` with the rest of the upgrade: CI moves to the new
+release only then.
 
 ``osprey init --revalidate`` applies only what the presets changed since the
 repository last took them, and only where you kept the preset's old value. Your
@@ -1347,27 +1360,26 @@ What the build does
 1. Find the repository's ``profile.yml`` (the nearest one at or above the
    working directory, or the one under ``--repo``) and read it.
 2. Resolve and validate the profile, including any tier merged over it.
-3. Check ``requires_osprey_version``; abort if unsatisfied.
-4. Start the new render in ``build/.tmp``. Until it succeeds, the previous
+3. Start the new render in ``build/.tmp``. Until it succeeds, the previous
    ``build/`` (apart from its venv) stays as it was, so a failed build leaves
    the last good one in place.
-5. Run ``pre_build`` commands.
-6. Create the project venv and install OSPREY plus the profile's dependencies.
-7. Render the base template and assemble ``data/`` from ``facility/`` and
+4. Run ``pre_build`` commands.
+5. Create the project venv and install OSPREY plus the profile's dependencies.
+6. Render the base template and assemble ``data/`` from ``facility/`` and
    ``web/``. No env file is
    carried in: the repository's own ``.env.shared`` and ``.env`` stay where
    they are, and the containers are handed them at start time.
-8. Apply the ``config:`` overrides.
-9. Copy service templates and inject the profile's own services.
-10. Apply the convention directories, and register what was copied as yours.
-11. Persist ``mcp_servers:`` into ``config.yml``.
-12. Write the sources file (``settings-sources.json``), naming where each key of
+7. Apply the ``config:`` overrides.
+8. Copy service templates and inject the profile's own services.
+9. Apply the convention directories, and register what was copied as yours.
+10. Persist ``mcp_servers:`` into ``config.yml``.
+11. Write the sources file (``settings-sources.json``), naming where each key of
     the finished ``config.yml`` came from.
-13. Stamp the manifest (``.osprey-manifest.json``), including the fingerprint
+12. Stamp the manifest (``.osprey-manifest.json``), including the fingerprint
     ``osprey up`` compares the profile against before it starts anything.
-14. Re-render the agent artifacts against the complete config, and validate that
+13. Re-render the agent artifacts against the complete config, and validate that
     every tool an agent declares is backed by a permission.
-15. Run ``post_build`` and ``validate`` commands on the project venv, then swap
+14. Run ``post_build`` and ``validate`` commands on the project venv, then swap
     the finished render in as ``build/``.
 
 The venv is created before rendering so templates can reference the resolved
@@ -1495,8 +1507,11 @@ deployment repo is one directory that holds nothing else, so ``osprey init``
 will not write into a directory that is already someone's. Choose an empty or
 new path; ``--force`` does not apply here.
 
-**"OSPREY X does not satisfy requires_osprey_version"** — upgrade OSPREY, or
-relax the constraint in the profile.
+**"`requires_osprey_version` is a retired profile key"** — a profile no longer
+states an OSPREY version: CI installs the release recorded in
+``.osprey/format``. ``osprey upgrade`` deletes the key from the files inside
+the repository. Delete it yourself from a file the message names that
+``osprey upgrade`` does not rewrite, such as a base outside the repository.
 
 
 .. seealso::

@@ -69,17 +69,26 @@ def _literals(clause: str) -> list[str]:
 
 
 def _cli_force_listing(text: str) -> dict[str, list[str]]:
-    """The cli page's ``--force`` entry: discarded, rewritten, merged and preserved names."""
+    """The cli page's ``--force`` entry: discarded, rewritten, carried, merged and preserved names.
+
+    The carried names are the ones the rewritten clause excepts, up to the
+    colon that starts the sentence saying why.
+    """
     paragraph = _paragraph(text, "``--force`` — ")
     replaced = _between(paragraph, "discarding edits to", ". In ``", "cli.rst")
     discarded, rewritten = (
         replaced.split(", and rewriting", 1) if ", and rewriting" in replaced else (replaced, "")
     )
+    rewritten, carried = (
+        rewritten.split(" except ", 1) if " except " in rewritten else (rewritten, "")
+    )
+    carried = carried.split(":", 1)[0]
     assert paragraph.count("Never touches") == 1, "cli.rst: no single 'Never touches' clause"
     preserved = paragraph.split("Never touches", 1)[1]
     return {
         "discarded": _literals(discarded),
         "rewritten": _literals(rewritten),
+        "carried": _literals(carried),
         "merged": _literals(_between(paragraph, "In ", " the entries OSPREY ships", "cli.rst")),
         "preserved": [
             m["literal"] if m["literal"] is not None else m["ci"]
@@ -168,6 +177,7 @@ def _cli_drift(
     replaced: Mapping[str | None, list[str]],
     preserved: Sequence[str],
     scaffolded: Sequence[str],
+    carried: Sequence[str] = init_cmd.CARRIED_BY_FORCE,
 ) -> list[str]:
     where = "reference/cli.rst --force"
     if _CI_FILE_PHRASE in page["preserved"] and len(scaffolded) != 1:
@@ -178,6 +188,7 @@ def _cli_drift(
     return [
         *_sequence_drift(page["discarded"], replaced[None], where, "discarded"),
         *_sequence_drift(page["rewritten"], replaced["rewritten"], where, "rewritten"),
+        *_sequence_drift(page["carried"], carried, where, "carried"),
         *_sequence_drift(page["merged"], replaced["merged"], where, "merged"),
         *_sequence_drift(page_preserved, preserved, where, "never-touches"),
     ]
@@ -287,6 +298,20 @@ def test_an_entry_the_code_gains_is_reported_missing_from_the_force_listing() ->
 
     assert f"reference/cli.rst --force: {_PLANTED} is missing from the discarded list" in cli
     assert f"reference/cli.rst --force: {_PLANTED} is missing from the never-touches list" in cli
+
+
+def test_a_carried_file_dropped_from_the_code_is_reported() -> None:
+    (carried,) = init_cmd.CARRIED_BY_FORCE
+
+    drift = _cli_drift(
+        _cli_page(),
+        _replaced_by_wording(_replaced_rows(), init_cmd.REPLACED_WORDING),
+        init_cmd.PRESERVED_BY_FORCE,
+        _scaffolded_names(),
+        carried=(),
+    )
+
+    assert any(carried in line and "carried" in line for line in drift), drift
 
 
 def test_a_reordered_force_table_is_reported() -> None:
