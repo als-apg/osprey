@@ -181,7 +181,7 @@ def test_a_stand_in_deployment_seeds_the_history_a_sandbox_seeds(
 ) -> None:
     monkeypatch.setattr(composite_module, "default_config_path", lambda: None)
     standin = {
-        "services": {"live_standin": {"port": 5064}},
+        "services": {"standin": {"port": 5064}},
         "deployed_services": ["archiver_recorder"],
     }
     times = np.arange(T0.timestamp() - 300.0, T0.timestamp(), 10.0)

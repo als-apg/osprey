@@ -1302,7 +1302,7 @@ def _write_session_state(repo_root, target, on=()):
         applied_target=target,
         applied_generation=1,
         targets={
-            "live": {"label": "Storage ring", "endpoint": "pva://gw:5075", "real_machine": True},
+            "live": {"label": "Storage ring", "endpoint": "pva://gw:5075"},
             "va": {"label": "Virtual accelerator", "endpoint": "pva://127.0.0.1:5074"},
         },
     )

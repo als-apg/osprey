@@ -175,10 +175,10 @@ _POSTURE_UNKNOWN = "posture unknown"
 def _is_lane_addressed(tool_name):
     """Whether stage 2 leaves a tool alone because a lane addresses it.
 
-    A queue operation binds to one plan lane, not to the deployment's target:
+    A queue operation binds to one plan lane, not to this login's target:
     the lane-bound tools name their lane and refuse in-tool, and the one that
     only stages work composes tokenless by contract, so nothing it stages reaches
-    a machine on its own. Gating them on the deployment's target would refuse a
+    a machine on its own. Gating them on this login's target would refuse a
     plan queued for the simulator because the deployment points at the real machine.
 
     The set is data, read from this render's hook_config, never a name spelled

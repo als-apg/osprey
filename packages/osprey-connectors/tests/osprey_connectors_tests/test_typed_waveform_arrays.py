@@ -75,7 +75,7 @@ def _texture(channels: list[dict[str, Any]], seeds: dict[str, Any], view: Path) 
 def _write_view(view: Path, channels: list[dict[str, Any]], seeds: dict[str, Any]) -> Path:
     addresses = [channel["address"] for channel in channels]
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": addresses, "status": []},
         "variables.json": {"code": "T", "models": [], "channels": channels},
         "behaviours.json": {"behaviours": seeds},

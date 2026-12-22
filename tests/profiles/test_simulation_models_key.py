@@ -122,7 +122,7 @@ def test_two_in_process_renders_differing_only_in_the_key_resolve_different_list
     assert plain == [TEXTURE]
 
 
-@pytest.mark.parametrize("connector", ["virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("connector", ["virtual_accelerator", "standin"])
 @pytest.mark.parametrize(
     "body",
     ["config:\n  simulation.models: [texture]\n", "config:\n  simulation:\n    models: null\n"],

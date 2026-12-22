@@ -33,7 +33,7 @@ from tests._live import wait_until
 from tests.va._collection import assert_module_collected
 from tests.va.e2e import conftest as e2e_conftest
 
-#: The session container is booted without ``VA_POLL_INTERVAL_S``, so its
+#: The session container is booted without ``VA_TICK_S``, so its
 #: runner ticks at the default.
 TICK_S = DEFAULT_TICK_S
 #: The shipped scenario that inverts the kick monitor's polarity.

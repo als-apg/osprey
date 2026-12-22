@@ -513,10 +513,12 @@ class Machine:
     @property
     def wired(self) -> dict[str, str | None]:
         """Each address the model wires, with the deck element it names."""
+        from osprey_connectors.simulation.engines import record_addresses
+
         return {
-            str(entry["address"]): entry.get("element")
-            for entry in self.record.get("wiring") or ()
-            if entry.get("address") is not None
+            address: record.get("element")
+            for record in self.record.get("wiring") or ()
+            for address in record_addresses(record)
         }
 
     def addresses(self, *quantities: str) -> dict[str, Mapping[str, Any]]:
@@ -531,7 +533,9 @@ def _machine(stack: Stack) -> Machine:
 
     facts = json.loads((stack.build / "data" / "facility_facts.json").read_text(encoding="utf-8"))
     single_pass = [
-        model["name"] for model in facts["models"] if model["served"] and model["periodic"] is False
+        model["name"]
+        for model in facts["models"]
+        if model["simulated"] and model["periodic"] is False
     ]
     assert len(single_pass) == 1, f"the build serves single-pass models {single_pass}, not one"
     name = single_pass[0]

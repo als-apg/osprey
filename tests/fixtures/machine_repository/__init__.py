@@ -8,8 +8,9 @@ with ``machine: <mount>/facility``.
 
 The facility is the bundled ``example`` facility without the deployment's
 content directories (``knowledge/``, ``ariel/``, ``benchmarks/``), so it has
-models, decks and scenarios. One scenario is marked ``start: true``: the
-machine's start set.
+models, decks and scenarios. The start set is a deployment's, not the
+machine's: the repository's own profile states it, as every deployment that
+mounts the machine does in its own.
 """
 
 from __future__ import annotations
@@ -34,8 +35,8 @@ EXAMPLE_FACILITY = Path(osprey.__file__).parent / "templates" / "facilities" / "
 #: Where a machine repository keeps its facility, relative to its top.
 FACILITY_PATH = "facility"
 
-#: The scenario the fixture machine marks as its start set.
-MARKED_SCENARIO = "rf-thermal"
+#: The scenario the machine repository's own profile starts.
+START_SCENARIO = "rf-thermal"
 
 #: The files a working copy holds at its top that are never part of the machine.
 REPOSITORY_FILES = {
@@ -100,10 +101,6 @@ def make_machine_repository(top: Path) -> Path:
             if Path(directory) == EXAMPLE_FACILITY
             else []
         ),
-    )
-    scenario = facility / "simulation" / "scenarios" / f"{MARKED_SCENARIO}.yaml"
-    scenario.write_text(
-        scenario.read_text(encoding="utf-8").rstrip("\n") + "\nstart: true\n", encoding="utf-8"
     )
     git_init(top)
     commit_all(top, "the machine")

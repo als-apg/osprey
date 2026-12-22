@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 from osprey_connectors.simulation.engines import field
 from osprey_facility import source_tree
 from osprey_facility.errors import FacilityBuildError
+from osprey_facility.wiring_records import described_channel, one_input_channels
 
 if TYPE_CHECKING:
     from osprey.simulation.engines.ladder_model import LadderModel
@@ -169,7 +170,7 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
         ValueError: Naming the record's address, for an engine block that
             names no known signal or no rung, or carries any other key.
     """
-    entry = _read(wiring_record)
+    entry = _read(described_channel(wiring_record))
     if entry.signal == COMMAND:
         return {
             "engine_role": "setpoint",
@@ -243,8 +244,8 @@ def start_values(
             state, a rung with two commands or two states or with neither, or
             a ``start`` that names no rung.
     """
-    records = list(wiring or ())
-    name = _model_name(records)
+    name = _model_name(list(wiring or ()))
+    records = one_input_channels(wiring, engine=ENGINE)
     entries = []
     for record in records:
         try:
@@ -299,7 +300,7 @@ def build(
     """
     from osprey.simulation.engines.ladder_model import LadderModel, Rung
 
-    entries = [_read(record) for record in wiring]
+    entries = [_read(record) for record in one_input_channels(wiring, engine=ENGINE)]
     ladder = _ladder(model, entries, deck, settings)
     commands = {entry.address for entry in entries if entry.signal == COMMAND}
     stray = sorted(str(key) for key in active if key not in commands)
@@ -458,13 +459,11 @@ def _settings(model: str, settings: Any) -> tuple[tuple[str, ...], str, str | No
 
 
 def _model_name(records: Sequence[Any]) -> str:
-    """The model a wiring belongs to, from its first record's ``<model>/<address>`` id."""
+    """The model a wiring belongs to, from its first record's ``<model>/<node>/<quantity>`` id."""
     for record in records:
-        record_id, address = field(record, "id"), field(record, "address")
-        if isinstance(record_id, str) and isinstance(address, str):
-            suffix = f"/{address}"
-            if record_id.endswith(suffix) and len(record_id) > len(suffix):
-                return record_id[: -len(suffix)]
+        record_id = field(record, "id")
+        if isinstance(record_id, str) and "/" in record_id:
+            return record_id.partition("/")[0]
     return ENGINE
 
 

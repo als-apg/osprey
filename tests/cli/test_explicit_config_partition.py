@@ -250,8 +250,8 @@ def _block_derived_prefixes(document: Mapping[str, Any]) -> dict[str, str]:
     if isinstance(virtual_accelerator, Mapping):
         prefixes["services.virtual_accelerator"] = "virtual_accelerator:"
         if virtual_accelerator.get("standin"):
-            prefixes["services.live_standin"] = "virtual_accelerator.standin"
-            prefixes["control_system.connector.live_standin"] = "virtual_accelerator.standin"
+            prefixes["services.standin"] = "virtual_accelerator.standin"
+            prefixes["control_system.connector.standin"] = "virtual_accelerator.standin"
     if isinstance(document.get("dispatch"), Mapping):
         for prefix in (
             "services.event_dispatcher",

@@ -176,7 +176,7 @@ def test_the_response_matrix_is_the_kernels_m12(plugin, site: Path) -> None:  # 
     import linac_kernel
 
     wiring = [
-        {**record, "direction": "write" if record["address"].endswith(":SP") else None}
+        {**record, "direction": "write" if record.get("inputs") else None}
         for record in _models()[0]["wiring"]
     ]
     answer = plugin.response_matrix(str(DECK), wiring, None, [HCM1, HCM2], {HCM1: 0.1, HCM2: 0.1})

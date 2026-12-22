@@ -1314,7 +1314,7 @@ class OperatorSession:
             if writes and not self._render.tier_allows:
                 from osprey_connectors.refusals import refusal_text
 
-                machine = target["machine_kind"] if target else None
+                machine = target["target_kind"] if target else None
                 return PermissionResultDeny(message=refusal_text("tier_never", machine))
         plan = tool_input.get("plan")
         if kind == "plan" and not (isinstance(plan, str) and plan.strip()):

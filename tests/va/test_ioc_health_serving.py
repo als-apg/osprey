@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import queue
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -21,12 +22,11 @@ from osprey.services.virtual_accelerator.serving.model_surface import (
 )
 from osprey.services.virtual_accelerator.serving.runner_config import (
     apply_safety,
-    periodic_addresses,
     server_health_addresses,
-    setting_records,
 )
 from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.passes import PassRoster
 from osprey_connectors.simulation.view import PERIODIC_SERVER_HEALTH, SCHEMAS, SimulatorView
 from tests._simulator_view import view_channel
 
@@ -38,6 +38,14 @@ UPTIME = "T:SIM:M:UPTIME"
 ENGINEER = "T:SIM:M:ENGINEER"
 HEALTH = (HEARTBEAT, UPTIME, ENGINEER)
 T0 = 1_760_000_000.0
+
+
+def periodic_addresses(view: SimulatorView) -> frozenset[str]:
+    return PassRoster.of(view).periodic
+
+
+def setting_records(view: SimulatorView) -> Mapping[str, frozenset[str]]:
+    return PassRoster.of(view).writes
 
 
 class _Clock:
@@ -54,7 +62,7 @@ def _view(path: Path, *, health: bool = True) -> SimulatorView:
     if health:
         addresses["server_health"] = list(HEALTH)
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": addresses,
         "variables.json": {
             "code": "T",
@@ -62,7 +70,7 @@ def _view(path: Path, *, health: bool = True) -> SimulatorView:
                 {
                     "name": name,
                     "engine": engine,
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -206,7 +214,7 @@ def test_get_on_a_view_without_the_field_refuses_a_health_address(tmp_path: Path
     view = _view(tmp_path, health=False)
     surface = _surface(view, _composite(tmp_path, view, _Clock()))
 
-    assert surface.get([STATUS]) == {STATUS: "no deck"}
+    assert surface.get([STATUS]) == {STATUS: "no_deck"}
     with pytest.raises(ModelRpcError):
         surface.get([HEARTBEAT])
 

@@ -233,7 +233,7 @@ RUN export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_prox
     # _DEFAULT_CLAUDE_CLI_VERSION in osprey.cli.templates.scaffolding, the
     # CLI version OSPREY pins; how the value is chosen is written beside that
     # constant.
-    && npm install -g @anthropic-ai/claude-code@2.1.322
+    && npm install -g @anthropic-ai/claude-code@2.1.355
 # The pin is the point, so the CLI's background self-updater is off: a
 # successful update would silently replace the pinned version. Same rationale
 # as the project image (Dockerfile.j2); bump the pin and rebuild instead.

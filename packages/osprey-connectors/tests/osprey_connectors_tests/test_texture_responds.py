@@ -19,6 +19,7 @@ from lume.model import LUMEModel
 from lume.variables import ScalarVariable, Variable
 
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.texture import TextureModel
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
@@ -122,15 +123,13 @@ def _with_further_address(variables: dict[str, Any]) -> None:
         {
             "name": "M",
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
                 {
                     "id": "w1",
-                    "address": PHYSICS_SP,
-                    "also": [FURTHER],
-                    "direction": "write",
+                    "inputs": [{"address": PHYSICS_SP, "also": [FURTHER]}],
                     "engine_role": "setpoint",
                     "plane": None,
                     "refresh": "pass",
@@ -178,15 +177,13 @@ def _on_a_followed_readback_named_by_its_further_address(
         {
             "name": "M",
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
                 {
                     "id": "w1",
-                    "address": PHYSICS_RB,
-                    "also": [FURTHER_RB],
-                    "direction": "read",
+                    "reads": [{"address": PHYSICS_RB, "also": [FURTHER_RB]}],
                     "engine_role": "readback",
                     "plane": None,
                     "refresh": "pass",
@@ -220,14 +217,13 @@ def _serve_the_position_by_a_model(variables: dict[str, Any], *, engine: str, se
         {
             "name": "M",
             "engine": engine,
-            "served": served,
+            "simulated": served,
             "settings": {},
             "deck": None,
             "wiring": [
                 {
                     "id": "w1",
-                    "address": POSITION_SP,
-                    "direction": "write",
+                    "inputs": [{"address": POSITION_SP}],
                     "engine_role": "setpoint",
                     "plane": None,
                     "refresh": "pass",
@@ -551,7 +547,7 @@ class _Plain(LUMEModel):
     def __init__(self, wiring: Any) -> None:
         self._variables: dict[str, Variable] = {
             str(entry["address"]): ScalarVariable(name=str(entry["address"]), read_only=False)
-            for entry in wiring
+            for entry in wired_channels(wiring)
         }
         self.inputs: dict[str, float] = dict.fromkeys(self._variables, 0.0)
 
@@ -585,14 +581,13 @@ def _physics_command(variables: dict[str, Any]) -> None:
         {
             "name": "M",
             "engine": "plain",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
                 {
                     "id": "w1",
-                    "address": MOVE,
-                    "direction": "write",
+                    "inputs": [{"address": MOVE}],
                     "engine_role": "setpoint",
                     "plane": None,
                     "refresh": "pass",
@@ -612,7 +607,7 @@ def _composite_view(
     view = tmp_path / "view"
     view.mkdir()
     documents = {
-        "served_models.json": {"models": [m["name"] for m in variables["models"]]},
+        "simulated_models.json": {"models": [m["name"] for m in variables["models"]]},
         ADDRESSES_FILE: {
             "channels": sorted(channel["address"] for channel in variables["channels"]),
             "status": [],

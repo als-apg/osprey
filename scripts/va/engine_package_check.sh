@@ -772,17 +772,21 @@ model = {
     "name": f"GATE_{gate}", "engine": "pyorbit", "deck": DECK,
     "settings": {"pyorbit": settings},
     "wiring": [
-        {"address": setpoint, "element": element, "engine": block},
-        {"address": readback, "element": element, "engine": block},
-        *({"address": a, "element": last, "engine": {"axis": axis}}
+        {"inputs": [{"address": setpoint}], "reads": [{"address": readback}],
+         "element": element, "engine": block},
+        *({"reads": [{"address": a}], "element": last, "engine": {"axis": axis}}
           for a, axis in zip(monitors, ("x", "y", "phase"))),
     ],
 }
-channels = [{"id": setpoint, "role": "setpoint", "pair": readback},
-            {"id": readback}, *({"id": a} for a in monitors)]
+# Every wired channel sits on a device: one for the written element, one for the BPM.
+written, monitor = {"device": f"{prefix}/WRITE"}, {"device": f"{prefix}/BPM"}
+devices = [{"id": written["device"]}, {"id": monitor["device"]}]
+channels = [{"id": setpoint, "role": "setpoint", "pair": readback, "on": written},
+            {"id": readback, "on": written}, *({"id": a, "on": monitor} for a in monitors)]
 # Rows go through JSON first: a block shared by two records would dump as a
 # YAML anchor, and each gate's appended anchors would collide in one file.
-for rel, rows in (("simulation/models.yaml", [model]), ("records/channels.yaml", channels)):
+for rel, rows in (("simulation/models.yaml", [model]), ("records/channels.yaml", channels),
+                  ("records/devices.yaml", devices)):
     with open(facility / rel, "a", encoding="utf-8") as f:
         f.write(yaml.safe_dump(json.loads(json.dumps(rows)), sort_keys=False))
 spec = {"gate": gate, "element": element, "kind": block, "step": step, "sp": setpoint,
@@ -1007,7 +1011,8 @@ TOLERANCE = 0.01
 STILL_S = 5
 
 model = next(m for m in yaml.safe_load(models_file.read_text(encoding="utf-8")) if m["name"] == MODEL)
-monitors = sorted({r["address"] for r in model["wiring"] if ":POSITION:" in r["address"]})
+monitors = sorted({e["address"] for r in model["wiring"] for e in r.get("reads") or []
+                   if ":POSITION:" in e["address"]})
 if not monitors:
     raise SystemExit(f"FATAL: {MODEL} wires no monitor")
 
@@ -1471,8 +1476,7 @@ def answers():
                         extra_checks=FRAMEWORK_CHECKS)
     stops = [e.format_message() for e in report.errors]
     model = yaml.safe_load((facility_dir / "simulation/models.yaml").read_text())[0]
-    wiring = [{**r, "direction": "write" if r["address"].endswith(":SP") else "read"}
-              for r in model["wiring"]]
+    wiring = model["wiring"]
     try:
         plugin.response_matrix(str(facility_dir / model["deck"]), wiring, model["settings"],
                                [SP], {SP: 1e-4}, kind="trajectory")

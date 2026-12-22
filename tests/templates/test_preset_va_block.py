@@ -3,7 +3,7 @@
 The preset's ``config:`` block is where a deployment's ``control_system`` comes
 from — the framework template renders no connector at all — so the shape is
 pinned on the preset's resolved config. Asserts the connector blocks the preset
-carries (virtual_accelerator | epics) co-exist beside the `live_standin` type it
+carries (virtual_accelerator | epics) co-exist beside the `standin` type it
 selects, the virtual_accelerator block uses the probe-proven CA name-server
 gateway shape (mirrored in the "simulation" facility-gateway preset — see
 tests/templates/test_gateway_presets.py), and the `epics` block ships no gateway
@@ -46,12 +46,12 @@ def test_type_selects_the_simulator():
     """The preset's connector type is the sandbox simulator.
 
     The stand-in's own connector block is not spelled here: the build
-    assembles ``connector.live_standin`` for a deploying render, while the
+    assembles ``connector.standin`` for a deploying render, while the
     two blocks above are the ones the preset carries verbatim.
     """
     control_system = _control_system_config()
     assert control_system["type"] == "virtual_accelerator"
-    assert "live_standin" not in control_system["connector"]
+    assert "standin" not in control_system["connector"]
 
 
 def test_virtual_accelerator_block_matches_probe_proven_gateway_shape():

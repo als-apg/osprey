@@ -118,24 +118,33 @@ def _files(
     down_engine: str = "consumer",
 ) -> dict[str, Any]:
     """Two models: ``up`` wires UP:X and UP:Y, ``down`` wires DOWN:X; T:X is texture's."""
-    channels = [{"id": address, "unit": "mm"} for address in ("UP:X", "UP:Y", "DOWN:X", "T:X")]
+    devices = {"UP:X": "up/BPM1", "UP:Y": "up/BPM1", "DOWN:X": "down/BPM1"}
+    channels = [
+        {"id": address, "unit": "mm", "on": {"device": device}}
+        for address, device in devices.items()
+    ]
+    channels.append({"id": "T:X", "unit": "mm"})
     reading = {"axis": "x"}
     up = _model(
         "up",
         up_engine,
         [
-            {"address": "UP:X", "element": "BPM1", "engine": reading},
-            {"address": "UP:Y", "element": "BPM1", "engine": {"axis": "y"}},
+            {"reads": [{"address": "UP:X"}], "element": "BPM1", "engine": reading},
+            {"reads": [{"address": "UP:Y"}], "element": "BPM1", "engine": {"axis": "y"}},
         ],
         up_inputs,
     )
     down = _model(
         "down",
         down_engine,
-        [{"address": "DOWN:X", "element": "BPM1", "engine": reading}],
+        [{"reads": [{"address": "DOWN:X"}], "element": "BPM1", "engine": reading}],
         down_inputs,
     )
-    return {"records/channels.yaml": channels, "simulation/models.yaml": [up, down]}
+    return {
+        "records/devices.yaml": [{"id": "up/BPM1"}, {"id": "down/BPM1"}],
+        "records/channels.yaml": channels,
+        "simulation/models.yaml": [up, down],
+    }
 
 
 def _run(tmp_path: Path, files: dict[str, Any]) -> StageReport:
@@ -232,7 +241,10 @@ def test_an_input_on_the_models_own_record_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_duplicate_address_is_refused(tmp_path: Path) -> None:
-    inputs = [{"address": "UP:X", "engine": {"a": 1}}, {"address": "UP:X", "engine": {"a": 2}}]
+    inputs = [
+        {"address": "UP:X", "engine": {"a": 1}},
+        {"address": "UP:X", "engine": {"a": 2}},
+    ]
     error = _only(_run(tmp_path, _files(down_inputs=inputs)))
     assert error.kind == "value-invalid"
     assert (error.record_kind, error.record_id) == ("model", "down")

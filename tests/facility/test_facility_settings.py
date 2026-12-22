@@ -170,7 +170,11 @@ def test_a_stated_probe_the_file_holds_passes(tmp_path: Path, key: str) -> None:
 STOP_DOCUMENT: dict[str, Any] = {
     "channels": [{"id": "A:RB"}, {"id": "T:RB"}],
     "models": [
-        {"name": "M", "engine": "stub", "wiring": [{"address": "A:RB", "direction": "read"}]}
+        {
+            "name": "M",
+            "engine": "stub",
+            "wiring": [{"reads": [{"address": "A:RB"}], "direction": "read"}],
+        }
     ],
     "scenarios": [{"name": "a-gone", "channel_faults": {"unreachable": ["A:RB"]}}],
 }

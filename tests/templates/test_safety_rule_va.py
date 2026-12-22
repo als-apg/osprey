@@ -20,7 +20,7 @@ from osprey.cli.templates.manager import TemplateManager
 from osprey_connectors.types import connector_transport
 
 #: The section words whose connector speaks Channel Access.
-CA_TYPES = ("epics", "virtual_accelerator", "live_standin")
+CA_TYPES = ("epics", "virtual_accelerator", "standin")
 
 #: A connector type no transport row names: a facility's own dotted connector.
 CUSTOM_TYPE = "my_facility.connectors.Custom"

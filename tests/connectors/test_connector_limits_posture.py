@@ -24,7 +24,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from osprey_connectors.errors import ChannelLimitsViolationError
-from osprey_connectors.types import DOOCS, EPICS, LIVE_STANDIN, VIRTUAL_ACCELERATOR
+from osprey_connectors.types import DOOCS, EPICS, STANDIN, VIRTUAL_ACCELERATOR
 from tests.facility.served_tree import in_process_config, served_tree
 
 DEPLOYMENT_WIDE_MODE_KEY = "control_system.limits_checking.mode"
@@ -55,7 +55,7 @@ def _permissive_simulators_section() -> dict[str, Any]:
         "connector": {
             EPICS: {"gateway_address": "live.example"},
             VIRTUAL_ACCELERATOR: {"limits_checking": {"enabled": True, "mode": "optional"}},
-            LIVE_STANDIN: {"limits_checking": {"enabled": True, "mode": "optional"}},
+            STANDIN: {"limits_checking": {"enabled": True, "mode": "optional"}},
             DOOCS: {"limits_checking": {"enabled": True, "mode": "optional"}},
         },
     }
@@ -197,15 +197,15 @@ class TestEPICSConnectorPosture:
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("clean_epics_env")
     async def test_stand_in_reads_its_own_block(self, monkeypatch, tmp_path):
-        """``live_standin`` is a type of its own, served by this same connector."""
+        """``standin`` is a type of its own, served by this same connector."""
         from osprey_connectors.control_system._epics_connector import EPICSConnector
 
         _patch_config(monkeypatch, _permissive_simulators_section(), _limits_db(tmp_path))
         connector = EPICSConnector()
-        connector._connector_type = LIVE_STANDIN
+        connector._connector_type = STANDIN
         await connector.connect({"gateways": _gateways()})
 
-        assert _posture(connector) == ("optional", _type_mode_key(LIVE_STANDIN))
+        assert _posture(connector) == ("optional", _type_mode_key(STANDIN))
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("clean_epics_env")

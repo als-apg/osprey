@@ -88,7 +88,7 @@ def _view(
         seeds[IMAGE]["frame"] = frame
     seeds[COUNTER] = {"counts": IMAGE}
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": [c["address"] for c in channels], "status": []},
         "variables.json": {"code": "T", "models": [], "channels": channels},
         "behaviours.json": {"behaviours": seeds},
@@ -455,7 +455,7 @@ def _texture(tmp_path: Path, frame: dict[str, Any]) -> TextureModel:
     for channel in variables["channels"]:
         if channel["address"] in (CHARGE, SCREEN):
             channel["owner"] = "CHAIN"
-    variables["models"] = [{"name": "CHAIN", "served": True}]
+    variables["models"] = [{"name": "CHAIN", "simulated": True}]
     return TextureModel(variables, seeds, clock=_Clock(), view_dir=view)
 
 

@@ -68,7 +68,7 @@ from osprey_connectors.errors import (
 )
 from osprey_connectors.logger import get_logger
 from osprey_connectors.posture_env import is_readonly_run
-from osprey_connectors.types import WRITES_KEY, machine_kind, published_machine_kind
+from osprey_connectors.types import WRITES_KEY, published_target_kind, target_kind_by_name
 
 logger = get_logger("epics_connector")
 
@@ -1070,8 +1070,8 @@ class EPICSConnector(ControlSystemConnector):
             raise ConnectionError(
                 readonly_gateway_refusal(
                     None
-                    if machine_kind(section, self._control_target) is None
-                    else published_machine_kind(self._control_target)
+                    if target_kind_by_name(section, self._control_target) is None
+                    else published_target_kind(self._control_target)
                 )
             )
         if gateway_role == "write_access" and not writes_enabled:

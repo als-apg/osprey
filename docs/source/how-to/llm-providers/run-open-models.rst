@@ -137,7 +137,7 @@ current suite.
   stopped doubling its prompt and lets the agent compact; it has not been
   measured again.
 - ``Nemotron 3.5 Lightning``, self-hosted with vLLM, does not work: it takes
-  no image input and retries refused writes on another machine.
+  no image input and retries refused writes on another control target.
 - ``gpt-oss`` (20B and 120B) does not work: it failed most of the suite in
   our October 2026 run.
 

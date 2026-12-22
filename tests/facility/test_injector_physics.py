@@ -32,6 +32,7 @@ import numpy as np
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import wired_channels
 from tests.facility.conftest import BuiltProject
 
 pytestmark = pytest.mark.slow
@@ -133,7 +134,7 @@ class Served:
                     encoding="utf-8"
                 )
             )
-            for record in model.get("wiring") or ()
+            for record in wired_channels(model.get("wiring") or ())
         }
 
     def tick(self) -> None:

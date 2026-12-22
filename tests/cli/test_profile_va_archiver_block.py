@@ -636,7 +636,7 @@ def test_the_refusal_names_the_way_to_state_no_archive() -> None:
     assert "archiver.type: no_archiver" in message
 
 
-@pytest.mark.parametrize("machine", [_VA, "live_standin"])
+@pytest.mark.parametrize("machine", [_VA, "standin"])
 @pytest.mark.parametrize("spelling", ["flat", "nested"])
 def test_a_simulated_machine_that_states_no_archive_is_accepted(
     machine: str, spelling: str
@@ -696,11 +696,11 @@ def test_a_served_simulator_that_states_no_archive_validates(
 # The rule covers every machine a deployment stands up for itself, so a profile
 # baselined on the live stand-in is refused here too. A message naming the
 # virtual accelerator would send its author to a `config:` key that says
-# `live_standin`, and the fix it names would be for a machine they never asked
+# `standin`, and the fix it names would be for a machine they never asked
 # for.
 # ---------------------------------------------------------------------------
 
-_STANDIN = "live_standin"
+_STANDIN = "standin"
 
 
 @pytest.mark.parametrize(

@@ -118,7 +118,14 @@ def main(argv: list[str]) -> None:
     parser.add_argument("--person", type=_person, action="append", default=[])
     args = parser.parse_args(argv)
 
+    import faulthandler
     import os
+    import signal
+
+    # The launcher sends SIGUSR1 to a terminal that never answers and quotes
+    # every thread's stack, which this writes to the log, in its failure.
+    if hasattr(signal, "SIGUSR1"):
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
 
     import uvicorn
 

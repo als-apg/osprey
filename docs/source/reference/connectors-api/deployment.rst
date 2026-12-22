@@ -1,10 +1,10 @@
 .. _connectors-api-deployment:
 
-A Deployment's Machines
-=======================
+A Deployment's Control Targets
+==============================
 
-Which machines a deployment built beside the facility, and which of them its
-archive serves.
+Which control targets a deployment built beside the facility, and which of
+them its archive serves.
 
 .. automodule:: osprey_connectors.simulator
 

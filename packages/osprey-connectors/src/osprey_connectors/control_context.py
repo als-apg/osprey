@@ -1500,7 +1500,7 @@ class ServerReport:
         last_posture_realign: Its last posture realignment, or ``None``.
         targets: Per-target display metadata, ``{}`` when it has none.
         updated_at: When it last wrote, ISO-8601, or ``None``.
-        statement: The machine statement a process that displays the machine
+        statement: The target statement a process that displays the target
             (a panel backend) writes in place of controlling it, ``None`` on a
             controls server's report. ``{"reachable": ..., "writes": ...}``,
             each axis ``None`` until stated: ``reachable`` is
@@ -1606,7 +1606,7 @@ _REACHABLE_STATES: tuple[str, ...] = ("yes", "no")
 _WRITES_STATEMENT_KEYS: tuple[str, ...] = ("allowed", "position", "reason", "kind")
 
 _WRITE_POSITIONS: tuple[str | None, ...] = (None, "asked", "allowed")
-_MACHINE_KINDS: tuple[str | None, ...] = (None, "real", "rehearsal", "virtual")
+_TARGET_KINDS: tuple[str | None, ...] = (None, "real", "rehearsal", "virtual")
 
 
 def write_statement(verdict: posture_store.WriteVerdict) -> dict[str, object]:
@@ -1647,7 +1647,7 @@ def _writes_statement(value: object) -> dict[str, object] | None:
     """*value* as the ``writes`` axis, or ``None`` when it is not a verdict's terms."""
     if not isinstance(value, dict) or not isinstance(value.get("allowed"), bool):
         return None
-    if value.get("position") not in _WRITE_POSITIONS or value.get("kind") not in _MACHINE_KINDS:
+    if value.get("position") not in _WRITE_POSITIONS or value.get("kind") not in _TARGET_KINDS:
         return None
     reason = value.get("reason")
     if not (reason is None or isinstance(reason, str)):

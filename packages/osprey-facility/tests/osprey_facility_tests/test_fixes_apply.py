@@ -33,11 +33,11 @@ _TREE: dict[str, Any] = {
             "name": "lattice",
             "settings": {"pyat": {"solve": "closed"}},
             "wiring": [
-                {"address": "SR:Q1:SP", "element": "Q1"},
-                {"address": "SR:Q2:SP", "element": "Q2"},
+                {"inputs": [{"address": "SR:Q1:SP"}], "element": "Q1"},
+                {"inputs": [{"address": "SR:Q2:SP"}], "element": "Q2"},
             ],
         },
-        {"name": "booster", "wiring": [{"address": "BR:Q:SP", "element": "Q"}]},
+        {"name": "booster", "wiring": [{"inputs": [{"address": "BR:Q:SP"}], "element": "Q"}]},
     ],
 }
 
@@ -163,7 +163,8 @@ class TestSet:
         [
             ("device", "Q1", {"ordinalInModel": 1}),
             ("device", "Q1", {"groups": ["SR/QUAD"]}),
-            ("wiring", "lattice/SR:Q1:SP", {"default": 1.0}),
+            ("wiring", "lattice/Q1/Q1", {"direction": "write"}),
+            ("wiring", "lattice/Q1/Q1", {"inputs": [{"address": "SR:Q1:SP", "default": 1.0}]}),
         ],
     )
     def test_set_of_a_computed_slot_is_fix_computed(
@@ -204,12 +205,17 @@ class TestAdd:
             "op": "add",
             "kind": "model",
             "id": "linac",
-            "record": {"engine": "pyat", "wiring": [{"address": "LN:Q:SP", "element": "Q"}]},
+            "record": {
+                "engine": "pyat",
+                "wiring": [{"inputs": [{"address": "LN:Q:SP"}], "element": "Q"}],
+            },
             "why": "Not exported.",
         }
         result = _build(tmp_path, _fixes(fix))
         assert result.errors == []
-        assert [w["id"] for w in _record(result, "models", "linac")["wiring"]] == ["linac/LN:Q:SP"]
+        assert [w["id"] for w in _record(result, "models", "linac")["wiring"]] == [
+            "linac/LN:Q:SP/Q"
+        ]
 
     def test_add_of_a_produced_id_is_fix_duplicate(self, tmp_path: Path) -> None:
         fix = {"op": "add", "kind": "device", "id": "Q1", "record": {}, "why": "x"}
@@ -235,15 +241,15 @@ class TestDrop:
         assert result.errors == []
         assert "SR:Q2:SP" not in _ids(result, "channels")
         wiring = _record(result, "models", "lattice")["wiring"]
-        assert [w["id"] for w in wiring] == ["lattice/SR:Q1:SP"]
-        assert result.dropped[("wiring", "lattice/SR:Q2:SP")]["id"] == "SR:Q2:SP"
+        assert [w["id"] for w in wiring] == ["lattice/Q1/Q1"]
+        assert result.dropped[("wiring", "lattice/SR:Q2:SP/Q2")]["id"] == "SR:Q2:SP"
 
     def test_drop_of_a_model_removes_its_wiring(self, tmp_path: Path) -> None:
         fix = {"op": "drop", "kind": "model", "id": "booster", "why": "Not simulated."}
         result = _build(tmp_path, _fixes(fix))
         assert result.errors == []
         assert _ids(result, "models") == ["lattice"]
-        assert ("wiring", "booster/BR:Q:SP") in result.dropped
+        assert ("wiring", "booster/BR:Q:SP/Q") in result.dropped
 
     def test_drop_of_a_referenced_device_is_fix_referenced(self, tmp_path: Path) -> None:
         fix = {"op": "drop", "kind": "device", "id": "Q2", "why": "x"}
@@ -364,8 +370,8 @@ def test_a_wiring_add_before_its_model_add_builds_in_either_order(tmp_path: Path
         {
             "op": "add",
             "kind": "wiring",
-            "id": "transfer/TL:Q:SP",
-            "record": {"element": "Q"},
+            "id": "transfer/TL:Q:SP/Q",
+            "record": {"element": "Q", "inputs": [{"address": "TL:Q:SP"}]},
             "why": "a",
         },
         {"op": "add", "kind": "model", "id": "transfer", "record": {}, "why": "b"},
@@ -388,4 +394,4 @@ def test_a_record_two_drops_remove_names_the_same_fix_in_either_order(tmp_path: 
         result = _build(tmp_path / str(index), _fixes(*order))
         dropped.append(result.dropped)
     assert dropped[0] == dropped[1]
-    assert dropped[0][("wiring", "lattice/SR:Q2:SP")]["id"] == "SR:Q2:SP"
+    assert dropped[0][("wiring", "lattice/SR:Q2:SP/Q2")]["id"] == "SR:Q2:SP"

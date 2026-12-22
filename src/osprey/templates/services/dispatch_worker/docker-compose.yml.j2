@@ -423,7 +423,7 @@ services:
 
       # The simulator's model logs, read-write: the in-process composite appends
       # `<model>.log` here, beside the records every other process serving the
-      # simulated machine writes. Provisioned setgid and group-writable on the
+      # simulated facility writes. Provisioned setgid and group-writable on the
       # host before compose runs (compose_generator.ensure_simulator_log_dirs).
       - {{ osprey_simulator_log_mount.source }}:{{ osprey_simulator_log_mount.target }}
 {%- endif %}

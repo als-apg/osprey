@@ -435,7 +435,7 @@ FORBIDDEN: dict[str, tuple[re.Pattern[str], ...]] = {
         ),
         re.compile(
             r"\b(?:control_system|writes_enabled|write_tools|login_tiers|remove_deny"
-            r"|live_standin|writes_tier)\b"
+            r"|standin|writes_tier)\b"
         ),
     ),
     "file": (
@@ -563,7 +563,7 @@ def _approval_surface(monkeypatch) -> list[str]:
                 "endpoint": "gw:5064",
                 "probe_channel": "SR:PROBE",
             },
-            published_machine_kind=lambda target, hook_input=None, k=kind: k,
+            published_target_kind=lambda target, hook_input=None, k=kind: k,
         )
         monkeypatch.setattr(approval, "_target_state", fake)
         record = {"target": "live"}

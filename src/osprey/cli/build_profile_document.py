@@ -975,6 +975,48 @@ def refuse_retired_standin_key(raw: dict[str, Any], source: str) -> None:
     )
 
 
+#: The stand-in's service block under its retired name, and the name that replaced it.
+RETIRED_STANDIN_SERVICE = "services.live_standin"
+STANDIN_SERVICE = "services.standin"
+
+
+def _spells_below(node: Any, segments: list[str]) -> bool:
+    """Whether mapping *node* states the key *segments* or one below it, however spelled."""
+    if not isinstance(node, dict):
+        return False
+    for key in node:
+        if not isinstance(key, str):
+            continue
+        parts = key.split(".")
+        if len(parts) >= len(segments):
+            if parts[: len(segments)] == segments:
+                return True
+        elif segments[: len(parts)] == parts and _spells_below(node[key], segments[len(parts) :]):
+            return True
+    return False
+
+
+def refuse_retired_standin_service(raw: dict[str, Any], source: str) -> None:
+    """Refuse ``services.live_standin`` under ``config:``, in any spelling, naming its successor.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: When the block or a key below it is spelled.
+    """
+    if not _spells_below(raw, ["config", *RETIRED_STANDIN_SERVICE.split(".")]):
+        return
+    raise RetiredSpellingError(
+        source,
+        f"`{RETIRED_STANDIN_SERVICE}` is now `{STANDIN_SERVICE}`",
+        hand_fix="rename the key",
+        revalidate="rename it",
+        command_line=f"pass `--set config.{STANDIN_SERVICE}.<key>=<value>` instead",
+    )
+
+
 @dataclass(frozen=True)
 class RetiredAppLine:
     """One retired spelling of an ``apps.<name>`` key, and what replaces it.
@@ -1096,6 +1138,7 @@ def refuse_retired_spellings(raw: dict[str, Any], source: str) -> None:
     refuse_retired_gallery_write_key(raw, source)
     refuse_retired_app_lines(raw, source)
     refuse_retired_standin_key(raw, source)
+    refuse_retired_standin_service(raw, source)
     refuse_config_server_spellings(raw, source)
 
 

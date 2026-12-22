@@ -206,6 +206,20 @@ for a facility tree in another repository, such as a mounted machine repository
 (:ref:`upgrade order <machine-repository-upgrade>`). The retired paths and what
 the run leaves to you are under :ref:`profile-root-migration`.
 
+A facility tree that states its wiring one record per address, which the
+build refuses, is rewritten to one record per quantity
+(:ref:`facility-models-and-decks`): ``simulation/models.yaml``, each
+``imported/<layer>/models.yaml`` and the wiring fixes of
+``provenance/fixes.yaml``. Text outside the rewritten records is left as it
+was, and the comment of a record that joins another stays with the joined
+record. A calibration or an ``also`` that one file states for an address
+another file wires becomes a wiring fix. A wired channel on no device or
+place is given a device named ``<model>/<address>``; the output lists each
+with its channels, for you to rename. For a facility tree in another
+repository the output names the command to run there,
+``python -m osprey_facility.wiring_rewrite <facility directory>``. Records the
+run cannot rewrite stop it with the reason for each, and nothing is changed.
+
 The step is one-way: an older OSPREY refuses the revalidated repository. To go
 back, check out the repository as it was before the commit and install the
 previous release.
@@ -249,7 +263,7 @@ a database file.
 
 One shorthand stands in for a longer key path: ``connector=`` writes
 ``config.control_system.type``. It takes the built-in types ``epics``,
-``virtual_accelerator``, ``doocs``, ``tango``, ``opcua`` and ``live_standin``; whether the
+``virtual_accelerator``, ``doocs``, ``tango``, ``opcua`` and ``standin``; whether the
 simulator runs in process is set by
 ``config.control_system.connector.virtual_accelerator.serving``. (Control
 systems beyond the bundled ones are reachable through custom connector
@@ -1442,7 +1456,7 @@ The operator screens drawn from the built facility are written by
    ``import mml: replaced the bundled <name> facility (<n> files)``, everything
    else stays, the knowledge indexes are regenerated, and a blank
    ``knowledge/index.md`` is left when no page remains. The mml format
-   writes channel, device, group, model, deck, seed, limit, identity and
+   writes channel, device, group, model, deck, behaviour, limit, identity and
    measurement records.
 
 ``osprey facility import mml --print-exporter``
@@ -1453,7 +1467,8 @@ The operator screens drawn from the built facility are written by
    Write a pyAML configuration as the pyaml layer's sources under
    ``facility/imported/pyaml/`` and seed the limit, identity and measurement
    files that do not exist yet. Each magnet is a device named as the configuration
-   names it, magnets on one setpoint share its wiring record, and every array
+   names it, magnets on one setpoint share its wiring record, a setpoint and
+   its readback are one record, and every array
    is a group. ``CONFIGURATION`` is the configuration's top
    file (``.yaml``, ``.yml`` or ``.json``); pyAML reads the files it includes
    and the lattice its simulator names relative to it. The import prints three
@@ -1570,9 +1585,9 @@ the current directory is used.
 
 ``osprey sim status [--target <live|va|standin>] [--repo DIRECTORY]``
    Print one ``<model>: <status>`` line per served physics model, sorted by
-   name, where the status is ``ok``, ``no deck`` for a model that names no deck
+   name, where the status is ``ok``, ``no_deck`` for a model that names no deck
    and wires no channel (it is not built, by design, and its channels are the
-   texture's), or ``FAILED:`` followed by the model's error text. The command
+   behaviour model's), or ``FAILED:`` followed by the model's error text. The command
    exits 1 when any model failed, after printing every line. A line
    ``not run here: <models> (their channels stay at their start values)``
    follows when the facility declares simulated models this deployment does

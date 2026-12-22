@@ -561,17 +561,17 @@ def _va_connector_on(config: Mapping[str, Any]) -> bool:
         return False
 
 
-def _live_standin_on(config: Mapping[str, Any]) -> bool:
+def _standin_on(config: Mapping[str, Any]) -> bool:
     """Whether this render has a connector pointed at the deployment's stand-in.
 
     The first conjunct is the deployment's own statement that it stood one up,
-    read through :func:`osprey_connectors.standin.live_standin_port` so the
+    read through :func:`osprey_connectors.standin.standin_port` so the
     build, the roster's label and the recorder's gate all decide it from one
     reading of one key.
 
     The second conjunct is what makes this a *consumer*: the stand-in is a
     control target of its own, dialled through its own
-    ``control_system.connector.live_standin`` block and by nothing else. The
+    ``control_system.connector.standin`` block and by nothing else. The
     facility's ``epics`` block is never rewritten to it, so ``live`` keeps
     meaning the machine the facility authored — and a render that carries no
     stand-in block has no client for the stand-in, whichever other connectors
@@ -584,16 +584,16 @@ def _live_standin_on(config: Mapping[str, Any]) -> bool:
     refusing that render would refuse the projection that makes the label
     honest.
     """
-    from osprey_connectors.standin import live_standin_port
+    from osprey_connectors.standin import standin_port
     from osprey_connectors.types import TARGET_STANDIN
 
-    if live_standin_port(config) is None:
+    if standin_port(config) is None:
         return False
     return _target_configured(config, TARGET_STANDIN)
 
 
-def _live_standin_resolves(config: Mapping[str, Any]) -> bool:
-    return _live_standin_dial(config) is not None
+def _standin_resolves(config: Mapping[str, Any]) -> bool:
+    return _standin_dial(config) is not None
 
 
 def _events_panel_on(config: Mapping[str, Any]) -> bool:
@@ -827,12 +827,12 @@ def _va_dial(config: Mapping[str, Any]) -> Dial | None:
 _EPICS_DEFAULT_CA_PORT = 5064
 
 
-def _live_standin_dial(config: Mapping[str, Any]) -> Dial | None:
+def _standin_dial(config: Mapping[str, Any]) -> Dial | None:
     """What a session on the ``standin`` target dials.
 
     Read from the stand-in's OWN block,
-    ``control_system.connector.live_standin`` — the block the factory
-    configures the ``live_standin`` type from, which is the same
+    ``control_system.connector.standin`` — the block the factory
+    configures the ``standin`` type from, which is the same
     ``EPICSConnector`` the facility's ``epics`` block builds and resolves its
     endpoint the same way (``epics_connector._configure_epics_env``). The
     ``read_only`` gateway row is the one every session reaches the target
@@ -847,11 +847,9 @@ def _live_standin_dial(config: Mapping[str, Any]) -> Dial | None:
     described by describing ``live`` as something other than what the facility
     authored.
     """
-    from osprey_connectors.types import LIVE_STANDIN
+    from osprey_connectors.types import STANDIN
 
-    gateway = as_dict(
-        dotted_get(config, f"control_system.connector.{LIVE_STANDIN}.gateways.read_only")
-    )
+    gateway = as_dict(dotted_get(config, f"control_system.connector.{STANDIN}.gateways.read_only"))
     if not gateway:
         return None
     address = str(gateway.get("address") or "localhost")
@@ -1262,24 +1260,24 @@ REACH_CONTRACTS: dict[str, ReachContract] = {
         names_external=_va_gateway_named,
         note="the connector fills every gateway port from the block",
     ),
-    "live_standin": ReachContract(
-        service="live_standin",
+    "standin": ReachContract(
+        service="standin",
         consumers=(
             Consumer(
                 name=(
                     "live stand-in connector, the `standin` target "
                     "(controls MCP server, osprey.runtime)"
                 ),
-                switch_key="control_system.connector.live_standin.gateways",
-                is_on=_live_standin_on,
-                resolves=_live_standin_resolves,
-                dial=_live_standin_dial,
+                switch_key="control_system.connector.standin.gateways",
+                is_on=_standin_on,
+                resolves=_standin_resolves,
+                dial=_standin_dial,
             ),
         ),
         # UNGATED, alone among the service ports here. An attached or render
         # render carries `services: {}` except for the keys projected into it,
         # and this port is not only how a client dials the stand-in: it is the
-        # whole evidence `osprey_connectors.standin.live_standin_active` reads
+        # whole evidence `osprey_connectors.standin.standin_active` reads
         # to decide whether the endpoint the deployment is on really is this
         # deployment's own stand-in container. A gate would withhold it from
         # exactly the renders a multi-user deployment hands its operators, and
@@ -1287,8 +1285,8 @@ REACH_CONTRACTS: dict[str, ReachContract] = {
         # and another through a render. Projecting it everywhere costs nothing
         # it could be misread for: an SSH tunnel to a real gateway on loopback
         # carries no such block, so it stays a real machine, which is the truth.
-        projected=(ProjectedKey("services.live_standin.port", gate=None),),
-        note="the live_standin gateways are pointed at the stand-in's port on loopback",
+        projected=(ProjectedKey("services.standin.port", gate=None),),
+        note="the standin gateways are pointed at the stand-in's port on loopback",
     ),
     "model_solver": ReachContract(
         service="model_solver",

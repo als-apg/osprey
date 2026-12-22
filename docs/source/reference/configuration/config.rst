@@ -54,13 +54,15 @@ the dotted form; the reason is under "Configuration overrides" in
        ``simulation/models.yaml``. ``null`` or absent serves every model; ``[texture]``
        and ``[]`` serve no physics. Every shipped preset sets ``null``.
    * - ``simulation.tick_s``
-     - Seconds between the simulator's ticks; the served simulator counts a
-       tick from the end of one periodic pass to the start of the next. Absent
+     - Seconds between the simulator's periodic passes, in a container and in
+       process alike, counted from the end of one pass to the start of the
+       next. Absent
        means ``1.0``; every shipped preset sets ``1.0``. A value of ``0`` or
        less stops the build with a ``profile-invalid`` line naming the key.
    * - ``simulation.fast_tick_s``
-     - The served simulator's fast period: seconds between publications of
-       the readings a model serves faster than the tick, such as an
+     - The simulator's fast period, in a container and in process alike:
+       seconds between publications of the readings a model serves faster
+       than the tick, such as an
        injection chain's fast current. Absent means ``0.1``; no shipped
        preset sets it. A value of ``0`` or less stops the build with a
        ``profile-invalid`` line naming the key.
@@ -68,14 +70,13 @@ the dotted form; the reason is under "Configuration overrides" in
      - The scenarios a deployment that has never chosen a set starts in, by
        name from the facility's scenarios. ``osprey up`` activates them
        the way ``osprey sim apply`` would, before it seeds the archive and the
-       logbook, and only while no set has been chosen. Absent, the build
-       derives it from the scenarios marked ``start: true``; with no mark,
-       absent, ``null`` or ``[]`` starts in
+       logbook, and only while no set has been chosen. This key is the one
+       place a start set is stated, also for a deployment that mounts a
+       machine root. Absent, ``null`` or ``[]`` starts in
        ``nominal`` alone, which is the default. A list is the start set of
        every simulator instance. A mapping, ``{va: [...], standin: [...]}``,
        gives the simulator and the live stand-in each its own; an instance
-       it leaves out starts in ``nominal`` alone. The build derives the
-       mapping when a scenario is marked ``start_on``. The demo preset sets
+       it leaves out starts in ``nominal`` alone. The demo preset sets
        ``[rf-thermal, demo-history]`` (an existing deployment gets
        ``demo-history``'s sessions only from a fresh ``osprey init``); the other
        presets leave it out. A value that is neither a list of non-empty
@@ -714,10 +715,10 @@ The control-target picker
    web:
      control_target_picker: true
 
-The control-target block in the sidebar names the machine this terminal stands on
-and opens the popover that switches it. The default is ``true``. Set it to
-``false`` only for a terminal that reaches no machine: no control-system tool
-server and no JUPYTER panel. The bundled shared logins ``logbook``,
+The control-target block in the sidebar names the control target this
+terminal's login is on and opens the popover that switches it. The default is
+``true``. Set it to ``false`` only for a terminal that reaches no control
+system: no control-system tool server and no JUPYTER panel. The bundled shared logins ``logbook``,
 ``knowledge`` and ``channel-finder`` do.
 
 The setting changes what the page shows, not what the agent may do. With it

@@ -91,9 +91,9 @@ from .build_profile_schema import (
     osprey_declares_binding,
 )
 from .build_profile_va_faults import (
-    live_standin_errors,
     pva_port_errors,
     standin_baseline_errors,
+    standin_errors,
 )
 from .derived_keys import derived_key_errors
 from .profile_conventions import library_selection, validate_convention_sources
@@ -2510,7 +2510,7 @@ class BuildProfile:
             # are reported from here, the way the archiver's are.
             if va.standin is not None:
                 errors.extend(
-                    live_standin_errors(
+                    standin_errors(
                         va.standin,
                         va.port,
                         claimed,
@@ -2566,7 +2566,7 @@ class BuildProfile:
 
         errors.extend(self._channel_directory_errors())
 
-        # The honesty rule's build-time site: a simulated machine may not be
+        # The honesty rule's build-time site: a simulated facility may not be
         # paired with an archiver that invents its history. Checked against the
         # resolved `config:` rather than the block, because a profile can reach
         # the pairing by declaring no block at all — which is the common way in.

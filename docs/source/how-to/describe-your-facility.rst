@@ -42,7 +42,7 @@ The tree
        decks/                  the decks those models name
        behaviours.yaml         how a channel no model wires behaves when simulated
        measurement/<model>.yaml  the measurements a model allows
-       scenarios/<name>.yaml   ways the simulated machine departs from its baseline
+       scenarios/<name>.yaml   ways the simulated facility departs from the base scenario
      limits.yaml               the write limits
      imported/<layer>/         records an importer wrote
      knowledge/                the facility knowledge pages
@@ -75,7 +75,9 @@ filled and the fixes applied. Both are described in full under
 
 A tree that still holds a file at a retired path is refused before anything is
 read, with the commands that move it (:ref:`profile-root-migration`).
-``osprey init --revalidate`` makes the same moves
+So is a tree that states one wiring record per address, as an earlier OSPREY
+had it (:ref:`facility-models-and-decks`). ``osprey init --revalidate`` makes
+the moves and rewrites the wiring
 (:ref:`--revalidate <cli-osprey-init-revalidate>`).
 
 Identity
@@ -192,22 +194,22 @@ its fields:
        set and a reset command read back on one channel). The simulation
        drives a readback from its setpoint only where exactly one setpoint
        names it, the two agree in type and the readback states no ``idle``;
-       any other readback it drives from no setpoint. The readback's seed ``follows`` changes that for one pair
+       any other readback it drives from no setpoint. The readback's behaviour ``follows`` changes that for one pair
        (see Behaviours).
    * - ``tolerance``
      - On a float setpoint, how close its readback must come before a move
        counts as done: ``{absolute: <x>}`` in the channel's unit or
-       ``{relative: <fraction>}`` of its seed's ``start``. The setpoint and
-       its readback must both state a ``unit``. An address under a wiring
-       record's ``also`` settles within the tolerance of the record's
-       ``address`` and states none of its own.
+       ``{relative: <fraction>}`` of its behaviour's ``start``. The setpoint and
+       its readback must both state a ``unit``. An address under the
+       ``also`` of a wired channel settles within the tolerance of that
+       channel's ``address`` and states none of its own.
    * - ``idle``
      - On a readback a command pairs with, its status: what it reads while no
        act runs, typed by the channel: a label on a bool or enum channel, an
        integer on an int, a number on a float, text on a string; a waveform
        channel is never a status. Several commands may share one status. A status that states ``idle``
        is never followed: ``follows`` naming a setpoint on it stops the build
-       with ``command-invalid``. In the simulator, the status's seed
+       with ``command-invalid``. In the simulator, the status's behaviour
        ``responds`` plays the act (see Behaviours).
    * - ``timeout_s``
      - On a command whose status states ``idle``: the longest one act may
@@ -233,7 +235,9 @@ its fields:
      - The one device or place the channel belongs to, ``{device: <id>}`` or
        ``{place: <id>}``. Absent, the channel belongs to nothing.
    * - ``endpoint_of``
-     - The devices that share the channel, for a supply feeding several.
+     - The devices that share the channel, for a supply feeding several. A
+       supply that feeds several magnets beside their own supplies is an
+       input of each magnet's wiring record and keeps ``endpoint_of``.
    * - ``signal``
      - A signal role of the shared vocabulary, such as ``current_setpoint`` or
        ``gap_readback``. A facility cannot add one.
@@ -267,6 +271,7 @@ its fields:
      pair: SR:MAG:QF:01:CURRENT:RB
      tolerance:
        absolute: 0.01
+     on: {device: SR/QF01}
      unit: A
      label: focusing quadrupole current setpoint
      description: Focusing quadrupole current setpoint
@@ -366,8 +371,8 @@ until they agree or a ``set`` fix names ``members``. A place's or device's
 ``scheme_names`` are joined too, so a layer can add a name to a record another
 layer states; one name in one scheme that two layers state with different
 content is still a ``layer-conflict``.
-A channel's seed (``simulation``, which ``simulation/behaviours.yaml`` states too) is joined
-per key: one layer may state ``follows`` and another the seed's values, and
+A channel's behaviour (``simulation``, which ``simulation/behaviours.yaml`` states too) is joined
+per key: one layer may state ``follows`` and another the behaviour's values, and
 only one key two layers state differently is a ``layer-conflict``.
 
 A place, device, channel or group record may say what the fields it states rest
@@ -426,7 +431,8 @@ steps; each is described in :doc:`/how-to/import-mml-export`.
    ``element_field``, the family field the model wires; ``engine``, the deck
    attribute, index or axis the field acts on; and ``calibration``,
    ``linear`` or ``table``. From it the import writes one wiring record per
-   address into ``imported/mml/models.yaml``, and the deck it serves, its
+   quantity of a device into ``imported/mml/models.yaml``, a setpoint and its
+   readback together, and the deck it serves, its
    wired elements renamed, into ``imported/mml/decks/<model>.json``;
    ``osprey build`` copies both into the simulator view the simulator serves.
 
@@ -605,7 +611,8 @@ channel list above:
 
 ``set`` replaces the fields it names, each whole; ``add`` adds a record;
 ``drop`` removes one. ``kind`` is ``place``, ``device``, ``channel``,
-``wiring``, ``group``, ``model`` or ``relation``. A ``set`` states under ``was`` the value
+``wiring``, ``group``, ``model`` or ``relation``; a wiring record is named by
+the id the build gives it (:ref:`facility-models-and-decks`). A ``set`` states under ``was`` the value
 each layer held when the fix was written. When ``was`` is missing, or a later
 import changes that value, the build stops with ``fix-stale`` and prints the
 corrected fix to paste in its place, so a fix never silently outlives the fact it corrected. The result
@@ -667,8 +674,8 @@ here):
 <sigma>}`` in the channel's unit or ``{relative: <fraction>}``; ``drift`` is
 ``{amplitude, period_s}``; ``clamp`` is ``[low, high]``; ``linear`` makes the
 value a weighted sum of other channels. A wired channel starts from its deck
-and needs no seed. The build stops with ``seed-invalid`` when a start value, or a
-wired channel's operating point, lies outside the ``min_value`` and
+and needs no start value of its own. The build stops with ``behaviour-invalid`` when a
+start value, stated or taken from the deck, lies outside the ``min_value`` and
 ``max_value`` of the channel's limits record.
 
 ``alarm_limits`` gives a float channel its warning and alarm limits, each
@@ -688,7 +695,7 @@ gauge reads above its warning limit, so it is in MINOR alarm:
        warning: [null, 2.0e-09]
        alarm: [null, 1.0e-08]
 
-A seed states ``warning``, ``alarm`` or both. The build stops with
+A behaviour states ``warning``, ``alarm`` or both. The build stops with
 ``value-invalid`` when a band states neither side, when its low is not below
 its high, when an ``alarm`` side lies inside the ``warning`` band, or when the
 channel is not a float.
@@ -705,7 +712,7 @@ it, by its path relative to the facility tree, in place of ``start``:
 The file holds the channel's numbers in the order an inline list has,
 separated by commas or white space; a line that starts with ``#`` is skipped.
 The facility file keeps the path, and the simulator starts the channel at the
-file's numbers. The build stops with ``seed-invalid`` when the path leaves the
+file's numbers. The build stops with ``behaviour-invalid`` when the path leaves the
 facility tree, names no file there, or sits beside ``start`` or on a wired
 channel, and with ``value-invalid`` when the channel is no waveform, the file
 holds a word that is no finite number, or it holds another count of numbers
@@ -726,11 +733,11 @@ as its channel record:
      element_type: uint32
      shape: [1024]
 
-and its seed, which names an array file:
+and its behaviour, which names an array file:
 
 .. code-block:: yaml
 
-   # the same channel, seeded from an array file
+   # the same channel, its start value from an array file
    ES1:DET:MCA:01:SPECTRUM:WAVEFORM:
      start_file: simulation/values/mca_spectrum.npy
 
@@ -738,23 +745,23 @@ A ``start_file`` whose name ends in ``.npy`` is a NumPy array file, as
 ``numpy.save`` writes it. The build reads its header only and copies the file
 into the simulator view, so a camera frame of a million pixels is never a list. The
 simulator holds a waveform that states ``element_type`` as an array of that
-type, at the cost of its bytes, and channels whose seeds name the same array
+type, at the cost of its bytes, and channels whose behaviours name the same array
 file hold one array between them until one of them is written. The
 file's array has the channel's ``shape``, or one dimension of as many
 elements, and the channel's ``element_type``; the build stops with
 ``value-invalid`` when it has another, or when the file is in Fortran order,
 in another byte order than the machine's, holds Python objects or records, or
-is cut short. A text file or an inline ``start`` seeds a typed waveform as
+is cut short. A text file or an inline ``start`` sets a typed waveform as
 well: for an integer type every number is whole and inside the type's range,
 or the build stops with ``value-invalid``. ``pulse`` on a waveform of an
-integer type stops the build with ``seed-invalid``, and ``noise`` and
+integer type stops the build with ``behaviour-invalid``, and ``noise`` and
 ``drift`` are for float channels, not waveforms. A client's write to a typed
 waveform is refused whole when one element is no whole number or lies outside
 the type's range; nothing is wrapped.
 
 ``pulse`` gives a waveform channel its trace. It names two other channels:
 ``driver``, whose reading scales the trace, and ``enable``, which switches it
-on. The trace's shape is fixed in code, not in the seed; with ``enable`` off
+on. The trace's shape is fixed in code, not in the behaviour; with ``enable`` off
 the trace is flat zero. The preset's septum current waveform:
 
 .. code-block:: yaml
@@ -771,8 +778,8 @@ a client's monitor receives every post although the frame never changes.
 acquisition, that switches the posts: while it reads its first label nothing
 is posted and the last frame stays readable, and when it reads its second
 label again the posts resume. A stream that names no ``enable`` is always
-posted. The enable channel starts at its own seed's ``start``, so a bool
-channel with no seed starts the stream switched off. ``counts`` on an int
+posted. The enable channel starts at its own behaviour's ``start``, so a bool
+channel with no behaviour starts the stream switched off. ``counts`` on an int
 channel names such a waveform, and the channel then reads the number of its
 posts since the simulator started or was last reset. The counter is a channel
 of its own:
@@ -783,7 +790,7 @@ of its own:
      'on': {device: ES1-MCA01}
      value_type: int
 
-and the two seeds state the stream and what counts it:
+and the two behaviours state the stream and what counts it:
 
 .. code-block:: yaml
 
@@ -798,9 +805,9 @@ and the two seeds state the stream and what counts it:
 The counter, the ``uniqueId`` of the array PVAccess carries and the monitor
 events a client receives after its first are the same number. Posts fall on a
 grid of the rate counted from the epoch, so a stream switched on between two
-grid points first posts at the next one. A served virtual accelerator posts
-streams; the in-process connector does not, and there the waveform holds its
-value and the counter reads 0. A channel that ``counts`` is left out of the
+grid points first posts at the next one. The simulator in a container posts
+streams, and in process only with ``evolve: true``; without it the waveform
+holds its value and the counter reads 0. A channel that ``counts`` is left out of the
 seeded archive history, which records no posts; the archive recorder samples
 it like any other int channel.
 
@@ -811,10 +818,10 @@ int. A waveform of more than 100,000 elements is posted at most 2 times a
 second: a higher ``rate_hz`` on one stops the build with ``value-invalid``,
 since every post copies the whole array to each client that monitors it. The
 two numbers are ``STREAM_LARGE_ELEMENTS`` and ``STREAM_LARGE_MAX_RATE_HZ`` in
-``osprey_facility.validate``. The build stops with ``seed-invalid`` when
+``osprey_facility.validate``. The build stops with ``behaviour-invalid`` when
 ``stream`` sits beside ``pulse`` or on a channel a model wires, and when
 ``counts`` sits beside ``start``, on a setpoint, on a channel a model
-wires, or names a channel whose seed states no ``stream``.
+wires, or names a channel whose behaviour states no ``stream``.
 
 ``frame`` makes such a stream post a picture that is computed at each post,
 as a camera on a screen shows the beam that hits it. It sits beside ``stream``
@@ -838,7 +845,7 @@ channels that state the beam:
    - {id: ES1:DIAG:BEAM:01:SIZE:Y:RB, 'on': {device: ES1-MCA01}, unit: mm}
    - {id: ES1:DIAG:BEAM:01:CHARGE:RB, 'on': {device: ES1-MCA01}, unit: nC}
 
-and the camera's seed:
+and the camera's behaviour:
 
 .. code-block:: yaml
 
@@ -896,9 +903,9 @@ and the pixel alone: the same post in another run is the same picture.
 Without noise, a post whose background and spot are those of the post before
 is the same array again, and the spot is computed on the pixels within five
 sizes of its centre alone. While the stream is switched off the channel shows
-its last picture. In process, where nothing posts the stream, a read shows
-the picture of the grid point before it. The rate limit on a large waveform
-holds for a ``frame`` as for any stream.
+its last picture. In process without ``evolve``, where nothing posts the
+stream, a read shows the picture of the grid point before it. The rate limit
+on a large waveform holds for a ``frame`` as for any stream.
 
 The build stops with ``value-invalid`` when ``frame`` sits on a channel that
 is no waveform of two dimensions and an integer type, a background file is
@@ -906,15 +913,15 @@ not the channel's array, a ``used_while`` or ``shown_while`` is not one bool
 or enum channel with one of its labels, a centre, size or intensity channel
 is not float or int, ``counts_per_unit`` or a ``length_per_pixel`` is not
 above 0, ``noise`` is below 0, or ``ceiling`` is not between 1 and the most
-the element type holds. It stops with ``seed-invalid`` when ``frame`` sits on
+the element type holds. It stops with ``behaviour-invalid`` when ``frame`` sits on
 a setpoint, on a channel a model wires, beside ``start`` or
-``start_file``, or on a channel whose seed states no ``stream``, and when a
+``start_file``, or on a channel whose behaviour states no ``stream``, and when a
 background file is no ``.npy`` file of the facility tree.
 
 ``gate`` says what a channel does while an interlock-like input blocks it.
 ``inputs`` maps each input's address to its **blocking label**; while any input
 reads its blocking label the channel takes ``gated``, and otherwise it behaves
-as its other seed keys say. ``gated`` is typed by the gated channel: a factor
+as its other behaviour keys say. ``gated`` is typed by the gated channel: a factor
 greater than zero on a float channel (the value is scaled by it), a label on a
 bool or enum channel, an integer on an int channel. In the preset, the
 sum signal of the first beam position monitor in the gun-to-linac line drops
@@ -946,7 +953,7 @@ channel of a ``frame`` that names no channel stops the build with
 ``topoff`` makes a float channel a stored current under top-off: it starts
 each ``period_s`` at ``ceiling`` and decays with the lifetime ``lifetime_h``
 until the next refill. ``topoff_lifetime`` makes a channel read that lifetime,
-named by the channel that carries the ``topoff`` seed, so current and lifetime
+named by the channel that carries the ``topoff`` behaviour, so current and lifetime
 always agree.
 
 .. code-block:: yaml
@@ -963,9 +970,9 @@ always agree.
 The channel holds the sawtooth's mean, which is what its limits and the
 archive's start state see. The build stops with ``value-invalid`` when
 ``topoff`` sits on a channel that is not float or ``lifetime_h`` or
-``period_s`` is not above zero, and with ``seed-invalid`` when ``topoff`` has
+``period_s`` is not above zero, and with ``behaviour-invalid`` when ``topoff`` has
 a ``start`` beside it or ``topoff_lifetime.of`` names no channel with a
-``topoff`` seed. Live reads and the archive show the same sawtooth.
+``topoff`` behaviour. Live reads and the archive show the same sawtooth.
 
 ``follows`` says whether the simulation copies a setpoint's writes into this
 readback. By default it does when exactly one setpoint names the readback as
@@ -982,15 +989,15 @@ index. From a labelled setpoint of as many labels, ``Clear / Set`` into
 ``Off / On`` copies ``Set`` as ``On``. From a setpoint that holds a number,
 ``1`` (or ``1.0``) holds the readback's second label, and a fraction or a number
 past its labels is refused and holds nothing. The default never copies by
-index: only a seed asks for it.
+index: only a behaviour asks for it.
 
-The build stops with ``seed-invalid`` when ``follows`` sits on a channel no
+The build stops with ``behaviour-invalid`` when ``follows`` sits on a channel no
 setpoint names, on a readback several setpoints name, names a setpoint whose
 ``pair`` is another channel, or names a setpoint it cannot copy: one of another
 type into an unlabelled readback, one with a different number of labels, or one
 that holds neither labels nor a number. It stops when a number setpoint's start
 value is no index of the readback's labels. It stops too when a followed
-readback's seed gives it a value of its own (``topoff``, ``topoff_lifetime``,
+readback's behaviour gives it a value of its own (``topoff``, ``topoff_lifetime``,
 ``linear`` or ``pulse``): a write to the setpoint would replace that value, so
 state ``follows: none`` on it. The simulator view's ``follows.json`` lists every
 pair with whether the simulation follows it (``default``, ``seed`` or
@@ -1019,8 +1026,8 @@ status reads its gated value while an act runs.
        for_s: 2.0
        value: MOVING
 
-The build stops with ``seed-invalid`` when a model wires the status, the
-status states no ``idle``, the seed states ``start`` or a value of its own
+The build stops with ``behaviour-invalid`` when a model wires the status, the
+status states no ``idle``, the behaviour states ``start`` or a value of its own
 beside ``responds``, ``to`` names a further address or no command paired with
 the status, or ``value`` is left out on a status without exactly two labels
 or equals ``idle``. It stops with ``value-invalid`` when the status is a float
@@ -1031,7 +1038,7 @@ build with ``reference-missing``.
 ``momentary`` makes a command fall back, as a push button does. A command
 normally holds what was written to it; one that states ``momentary`` reads a
 written value for ``for_s`` seconds, then its ``start`` again (the zero of
-its type, or its first label, when the seed states none). A second write while
+its type, or its first label, when the behaviour states none). A second write while
 the time runs starts it again, and the fall-back arrives on the simulator's
 next tick after ``for_s``, up to one tick late. Only a client's write starts
 the time: a value an active scenario sets is held. The command's readback
@@ -1044,8 +1051,8 @@ keeps the written value.
      momentary:
        for_s: 0.5
 
-The build stops with ``seed-invalid`` when a model wires the channel, the
-channel is no command, or the seed states ``responds`` or a value of its own
+The build stops with ``behaviour-invalid`` when a model wires the channel, the
+channel is no command, or the behaviour states ``responds`` or a value of its own
 beside ``momentary``. It stops with ``value-invalid`` when the command is a
 string or waveform channel or ``for_s`` is not a finite number above zero.
 
@@ -1060,12 +1067,18 @@ blocking label. An input the simulator does not serve never
 blocks. Live reads, change notifications and the archive's seeded history all
 see the same gated value.
 
+.. _facility-models-and-decks:
+
 Models and decks
 ================
 
 ``simulation/models.yaml`` lists the simulation models. A model has a ``name``, the
 ``engine`` that runs it, the ``deck`` it runs over, the engine's ``settings``
-and a ``wiring`` list that ties channel addresses to elements of the deck:
+and a ``wiring`` list. A model computes quantities, not addresses: the
+strength of a magnet, the position at a monitor. So a wiring record is one
+quantity of a device or place. It states what the quantity is in the model (an
+``element`` of the deck and an ``engine`` block), the channels that set it
+under ``inputs`` and the channels that read it under ``reads``:
 
 .. code-block:: yaml
 
@@ -1080,7 +1093,8 @@ and a ``wiring`` list that ties channel addresses to elements of the deck:
            alpha: [-0.32, 2.42]
            dispersion: [0.074, 0.018, 0.0, 0.0]
      wiring:
-     - address: BTS:DIAG:BPM:01:POSITION:X
+     - reads:
+       - {address: BTS:DIAG:BPM:01:POSITION:X}
        element: BPM1
        engine:
          axis: x
@@ -1091,10 +1105,44 @@ and a ``wiring`` list that ties channel addresses to elements of the deck:
 
 The ``pyat`` settings may also carry ``error_elements``, a list of
 ``{element: <name>, multipoles: true|false}`` naming deck elements no wiring
-record binds that a scenario may still misalign or give a multipole error; see
+record names that a scenario may still misalign or give a multipole error; see
 *Element errors* in :doc:`/architecture/virtual-accelerator`.
 
-A wiring record's ``calibration`` converts between the channel's hardware
+A setpoint and the readback of the same quantity are one record, the setpoint
+under ``inputs`` and the readback under ``reads``:
+
+.. code-block:: yaml
+
+   - inputs:
+     - {address: SR:MAG:QF:01:CURRENT:SP}
+     reads:
+     - {address: SR:MAG:QF:01:CURRENT:RB}
+     element: QF01
+     engine:
+       attribute: PolynomB
+       index: 1
+     calibration:
+       curve:
+         linear: {gain: 0.006006155556990854, offset: 0.0}
+       energy_scaling: brho
+
+The record belongs to the device or place its channels are ``on``. Where
+they are on different ones, the record states its own, as
+``on: {device: <id>}`` or ``on: {place: <id>}``; the build stops with
+``wiring-conflict`` on a wired channel that is on neither. The build gives
+each record the id ``<model>/<device or place>/<quantity>``, here
+``SR/SR/QF01/QF01.PolynomB[1]``. Its messages name a record by that id, and
+so does a fix. One record of a model writes an element quantity: a second
+record with ``inputs`` on the same element, or on a slice of it, whose
+``engine`` block names the same quantity (here the same ``attribute`` and
+``index``), stops the build with ``wiring-conflict`` on any device or place.
+Setpoints that add into one quantity are the ``inputs`` of one record, and a
+setpoint may be an input of several records. A held setting that names no
+element is a quantity of its own. A
+layer states a record once: a second one of the same id that is no second
+writer stops the build with ``layer-duplicate``.
+
+A record's ``calibration`` converts between the channels' hardware
 value and the engine's physics value, as a ``linear`` gain and offset or a
 ``table``.
 
@@ -1118,57 +1166,69 @@ that machine. Two slices of a family, each stating its magnet's ``factor``:
 
 .. code-block:: yaml
 
-   - address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP
+   - inputs:
+     - {address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP}
      slices:
      - {element: BU1, device: BR/DIPOLE01, factor: 1.003}
      - {element: BU2, device: BR/DIPOLE02, factor: 0.998}
 
-A readback record reads the setpoint record that names the same element (or
-the same elements in its slices), engine ``attribute`` and ``index``. How a
-value is split between the elements is the setpoint's to state: a readback's
-slices need no ``weight``, and one that states weights other than its
-setpoint's stops the build. A readback that states the
-setpoint's calibration, or none, reads the setpoint's value on the setpoint's
-way back. A readback that states another calibration reads the same physics
-value through its own: the setpoint's ``curve`` gives the physics value, and
-the readback's ``inverse`` (or, with none, the inverse of its ``linear``
-curve) gives the reading. So one quantity can be read in a second unit. The
-voltage of the quadrupole's circuit, 0.1 V per ampere, is a channel of its own:
+A channel under ``reads`` reads the value the record's inputs set, on the
+record's way back. A read may state a ``calibration`` of its own and then
+reads the same physics value through it: the record's ``curve`` gives the
+physics value, and the read's ``inverse`` (or, with none, the inverse of its
+``linear`` curve) gives the reading. So one quantity can be read in a second
+unit. The voltage of the quadrupole's circuit, 0.1 V per ampere, is a channel
+of its own:
 
 .. code-block:: yaml
 
    - id: SR:MAG:QF:01:VOLTAGE:RB
+     on: {device: SR/QF01}
      unit: V
      label: focusing quadrupole circuit voltage
 
-and a third record on the element the current setpoint and its readback are
-wired to, with the strength a volt stands for as its curve:
+and a second entry under the ``reads`` of the quadrupole's record, with the
+strength a volt stands for as its curve:
 
 .. code-block:: yaml
 
-   - address: SR:MAG:QF:01:VOLTAGE:RB
+   - inputs:
+     - {address: SR:MAG:QF:01:CURRENT:SP}
+     reads:
+     - {address: SR:MAG:QF:01:CURRENT:RB}
+     - address: SR:MAG:QF:01:VOLTAGE:RB
+       calibration:
+         curve:
+           linear: {gain: 0.06006155556990854, offset: 0.0}
+         energy_scaling: brho
      element: QF01
      engine:
        attribute: PolynomB
        index: 1
      calibration:
        curve:
-         linear: {gain: 0.06006155556990854, offset: 0.0}
+         linear: {gain: 0.006006155556990854, offset: 0.0}
        energy_scaling: brho
 
-The readback's ``curve`` runs the way every curve does, from its own unit to
-the physics value; a ``table`` needs an ``inverse``. State the setpoint's
+A read's ``curve`` runs the way every curve does, from its own unit to
+the physics value; a ``table`` needs an ``inverse``. State the record's
 ``energy_scaling`` on it unless its unit does not move with the beam energy
 as the setpoint's does. Its computed ``default`` is the value it is served
-with at start, and its seed's noise and drift act in its own unit.
+with at start, and its behaviour's noise and drift act in its own unit.
 
-A setpoint may drive a property of the whole deck: a record that names no
+A record may be a property of the whole deck: one that names no
 element and the engine ``attribute: energy`` is the deck's energy, set through
 the curve from its unit to electron-volts. The deck is at its own energy while
-that setpoint holds its ``default``, and moves from there as the curve's value
-does. A readback record with the same engine block reads that setpoint, and it
-too may state its own calibration. The current of a string of bending magnets
-and the string's voltage, 0.5 V per ampere, are two channels:
+the setpoint holds its ``default``, and moves from there as the curve's value
+does. The current of a string of bending magnets and the string's voltage,
+0.5 V per ampere, are two channels on the string's supply, a device of
+``records/devices.yaml``:
+
+.. code-block:: yaml
+
+   - id: SR/BEND-PS
+     class: PowerSupply
+     place: SR
 
 .. code-block:: yaml
 
@@ -1176,47 +1236,57 @@ and the string's voltage, 0.5 V per ampere, are two channels:
      role: setpoint
      unit: A
      label: bending magnet string current
+     on: {device: SR/BEND-PS}
    - id: SR:MAG:BEND:VOLTAGE:RB
      unit: V
      label: bending magnet string voltage
+     on: {device: SR/BEND-PS}
 
-and two records that name no element:
+and one record that names no element:
 
 .. code-block:: yaml
 
-   - address: SR:MAG:BEND:CURRENT:SP
+   - inputs:
+     - {address: SR:MAG:BEND:CURRENT:SP}
+     reads:
+     - address: SR:MAG:BEND:VOLTAGE:RB
+       calibration:
+         curve:
+           linear: {gain: 8.0e+6, offset: 0.0}
+         energy_scaling: none
      engine:
        attribute: energy
      calibration:
        curve:
          linear: {gain: 4.0e+6, offset: 0.0}
        energy_scaling: none
-   - address: SR:MAG:BEND:VOLTAGE:RB
-     engine:
-       attribute: energy
-     calibration:
-       curve:
-         linear: {gain: 8.0e+6, offset: 0.0}
-       energy_scaling: none
 
-The voltage reads the value of the setpoint's curve at the current the
+The voltage reads the value of the record's curve at the current the
 setpoint holds, through its own way back: 250 V at 500 A here. Both curves end
-in the same unit, the one the setpoint's curve states, so write the readback's
-curve against the setpoint's curve and not against the deck, whose energy may
-differ from the curve's by a constant factor. Such a readback states
-``energy_scaling: none``, as the value of the setpoint's curve does not move
+in the same unit, the one the record's curve states, so write the read's
+curve against the record's curve and not against the deck, whose energy may
+differ from the curve's by a constant factor. Such a read states
+``energy_scaling: none``, as the value of the record's curve does not move
 with the beam rigidity; the build stops on any other with ``engine-invalid``.
 
-The model computes a wired readback from the setpoint record on its element,
-so it reads that setpoint whether or not the channels ``pair`` the two, where
-several setpoints name it, and where its seed states ``follows: none``; its
-``default`` is the value it is served with in each case.
+The model computes a read from the inputs of its record, so it reads them
+whether or not the channels ``pair`` the two and where its behaviour states
+``follows: none``; its ``default`` is the value it is served with in each
+case.
 
-Channels no served model wires are served by the texture model from
-their seeds. Which models a deployment serves, and what a failed one looks like, is
+A quantity several setpoints add up to lists them all under ``inputs``, each
+with the ``weight`` its value is taken with (``1`` by default; a number, or
+the address of a setpoint whose value is the weight). The inputs state one
+unit. Each written value is served as written, and a channel under ``reads``
+reads the sum. Only the ``pyat`` engine sums: on ``injection``, ``ladder``,
+``pyorbit`` and ``dt4acc`` a record takes one input of weight 1, and the build
+stops with ``engine-invalid`` on any other.
+
+Channels no served model wires are served by the behaviour model from
+their behaviours. Which models a deployment serves, and what a failed one looks like, is
 in :ref:`architecture-simulation-models`.
 
-A value served under more than one address has one wiring record. Each
+A value served under more than one address is still one channel entry. Each
 further address is a channel of its own:
 
 .. code-block:: yaml
@@ -1224,12 +1294,12 @@ further address is a channel of its own:
    - id: BTS:RACK:03:UNIT:01:X
      label: BPM 01 horizontal position, as the rack unit names it
 
-and the record lists it under ``also``:
+and the entry lists it under ``also``:
 
 .. code-block:: yaml
 
-   - address: BTS:DIAG:BPM:01:POSITION:X
-     also: [BTS:RACK:03:UNIT:01:X]
+   - reads:
+     - {address: BTS:DIAG:BPM:01:POSITION:X, also: [BTS:RACK:03:UNIT:01:X]}
      element: BPM1
      engine:
        axis: x
@@ -1237,19 +1307,21 @@ and the record lists it under ``also``:
 Each address under ``also`` is a channel of ``records/channels.yaml`` that
 states only its ``id``, its place (``on``, ``endpoint_of``), its names
 (``names``, ``former_addresses``), its ``label`` and its ``description``.
-Every other slot is the record's, ``role`` and ``unit`` included: the build
-writes the record's ``role``, ``value_type``, ``options`` and ``shape`` on it,
-and stops when a source states any slot but its own on it, naming the slot
-and the record's ``address``. It reads what ``address`` reads at the same instant,
-with the same calibration, motion and readout noise, a write to it is a write
-to ``address``, it reads back the ``pair`` of ``address`` and settles within
-its ``tolerance``, and on a command it has the time bound and the status of
-``address``; a limit is still stated per address, and the build stops when a
-setpoint's ``pair`` names an address under ``also``. An error target is named by ``address``
-only; a scenario block that names channels by address (``overrides``, ``noise``,
-``couple``, ``channel_faults``, ``still``, ``errors.channels``) may name
-either. An address belongs to one wiring record: the build stops when two
-records name it, and when two records read the same axis of one monitor.
+Every other slot is that of the entry's ``address``, ``role`` and ``unit``
+included: the build writes its ``role``, ``value_type``, ``options`` and
+``shape`` on the further address, and stops when a source states any slot but
+its own on it, naming the slot and the ``address``. It reads what ``address``
+reads at the same instant, with the same calibration, motion and readout
+noise, a write to it is a write to ``address``, it reads back the ``pair`` of
+``address`` and settles within its ``tolerance``, and on a command it has the
+time bound and the status of ``address``; a limit is still stated per address,
+and the build stops when a setpoint's ``pair`` names an address under
+``also``. An error target is named by ``address`` only; a scenario block that
+names channels by address (``overrides``, ``noise``, ``couple``,
+``channel_faults``, ``still``, ``errors.channels``) may name either. An
+address is read through one record: the build stops when two records name it
+under ``reads`` or ``also``. A setpoint may be an input of several records of
+its model.
 
 Measurement
 ===========
@@ -1308,7 +1380,8 @@ only ``hcor`` and ``vcor`` may name the same group. A role naming several
 groups is one pyAML array named after the role. A magnet role (``hcor``,
 ``vcor``, ``quad``, ``sext``) holds the setpoints of its devices that set a
 magnet, those the model wires to a lattice element; a written input wired with
-no element, such as an input a supply sums into its setpoint, is no member.
+no element, such as an input a supply sums into its setpoint, is no member,
+unless its channel names the magnet in ``endpoint_of``.
 The build stops on a magnet
 role naming a setpoint that supplies a device that is no corrector, quadrupole,
 sextupole or
@@ -1319,14 +1392,14 @@ that run these measurements are in :doc:`pyaml/index`.
 Scenarios
 =========
 
-Each file under ``simulation/scenarios/`` is one way the simulated machine departs from
-the base machine: value overrides, errors, channel faults, its own motion
+Each file under ``simulation/scenarios/`` is one way the simulated facility departs from
+the base scenario: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
-simulator activates the scenarios marked ``start: true`` when it first comes
-up; with such marks the profile states no ``simulation.default_scenarios``.
-A deployment that runs the live stand-in has two simulator instances, and
-``start_on: [standin]`` or ``start_on: [va]`` starts a scenario on one of
-them alone, so one machine boots clean and the other with a set of errors.
+simulator activates the scenarios the profile lists under
+``simulation.default_scenarios`` when it first comes up. A scenario file that
+states ``start`` or ``start_on`` stops the build, naming the list. A deployment that runs the live stand-in has two
+simulator targets, and ``{va: [...], standin: [...]}`` gives each its own
+list, so one target starts clean and the other with a set of errors.
 Writing and applying them is in :ref:`how-to-run-scenarios`.
 
 Knowledge

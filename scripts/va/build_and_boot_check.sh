@@ -8,13 +8,13 @@
 # served transports against it.
 #
 # The container serves the simulator view a build writes under
-# `<render>/data/simulator/`: `served_models.json`, `addresses.json`,
+# `<render>/data/simulator/`: `simulated_models.json`, `addresses.json`,
 # `variables.json`, `behaviours.json`, `scenarios.json` and the decks of the
 # deck-backed models. Given no argument, the gate renders that view from the
 # packaged example facility under src/osprey/templates/facilities/example
 # (PRESET_FACILITY), the way `osprey build` does; given a render's data root
 # (a directory holding `simulator/`), it serves that view. The physics
-# assertions (steps 2, 3, 5, 6, 7) hold only for a view whose served models
+# assertions (steps 2, 3, 5, 6, 7) hold only for a view whose simulated models
 # include one wiring the channels named below.
 #
 # Either way the gate serves a COPY of the view under the `still` scenario.
@@ -24,7 +24,7 @@
 #
 # Before asserting anything, the gate proves it is measuring its OWN container:
 # every Channel Access step below runs from the host, and a host client is
-# pointed at a PORT, not at a container. A second virtual accelerator holding
+# pointed at a PORT, not at a container. A second simulator holding
 # that port serves the same channel names with the same quiescent zeros, so it
 # would satisfy or fail these steps while this gate reported on a machine it
 # never started. The identity handshake that runs before step 1 closes that.
@@ -63,7 +63,7 @@
 #   5. The model RPC answers from the HOST over the published PVAccess
 #      port: `status` carries exactly its six keys and reports the instance
 #      and the endpoint this gate booted; `info` lists the view's served
-#      addresses and the served models' own variables; a token-less `set` is
+#      addresses and the simulated models' own variables; a token-less `set` is
 #      refused and writes nothing; and a `set` bearing this run's minted token
 #      is accepted, after which `diff` puts the served reading and the model's
 #      truth exactly the written offset apart. The refusal is required to be
@@ -207,8 +207,8 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             DATA_ROOT="$(cd "${1}" && pwd)"
-            if [[ ! -f "${DATA_ROOT}/simulator/served_models.json" ]]; then
-                echo "FATAL: no simulator/served_models.json under ${DATA_ROOT}; run \`osprey build\` first" >&2
+            if [[ ! -f "${DATA_ROOT}/simulator/simulated_models.json" ]]; then
+                echo "FATAL: no simulator/simulated_models.json under ${DATA_ROOT}; run \`osprey build\` first" >&2
                 exit 1
             fi
             shift
@@ -325,8 +325,8 @@ if "still" not in {scenario["name"] for scenario in scenarios}:
     sys.exit("the view lists no `still` scenario: rebuild the render")
 state.mkdir(parents=True, exist_ok=True)
 (state / "active_scenarios").write_text("still\n", encoding="utf-8")
-served = json.loads((view / "served_models.json").read_text(encoding="utf-8"))["models"]
-print(f"  served models: {', '.join(served)}")
+simulated = json.loads((view / "simulated_models.json").read_text(encoding="utf-8"))["models"]
+print(f"  simulated models: {', '.join(simulated)}")
 print("  active scenarios: still")
 PY
 
@@ -908,7 +908,7 @@ echo "--- [5/8] The model RPC from the host: status, info, a refused write, an a
 #     it named and the port it published), not against a constant, and must
 #     carry exactly its six keys;
 #   - `info` must list exactly the served view's addresses as served and each
-#     model variable under a model `served_models.json` names;
+#     model variable under a model `simulated_models.json` names;
 #   - the token-less `set` must be refused with the "no token presented"
 #     sentence and NOT with the one about writes being disabled, so a
 #     container that never received a token cannot satisfy it; and the fault
@@ -921,7 +921,7 @@ echo "--- [5/8] The model RPC from the host: status, info, a refused write, an a
 # The fault to write is not named here. The view's own variables.json says
 # which model owns ${GATE_PV}, and that model declares the reading's offset as
 # `<model>/${GATE_PV}/offset` -- so the gate measures the write on the one
-# reading it perturbs. A view whose served models declare no such variable
+# reading it perturbs. A view whose simulated models declare no such variable
 # carries no fault to write, and the write half says so and is skipped.
 #
 # The runner publishes a model write on its next periodic pass, so the served
@@ -979,7 +979,7 @@ def read(name):
     return json.loads((view / name).read_text(encoding="utf-8"))
 
 
-served_models = read("served_models.json")["models"]
+simulated_models = read("simulated_models.json")["models"]
 owners = {str(c["address"]): str(c.get("owner")) for c in read("variables.json")["channels"]}
 
 ctx = Context("pva")
@@ -993,7 +993,7 @@ def call(verb, **kwargs):
 status = call("status")
 print(f"  status      : instance={status.get('instance')} endpoint={status.get('endpoint')}")
 print(f"                queue_depth={status.get('queue_depth')!r}")
-print(f"  served      : {', '.join(served_models)} (served_models.json)")
+print(f"  simulated   : {', '.join(simulated_models)} (simulated_models.json)")
 if set(status) != STATUS_KEYS:
     raise SystemExit(f"FATAL: status carries {sorted(status)}, not {sorted(STATUS_KEYS)}")
 if status["last_failed_pass"] is not None:
@@ -1042,16 +1042,16 @@ if served_names != expected:
     )
 model_variables = {entry["name"]: entry for entry in by_surface.get(SURFACE_MODEL_ONLY, [])}
 strays = sorted(
-    name for name in model_variables if name.partition("/")[0] not in served_models
+    name for name in model_variables if name.partition("/")[0] not in simulated_models
 )
 if strays:
-    raise SystemExit(f"FATAL: info lists model variables of no served model: {strays[:5]}")
+    raise SystemExit(f"FATAL: info lists model variables of no simulated model: {strays[:5]}")
 print(f"  info        : {len(served_names)} served, {len(model_variables)} model variables")
 
 owner = owners.get(gate_pv)
 fault = f"{owner}/{gate_pv}/offset"
 if fault not in model_variables:
-    print(f"  note        : the served models declare no {fault!r}, so there is no fault to write")
+    print(f"  note        : the simulated models declare no {fault!r}, so there is no fault to write")
     print("OK: the model RPC answered the host; the view carries no model fault to write")
     raise SystemExit(0)
 if model_variables[fault]["read_only"]:

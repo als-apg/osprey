@@ -316,11 +316,11 @@ def groups() -> list[dict[str, Any]]:
 
 
 def places() -> list[dict[str, Any]]:
-    """The GTL and LN machine places, in beam order."""
+    """The GTL and LN system places, in beam order."""
     return [
         {
             "id": section,
-            "level": "machine",
+            "level": "system",
             "description": SECTION_TEXT[section][1],
             "names": list(SECTION_TEXT[section][2]),
         }

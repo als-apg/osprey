@@ -119,7 +119,7 @@ def test_a_model_with_no_deck_is_not_built_and_is_no_failure(deployment: Path) -
     lines = result.output.splitlines()
     assert result.exit_code == 0, result.output
     assert "RING2: ok" in lines
-    assert "BR: no deck (not built by design; its channels are the texture's)" in lines
+    assert "BR: no_deck (not built by design; its channels are the texture's)" in lines
     records = [
         json.loads(line)
         for line in (deployment / "var" / "simulator" / "BR.log")
@@ -127,7 +127,7 @@ def test_a_model_with_no_deck_is_not_built_and_is_no_failure(deployment: Path) -
         .splitlines()
     ]
     assert [record["event"] for record in records] == ["unbuilt"]
-    assert records[0]["status"] == "no deck"
+    assert records[0]["status"] == "no_deck"
 
 
 def test_a_failed_model_on_a_va_target_is_named_with_its_error(
@@ -144,7 +144,7 @@ def test_a_failed_model_on_a_va_target_is_named_with_its_error(
     connector = _StatusChannels(
         {
             "erf:SIM:RING2:STATUS": ring2_error,
-            "erf:SIM:BR:STATUS": "no deck",
+            "erf:SIM:BR:STATUS": "no_deck",
             "erf:SIM:SR:STATUS": "ok",
         }
     )
@@ -160,7 +160,7 @@ def test_a_failed_model_on_a_va_target_is_named_with_its_error(
     lines = result.output.splitlines()
     assert result.exit_code == 1, result.output
     assert f"RING2: FAILED: {ring2_error}" in lines
-    assert "BR: no deck (not built by design; its channels are the texture's)" in lines
+    assert "BR: no_deck (not built by design; its channels are the texture's)" in lines
     assert "SR: ok" in lines
 
 
@@ -276,11 +276,11 @@ def test_a_virtual_accelerator_target_reports_each_models_status_channel(
     ("config", "args"),
     [
         (
-            "control_system:\n  type: live_standin\n  connector:\n    live_standin: {}\n",
+            "control_system:\n  type: standin\n  connector:\n    standin: {}\n",
             (),
         ),
         (
-            "control_system:\n  type: epics\n  connector:\n    epics: {}\n    live_standin: {}\n",
+            "control_system:\n  type: epics\n  connector:\n    epics: {}\n    standin: {}\n",
             ("--target", "standin"),
         ),
     ],
@@ -307,7 +307,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
     standin_log.write_text(
         json.dumps(
             {
-                "instance": "live_standin",
+                "instance": "standin",
                 "pid": 321,
                 "model": "SR",
                 "event": OVERLAP_EVENT,
@@ -340,7 +340,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
     assert printed.is_absolute()
     assert printed.samefile(standin_log)
     assert (
-        "SR (log, instance live_standin, pid 321): scenario-overlap on SR:MAG:HCM:01:CURRENT:SP"
+        "SR (log, instance standin, pid 321): scenario-overlap on SR:MAG:HCM:01:CURRENT:SP"
         in result.output.splitlines()
     )
     assert "pid 999" not in result.output
@@ -439,17 +439,17 @@ def test_list_loads_no_scenario_apply_code(deployment: Path) -> None:
 
 # --- the active set of the instance reported on ----------------------------------------
 
-_STANDIN_BASELINE = "control_system:\n  type: live_standin\n  connector:\n    live_standin: {}\n"
+_STANDIN_BASELINE = "control_system:\n  type: standin\n  connector:\n    standin: {}\n"
 
 
 @pytest.mark.parametrize(
     ("services", "line"),
     [
         (
-            ("virtual_accelerator", "live_standin"),
+            ("virtual_accelerator", "standin"),
             "active scenarios on standin: nominal, sr-broken",
         ),
-        (("live_standin",), None),
+        (("standin",), None),
     ],
     ids=["two-instances", "one-instance"],
 )
@@ -485,11 +485,11 @@ def _leave_out(view: Path, *names: str) -> None:
     variables = json.loads((view / "variables.json").read_text(encoding="utf-8"))
     for model in variables["models"]:
         if model["name"] in names:
-            model["served"] = False
+            model["simulated"] = False
     (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
-    served = json.loads((view / "served_models.json").read_text(encoding="utf-8"))
+    served = json.loads((view / "simulated_models.json").read_text(encoding="utf-8"))
     served["models"] = [name for name in served["models"] if name not in names]
-    (view / "served_models.json").write_text(json.dumps(served), encoding="utf-8")
+    (view / "simulated_models.json").write_text(json.dumps(served), encoding="utf-8")
 
 
 def test_status_lists_the_models_this_deployment_does_not_run(deployment: Path) -> None:
@@ -557,7 +557,7 @@ def _no_effect_lines(output: str) -> list[str]:
         (_VA_CONTAINER, "va"),
         (_STANDIN_BASELINE, "standin"),
         (
-            _STANDIN_BASELINE + "deployed_services:\n  - virtual_accelerator\n  - live_standin\n",
+            _STANDIN_BASELINE + "deployed_services:\n  - virtual_accelerator\n  - standin\n",
             "standin",
         ),
     ],
@@ -615,3 +615,31 @@ def test_list_names_under_an_active_scenario_what_it_states_without_effect(
         f"    {_NO_EFFECT_LINES[1]}",
     ]
     assert len(_no_effect_lines(result.output)) == 2
+
+
+@pytest.mark.parametrize(
+    ("target", "marked", "no_effect"),
+    [("va", "line-gone", _NO_EFFECT_LINES), ("standin", "sr-broken", [])],
+)
+def test_list_marks_and_reports_the_set_of_the_instance_it_names(
+    lifecycle_repo: Path, target: str, marked: str, no_effect: list[str]
+) -> None:
+    """Two instances holding different sets: ``--target`` picks whose set is marked and read."""
+    from osprey.simulation.apply import apply_scenarios
+
+    config = _STANDIN_BASELINE + "deployed_services:\n  - virtual_accelerator\n  - standin\n"
+    write_simulator_view(
+        stub_build(lifecycle_repo, config=config), scenarios=(NOMINAL, SR_BROKEN, _LINE_GONE)
+    )
+    apply_scenarios(lifecycle_repo, ["line-gone"], target="va", seed_logbook=False)
+    apply_scenarios(lifecycle_repo, ["sr-broken"], target="standin", seed_logbook=False)
+
+    result = CliRunner().invoke(
+        sim_group, ["list", "--repo", str(lifecycle_repo), "--target", target]
+    )
+
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert lines[0] == f"active set of {target}:"
+    assert {line.split()[1] for line in lines if line.startswith("* ")} == {"nominal", marked}
+    assert _no_effect_lines(result.output) == no_effect

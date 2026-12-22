@@ -18,7 +18,7 @@ from osprey_connectors.simulation.view import (
     BEHAVIOURS_FILE,
     SCENARIOS_FILE,
     SCHEMAS,
-    SERVED_MODELS_FILE,
+    SIMULATED_MODELS_FILE,
     VARIABLES_FILE,
     VIEW_RELPATH,
 )
@@ -92,7 +92,7 @@ def write_view(
         **(seeds or {}),
     }
     documents: dict[str, dict[str, Any]] = {
-        SERVED_MODELS_FILE: {"models": ["texture"]},
+        SIMULATED_MODELS_FILE: {"models": ["texture"]},
         ADDRESSES_FILE: {"channels": sorted(c["address"] for c in records), "status": []},
         VARIABLES_FILE: {
             "code": CODE,
@@ -100,7 +100,7 @@ def write_view(
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

@@ -29,7 +29,7 @@ VA_SECTION = {
 }
 
 #: A stand-in with no simulator beside it and no real machine named: ``live`` has no answer.
-STANDIN_ONLY_SECTION = {"type": types.LIVE_STANDIN, "connector": {types.LIVE_STANDIN: {}}}
+STANDIN_ONLY_SECTION = {"type": types.STANDIN, "connector": {types.STANDIN: {}}}
 
 
 def _serve(monkeypatch, section):

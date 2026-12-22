@@ -45,6 +45,7 @@ from osprey_connectors.simulation.engines import ENGINE_GROUP, OPTIONAL_NAMES, E
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._fixture_kind import read_entry_points_afresh
 from tests.facility._pyaml_trees import measured_tree, with_correctors, with_rf
+from tests.facility._synthetic_trees import wiring_record
 
 pytestmark = pytest.mark.usefixtures("entry_points_read_afresh")
 
@@ -358,7 +359,7 @@ def test_an_element_the_engine_holds_twice_is_the_same_wiring_conflict(
 ) -> None:
     repeated: str = importlib.import_module(MODULE).REPEATED
     tree = parity_tree()
-    (qd,) = [w for w in model(tree, "SR")["wiring"] if w["address"] == "QD:SP"]
+    qd = wiring_record(tree, "SR", "QD:SP")
     qd["element"] = repeated
     in_process, routed = _both(site, inventory, tmp_path, tree)
 

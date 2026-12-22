@@ -59,7 +59,7 @@ def _flat(text: str) -> str:
 
 @pytest.mark.parametrize(
     ("connector", "target"),
-    [("epics", "live"), ("virtual_accelerator", "va"), ("live_standin", "standin")],
+    [("epics", "live"), ("virtual_accelerator", "va"), ("standin", "standin")],
 )
 def test_a_tier_type_becomes_the_tier_start_in_its_place(
     repo: Path, connector: str, target: str

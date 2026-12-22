@@ -17,6 +17,7 @@ import at
 import numpy as np
 import pytest
 
+from osprey_connectors.simulation.engines import record_addresses
 from osprey_dt4acc import engine, faults
 from osprey_dt4acc.deck import load_deck
 from osprey_dt4acc.model import Dt4accModel, RequestRefused
@@ -47,7 +48,7 @@ def record(
     """One wiring record as the facility build hands it over."""
     return {
         "id": f"wire-{address}",
-        "address": address,
+        "inputs" if write else "reads": [{"address": address}],
         "element": element,
         "direction": "write" if write else "read",
         "engine": engine_block,
@@ -134,7 +135,7 @@ def test_error_variables_returns_frozen_records() -> None:
 
 
 def test_error_variables_declares_nothing_for_correctors_monitors_or_readbacks() -> None:
-    no_setpoint = [entry for entry in wiring() if entry["address"] != QF]
+    no_setpoint = [entry for entry in wiring() if QF not in record_addresses(entry)]
 
     assert engine.error_variables(no_setpoint, None) == {}
 

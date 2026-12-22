@@ -116,7 +116,7 @@ executor's never share one.
 - ``approved``: the harness reported that the call ran.
 - ``denied``: the turn ended without it --- declined or interrupted.
 
-A write the switch's *allowed* position let run has no ``ask``: its
+A write the write switch's *allowed* position let run has no ``ask``: its
 ``approved`` names ``approver=write_switch`` in ``detail``.
 ``safety_watchdog`` has its own too: ``flagged``, ``clear``, ``unavailable``,
 ``stop``, ``continue`` and ``stop_unconfirmed``.
@@ -195,7 +195,7 @@ JSON object:
        the same way the refusal message names it; on the web surfaces, the
        login the request came from --- see :ref:`audit-trail-identity-keys`.
        An MCP server's own record adds ``approval=approved approver=<who>``
-       when an approval (a person's or the switch's) let the call through, and a control-target
+       when an approval (a person's or the write switch's) let the call through, and a control-target
        switch adds ``from_target=`` and ``to_target=``. A control-system write
        adds the account and host the control system sees it from, and the
        person behind a dispatched run or a queued plan; see

@@ -2772,8 +2772,8 @@ def _render_project(
         selected_panel_errors,
     )
     from .build_profile_standin import (
-        live_standin_config_overrides,
-        live_standin_duplicate_key_errors,
+        standin_config_overrides,
+        standin_duplicate_key_errors,
     )
     from .build_profile_watchdogs import (
         copy_enabled_watchdogs,
@@ -2919,7 +2919,7 @@ def _render_project(
         # the va_archiver block applies to the archive's coordinates, and here the
         # duplicate is a real gateway address sitting in the profile while the
         # deployment is on the stand-in.
-        standin_duplicates = live_standin_duplicate_key_errors(
+        standin_duplicates = standin_duplicate_key_errors(
             build_profile.virtual_accelerator, build_profile.config
         )
         if standin_duplicates:
@@ -3004,7 +3004,7 @@ def _render_project(
             # Reads the render because the stand-in's probe channel is the sandbox
             # VA's: whatever the template put there is the fallback for a profile
             # that named none of its own.
-            "virtual_accelerator": live_standin_config_overrides(
+            "virtual_accelerator": standin_config_overrides(
                 build_profile.virtual_accelerator,
                 {**build_profile.config, **facility_fill},
                 _rendered_config(render_dir),

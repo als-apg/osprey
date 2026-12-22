@@ -106,7 +106,7 @@ MODELS = [
         "deck": "decks/RING.json",
         "wiring": [
             {
-                "address": "f:K",
+                "inputs": [{"address": "f:K"}],
                 "slices": [
                     {"element": "PK_1", "device": "RING/PB"},
                     {"element": "PK_2", "device": "RING/PB"},
@@ -1068,7 +1068,9 @@ def test_a_conversion_function_is_a_function_handle(facility: Path) -> None:
 
 
 def test_a_linear_calibration_gives_its_gains(facility: Path) -> None:
-    wiring = "facts/models.yaml#name=RING/wiring/address={.AO.PICK.Kick.ChannelNames}/calibration"
+    wiring = (
+        "facts/models.yaml#name=RING/wiring/inputs.address={.AO.PICK.Kick.ChannelNames}/calibration"
+    )
     _table_with(
         facility,
         KICK,
@@ -1145,7 +1147,7 @@ def test_a_per_device_cell_is_a_cell_column_of_equal_texts(facility: Path) -> No
 
 
 def test_lattice_elements_are_their_places_in_the_deck(facility: Path) -> None:
-    slices = "facts/models.yaml#name=RING/wiring/address={.AO.PICK.Kick.ChannelNames}/slices/element=*/element"
+    slices = "facts/models.yaml#name=RING/wiring/inputs.address={.AO.PICK.Kick.ChannelNames}/slices/element=*/element"
     _table_with(facility, KICK, [".AO.PICK.AT.ATIndex", "lattice element", "generic", slices])
     _form_with(facility, ".AO.PICK.Kick.ChannelNames,shape,per-device,")
     # One channel drives all three devices; each row keeps its own device's slices.

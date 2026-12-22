@@ -188,7 +188,7 @@ READING = "T:RD"
 def _faultable_view(path: Path) -> Path:
     """A texture-served view whose ``faulty`` scenario faults its reading and its setpoint."""
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": [READING, SETPOINT], "status": []},
         "variables.json": {
             "code": "T",
@@ -196,7 +196,7 @@ def _faultable_view(path: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

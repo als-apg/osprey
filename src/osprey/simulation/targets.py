@@ -23,7 +23,7 @@ from typing import Any
 
 from osprey_connectors.simulation.state import read_active_state
 from osprey_connectors.types import (
-    LIVE_STANDIN,
+    STANDIN,
     TARGET_STANDIN,
     TARGET_VA,
     VIRTUAL_ACCELERATOR,
@@ -50,7 +50,7 @@ SIMULATOR_TARGETS: tuple[str, ...] = (TARGET_VA, TARGET_STANDIN)
 #: The service, and connector type, each simulator target is served by.
 SIMULATOR_SERVICES: Mapping[str, str] = {
     TARGET_VA: VIRTUAL_ACCELERATOR,
-    TARGET_STANDIN: LIVE_STANDIN,
+    TARGET_STANDIN: STANDIN,
 }
 
 #: The simulator target whose scenario set the deployment's stored data follows.

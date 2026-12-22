@@ -82,6 +82,7 @@ from typing import Any
 
 from osprey.facility.views import ViewInputs, view_bytes
 from osprey.facility.views.channel_finder import hierarchy_levels
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility import DEFAULT_ROLE, TEXTURE
 from osprey_facility.records import FacilityRecords
 
@@ -338,7 +339,7 @@ def _models(records: FacilityRecords, served: list[str]) -> list[dict[str, Any]]
             {
                 "name": str(model["name"]),
                 "engine": engine,
-                "served": model["name"] in served,
+                "simulated": model["name"] in served,
                 "solve": settings.get("solve"),
                 "periodic": model.get("periodic"),
             }
@@ -395,9 +396,9 @@ def _served_quantities(
         named = sorted(
             (
                 (str(entry["address"]), quantity)
-                for entry in (wiring if isinstance(wiring, list) else ())
-                if isinstance(entry, Mapping)
-                and entry.get("address") is not None
+                for entry in wired_channels(wiring if isinstance(wiring, list) else ())
+                if entry.get("address") is not None
+                and not entry.get("mixed")
                 and (quantity := _binding_quantity(entry)) is not None
             ),
         )
@@ -479,7 +480,7 @@ def zero_source_facts(identity: Mapping[str, Any]) -> dict[str, Any]:
             "signals": {},
         },
         "models": [
-            {"name": TEXTURE, "engine": TEXTURE, "served": True, "solve": None, "periodic": None}
+            {"name": TEXTURE, "engine": TEXTURE, "simulated": True, "solve": None, "periodic": None}
         ],
         "served_quantities": {},
         "measurement_models": {},

@@ -34,8 +34,8 @@ VA_CONTAINER = {
 }
 VA_AND_STANDIN = {
     "control_system": {
-        "type": "live_standin",
-        "connector": {"virtual_accelerator": {"host": "localhost"}, "live_standin": {}},
+        "type": "standin",
+        "connector": {"virtual_accelerator": {"host": "localhost"}, "standin": {}},
     }
 }
 IN_PROCESS = {
@@ -78,7 +78,7 @@ def _run(config: dict[str, Any] | None, repo: Path) -> list[Any]:
 def test_a_failed_model_is_an_error_row_naming_it_and_its_error(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _serve(monkeypatch, {"va": {"RING2": RING2_ERROR, "BR": "no deck", "SR": "ok"}})
+    _serve(monkeypatch, {"va": {"RING2": RING2_ERROR, "BR": "no_deck", "SR": "ok"}})
 
     rows = {row.name: row for row in _run(VA_CONTAINER, repo)}
 
@@ -91,7 +91,7 @@ def test_a_failed_model_is_an_error_row_naming_it_and_its_error(
 def test_a_model_with_no_deck_is_ok_and_said_to_be_not_built(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _serve(monkeypatch, {"va": {"RING2": "ok", "BR": "no deck", "SR": "ok"}})
+    _serve(monkeypatch, {"va": {"RING2": "ok", "BR": "no_deck", "SR": "ok"}})
 
     rows = {row.name: row for row in _run(VA_CONTAINER, repo)}
 
@@ -101,7 +101,7 @@ def test_a_model_with_no_deck_is_ok_and_said_to_be_not_built(
 
 
 def test_every_served_simulator_target_is_read(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    healthy = {"RING2": "ok", "BR": "no deck", "SR": "ok"}
+    healthy = {"RING2": "ok", "BR": "no_deck", "SR": "ok"}
     asked = _serve(monkeypatch, {"va": {**healthy, "RING2": RING2_ERROR}, "standin": healthy})
 
     rows = {row.name: row for row in _run(VA_AND_STANDIN, repo)}
@@ -204,31 +204,31 @@ def test_the_child_prints_each_models_status_read_through_the_connector(
         # A stand-in baseline beside the simulator: each target is read through its own type.
         (
             {
-                "type": "live_standin",
-                "connector": {"live_standin": {}, "virtual_accelerator": {"port": 5064}},
+                "type": "standin",
+                "connector": {"standin": {}, "virtual_accelerator": {"port": 5064}},
             },
             "va",
             "virtual_accelerator",
         ),
         (
             {
-                "type": "live_standin",
-                "connector": {"live_standin": {}, "virtual_accelerator": {"port": 5064}},
+                "type": "standin",
+                "connector": {"standin": {}, "virtual_accelerator": {"port": 5064}},
             },
             "standin",
-            "live_standin",
+            "standin",
         ),
         (
             {
                 "type": "virtual_accelerator",
-                "connector": {"live_standin": {}, "virtual_accelerator": {"port": 5064}},
+                "connector": {"standin": {}, "virtual_accelerator": {"port": 5064}},
             },
             "standin",
-            "live_standin",
+            "standin",
         ),
         # The baseline's own target, and no target, keep the section as written.
         ({}, "va", None),
-        ({"type": "live_standin", "connector": {"live_standin": {}}}, None, "live_standin"),
+        ({"type": "standin", "connector": {"standin": {}}}, None, "standin"),
     ],
 )
 def test_a_targets_models_are_read_through_that_targets_own_connector(

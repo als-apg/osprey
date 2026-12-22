@@ -68,7 +68,7 @@ that value; a condition :meth:`Composite.output_severity` names stands above it.
 **A model with no deck.** A model whose record names no deck and wires no
 channel is not built: there is nothing for an engine to serve, and the
 facility describes such a machine so that its channels are the texture's. Its
-status is ``no deck`` (:data:`~osprey_connectors.simulation.status.STATUS_NO_DECK`),
+status is ``no_deck`` (:data:`~osprey_connectors.simulation.status.STATUS_NO_DECK`),
 its log records an ``unbuilt`` event, and it is no failure.
 
 **A failed child.** A child whose engine raises while it is built or read is
@@ -162,7 +162,7 @@ from osprey_connectors.simulation import _typed_arrays, values
 from osprey_connectors.simulation.alarms import LimitAlarm, limit_alarm
 from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS, ChannelFault
 from osprey_connectors.simulation.engine_runtime import lookup_engine
-from osprey_connectors.simulation.engines import ENGINE_GROUP
+from osprey_connectors.simulation.engines import ENGINE_GROUP, wired_channels
 from osprey_connectors.simulation.state import (
     ACTIVE_SCENARIOS_FILENAME,
     composed_set,
@@ -213,7 +213,7 @@ __all__ = [
 logger = get_logger("simulation_composite")
 
 #: The serving instances a model log record names.
-_INSTANCES = ("virtual_accelerator", "live_standin", "in_process")
+_INSTANCES = ("virtual_accelerator", "standin", "in_process")
 
 #: The longest status text, in UTF-8 bytes.
 _STATUS_MAX_BYTES = 1023
@@ -609,7 +609,9 @@ class Composite(LUMEModel):
     def _child(self, source: Model) -> _Child:
         name = source.name
         owned = sorted(address for address, owner in self._owner.items() if owner == name)
-        wiring = [binding.record for binding in source.bindings]
+        # Start values and written channels are per channel; a record of
+        # weighted inputs alone has no channel of its own.
+        wiring = [entry for entry in wired_channels(source.wiring) if not entry.get("mixed")]
         defaults = {
             str(entry["address"]): entry.get("default")
             for entry in wiring
@@ -669,7 +671,7 @@ class Composite(LUMEModel):
         """Build a child at its active state; a raise leaves it failed with the engine's text.
 
         A child that names no deck and wires no channel is left unbuilt, with
-        the ``no deck`` status.
+        the ``no_deck`` status.
         """
         source = child.source
         self._mark_baseline(child)
@@ -685,7 +687,7 @@ class Composite(LUMEModel):
             child.engine = self._engine(str(source.engine))
             child.model = child.engine.build(
                 child.name,
-                [binding.record for binding in source.bindings],
+                list(source.wiring),
                 source.deck,
                 source.settings,
                 active=dict(child.active),

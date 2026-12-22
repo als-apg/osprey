@@ -248,7 +248,7 @@ def test_health_row_names_both_targets_while_switched(
     assert row.category == BASELINE_ROW_CATEGORY
     assert row.status == "skip"
     assert row.message == (
-        "HealthRuntime is pinned to the deployment baseline (va); the deployment is on the live target"
+        "HealthRuntime is pinned to the deployment baseline (va); this login is on the live target"
     )
 
 

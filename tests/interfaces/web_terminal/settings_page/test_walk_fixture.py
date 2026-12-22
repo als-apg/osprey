@@ -59,6 +59,7 @@ from tests.fixtures.settings_walk import (
     SHARED,
     SWITCHABLE_CHECK,
     Walk,
+    serve,
     walk_rows,
 )
 from tests.fixtures.settings_walk.harness import (
@@ -445,6 +446,37 @@ class TestTheFrontDoor:
 
 
 class TestTheLauncher:
+    def test_a_terminal_that_never_answers_is_reported_with_its_log_and_stacks(self, tmp_path):
+        log = tmp_path / "alice.log"
+        stuck = (
+            "import faulthandler, signal, time\n"
+            "faulthandler.register(signal.SIGUSR1, all_threads=True)\n"
+            "print('still starting', flush=True)\n"
+            "def lifespan_step():\n"
+            "    time.sleep(60)\n"
+            "lifespan_step()\n"
+        )
+        with log.open("w", encoding="utf-8") as out:
+            process = subprocess.Popen(
+                [sys.executable, "-c", stuck], stdout=out, stderr=subprocess.STDOUT
+            )
+        try:
+            deadline = time.monotonic() + 30
+            while "still starting" not in log.read_text(encoding="utf-8"):
+                assert time.monotonic() < deadline, "the stand-in terminal never started"
+                time.sleep(0.1)
+            entry = {"process": process, "log": str(log)}
+            message = serve._not_started(
+                "alice", entry, "did not answer", [(0.0, "ConnectError"), (7.1, "ReadTimeout")]
+            )
+        finally:
+            process.kill()
+            process.wait()
+        assert "alice's terminal did not answer" in message
+        assert "ConnectError from 0.0 s, ReadTimeout from 7.1 s" in message
+        assert "still starting" in message
+        assert "lifespan_step" in message
+
     def test_it_serves_one_terminal_per_login_and_the_service(self, walk):
         process = _serve(walk.root)
         served_file = walk.root / SERVE_FILE

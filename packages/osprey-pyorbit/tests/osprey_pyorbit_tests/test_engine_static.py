@@ -325,7 +325,12 @@ def test_deck_length_is_the_furthest_sequence_end():
 
 
 def _record(address, *, direction="read", element=None, value_type=None, **block):
-    record = {"address": address, "id": address, "direction": direction, "engine": block}
+    record = {
+        "inputs" if direction == "write" else "reads": [{"address": address}],
+        "id": address,
+        "direction": direction,
+        "engine": block,
+    }
     if element is not None:
         record["element"] = element
     if value_type is not None:
@@ -410,31 +415,33 @@ def test_describe_reads_the_record_alone(record, described):
     ],
 )
 def test_describe_refuses_a_record_no_rule_describes_naming_its_address(record):
-    with pytest.raises(ValueError, match=record["address"]):
+    with pytest.raises(ValueError, match=record["id"]):
         engine.describe(record)
 
 
-def test_describe_refuses_a_record_that_states_a_sum_naming_its_address():
+def test_describe_refuses_a_record_of_several_inputs_naming_its_address():
     summing = _record("S1", direction="write", element="Q1", attribute="field")
     assert engine.describe(summing)["engine_role"] == "setpoint"
-    summing["sum"] = [{"address": "S2", "weight": 0.5}]
+    summing["inputs"].append({"address": "S2", "weight": 0.5})
 
-    with pytest.raises(ValueError, match="S1 states `sum`; the pyorbit engine sums no inputs"):
+    with pytest.raises(
+        ValueError, match="S1 is one of several inputs; the pyorbit engine sums no inputs"
+    ):
         engine.describe(summing)
 
 
-def test_start_values_refuses_a_record_that_states_a_sum():
+def test_start_values_refuses_a_record_of_several_inputs():
     summing = _record("S1", direction="write", element="Q1", attribute="field")
-    summing["sum"] = [{"address": "S2"}]
+    summing["inputs"].append({"address": "S2"})
 
-    with pytest.raises(ValueError, match="S1 states `sum`"):
+    with pytest.raises(FacilityBuildError, match="the pyorbit engine takes one") as refused:
         engine.start_values(DECK, [summing], _settings())
+    assert refused.value.kind == "engine-invalid"
 
 
 def test_describe_reads_records_by_attribute_too():
     class Record:
-        address = "BX"
-        direction = "read"
+        reads = [{"address": "BX"}]
         element = "B1"
         engine = {"axis": "x"}
 

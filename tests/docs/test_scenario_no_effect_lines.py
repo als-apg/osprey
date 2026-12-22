@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from osprey.simulation.no_effect import INACTIVE_NOT_SIMULATED, without_effect
+from osprey.simulation.no_effect import without_effect
+from osprey_connectors.simulation.view import INACTIVE_NOT_SIMULATED
 from tests.docs._rst_blocks import code_blocks
 
 _PAGE = (

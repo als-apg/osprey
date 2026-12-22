@@ -50,6 +50,19 @@ from osprey_facility import (
     source_tree,
     wiring_addresses,
 )
+from osprey_facility.behaviour_files import (
+    ELEMENT_BYTES,
+    ELEMENT_TYPE,
+    START_FILE,
+    ArrayHeader,
+    array_header,
+    element_problem,
+    element_type,
+    is_array_file,
+    is_float_type,
+    read_numbers,
+    tree_file,
+)
 from osprey_facility.combine import FIXES_FILE, CombineResult, combine
 from osprey_facility.errors import (
     FacilityBuildError,
@@ -74,21 +87,17 @@ from osprey_facility.relations import shape_problems
 from osprey_facility.retired import refuse_retired
 from osprey_facility.scenario_channels import channel_fault_stops, selection_refusal
 from osprey_facility.scenario_errors import BLOCKS as ERROR_BLOCKS
-from osprey_facility.seed_files import (
-    ELEMENT_BYTES,
-    ELEMENT_TYPE,
-    START_FILE,
-    ArrayHeader,
-    array_header,
-    element_problem,
-    element_type,
-    is_array_file,
-    is_float_type,
-    read_numbers,
-    tree_file,
+from osprey_facility.sources import REFUSED_KEYS, Sources, group_families, load_sources
+from osprey_facility.wiring_records import (
+    INPUTS,
+    READS,
+    channel_entries,
+    entry_addresses,
+    node_text,
+    record_channels,
+    same_element_quantity,
+    shared_node,
 )
-from osprey_facility.sources import Sources, group_families, load_sources
-from osprey_facility.start import START_SPELLINGS, start_error
 
 if TYPE_CHECKING:
     from osprey_connectors.simulation.engine_runtime import EngineRoute
@@ -143,7 +152,7 @@ STAGES: tuple[str, ...] = (
 )
 
 #: The header of the combined facility file.
-FACILITY_HEADER = "osprey.facility.facility/5"
+FACILITY_HEADER = "osprey.facility.facility/6"
 
 #: The order errors print in: one entry per row of the error table.
 _TABLE_ROWS: tuple[tuple[str, ...], ...] = (
@@ -164,7 +173,7 @@ _TABLE_ROWS: tuple[tuple[str, ...], ...] = (
     ("command-invalid",),
     ("detector-invalid",),
     ("value-invalid",),
-    ("seed-invalid", "seed-missing"),
+    ("behaviour-invalid", "behaviour-missing"),
     ("limit-invalid",),
     ("place-conflict", "span-invalid", "wiring-conflict"),
     ("engine-missing", "engine-invalid"),
@@ -560,6 +569,8 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
     """
     failures: dict[tuple[Any, ...], Mapping[str, Any]] = {}
     for loc, item in _model_failures(document):
+        if _refused_scenario_key(loc):
+            continue
         failures.setdefault(_path(loc), item)
     errors = [_schema_error(document, sources, loc, item) for loc, item in failures.items()]
     for index, scenario in enumerate(document.get("scenarios") or []):
@@ -603,6 +614,7 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
                     "`channel_faults.unreachable` replaced",
                 )
             )
+        errors.extend(_start_mark_errors(scenario, index, rel))
         by_address = _address_keyed_faults(scenario.get("channel_faults"))
         if by_address:
             address, word = by_address[0]
@@ -775,6 +787,11 @@ def _errors_shape(value: Any) -> bool:
 _UNION_TAGS = frozenset({"str", "float", "int", "bool", "LinearTerm"})
 
 
+def _refused_scenario_key(loc: Sequence[Any]) -> bool:
+    """Whether *loc* is a scenario key the scenario check refuses with its remedy."""
+    return len(loc) == 3 and loc[0] == "scenarios" and loc[2] in REFUSED_KEYS["Scenario"]
+
+
 def _path(loc: Sequence[Any]) -> tuple[Any, ...]:
     """A location without the union-member tags, so one path is one line."""
     for position, part in enumerate(loc):
@@ -849,6 +866,43 @@ def _path_files(document: Mapping[str, Any], sources: Sources, loc: tuple[Any, .
     ):
         return [source_tree.path("behaviours")]
     return stating_files(record, str(rest[0]) if rest else None)
+
+
+#: The profile key that states a deployment's start set, which a scenario's
+#: retired ``start`` and ``start_on`` marks moved to.
+_START_SET_KEY = "simulation.default_scenarios"
+
+
+def _start_mark_errors(
+    scenario: Mapping[str, Any], index: int, rel: str
+) -> list[FacilityBuildError]:
+    """Refuse a scenario's ``start`` and ``start_on``: the start set is the deployment's.
+
+    ``start_on`` naming simulator targets points at each target's list of the
+    per-target ``simulation.default_scenarios`` mapping.
+    """
+    name = str(scenario.get("name"))
+    errors = []
+    for key in ("start", "start_on"):
+        if key not in scenario:
+            continue
+        targets = scenario[key] if key == "start_on" else None
+        if isinstance(targets, list) and targets and all(isinstance(t, str) for t in targets):
+            where = " and ".join(f"`{_START_SET_KEY}.{target}`" for target in targets)
+        else:
+            where = f"`{_START_SET_KEY}`"
+        errors.append(
+            FacilityBuildError(
+                "source-invalid",
+                f"scenarios.{index}.{key}",
+                [rel],
+                f"remove `{key}` from {rel} and list `{name}` under {where} "
+                "in the deployment's profile",
+                record_kind="path",
+                detail=f"`{key}` is no scenario key: the start set is `{_START_SET_KEY}`",
+            )
+        )
+    return errors
 
 
 def _scenario_file(scenario: Mapping[str, Any]) -> str:
@@ -955,13 +1009,21 @@ class _Index:
         self.models = _by_key(document.get("models"), "name")
         self.relations = _by_key(document.get("relations"), "id")
         self.documents = _by_key(document.get("documents"), "id")
+        #: Each wiring record, with its model.
+        self.records: list[tuple[str, dict[str, Any]]] = []
+        #: Each channel a wiring record names under ``inputs`` or ``reads``,
+        #: with its model: the record's own fields, then the channel entry's,
+        #: and ``side`` naming the list the entry is in.
         self.wiring: list[tuple[str, dict[str, Any]]] = []
         self.wired: dict[str, set[str]] = {}
         for name, model in sorted(self.models.items()):
-            for entry in model.get("wiring") or []:
-                if isinstance(entry, dict):
-                    self.wiring.append((name, entry))
-                    for address in wiring_addresses(entry):
+            for record in model.get("wiring") or []:
+                if isinstance(record, dict):
+                    self.records.append((name, record))
+                    shared = {k: v for k, v in record.items() if k not in (INPUTS, READS)}
+                    for side, _position, entry in channel_entries(record):
+                        self.wiring.append((name, {**shared, **entry, "side": side}))
+                    for address in wiring_addresses(record):
                         self.wired.setdefault(address, set()).add(name)
         limits = document.get("limits")
         records = limits.get("records") if isinstance(limits, dict) else None
@@ -1209,23 +1271,29 @@ class _References:
     def _wiring(self) -> Iterator[FacilityBuildError]:
         for _model, entry in self.index.wiring:
             wid = str(entry.get("id"))
+            side = str(entry["side"])
+            files = stating_files(entry, side)
             address = entry.get("address")
-            yield from self._missing(
-                "wiring", wid, stating_files(entry, "address"), "address", "channel", address
-            )
-            for name in wiring_addresses(entry)[1:] if isinstance(address, str) else ():
-                yield from self._missing(
-                    "wiring", wid, stating_files(entry, "also"), "also", "channel", name
-                )
-            for slot, name in _sum_addresses(entry):
-                yield from self._missing(
-                    "wiring", wid, stating_files(entry, "sum"), f"sum.{slot}", "channel", name
-                )
-            channel = self.index.channels.get(str(address), {})
-            on = channel.get("on")
+            yield from self._missing("wiring", wid, files, f"{side}.address", "channel", address)
+            for name in entry_addresses(entry)[1:] if isinstance(address, str) else ():
+                yield from self._missing("wiring", wid, files, f"{side}.also", "channel", name)
+            weight = entry.get("weight")
+            if side == INPUTS and isinstance(weight, str):
+                yield from self._missing("wiring", wid, files, f"{side}.weight", "channel", weight)
+        for _model, record in self.index.records:
+            wid = str(record.get("id"))
+            on = record.get("on")
+            stated = on if isinstance(on, dict) else {}
+            if "on" in _provenance_defaults(record):
+                stated = {}
+            for kind in ("device", "place"):
+                if stated.get(kind) is not None:
+                    yield from self._missing(
+                        "wiring", wid, stating_files(record, "on"), f"on.{kind}", kind, stated[kind]
+                    )
             own = on.get("device") if isinstance(on, dict) else None
-            filled = "slices.device" in _provenance_defaults(entry)
-            for piece in entry.get("slices") or []:
+            filled = "slices.device" in _provenance_defaults(record)
+            for piece in record.get("slices") or []:
                 if not isinstance(piece, dict) or "device" not in piece:
                     continue
                 if filled and piece["device"] == own:
@@ -1233,7 +1301,7 @@ class _References:
                 yield from self._missing(
                     "wiring",
                     wid,
-                    stating_files(entry, "slices"),
+                    stating_files(record, "slices"),
                     "slices.device",
                     "device",
                     piece["device"],
@@ -1424,7 +1492,7 @@ def check_records(
     The pair is the one a source states, or the one the build derived.
 
     Runs only on a file whose references resolve. The stops are
-    ``pair-invalid``, ``value-invalid``, ``limit-invalid`` and ``seed-invalid``
+    ``pair-invalid``, ``value-invalid``, ``limit-invalid`` and ``behaviour-invalid``
     (all but the nominal band, which needs the computed operating point), and
     ``relation-invalid`` for a relation claim whose shape breaks a rule.
     A further address of a wiring record (under ``also``) states no record
@@ -1434,7 +1502,7 @@ def check_records(
     A waveform's ``start_file`` names a file inside the facility tree that
     holds as many finite numbers as the channel's ``shape`` takes; it sits on
     a waveform channel only and never beside ``start``. These stop with
-    ``seed-invalid`` for the path or what the slot sits beside and
+    ``behaviour-invalid`` for the path or what the slot sits beside and
     ``value-invalid`` for the type or the file's contents.
 
     A waveform's ``element_type`` is one of the eight element types and sits on
@@ -1444,7 +1512,7 @@ def check_records(
     order and the machine's byte order, of the channel's shape, or as many
     elements in one dimension, and of its element type. These stop with
     ``value-invalid``; a ``pulse`` on a waveform of an integer type stops with
-    ``seed-invalid``.
+    ``behaviour-invalid``.
 
     Args:
         document: The document S3 validated.
@@ -1478,13 +1546,13 @@ def check_commands(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     ``responds.to`` names, by its record's address, a command paired with that
     status; ``for_s`` is a finite number > 0; ``value`` is typed by the
     channel, differs from ``idle``, and is left out only on a status of two
-    labels. These stop with ``seed-invalid`` for what the seed sits beside or
+    labels. These stop with ``behaviour-invalid`` for what the seed sits beside or
     names and ``value-invalid`` for a type or a number.
 
     A channel whose seed states ``momentary`` is an unwired bool, enum, int or
     float command whose seed states no ``responds`` and no value of its own
     beside ``start``; ``for_s`` is a finite number > 0. These stop with
-    ``seed-invalid`` for what the seed sits on or beside and ``value-invalid``
+    ``behaviour-invalid`` for what the seed sits on or beside and ``value-invalid``
     for a type or a number.
 
     A setpoint that states ``started_by`` names, by its record's address, a
@@ -1736,13 +1804,17 @@ class _Records:
 
     @cached_property
     def _further(self) -> dict[str, tuple[str, str]]:
-        """A further address of a wiring record is that record under another name.
+        """A further address of a wired channel is that channel under another name.
 
-        Each further address, by the wiring record's id and ``address`` it names.
+        Each further address, by the wiring record's id and the ``address`` it
+        is a further name of.
         """
         further: dict[str, tuple[str, str]] = {}
         for _, entry in self.index.wiring:
-            own, *names = wiring_addresses(entry)
+            addresses = entry_addresses(entry)
+            if not addresses:
+                continue
+            own, *names = addresses
             for name in names:
                 if name != own:
                     further.setdefault(name, (str(entry.get("id")), own))
@@ -2098,7 +2170,7 @@ class _Records:
         if wired:
             models = ", ".join(sorted(wired))
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`responds` on a channel model {models} wires",
                 f"remove `responds`; model `{models}` serves {address}",
             )
@@ -2110,13 +2182,13 @@ class _Records:
             )
         elif "idle" not in channel:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 "`responds` on a status that states no `idle`",
                 f"state `idle` on {address}",
             )
         elif beside:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`responds` beside {quoted_slots(beside)}",
                 f"remove {quoted_slots(beside)}; a responding status reads its `idle` when no "
                 "act runs",
@@ -2130,19 +2202,19 @@ class _Records:
         elif to in self._further:
             wid, own = self._further[to]
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`responds.to` names {to}, which wiring record {wid} states under `also`",
                 f"name {own}; a command is named by its record's address",
             )
         elif to not in status_of:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`responds.to` names {to}, which is no command",
                 f"name in `responds.to` a command whose `pair` is {address}",
             )
         elif status_of[to] != address:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`responds.to` names command {to}, whose `pair` is {status_of[to]}",
                 f"name in `responds.to` a command whose `pair` is {address}",
             )
@@ -2150,7 +2222,7 @@ class _Records:
             yield from self._responds_value(address, channel, responds["value"], stop, idle_refused)
         elif len(labels_of(channel) or ()) != 2:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 "`responds` states no `value` on a status without exactly two labels",
                 "state `responds.value`",
             )
@@ -2177,13 +2249,13 @@ class _Records:
         if wired:
             models = ", ".join(sorted(wired))
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`momentary` on a channel model {models} wires",
                 f"remove `momentary`; model `{models}` serves {address}",
             )
         elif not command:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 "`momentary` on a channel that is no command",
                 "remove `momentary`; only a command falls back from a written value",
             )
@@ -2195,7 +2267,7 @@ class _Records:
             )
         elif beside:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`momentary` beside {quoted_slots(beside)}",
                 f"remove {quoted_slots(beside)}; a momentary command reads its `start` once "
                 "its time has run out",
@@ -2223,7 +2295,7 @@ class _Records:
             self._coerce(address, value)[0] == self._coerce(address, channel["idle"])[0]
         ):
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`responds.value` {value!r} is the status's `idle`",
                 "state as `responds.value` a value other than `idle`",
             )
@@ -2466,7 +2538,7 @@ class _Records:
             motion = [key for key in _MOTION if key in seed]
             if role == "setpoint" and motion:
                 yield self._error(
-                    "seed-invalid",
+                    "behaviour-invalid",
                     "channel",
                     address,
                     files,
@@ -2509,7 +2581,7 @@ class _Records:
             return
         if stated == [_RELATIVE] and not _numeric(seed.get("start")):
             yield self._error(
-                "seed-invalid",
+                "behaviour-invalid",
                 "channel",
                 address,
                 files,
@@ -2523,7 +2595,7 @@ class _Records:
         wired = self.index.wired.get(address)
         if wired:
             yield self._error(
-                "seed-invalid",
+                "behaviour-invalid",
                 "channel",
                 address,
                 files,
@@ -2550,7 +2622,7 @@ class _Records:
         wired = self.index.wired.get(address)
         if "start" in seed:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 "`start_file` beside `start`",
                 "state the start value once, inline or in the file",
             )
@@ -2564,7 +2636,7 @@ class _Records:
             return
         if wired:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"a `start_file` on a channel model {', '.join(sorted(wired))} wires",
                 "remove `start_file`; the operating point comes from the deck",
             )
@@ -2574,14 +2646,14 @@ class _Records:
         path = tree_file(self.facility_dir, relative)
         if path is None:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`start_file` names {relative}, which is not a path inside the facility tree",
                 "name a file by its path relative to the facility tree",
             )
             return
         if not path.is_file():
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`start_file` names {relative}, which is no file of the facility tree",
                 f"add {relative} or correct `start_file`",
             )
@@ -2620,7 +2692,7 @@ class _Records:
         value_type = self._type(address)
         if value_type == "int" and _non_integral(value):
             yield self._error(
-                "seed-invalid",
+                "behaviour-invalid",
                 record_kind,
                 record_id,
                 files,
@@ -2716,7 +2788,7 @@ class _Records:
         stated = element_type(self.index.channels[address])
         if not is_float_type(stated):
             yield self._error(
-                "seed-invalid",
+                "behaviour-invalid",
                 "channel",
                 address,
                 files,
@@ -2768,14 +2840,14 @@ class _Records:
         wired = self.index.wired.get(address)
         if wired:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"a `stream` on a channel model {', '.join(sorted(wired))} wires",
                 "remove `stream`; the model serves the channel",
             )
             return
         if "pulse" in seed:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 "`stream` beside `pulse`",
                 "remove one of them; a pulsed trace is posted as it changes",
             )
@@ -2834,21 +2906,21 @@ class _Records:
         wired = self.index.wired.get(address)
         if wired:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"a `counts` on a channel model {', '.join(sorted(wired))} wires",
                 "remove `counts`; the model serves the channel",
             )
             return
         if channel.get("role") == "setpoint":
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 "a setpoint carries `counts`",
                 "remove `counts`; a setpoint holds the value written to it",
             )
             return
         if "start" in seed:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 "`counts` beside `start`",
                 "remove `start`; a count starts at 0",
             )
@@ -2859,7 +2931,7 @@ class _Records:
         counted_seed = counted.get("simulation")
         if not isinstance(counted_seed, dict) or not isinstance(counted_seed.get("stream"), dict):
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`counts` names {source}, whose seed states no `stream`",
                 "name in `counts` a waveform channel whose seed states `stream`",
             )
@@ -2891,14 +2963,14 @@ class _Records:
         wired = self.index.wired.get(address)
         if wired:
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 f"a `frame` on a channel model {', '.join(sorted(wired))} wires",
                 "remove `frame`; the model serves the channel",
             )
             return
         if channel.get("role") == "setpoint":
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 "a setpoint carries `frame`",
                 "remove `frame`; a setpoint holds the value written to it",
             )
@@ -2906,14 +2978,14 @@ class _Records:
         for beside in _FRAME_REPLACES:
             if beside in seed:
                 yield stop(
-                    "seed-invalid",
+                    "behaviour-invalid",
                     f"`frame` beside `{beside}`",
                     f"remove `{beside}`; a frame is computed at each post",
                 )
                 return
         if not isinstance(seed.get("stream"), dict):
             yield stop(
-                "seed-invalid",
+                "behaviour-invalid",
                 "`frame` on a channel whose seed states no `stream`",
                 "state `stream` beside `frame`; a frame is computed at each post",
             )
@@ -2995,19 +3067,19 @@ class _Records:
         path = tree_file(self.facility_dir, relative)
         if path is None:
             return (
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`{slot}` names {relative}, which is not a path inside the facility tree",
                 "name a file by its path relative to the facility tree",
             )
         if not is_array_file(str(relative)):
             return (
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`{slot}` names {relative}, which is no NumPy array file",
                 "name a file saved with NumPy, its name ending in .npy",
             )
         if not path.is_file():
             return (
-                "seed-invalid",
+                "behaviour-invalid",
                 f"`{slot}` names {relative}, which is no file of the facility tree",
                 f"add {relative} or correct `{slot}`",
             )
@@ -3069,7 +3141,7 @@ class _Records:
         wired = self.index.wired.get(address)
         if wired:
             yield self._error(
-                "seed-invalid",
+                "behaviour-invalid",
                 "channel",
                 address,
                 files,
@@ -3090,7 +3162,7 @@ class _Records:
             return
         if "start" in seed:
             yield self._error(
-                "seed-invalid",
+                "behaviour-invalid",
                 "channel",
                 address,
                 files,
@@ -3127,7 +3199,7 @@ class _Records:
                 return
             problem = f"`topoff_lifetime.of` {source} has no `topoff` seed"
         yield self._error(
-            "seed-invalid",
+            "behaviour-invalid",
             "channel",
             address,
             files,
@@ -3290,7 +3362,7 @@ class _Records:
             for key in _OWN_VALUE_KEYS:
                 if key in seed:
                     yield self._error(
-                        "seed-invalid",
+                        "behaviour-invalid",
                         "channel",
                         readback,
                         self._seed_files(channel),
@@ -3331,7 +3403,12 @@ class _Records:
                 )
             if problem is not None and remedy is not None:
                 yield self._error(
-                    "seed-invalid", "channel", address, self._seed_files(channel), problem, remedy
+                    "behaviour-invalid",
+                    "channel",
+                    address,
+                    self._seed_files(channel),
+                    problem,
+                    remedy,
                 )
 
     def _pair(
@@ -3459,7 +3536,7 @@ class _Records:
         files = self._seed_files(self.index.channels[readback])
         if index is None:
             yield self._error(
-                "seed-invalid",
+                "behaviour-invalid",
                 "channel",
                 readback,
                 files,
@@ -3537,7 +3614,7 @@ class _Records:
         if bound is None or envelope <= bound:
             return
         yield self._error(
-            "seed-invalid",
+            "behaviour-invalid",
             "channel",
             setpoint,
             sorted({*files, *self._seed_files(readback_channel)}),
@@ -3549,25 +3626,25 @@ class _Records:
     # --- wiring --------------------------------------------------------------------
 
     def _wiring(self) -> Iterator[FacilityBuildError]:
-        for model, entry in self.index.wiring:
-            wid = str(entry.get("id"))
-            if _single_pass_optics(self.index.models[model], entry):
+        for model, record in self.index.records:
+            wid = str(record.get("id"))
+            if _single_pass_optics(self.index.models[model], record):
                 yield self._error(
                     "engine-invalid",
                     "wiring",
                     wid,
-                    stating_files(entry, "engine"),
-                    f"{entry.get('address')}: a single_pass model serves no tunes or chromaticity",
+                    stating_files(record, "engine"),
+                    "a single_pass model serves no tunes or chromaticity",
                     "remove the record from the model's wiring",
                 )
                 continue
-            slices = entry.get("slices")
-            if "element" in entry and slices is not None:
+            slices = record.get("slices")
+            if "element" in record and slices is not None:
                 yield self._error(
                     "pair-invalid",
                     "wiring",
                     wid,
-                    stating_files(entry, "slices"),
+                    stating_files(record, "slices"),
                     "states both `element` and `slices`",
                     "keep one of `element` and `slices`",
                 )
@@ -3582,7 +3659,7 @@ class _Records:
                     "pair-invalid",
                     "wiring",
                     wid,
-                    stating_files(entry, "slices"),
+                    stating_files(record, "slices"),
                     f"slice weight {', '.join(str(w) for w in bad)} is zero or not finite",
                     "give every slice a finite, non-zero weight",
                 )
@@ -3599,7 +3676,7 @@ class _Records:
                     "pair-invalid",
                     "wiring",
                     wid,
-                    stating_files(entry, "slices"),
+                    stating_files(record, "slices"),
                     f"slice factor {', '.join(str(f) for f in bad)} is not a finite number above 0",
                     "give the factor as what the magnet gives of its design, 1 as designed; "
                     "a magnet wound the other way states a negative weight",
@@ -3612,37 +3689,239 @@ class _Records:
                     "pair-invalid",
                     "wiring",
                     wid,
-                    stating_files(entry, "slices"),
+                    stating_files(record, "slices"),
                     "the first slice states a `curve`",
                     "drop `curve` from the first slice; it converts through `calibration.curve`",
                 )
                 continue
-            yield from self._also(wid, entry)
-            yield from self._sum(model, wid, entry)
-            channel = self.index.channels.get(str(entry.get("address")), {})
-            endpoints = channel.get("endpoint_of") or []
-            # A record naming no element drives a property of the whole deck,
-            # which every endpoint device shares; there is no slice to name one in.
-            if endpoints and ("element" in entry or slices):
-                named = {p.get("device") for p in slices or [] if isinstance(p, dict)}
-                unnamed = [d for d in endpoints if d not in named]
-                if unnamed:
+            yield from self._channels_of(wid, record)
+            yield from self._node(wid, record)
+            yield from self._inputs(wid, record)
+        yield from self._one_writer()
+        for _model, entry in self.index.wiring:
+            yield from self._also(str(entry.get("id")), entry)
+        yield from self._endpoints()
+
+    def _endpoints(self) -> Iterator[FacilityBuildError]:
+        """Each ``endpoint_of`` device of a wired channel is one its records move.
+
+        A channel may feed several records of a model, a supply beside the
+        magnets' own for one. Its endpoint devices are held against all of
+        them together: the device of a slice, and the device a record of one
+        element is on. A record naming no element drives a property of the
+        whole deck, which every endpoint device shares, and is left out.
+        """
+        fed: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for model, entry in self.index.wiring:
+            address = str(entry.get("address"))
+            if not (self.index.channels.get(address) or {}).get("endpoint_of"):
+                continue
+            if "element" in entry or entry.get("slices"):
+                fed.setdefault((model, address), []).append(entry)
+        for (_model, address), entries in sorted(fed.items()):
+            endpoints = self.index.channels[address].get("endpoint_of") or []
+            moved: set[Any] = set()
+            for entry in entries:
+                slices = entry.get("slices")
+                moved.update(p.get("device") for p in slices or [] if isinstance(p, dict))
+                if "element" in entry:
+                    moved.add(self._record_device(entry))
+            unnamed = [d for d in endpoints if d not in moved]
+            if not unnamed:
+                continue
+            first = min(entries, key=lambda fed_entry: str(fed_entry.get("id")))
+            files = sorted({f for entry in entries for f in stating_files(entry, "slices")})
+            if len(entries) == 1:
+                detail = f"`endpoint_of` device {', '.join(unnamed)} is named by no slice"
+                remedy = (
+                    "name each `endpoint_of` device in a slice, or remove it from `endpoint_of`"
+                )
+            else:
+                ids = ", ".join(sorted(str(entry.get("id")) for entry in entries))
+                detail = (
+                    f"`endpoint_of` device {', '.join(unnamed)} of {address} is moved by none "
+                    f"of the records it feeds ({ids})"
+                )
+                remedy = (
+                    "name each `endpoint_of` device in a slice of one of them or as the `on` of "
+                    "one that names an element, or remove it from `endpoint_of`"
+                )
+            yield self._error("pair-invalid", "wiring", str(first.get("id")), files, detail, remedy)
+
+    def _record_device(self, entry: Mapping[str, Any]) -> Any:
+        """The device a record is on: its own ``on``, else the one its channels share."""
+        record = next((r for _m, r in self.index.records if r.get("id") == entry.get("id")), entry)
+        channels = self.index.channels
+        nodes = {a: channels[a].get("on") for a in record_channels(record) if a in channels}
+        on, _reason = shared_node(record, nodes)
+        return on.get("device") if on else None
+
+    def _one_writer(self) -> Iterator[FacilityBuildError]:
+        """One record of a model writes an element quantity.
+
+        Two records with ``inputs`` on one element quantity would each set the
+        element, the later write over the earlier, with no readback that
+        follows both. They stop, whatever node the channels are on and
+        whatever ``on`` states. A record with only ``reads`` on the quantity,
+        or on one slice of it, reads what the one writer set and stays.
+        """
+        by_model: dict[str, list[Mapping[str, Any]]] = {}
+        for model, stated in self.index.records:
+            by_model.setdefault(str(model), []).append(stated)
+        for records in by_model.values():
+            writing = [record for record in records if record.get(INPUTS)]
+            for number, record in enumerate(writing):
+                for other in writing[:number]:
+                    quantity = same_element_quantity(record, other)
+                    if quantity is None:
+                        continue
+                    wid, other_id = str(record.get("id")), str(other.get("id"))
                     yield self._error(
-                        "pair-invalid",
+                        "wiring-conflict",
                         "wiring",
                         wid,
-                        stating_files(entry, "slices"),
-                        f"`endpoint_of` device {', '.join(unnamed)} is named by no slice",
-                        "name each `endpoint_of` device in a slice, or remove it from `endpoint_of`",
+                        sorted({*stating_files(record, None), *stating_files(other, None)}),
+                        f"writes {quantity}, which record {other_id} writes too: "
+                        "two records write one quantity",
+                        f"state one record with the setpoints of both under `inputs`, "
+                        f"or keep one of {other_id} and {wid}",
                     )
+                    break
+
+    def _channels_of(self, wid: str, record: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
+        """A record names a channel; its inputs are setpoints and its reads are not."""
+        entries = list(channel_entries(record))
+        if not entries:
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                stating_files(record, None),
+                "states neither `inputs` nor `reads`",
+                "name the channels that set the quantity under `inputs`, those that read "
+                "it back under `reads`",
+            )
+            return
+        for side, _position, entry in entries:
+            address = entry.get("address")
+            if str(address) not in self.index.channels:
+                continue
+            written = self._role(address) == "setpoint"
+            if side == INPUTS and not written:
+                yield self._error(
+                    "pair-invalid",
+                    "wiring",
+                    wid,
+                    stating_files(record, side),
+                    f"`inputs` names {address}, which is no setpoint",
+                    f"list {address} under `reads`, or give the channel `role: setpoint`",
+                )
+            elif side == READS and written:
+                yield self._error(
+                    "pair-invalid",
+                    "wiring",
+                    wid,
+                    stating_files(record, side),
+                    f"`reads` names {address}, which is a setpoint",
+                    f"list {address} under `inputs`",
+                )
+
+    def _node(self, wid: str, record: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
+        """A record is on a node, and so is each channel under its ``inputs`` and ``reads``."""
+        channels = self.index.channels
+        named = [address for address in record_channels(record) if address in channels]
+        unplaced = [a for a in named if node_text(channels[a].get("on")) is None]
+        for address in unplaced:
+            yield self._error(
+                "wiring-conflict",
+                "wiring",
+                wid,
+                sorted({*stating_files(record, None), *stating_files(channels[address], None)}),
+                f"{address} is on no device or place",
+                f"give {address} an `on`: the device or place it belongs to",
+            )
+        if unplaced or len(named) != len(record_channels(record)):
+            return
+        on = record.get("on")
+        if node_text(on) is None:
+            nodes = {address: channels[address].get("on") for address in named}
+            _on, reason = shared_node({**record, "on": on} if on is not None else record, nodes)
+            yield self._error(
+                "wiring-conflict",
+                "wiring",
+                wid,
+                stating_files(record, None),
+                reason or "`on` names no one device or place",
+                "state `on` on the record: the device or place whose quantity it is",
+            )
+
+    def _inputs(self, wid: str, record: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
+        """A record's inputs are in one unit, each named once, each weight a finite number other than 0 or a setpoint."""
+        stated = record.get(INPUTS)
+        inputs = [entry for entry in stated or [] if isinstance(entry, dict)]
+        files = stating_files(record, INPUTS)
+        named = [str(entry.get("address")) for entry in inputs]
+        for twice in sorted({address for address in named if named.count(address) > 1}):
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                files,
+                f"`inputs` names {twice} twice",
+                f"name {twice} once; its `weight` scales its share of the sum",
+            )
+        units = {
+            str(self.index.channels[str(entry.get("address"))]["unit"])
+            for entry in inputs
+            if "unit" in self.index.channels.get(str(entry.get("address")), {})
+        }
+        if len(units) > 1:
+            yield self._error(
+                "value-invalid",
+                "wiring",
+                wid,
+                files,
+                f"its inputs are in {', '.join(sorted(units))}",
+                "sum inputs of one unit; convert the others where they are served",
+            )
+        for entry in inputs:
+            if "weight" not in entry:
+                continue
+            weight = entry["weight"]
+            address = entry.get("address")
+            if isinstance(weight, str):
+                if weight == address:
+                    problem = f"input {address} names itself as its weight"
+                elif weight in self.index.channels and self._role(weight) != "setpoint":
+                    problem = f"weight {weight} of input {address} is no setpoint"
+                else:
+                    continue
+            elif _finite(weight) and weight != 0:
+                continue
+            else:
+                problem = (
+                    f"weight {weight!r} of input {address} is neither a finite number other "
+                    "than 0 nor an address"
+                )
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                files,
+                problem,
+                "give the weight as a finite number other than 0 or the address of a setpoint",
+            )
 
     def _also(self, wid: str, entry: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
-        """No channel names an `also` name as its ``pair``; the record's ``address`` is the pair."""
-        address, *further = wiring_addresses(entry)
-        files = stating_files(entry, "also")
+        """No channel names an `also` name as its ``pair``; the entry's ``address`` is the pair."""
+        addresses = entry_addresses(entry)
+        if not addresses:
+            return
+        address, *further = addresses
+        files = stating_files(entry, str(entry["side"]))
         for name in further:
             if name == address:
-                # Named twice by one record: the compute stage's wiring-conflict.
+                # Named twice by one entry: the compute stage's wiring-conflict.
                 continue
             for setpoint in self._named_as_pair.get(name, ()):
                 fields = self.index.channels[setpoint]
@@ -3655,73 +3934,15 @@ class _Records:
                     _pair_remedy(setpoint, fields, f"name {address} as the pair"),
                 )
 
-    def _sum(self, model: str, wid: str, entry: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
-        """A sum names written records of its own model, other than itself, that do not sum.
-
-        Its record is a setpoint on an element or slices, and each weight is a
-        finite number or such an address.
-        """
-        terms = entry.get("sum")
-        if terms is None:
-            return
-        files = stating_files(entry, "sum")
-        address = entry.get("address")
-        named = "element" in entry or bool(entry.get("slices"))
-        if self._role(address) != "setpoint" or not named:
-            yield self._error(
-                "pair-invalid",
-                "wiring",
-                wid,
-                files,
-                "states `sum` on a record that is no setpoint on an element or slices",
-                "remove `sum`, or state it on the setpoint whose elements take the sum",
-            )
-            return
-        wired = self._model_wiring.get(model, {})
-        for term in terms if isinstance(terms, list) else ():
-            weight = term.get("weight", 1) if isinstance(term, dict) else 1
-            if not isinstance(weight, str) and not _finite(weight):
-                yield self._error(
-                    "pair-invalid",
-                    "wiring",
-                    wid,
-                    files,
-                    f"`sum` weight {weight!r} of {term.get('address')} is neither a finite "
-                    "number nor an address",
-                    "give the weight as a finite number or the address of a written record",
-                )
-            for slot, name in _sum_addresses({"sum": [term]}):
-                other = wired.get(name)
-                if name == address:
-                    problem = f"`sum` {slot} {name} is the record itself"
-                    remedy = "name the record's further inputs only; its own value is in the sum"
-                elif other is None or self._role(name) != "setpoint":
-                    problem = f"`sum` {slot} {name} is no written record of model {model}"
-                    remedy = f"wire {name} as a setpoint of model {model}, or correct `sum`"
-                elif other.get("sum") is not None:
-                    problem = f"`sum` {slot} {name} sums inputs of its own"
-                    remedy = "name the inputs of both sums in one"
-                else:
-                    continue
-                yield self._error("pair-invalid", "wiring", wid, files, problem, remedy)
-
     def _role(self, address: Any) -> str:
         """The role of the channel at ``address``; the default role for none."""
         return str(self.index.channels.get(str(address), {}).get("role", DEFAULT_ROLE))
 
     @cached_property
-    def _model_wiring(self) -> dict[str, dict[str, Mapping[str, Any]]]:
-        """Each model's wiring records, by address."""
-        wired: dict[str, dict[str, Mapping[str, Any]]] = {}
-        for model, entry in self.index.wiring:
-            wired.setdefault(model, {})[str(entry.get("address"))] = entry
-        return wired
-
-    @cached_property
     def _named_as_pair(self) -> dict[str, list[str]]:
         """The channels naming each address as their ``pair``, sorted, less the
         further addresses of wiring records, which state no ``pair``."""
-        further = {name for _, entry in self.index.wiring for name in wiring_addresses(entry)[1:]}
+        further = {name for _, entry in self.index.wiring for name in entry_addresses(entry)[1:]}
         named: dict[str, list[str]] = {}
         for address, fields in sorted(self.index.channels.items()):
             pair = fields.get("pair")
@@ -3808,10 +4029,6 @@ class _Records:
                     "`writes_per_step` is stated without `clock: passes`, so no clock counts by it",
                     "write `clock: passes` beside it, or remove `writes_per_step`",
                 )
-            if problem := start_error(scenario):
-                yield self._error(
-                    "value-invalid", "scenario", name, files, problem, f"write {START_SPELLINGS}"
-                )
 
     def _archiver_events(
         self, name: str, files: list[str], entries: Any, refused: Mapping[str, str]
@@ -3822,7 +4039,7 @@ class _Records:
             if not isinstance(channel, str) or channel not in refused:
                 continue
             yield self._error(
-                "seed-invalid",
+                "behaviour-invalid",
                 "scenario",
                 name,
                 files,
@@ -4026,7 +4243,7 @@ class _Records:
         nominal = seed.get("start") if isinstance(seed, dict) else None
         if stated == [_RELATIVE] and not _numeric(nominal):
             yield self._error(
-                "seed-invalid",
+                "behaviour-invalid",
                 "scenario",
                 name,
                 files,
@@ -4049,7 +4266,7 @@ class _Records:
         if wired and role != "setpoint":
             models = ", ".join(sorted(wired))
             yield self._error(
-                "seed-invalid",
+                "behaviour-invalid",
                 "scenario",
                 name,
                 files,
@@ -4068,7 +4285,7 @@ class _Records:
             and not record_writable(record, role, self._type(address))
         ):
             yield self._error(
-                "seed-invalid",
+                "behaviour-invalid",
                 "scenario",
                 name,
                 files,
@@ -4103,7 +4320,7 @@ class _Records:
         else:
             return
         yield self._error(
-            "seed-invalid",
+            "behaviour-invalid",
             "scenario",
             name,
             [*files, source_tree.path("limits")],
@@ -4209,7 +4426,9 @@ def _measurement_stops(
         files = [source_tree.keyed_file("measurement", name)]
         groups_named = measurement.get("groups") or {}
         instruments = measurement.get("instruments") or {}
-        wired = {str(entry.get("address")) for entry in model.get("wiring") or []}
+        wired = {
+            address for entry in model.get("wiring") or [] for address in record_channels(entry)
+        }
         for first, second in itertools.combinations(
             [role for role in GROUP_ROLES if role in groups_named], 2
         ):
@@ -4546,13 +4765,13 @@ def paired_nominal_error(
             the explicit way out.
 
     Returns:
-        A ``seed-invalid`` line naming the readback.
+        A ``behaviour-invalid`` line naming the readback.
     """
     remedy = f"remove `start` from {readback}; a paired readback starts at its setpoint's value"
     if derived:
         remedy += _UNPAIR.format(address=setpoint)
     return FacilityBuildError(
-        "seed-invalid",
+        "behaviour-invalid",
         readback,
         files,
         remedy,
@@ -4886,18 +5105,6 @@ def _finite(value: Any) -> bool:
 def _non_integral(value: Any) -> bool:
     """A finite number with a fractional part."""
     return _finite(value) and not float(value).is_integer()
-
-
-def _sum_addresses(entry: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """``(slot, address)`` for each address a wiring record's ``sum`` names: inputs and weights."""
-    terms = entry.get("sum")
-    return [
-        (slot, term[slot])
-        for term in (terms if isinstance(terms, list) else ())
-        if isinstance(term, dict)
-        for slot in ("address", "weight")
-        if isinstance(term.get(slot), str)
-    ]
 
 
 def _usable_weight(weight: Any) -> bool:

@@ -254,6 +254,9 @@ Application Contract*; this skill does not restate it.
   only after the load has answered. No spinner of the app's own.
 - Primitives first; `panel.css` holds only the app's own layout, on design
   tokens (`var(--space-2)`), with a rule for every class you introduce.
+- A time window is one field: `attachRangePicker(button, …)` from
+  `/design-system/js/components/range-picker.js`, whose value is facility
+  wall-clock text, not two `datetime-local` inputs.
 - The panel's root scrolls: the design system pins `html` and `body` to the
   tile and hides their overflow, so keep the root's `height: 100%` and
   `overflow-y: auto` from the scaffold, or content below the tile is cut off.

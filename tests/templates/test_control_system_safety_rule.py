@@ -242,7 +242,7 @@ RAW_PUT_LINES = {
 
 
 @pytest.mark.parametrize(
-    "cs_type", ["epics", "virtual_accelerator", "live_standin", "doocs", "tango", "opcua"]
+    "cs_type", ["epics", "virtual_accelerator", "standin", "doocs", "tango", "opcua"]
 )
 def test_raw_put_lines_say_refused_and_name_write_channel(cs_type):
     """Where the runtime refuses a raw client put, the rule says so -- a put
@@ -276,7 +276,7 @@ def test_raw_put_lines_say_refused_and_name_write_channel(cs_type):
     assert "Bypasses all safety layers" not in content
 
 
-@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "standin"])
 def test_the_pva_put_is_named_as_the_one_exception(cs_type):
     """The connector does not write pvAccess yet, so the runtime limits-checks
     a raw PVA put instead of refusing it. The rule must not call it refused,
@@ -345,7 +345,7 @@ def test_routing_section_renders_for_every_control_system_type(tmp_path):
     for cs_type in (
         "epics",
         "virtual_accelerator",
-        "live_standin",
+        "standin",
         "tango",
         IN_PROCESS,
         None,
@@ -419,7 +419,7 @@ def test_routing_section_with_bluesky_points_at_the_queue():
     assert "none of them is a loop of `channel_write` calls" in prose
     assert "The `operating-bluesky-plans` skill owns the rest of this path" in prose
     assert "## Starting a Bluesky Queue" in content
-    assert "`queue_start` follows the switch position of the lane's machine" in prose
+    assert "`queue_start` follows the write switch position of the lane's target" in prose
     assert "the queue starts without a prompt" in prose
 
 
@@ -480,7 +480,7 @@ PVACCESS_LINES = {
 }
 
 
-@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "standin"])
 def test_the_pvaccess_block_splits_on_the_provider(cs_type):
     """pvaPy speaks both protocols, so the rule names both channels: the CA
     one's puts refused like ``aioca.caput``, the PVA one's under the PVA
@@ -515,7 +515,7 @@ def test_non_epics_branches_have_no_pvaccess_lines(cs_type):
 
 
 #: Every section word a direct render is asked about, with the wire's libraries.
-CA_TYPES = ("epics", "virtual_accelerator", "live_standin")
+CA_TYPES = ("epics", "virtual_accelerator", "standin")
 NO_WIRE_TYPES = (IN_PROCESS, CUSTOM_TYPE)
 LIBRARY_LINES = {
     "ca": "import epics",
@@ -691,7 +691,7 @@ def test_the_roster_renders_the_tier_and_the_machines_only_when_asked():
         "A denied channel stays denied on every control target; switching never unlocks it"
         in roster
     )
-    assert "a session may already be switched" in roster
+    assert "the login may already be on another target" in roster
     assert (
         "never infer either from config, an earlier endpoint or a channel that answered" in roster
     )

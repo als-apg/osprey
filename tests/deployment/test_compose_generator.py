@@ -220,7 +220,7 @@ def test_prepare_compose_files_names_a_shared_template_once(
 ) -> None:
     """A stand-in is a second instance of the VA, so one file describes both.
 
-    ``services.live_standin`` declares the same ``path`` as
+    ``services.standin`` declares the same ``path`` as
     ``services.virtual_accelerator``, and the render walks
     ``deployed_services``: without a first-seen dedupe it hands back that one
     compose file once per instance. Every caller passes the list on as-is, and
@@ -240,9 +240,9 @@ def test_prepare_compose_files_names_a_shared_template_once(
                         "path": "./services/virtual_accelerator",
                         "port": 5064,
                     },
-                    "live_standin": {"path": "./services/virtual_accelerator", "port": 5074},
+                    "standin": {"path": "./services/virtual_accelerator", "port": 5074},
                 },
-                "deployed_services": ["virtual_accelerator", "live_standin"],
+                "deployed_services": ["virtual_accelerator", "standin"],
             },
             handle,
         )
@@ -262,7 +262,7 @@ def test_prepare_compose_files_names_a_shared_template_once(
     # The one file still describes both containers; agent-record publishes its own.
     assert {binding.service for binding in bindings} == {
         "virtual-accelerator",
-        "live-standin",
+        "standin",
         "agent-record",
     }
 
@@ -1112,9 +1112,9 @@ def test_each_va_instance_mounts_the_state_dir_its_own_set_is_written_to(
         "project_root": str(tmp_path),
         "services": {
             "virtual_accelerator": {"port": 5064},
-            "live_standin": {"path": "./services/virtual_accelerator", "port": 5074},
+            "standin": {"path": "./services/virtual_accelerator", "port": 5074},
         },
-        "deployed_services": ["virtual_accelerator", "live_standin"],
+        "deployed_services": ["virtual_accelerator", "standin"],
         **relocation,
     }
     rendered = _render_va_template(config)
@@ -3275,7 +3275,7 @@ def _render_service_template(rel_path: str, project_name: str, **overrides: obje
         # layout's answer, one source per simulator instance.
         "osprey_state_mount_sources": {
             "virtual_accelerator": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation",
-            "live_standin": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation/standin",
+            "standin": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation/standin",
         },
         **queueserver_context(project_name),
     }

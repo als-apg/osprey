@@ -207,8 +207,8 @@ def test_a_lane_instance_key_is_read_against_its_familys_rows(guard_module) -> N
     assert guard_module.ConfigKeyGuard.family_path("services.bluesky_va.port") == (
         "services.bluesky.port"
     )
-    assert guard_module.ConfigKeyGuard.family_path("services.live_standin.port") == (
-        "services.live_standin.port"
+    assert guard_module.ConfigKeyGuard.family_path("services.standin.port") == (
+        "services.standin.port"
     )
     assert guard_module.ConfigKeyGuard.family_path("web.panels.bluesky.url") == (
         "web.panels.bluesky.url"

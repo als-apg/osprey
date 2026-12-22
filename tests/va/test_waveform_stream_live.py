@@ -160,7 +160,7 @@ def _camera_view(root: Path, *, stream: bool) -> Path:
         seeds[frame]["stream"] = {"rate_hz": RATE_HZ, "enable": acquire}
         seeds[counter] = {"counts": frame}
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [],
@@ -561,7 +561,7 @@ def test_the_served_camera_runs_the_scheduler_thread(camera: _Server) -> None:
     assert SCHEDULER_THREAD in camera.ask("threads")
 
 
-def test_a_view_without_a_stream_starts_no_scheduler_and_posts_its_frame_once(
+def test_a_view_without_a_stream_runs_no_timed_pass_and_posts_its_frame_once(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
     view_dir = _camera_view(tmp_path_factory.mktemp("still"), stream=False)
@@ -578,7 +578,8 @@ def test_a_view_without_a_stream_starts_no_scheduler_and_posts_its_frame_once(
         after = server.ask("cycles")
         counted = server.counter(STILL_COUNTER)
 
-    assert SCHEDULER_THREAD not in threads
+    # The pass thread runs the periodic passes; no timed pass is queued.
+    assert SCHEDULER_THREAD in threads
     assert after["jobs"] == before["jobs"] == 0
     assert received == {"ca": 1, "pva": 1}
     assert (unique_id, counted) == (0, 0)

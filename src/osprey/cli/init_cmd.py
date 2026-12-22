@@ -53,7 +53,7 @@ from osprey.utils.workspace import (
 from osprey_connectors.dotenv import ENV_SHARED_FILENAME
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.logger import get_logger
-from osprey_connectors.types import CLI_CONTROL_SYSTEM_TYPES, LIVE_STANDIN
+from osprey_connectors.types import CLI_CONTROL_SYSTEM_TYPES, STANDIN
 
 from . import output
 from .profile_conventions import BUILD_OUTPUT_DIR, STATE_DIR, convention_for
@@ -1409,7 +1409,7 @@ def _reject_shorthand_flags(command: Callable) -> Callable:
     "RHS parsed as YAML. Top-level shorthands: provider, model, "
     "channel_finder_mode, connector (the control system to talk to — "
     f"{', '.join(CLI_CONTROL_SYSTEM_TYPES)}; a deployment being pointed at "
-    f"its stand-in may also set {LIVE_STANDIN}), port_base (move the whole "
+    f"its stand-in may also set {STANDIN}), port_base (move the whole "
     "deployment off the default 10000 port block, e.g. --set port_base=42000).",
 )
 @click.option(

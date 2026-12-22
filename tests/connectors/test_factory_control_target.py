@@ -324,7 +324,7 @@ class TestHealthRuntime:
     @pytest.mark.parametrize(
         ("section", "target"),
         [
-            ({"type": "live_standin", "connector": {}}, "standin"),
+            ({"type": "standin", "connector": {}}, "standin"),
             ({"type": "epics", "connector": {}}, "live"),
         ],
         ids=["configured-baseline", "live-deployment"],
@@ -370,13 +370,13 @@ class TestBlueskyWorker:
         """A ``standin`` lane, the shape a stand-in-baselined render declares."""
         from osprey.services.bluesky_bridge import qserver_startup
 
-        self._patch_lane(monkeypatch, connector_type="live_standin", lane_target="standin")
+        self._patch_lane(monkeypatch, connector_type="standin", lane_target="standin")
 
         connector = await qserver_startup.create_connector()
 
         assert recording_factory.target == "standin"
         assert connector._control_target == "standin"
-        assert connector._connector_type == "live_standin"
+        assert connector._connector_type == "standin"
 
     @pytest.mark.asyncio
     async def test_va_lane_diverges_from_a_live_baseline(self, recording_factory, monkeypatch):

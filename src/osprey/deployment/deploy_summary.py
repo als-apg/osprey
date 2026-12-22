@@ -146,7 +146,7 @@ _SERVICE_SLOTS = {
     "bluesky-va-bridge": "bluesky",
     "bluesky-live-bridge": "bluesky",
     "virtual-accelerator": "va_standin",
-    "live-standin": "va_standin",
+    "standin": "va_standin",
     "model-solver": "model_solver",
     "change-proposals": "change_proposals",
     "live-switches": "live_switches",

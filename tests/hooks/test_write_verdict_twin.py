@@ -526,7 +526,7 @@ def test_new_names_are_exported():
         "execution_verdict",
         "is_held",
         "launch_pin_term",
-        "machine_kind",
+        "target_kind_by_name",
         "owner_tier_term",
         "parse_switch",
         "refusal_phrase",

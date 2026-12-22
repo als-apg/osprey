@@ -56,21 +56,24 @@ _OUTSIDE_PN_LOCAL = re.compile(r"[^A-Za-z0-9_]")
 
 
 def wiring_addresses(record: Mapping[str, Any]) -> list[str]:
-    """Every address a wiring record names: its ``address``, then each of its ``also``.
+    """Every channel address a wiring record names.
+
+    Each input's ``address``, the addresses under its ``also`` and the channel
+    its ``weight`` names, then each read's ``address`` and ``also``.
 
     Args:
         record: A wiring record, checked against the schema or not.
 
     Returns:
-        The addresses in stated order; an ``address`` or an ``also`` entry
-        that is no string is left out.
+        The addresses in stated order, each once; an entry that is no string
+        is left out.
     """
-    also = record.get("also")
-    stated = [record.get("address"), *(also if isinstance(also, list | tuple) else ())]
-    return [address for address in stated if isinstance(address, str)]
+    from osprey_connectors.simulation.engines import record_addresses
+
+    return record_addresses(record)
 
 
-#: The channel slots a further address of a wiring record (under ``also``) states
+#: The channel slots a further address of a wired channel (under ``also``) states
 #: for itself: its id, its place, its names, its label and its description, and
 #: the provenance the build writes per row.
 ADDRESS_SLOTS: tuple[str, ...] = (
@@ -84,8 +87,8 @@ ADDRESS_SLOTS: tuple[str, ...] = (
     "provenance",
 )
 
-#: Every other channel slot is a fact of the wiring record, read under each of
-#: its addresses from the record's ``address``; each maps to the stop code a
+#: Every other channel slot is a fact of the wired channel, read under each of
+#: its addresses from the entry's ``address``; each maps to the stop code a
 #: further address stating it raises.
 RECORD_FACTS: Mapping[str, str] = MappingProxyType(
     {
@@ -101,7 +104,7 @@ RECORD_FACTS: Mapping[str, str] = MappingProxyType(
         "tolerance": "value-invalid",
         "tags": "value-invalid",
         "attributes": "value-invalid",
-        "simulation": "seed-invalid",
+        "simulation": "behaviour-invalid",
         "timeout_s": "command-invalid",
         "start_window_s": "command-invalid",
         "idle": "command-invalid",

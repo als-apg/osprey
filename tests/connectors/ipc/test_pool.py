@@ -1069,7 +1069,7 @@ def _ca_gateways(address: str, read_port, write_port=None) -> dict:
         # test_a_write_gateway_only_machine_is_derived_reading_through_it and
         # test_a_readonly_child_on_a_write_gateway_only_machine_is_never_spawned
         # cover those cases.
-        ("standin", "live_standin", {}),
+        ("standin", "standin", {}),
         ("va", "virtual_accelerator", {}),
     ],
 )
@@ -1100,7 +1100,7 @@ async def test_a_channel_access_block_with_no_gateway_to_select_is_refused_befor
             _ca_gateways("127.0.0.1", "${OSPREY_POOL_TEST_STANDIN_PORT}"),
             "read_only",
         ),
-        # A live block copied into live_standin, the address case aside.
+        # A live block copied into standin, the address case aside.
         (
             _ca_gateways("IOC.example.org", 5064),
             _ca_gateways(" ioc.example.org", "5064"),
@@ -1118,7 +1118,7 @@ async def test_a_standin_that_would_dial_the_live_machine_is_refused_before_any_
         "type": "epics",
         "connector": {
             "epics": {"gateways": live_gateways},
-            "live_standin": {"gateways": standin_gateways},
+            "standin": {"gateways": standin_gateways},
         },
     }
     pool = pools(section)
@@ -1148,7 +1148,7 @@ async def test_a_standin_on_a_named_host_apart_from_the_live_machine_passes_the_
         "type": "epics",
         "connector": {
             "epics": {"gateways": _ca_gateways("127.0.0.1", 5064)},
-            "live_standin": {"gateways": _ca_gateways("tuning-epics-ioc", 5064)},
+            "standin": {"gateways": _ca_gateways("tuning-epics-ioc", 5064)},
         },
     }
     pool = pools(section)
@@ -1432,8 +1432,8 @@ async def test_a_standin_on_a_deployment_with_no_live_machine_passes_the_config_
 
     monkeypatch.setattr(pool_module, "spawn_host", no_spawn)
     section = {
-        "type": "live_standin",
-        "connector": {"live_standin": {"gateways": _ca_gateways("127.0.0.1", 5064)}},
+        "type": "standin",
+        "connector": {"standin": {"gateways": _ca_gateways("127.0.0.1", 5064)}},
     }
     pool = pools(section)
     with pytest.raises(ConnectorHostStartError) as caught:

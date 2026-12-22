@@ -3,7 +3,7 @@
 A deployment that opted into a second Bluesky plan lane runs one whole plan
 stack per control-system target, and then two questions the old prompt never had
 to answer become safety questions: WHICH lane would this plan be queued on, and
-does the lane a start names still serve the target the deployment is on?
+does the lane a start names still serve the target this login is on?
 
 What these tests hold the hook to:
 
@@ -121,12 +121,10 @@ def published_targets():
         "live": {
             "label": "LIVE MACHINE",
             "endpoint": LIVE_ENDPOINT,
-            "real_machine": True,
         },
         "va": {
             "label": "Virtual accelerator",
             "endpoint": VA_ENDPOINT,
-            "real_machine": False,
         },
     }
 
@@ -300,7 +298,7 @@ def test_one_prompt_describes_one_read_of_the_state_file(
 def test_two_lane_queue_add_names_the_simulation_lane_and_asks_its_bridge(
     approval, fake_bridge, bridge_calls, state_dir
 ):
-    """The deployment is on the VA, so the plan binds to the VA lane — and the
+    """This login is on the VA, so the plan binds to the VA lane — and the
     draft and queue shown below the line come from THAT lane's bridge."""
     fake_bridge({"/queue": QUEUE_ROUTE, "/draft": DRAFT_ROUTE, "/plans": []})
     write_state(state_dir, target="va")
@@ -308,8 +306,8 @@ def test_two_lane_queue_add_names_the_simulation_lane_and_asks_its_bridge(
     lines = approval._describe_queue_add({"draft_revision": 3}, two_lane_config(), None)
 
     assert lines[0] == (
-        f"Bluesky PLAN lane: bluesky_va (target: {VA_PHRASE}) — the lane serving the "
-        f"deployment's target, which is where this plan binds."
+        f"Bluesky PLAN lane: bluesky_va (target: {VA_PHRASE}) — the lane serving this "
+        f"login's target, which is where this plan binds."
     )
     assert {url for url, _ in bridge_calls} == {LANE_TWO_URL}
     assert "Plan: orbit_scan" in lines
@@ -364,7 +362,7 @@ def test_two_lane_queue_add_says_so_when_no_lane_serves_the_control_target(
     rendered = text(lines)
 
     assert "NO ACTIVE BLUESKY PLAN LANE" in rendered
-    assert "the deployment is on the live target" in rendered
+    assert "this login is on the live target" in rendered
     assert "REFUSED" in rendered
     assert bridge_calls == []
 
@@ -416,8 +414,8 @@ def test_queue_start_renders_the_bound_lane_and_lists_its_queue(
     lines = approval._describe_queue_start({"lane": "bluesky_va"}, two_lane_config(), None)
 
     assert lines[0] == (
-        f"Bluesky PLAN lane: bluesky_va (target: {VA_PHRASE}) — the lane the deployment's "
-        f"target is on."
+        f"Bluesky PLAN lane: bluesky_va (target: {VA_PHRASE}) — the lane serving this "
+        f"login's target."
     )
     assert lines[1] == START_HEADLINE
     assert "MISMATCH" not in text(lines)
@@ -440,10 +438,10 @@ def test_queue_start_on_a_lane_the_session_left_renders_the_mismatch(
     rendered = text(lines)
 
     assert lines[0] == (
-        f"⚠️  LANE MISMATCH — the 'bluesky_live' lane serves {LIVE_PHRASE}; the deployment "
+        f"⚠️  LANE MISMATCH — the 'bluesky_live' lane serves {LIVE_PHRASE}; this login "
         f"is on the {VA_PHRASE} target. Starting will be REFUSED."
     )
-    assert "The lane serving the deployment's target is 'bluesky'" in rendered
+    assert "The lane serving this login's target is 'bluesky'" in rendered
     # The listing still belongs to the lane that was named, not to the active
     # one — and the line directly above it says so.
     assert (
@@ -468,7 +466,7 @@ def test_queue_start_naming_no_lane_on_a_two_lane_deployment_shows_no_queue(
 
     assert "NO LANE NAMED" in rendered
     assert "REFUSED" in rendered
-    assert f"The lane serving the deployment's target is 'bluesky_va' (target: {VA_PHRASE})" in (
+    assert f"The lane serving this login's target is 'bluesky_va' (target: {VA_PHRASE})" in (
         rendered
     )
     assert "Queue contents: not shown" in rendered
@@ -505,7 +503,7 @@ def test_queue_start_without_state_names_the_lane_but_claims_no_mismatch(
     rendered = text(lines)
 
     assert "Bluesky PLAN lane: bluesky_va" in rendered
-    assert "cannot say whether that is the lane the deployment is on" in rendered
+    assert "cannot say whether that is the lane this login is on" in rendered
     assert "MISMATCH" not in rendered
     assert {url for url, _ in bridge_calls} == {LANE_TWO_URL}
 
@@ -543,7 +541,7 @@ def test_a_lane_block_with_no_declared_target_serves_the_deployment_baseline(
     rendered = text(lines)
 
     assert lines[0] == (
-        f"Bluesky PLAN lane: bluesky (target: {VA_PHRASE}) — the lane the deployment's target is on."
+        f"Bluesky PLAN lane: bluesky (target: {VA_PHRASE}) — the lane serving this login's target."
     )
     assert "MISMATCH" not in rendered
     assert "REFUSED" not in rendered
@@ -642,7 +640,7 @@ def test_a_render_without_the_state_reader_still_names_the_lanes(
     approval, fake_bridge, monkeypatch
 ):
     """A project rendered before the switch capability existed has no reader
-    module. The lane map is config, so it survives; the deployment's target does not,
+    module. The lane map is config, so it survives; this login's target does not,
     and the prompt falls back to the explicit unresolved line."""
     monkeypatch.setattr(approval, "_target_state", None)
     fake_bridge({"/queue": QUEUE_ROUTE, "/plans": []})
@@ -650,7 +648,7 @@ def test_a_render_without_the_state_reader_still_names_the_lanes(
     lines = approval._describe_queue_start({"lane": "bluesky_va"}, two_lane_config(), None)
 
     assert "Bluesky PLAN lane: bluesky_va" in text(lines)
-    assert "cannot say whether that is the lane the deployment is on" in text(lines)
+    assert "cannot say whether that is the lane this login is on" in text(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -728,7 +726,7 @@ def test_end_to_end_a_mismatched_start_reaches_the_human(tmp_path, hook_runner, 
     reason = ask_reason(result)
     assert "LANE MISMATCH" in reason
     assert f"the 'bluesky_live' lane serves {LIVE_PHRASE}" in reason
-    assert f"the deployment is on the {VA_PHRASE} target" in reason
+    assert f"this login is on the {VA_PHRASE} target" in reason
     assert "Starting will be REFUSED." in reason
     # The identity line above is the session's own, and still says simulation.
     assert f"Target: {VA_PHRASE}" in reason

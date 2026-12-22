@@ -14,8 +14,9 @@ from lume.variables import ScalarVariable, Variable
 
 from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import REFRESH, SCHEMAS
-from tests._simulator_view import view_channel
+from tests._simulator_view import view_channel, view_record
 from tests.connectors._view_records import activate
 
 PASS, PERIODIC, FAST, EVENT = REFRESH
@@ -36,7 +37,7 @@ class CountingModel(LUMEModel):
             str(entry["address"]): ScalarVariable(
                 name=str(entry["address"]), read_only=entry.get("direction") != "write"
             )
-            for entry in wiring
+            for entry in wired_channels(wiring)
         }
         self.sp = 0.0
         self.advances = 0
@@ -123,14 +124,13 @@ def _view(path: Path, models: Mapping[str, Sequence[tuple[str, Mapping[str, Any]
         entry: dict[str, Any] = {
             "name": name,
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
-                {"id": f"{name}1", "address": f"{name}:SP", "direction": "write", "default": 0.0}
+                view_record(f"{name}1", f"{name}:SP", "write", default=0.0)
                 | _described("setpoint", PASS),
-                {"id": f"{name}2", "address": f"{name}:OUT", "direction": "read"}
-                | _described("output", PASS),
+                view_record(f"{name}2", f"{name}:OUT", "read") | _described("output", PASS),
             ],
         }
         if inputs:
@@ -142,7 +142,7 @@ def _view(path: Path, models: Mapping[str, Sequence[tuple[str, Mapping[str, Any]
         {
             "name": "texture",
             "engine": "texture",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
@@ -150,7 +150,7 @@ def _view(path: Path, models: Mapping[str, Sequence[tuple[str, Mapping[str, Any]
     )
     channels.append(view_channel("T:SP", role="setpoint", writable=True))
     documents = {
-        "served_models.json": {"models": [*sorted(models), "texture"]},
+        "simulated_models.json": {"models": [*sorted(models), "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [f"T:SIM:{name}:STATUS" for name in sorted(models)],

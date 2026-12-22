@@ -30,7 +30,7 @@ from osprey_connectors.simulation.view import (
 
 #: The documents of a minimal simulator view, by file name.
 VIEW: dict[str, dict[str, Any]] = {
-    "served_models.json": {"models": ["SR", "texture"]},
+    "simulated_models.json": {"models": ["SR", "texture"]},
     "addresses.json": {"channels": ["SR:A", "SR:B", "SR:C"], "status": ["erf:SIM:SR:STATUS"]},
     "variables.json": {"code": "erf", "models": [], "channels": []},
     "scenarios.json": {"scenarios": [{"name": "nominal"}]},
@@ -114,6 +114,8 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("VA_INSTANCE", "virtual_accelerator")
     for name in (
         "VA_STATE_DIR",
+        "VA_TICK_S",
+        "VA_FAST_TICK_S",
         "VA_POLL_INTERVAL_S",
         "VA_FAST_INTERVAL_S",
         "VA_MODEL_WRITE_TOKEN",
@@ -213,7 +215,7 @@ class TestTheView:
 
 
 class TestTheInstance:
-    @pytest.mark.parametrize("instance", ["virtual_accelerator", "live_standin"])
+    @pytest.mark.parametrize("instance", ["virtual_accelerator", "standin"])
     @pytest.mark.usefixtures("served")
     def test_the_instance_reaches_the_composite_and_the_runner(
         self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch, instance: str
@@ -267,10 +269,10 @@ class TestTheInstance:
 
 class TestTheTick:
     @pytest.mark.usefixtures("served")
-    def test_a_stated_poll_interval_is_the_runners_tick(
+    def test_a_stated_tick_is_the_runners_tick(
         self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("VA_POLL_INTERVAL_S", "0.5")
+        monkeypatch.setenv("VA_TICK_S", "0.5")
 
         entrypoint.main()
 
@@ -278,11 +280,11 @@ class TestTheTick:
 
     @pytest.mark.parametrize("value", [None, ""])
     @pytest.mark.usefixtures("served")
-    def test_an_unset_poll_interval_ticks_at_the_default(
+    def test_an_unset_tick_ticks_at_the_default(
         self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch, value: str | None
     ) -> None:
         if value is not None:
-            monkeypatch.setenv("VA_POLL_INTERVAL_S", value)
+            monkeypatch.setenv("VA_TICK_S", value)
 
         entrypoint.main()
 
@@ -290,13 +292,29 @@ class TestTheTick:
 
     @pytest.mark.parametrize("value", ["0", "-1", "soon"])
     @pytest.mark.usefixtures("served", "recorded")
-    def test_a_poll_interval_that_is_not_a_positive_number_is_refused(
+    def test_a_tick_that_is_not_a_positive_number_is_refused(
         self, monkeypatch: pytest.MonkeyPatch, value: str
     ) -> None:
-        monkeypatch.setenv("VA_POLL_INTERVAL_S", value)
+        monkeypatch.setenv("VA_TICK_S", value)
 
-        with pytest.raises(SystemExit, match="VA_POLL_INTERVAL_S"):
+        with pytest.raises(SystemExit, match="VA_TICK_S"):
             entrypoint.main()
+
+    @pytest.mark.parametrize(
+        ("retired", "current"),
+        [("VA_POLL_INTERVAL_S", "VA_TICK_S"), ("VA_FAST_INTERVAL_S", "VA_FAST_TICK_S")],
+    )
+    @pytest.mark.usefixtures("served", "recorded")
+    def test_a_retired_period_variable_is_refused_naming_its_new_name(
+        self, monkeypatch: pytest.MonkeyPatch, retired: str, current: str
+    ) -> None:
+        monkeypatch.setenv(retired, "0.5")
+
+        with pytest.raises(SystemExit) as caught:
+            entrypoint.main()
+
+        assert f"{retired} is now {current}" in str(caught.value)
+        assert "osprey build" in str(caught.value)
 
 
 class TestTheFastPeriod:
@@ -304,7 +322,7 @@ class TestTheFastPeriod:
     def test_a_stated_fast_interval_is_the_runners_fast_period(
         self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("VA_FAST_INTERVAL_S", "0.05")
+        monkeypatch.setenv("VA_FAST_TICK_S", "0.05")
 
         entrypoint.main()
 
@@ -316,7 +334,7 @@ class TestTheFastPeriod:
         self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch, value: str | None
     ) -> None:
         if value is not None:
-            monkeypatch.setenv("VA_FAST_INTERVAL_S", value)
+            monkeypatch.setenv("VA_FAST_TICK_S", value)
 
         entrypoint.main()
 
@@ -327,9 +345,9 @@ class TestTheFastPeriod:
     def test_a_fast_interval_that_is_not_a_positive_number_is_refused(
         self, monkeypatch: pytest.MonkeyPatch, value: str
     ) -> None:
-        monkeypatch.setenv("VA_FAST_INTERVAL_S", value)
+        monkeypatch.setenv("VA_FAST_TICK_S", value)
 
-        with pytest.raises(SystemExit, match="VA_FAST_INTERVAL_S"):
+        with pytest.raises(SystemExit, match="VA_FAST_TICK_S"):
             entrypoint.main()
 
     @pytest.mark.usefixtures("served")
@@ -339,12 +357,12 @@ class TestTheFastPeriod:
         assert recorded.composite["evolve"] is True
 
     @pytest.mark.usefixtures("served")
-    def test_the_runner_takes_a_step_clock_ticking_at_the_poll_interval(
+    def test_the_runner_takes_a_step_clock_ticking_at_the_tick(
         self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from osprey.services.virtual_accelerator.serving.step_clock import WALL, StepClock
 
-        monkeypatch.setenv("VA_POLL_INTERVAL_S", "0.5")
+        monkeypatch.setenv("VA_TICK_S", "0.5")
 
         entrypoint.main()
 

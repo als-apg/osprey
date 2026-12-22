@@ -21,9 +21,10 @@ from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation import series
 from osprey_connectors.simulation.archive import build
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import SCHEMAS, SimulatorView, ViewSchemaError
 from tests._archive_composites import archives_closed, held_state_directories
-from tests._simulator_view import view_channel
+from tests._simulator_view import view_channel, view_record
 from tests.connectors._view_records import activate
 
 if TYPE_CHECKING:
@@ -49,7 +50,7 @@ class CountingModel(LUMEModel):
     def __init__(self, wiring: list[Mapping[str, Any]], active: Mapping[str, Any]) -> None:
         self._variables: dict[str, Variable] = {}
         self._defaults: dict[str, float] = {}
-        for entry in wiring:
+        for entry in wired_channels(wiring):
             address = str(entry["address"])
             writable = entry.get("direction") == "write"
             self._variables[address] = ScalarVariable(name=address, read_only=not writable)
@@ -112,7 +113,7 @@ def _view(
         view_channel("T:FLAG", value_type="bool"),
     ]
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": ["T:SIM:M:STATUS"],
@@ -123,17 +124,17 @@ def _view(
                 {
                     "name": "M",
                     "engine": "stub",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [
-                        {"id": "1", "address": "M:SP", "direction": "write", "default": 2.0}
+                        view_record("1", "M:SP", "write", default=2.0)
                         | {
                             "engine_role": "setpoint",
                             "plane": None,
                             "refresh": "pass",
                         },
-                        {"id": "2", "address": "M:RB", "direction": "read", "default": 4.0}
+                        view_record("2", "M:RB", "read", default=4.0)
                         | {
                             "engine_role": "readback",
                             "plane": None,
@@ -467,8 +468,11 @@ def test_a_deckless_model_is_archived_without_it_and_does_not_stop_the_archive(
 ) -> None:
     del engine
     view = _view(tmp_path)
-    deckless = {"name": "D", "engine": "stub", "served": True, "settings": {}, "deck": None}
-    for name, entry in (("variables.json", deckless | {"wiring": []}), ("served_models.json", "D")):
+    deckless = {"name": "D", "engine": "stub", "simulated": True, "settings": {}, "deck": None}
+    for name, entry in (
+        ("variables.json", deckless | {"wiring": []}),
+        ("simulated_models.json", "D"),
+    ):
         document = json.loads((view / name).read_text(encoding="utf-8"))
         document["models"].append(entry)
         (view / name).write_text(json.dumps(document), encoding="utf-8")
@@ -478,7 +482,7 @@ def test_a_deckless_model_is_archived_without_it_and_does_not_stop_the_archive(
     archived = build(view, []).series("M:RB", times)
     served = Composite(view, clock=lambda: float(T0))
 
-    assert served.status("D") == "no deck"
+    assert served.status("D") == "no_deck"
     assert served.status("M") == "ok"
     assert archived == [Composite(view, clock=lambda t=t: float(t)).get("M:RB") for t in times]
 

@@ -262,17 +262,17 @@ every screen and every later visit; in the demo, try it on a storage-ring
 sector screen, on the name of an insertion device or the symbol of a bend
 magnet.
 
-**Which machine.** A badge names the machine the values come from. Switch the
-control target on the chip and CANOPY follows: the screens go blank for a
-moment and return with the new machine's values. A click made on a screen
-that still showed the old machine is refused, never sent to the new one. If
+**Which target.** A badge names the control target the values come from.
+Switch the control target on the chip and CANOPY follows: the screens go blank
+for a moment and return with the new target's values. A click made on a screen
+that still showed the old target is refused, never sent to the new one. If
 the terminal has no control target on record, CANOPY shows the deployment's
-default machine, read-only. If it cannot reach the chosen machine, every
+default target, read-only. If it cannot reach the chosen target, every
 channel shows disconnected and every write is refused.
 
-**History.** Trace and the correlation plot read the archive of the machine
-you are on. If the deployment archives another machine, or none, they say
-*No archiver*. Live values and history never come from two different machines.
+**History.** Trace and the correlation plot read the archive of the target
+you are on. If the deployment archives another target, or none, they say
+*No archiver*. Live values and history never come from two different targets.
 
 **Saved views** in Trace and the correlation plot are yours: they are kept in
 your agent data.

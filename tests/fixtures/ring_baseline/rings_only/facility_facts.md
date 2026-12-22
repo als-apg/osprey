@@ -8,23 +8,23 @@ These facts are read from this facility's build.
 
 - Code: `erf`
 - Channels: 4775
-- Place levels: building, machine, row, sector, girder, rack
+- Place levels: building, system, row, sector, girder, rack
 
 ## Places
 
 | Place | Level | Names | Devices |
 |---|---|---|---|
-| `BR` | machine | booster ring | BeamCurrentMonitor 1, BeamPositionMonitor 20, Dipole 25, HCorrector 16, Kicker 1, Quadrupole 34, ScreenDiagnostic 5, Septum 2, VCorrector 16 |
-| `BTS` | machine | BTS, booster to storage, booster-to-storage transfer line, storage ring injection line | BeamCurrentMonitor 1, BeamPositionMonitor 6, Dipole 4, HCorrector 9, Quadrupole 11, ScreenDiagnostic 8, VCorrector 9 |
-| `ES1` | machine | end station 1 | Detector 1, Stage 1 |
-| `GTL` | machine | GTL, electron gun line, gun to linac, gun-to-linac line, injector front end | BeamCurrentMonitor 1, BeamPositionMonitor 2, BuckingCoil 2, ElectronGun 1, HCorrector 4, ScreenDiagnostic 2, Solenoid 3, SubHarmonicBuncher 2, VCorrector 4 |
+| `BR` | system | booster ring | BeamCurrentMonitor 1, BeamPositionMonitor 20, Dipole 25, HCorrector 16, Kicker 1, Quadrupole 34, ScreenDiagnostic 5, Septum 2, VCorrector 16 |
+| `BTS` | system | BTS, booster to storage, booster-to-storage transfer line, storage ring injection line | BeamCurrentMonitor 1, BeamPositionMonitor 6, Dipole 4, HCorrector 9, Quadrupole 11, ScreenDiagnostic 8, VCorrector 9 |
+| `ES1` | system | end station 1 | Detector 1, Stage 1 |
+| `GTL` | system | GTL, electron gun line, gun to linac, gun-to-linac line, injector front end | BeamCurrentMonitor 1, BeamPositionMonitor 2, BuckingCoil 2, ElectronGun 1, HCorrector 4, ScreenDiagnostic 2, Solenoid 3, SubHarmonicBuncher 2, VCorrector 4 |
 | `HALL` | building | - | ElectronicsChassis 1, PowerSupply 1 |
 | `HALL/ROW3` | row | - | ElectronicsChassis 1, PowerSupply 1 |
 | `HALL/ROW3/RK07` | rack | - | PowerSupply 1 |
 | `HALL/ROW3/RK08` | rack | - | ElectronicsChassis 1 |
-| `LN` | machine | LN, injector linac, linac, linear accelerator | BeamCurrentMonitor 1, BeamPositionMonitor 2, BunchingCavity 1, HCorrector 2, Quadrupole 2, RadioFrequency 2, ScreenDiagnostic 2, Solenoid 4, TravellingWaveCavity 2, VCorrector 2 |
-| `LTB` | machine | LTB, booster injection line, linac to booster, linac-to-booster line | BeamCurrentMonitor 1, BeamPositionMonitor 6, Dipole 4, HCorrector 2, Quadrupole 9, ScreenDiagnostic 5, VCorrector 7 |
-| `SR` | machine | storage ring | AcceleratingCavity 2, AirHandler 5, Aperture 9, BeamCurrentMonitor 1, BeamLossMonitor 8, BeamPositionMonitor 72, Dipole 36, Gauge 29, HCorrector 72, HarmonicCavity 3, InsertionDevice 14, Modulator 2, PhotonShutter 56, Pump 72, Quadrupole 72, Septum 2, Sextupole 96, TemperatureSensor 190, VCorrector 72, Valve 24 |
+| `LN` | system | LN, injector linac, linac, linear accelerator | BeamCurrentMonitor 1, BeamPositionMonitor 2, BunchingCavity 1, HCorrector 2, Quadrupole 2, RadioFrequency 2, ScreenDiagnostic 2, Solenoid 4, TravellingWaveCavity 2, VCorrector 2 |
+| `LTB` | system | LTB, booster injection line, linac to booster, linac-to-booster line | BeamCurrentMonitor 1, BeamPositionMonitor 6, Dipole 4, HCorrector 2, Quadrupole 9, ScreenDiagnostic 5, VCorrector 7 |
+| `SR` | system | storage ring | AcceleratingCavity 2, AirHandler 5, Aperture 9, BeamCurrentMonitor 1, BeamLossMonitor 8, BeamPositionMonitor 72, Dipole 36, Gauge 29, HCorrector 72, HarmonicCavity 3, InsertionDevice 14, Modulator 2, PhotonShutter 56, Pump 72, Quadrupole 72, Septum 2, Sextupole 96, TemperatureSensor 190, VCorrector 72, Valve 24 |
 | `SR/SECT1` | sector | - | AirHandler 1, Aperture 4, BeamLossMonitor 2, BeamPositionMonitor 6, Dipole 3, Gauge 3, HCorrector 6, Pump 6, Quadrupole 6, Septum 2, Sextupole 8, TemperatureSensor 1, VCorrector 6, Valve 2 |
 | `SR/SECT10` | sector | - | BeamLossMonitor 2, BeamPositionMonitor 6, Dipole 3, Gauge 2, HCorrector 6, InsertionDevice 1, PhotonShutter 3, Pump 6, Quadrupole 6, Sextupole 8, TemperatureSensor 20, VCorrector 6, Valve 2 |
 | `SR/SECT11` | sector | - | AcceleratingCavity 2, BeamPositionMonitor 6, Dipole 3, Gauge 3, HCorrector 6, InsertionDevice 2, PhotonShutter 6, Pump 6, Quadrupole 6, Sextupole 8, TemperatureSensor 21, VCorrector 6, Valve 2 |

@@ -23,79 +23,96 @@
           z: {alpha: 0.0, beta: 1.0, emittance: 1.0e-6}
       particles: 1000
   wiring:
-    - address: LN:HC1:FIELD:SP
+    - inputs:
+        - {address: LN:HC1:FIELD:SP}
+      reads:
+        - {address: LN:HC1:FIELD:RB}
       element: HC1
       engine: {attribute: field, axis: x}
-    - address: LN:HC1:FIELD:RB
-      element: HC1
-      engine: {attribute: field, axis: x}
-    - address: LN:VC1:FIELD:SP
+    - inputs:
+        - {address: LN:VC1:FIELD:SP}
+      reads:
+        - {address: LN:VC1:FIELD:RB}
       element: VC1
       engine: {attribute: field, axis: y}
-    - address: LN:VC1:FIELD:RB
-      element: VC1
-      engine: {attribute: field, axis: y}
-    - address: LN:QF1:FIELD:SP
+    - inputs:
+        - {address: LN:QF1:FIELD:SP}
+      reads:
+        - {address: LN:QF1:FIELD:RB}
       element: QF1
       engine: {attribute: field}
-    - address: LN:QF1:FIELD:RB
-      element: QF1
-      engine: {attribute: field}
-    - address: LN:CAV1:AMP:SP
+    - inputs:
+        - {address: LN:CAV1:AMP:SP}
+      reads:
+        - {address: LN:CAV1:AMP:RB}
       element: CAV1
       engine: {attribute: amp}
-    - address: LN:CAV1:AMP:RB
-      element: CAV1
-      engine: {attribute: amp}
-    - address: LN:CAV1:PHASE:SP
-      element: CAV1
-      engine: {attribute: phase}
-    - address: LN:CAV1:PHASE:RB
+    - inputs:
+        - {address: LN:CAV1:PHASE:SP}
+      reads:
+        - {address: LN:CAV1:PHASE:RB}
       element: CAV1
       engine: {attribute: phase}
-    - address: LN:BPM1:POSITION:X
+    - reads:
+        - {address: LN:BPM1:POSITION:X}
       element: BPM1
       engine: {axis: x}
-    - address: LN:BPM1:POSITION:Y
+    - reads:
+        - {address: LN:BPM1:POSITION:Y}
       element: BPM1
       engine: {axis: y}
-    - address: LN:BPM1:PHASE
+    - reads:
+        - {address: LN:BPM1:PHASE}
       element: BPM1
       engine: {axis: phase}
-    - address: LN:BPM1:PHASE:ADVANCE
+    - reads:
+        - {address: LN:BPM1:PHASE:ADVANCE}
       element: BPM1
       engine: {axis: phase_advance}
-    - address: LN:BPM2:POSITION:X
+    - reads:
+        - {address: LN:BPM2:POSITION:X}
       element: BPM2
       engine: {axis: x}
-    - address: LN:BPM2:POSITION:Y
+    - reads:
+        - {address: LN:BPM2:POSITION:Y}
       element: BPM2
       engine: {axis: y}
-    - address: LN:BPM2:PHASE
+    - reads:
+        - {address: LN:BPM2:PHASE}
       element: BPM2
       engine: {axis: phase}
-    - address: LN:BPM2:PHASE:ADVANCE
+    - reads:
+        - {address: LN:BPM2:PHASE:ADVANCE}
       element: BPM2
       engine: {axis: phase_advance}
-    - address: LN:BPM3:POSITION:X
+    - reads:
+        - {address: LN:BPM3:POSITION:X}
       element: BPM3
       engine: {axis: x}
-    - address: LN:BPM3:POSITION:Y
+    - reads:
+        - {address: LN:BPM3:POSITION:Y}
       element: BPM3
       engine: {axis: y}
-    - address: LN:BPM3:PHASE
+    - reads:
+        - {address: LN:BPM3:PHASE}
       element: BPM3
       engine: {axis: phase}
-    - address: LN:BPM3:PHASE:ADVANCE
+    - reads:
+        - {address: LN:BPM3:PHASE:ADVANCE}
       element: BPM3
       engine: {axis: phase_advance}
-    - address: LN:BEAM:S
+    - reads:
+        - {address: LN:BEAM:S}
       engine: {attribute: s}
-    - address: LN:BEAM:ENERGY
+    - reads:
+        - {address: LN:BEAM:ENERGY}
       engine: {attribute: energy}
-    - address: LN:BEAM:SIZE:X
+    - reads:
+        - {address: LN:BEAM:SIZE:X}
       engine: {attribute: size, axis: x}
-    - address: LN:BEAM:SIZE:Y
+    - reads:
+        - {address: LN:BEAM:SIZE:Y}
       engine: {attribute: size, axis: y}
-    - address: LN:BEAM:SIZE:Z
+    - reads:
+        - {address: LN:BEAM:SIZE:Z}
       engine: {attribute: size, axis: z}

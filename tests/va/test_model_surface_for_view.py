@@ -32,13 +32,14 @@ from osprey.services.virtual_accelerator.serving.model_surface import (
     WRITES_DISABLED,
     ModelSurface,
 )
-from osprey.services.virtual_accelerator.serving.runner_config import periodic_addresses
 from osprey_connectors.simulation import DEFAULT_TICK_S, archive
 from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.engines import wired_channels
+from osprey_connectors.simulation.passes import PassRoster
 from osprey_connectors.simulation.view import SCHEMAS, SimulatorView
 from tests._builds import BuiltProject
-from tests._simulator_view import view_channel
+from tests._simulator_view import view_channel, view_record
 
 TOKEN = "s3cret"
 STATUS = "T:SIM:M:STATUS"
@@ -47,13 +48,17 @@ MODEL_VARIABLES = ("M/knob", "M/gain")
 T0 = 1_760_000_000.0
 
 
+def periodic_addresses(view: SimulatorView) -> frozenset[str]:
+    return PassRoster.of(view).periodic
+
+
 class StubModel(LUMEModel):
     """One wiring's channels plus two model-only variables, ``knob`` and ``gain``."""
 
     def __init__(self, wiring: list[Mapping[str, Any]], active: Mapping[str, Any]) -> None:
         self._variables: dict[str, Variable] = {}
         self._defaults: dict[str, float] = {"knob": 1.0}
-        for entry in wiring:
+        for entry in wired_channels(wiring):
             address = str(entry["address"])
             writes = entry.get("direction") == "write"
             self._variables[address] = ScalarVariable(name=address, read_only=not writes)
@@ -110,7 +115,7 @@ def _view(path: Path, settings: Mapping[str, Any] | None = None) -> Path:
     ]
     addresses = {"channels": sorted(c["address"] for c in channels), "status": [STATUS]}
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": addresses,
         "variables.json": {
             "code": "T",
@@ -118,20 +123,20 @@ def _view(path: Path, settings: Mapping[str, Any] | None = None) -> Path:
                 {
                     "name": "M",
                     "engine": "stub",
-                    "served": True,
+                    "simulated": True,
                     "settings": dict(settings or {}),
                     "deck": None,
                     "wiring": [
-                        {"id": "1", "address": "M:SP", "direction": "write", "default": 2.0}
+                        view_record("1", "M:SP", "write", default=2.0)
                         | {"engine_role": "setpoint", "plane": None, "refresh": "pass"},
-                        {"id": "2", "address": "M:BPM:X", "direction": "read", "default": 0.5}
+                        view_record("2", "M:BPM:X", "read", default=0.5)
                         | {"engine_role": "monitor", "plane": "x", "refresh": "pass"},
                     ],
                 },
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -567,7 +572,7 @@ def _gate_view(path: Path, *, paddle: str = "FALSE") -> Path:
     ]
     inputs = {GATE_RB: "TRUE"}
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": sorted(c["address"] for c in channels), "status": []},
         "variables.json": {
             "code": "G",
@@ -575,7 +580,7 @@ def _gate_view(path: Path, *, paddle: str = "FALSE") -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

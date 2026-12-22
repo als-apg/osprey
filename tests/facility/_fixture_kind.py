@@ -158,7 +158,7 @@ def fixture_tree(block: dict[str, Any] | None = None) -> dict[str, Any]:
     ]
     sr = model(tree, "SR")
     sr["engine"] = ENGINE
-    sr["wiring"].append({"address": "INJ:REQ", "engine": {"fire": "inject"}})
+    sr["wiring"].append({"inputs": [{"address": "INJ:REQ"}], "engine": {"fire": "inject"}})
     measurement = tree["simulation/measurement/SR.yaml"]
     measurement["kinds"] = ["trm", KIND]
     measurement["groups"]["series_monitors"] = "SR/BPM"

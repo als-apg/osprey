@@ -96,7 +96,7 @@ def write_view(root: Path) -> Path:
         _channel(WAVE, value_type="waveform", shape=[WAVE_SIZE]),
     ]
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [],
@@ -107,7 +107,7 @@ def write_view(root: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "deck": None,
                     "settings": {},
                     "wiring": [],

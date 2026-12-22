@@ -52,7 +52,7 @@ def _channel(address: str, role: str, pair: str | None) -> dict[str, Any]:
 def _view(path: Path) -> Path:
     """A texture setpoint, its readback and a drifting readback, with scenarios faulting each."""
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {
             "channels": [MOVING, READBACK, SETPOINT],
             "status": [],
@@ -64,7 +64,7 @@ def _view(path: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -169,7 +169,7 @@ async def test_an_unreachable_channels_subscription_stays_quiet(connected: Any) 
     await connector.subscribe(READBACK, seen.append)
     assert len(seen) == 1, "the current value, sent on subscribing"
     _activate(state_dir, RB_GONE)
-    await connector._notify()
+    await connector._periodic_pass()
     assert len(seen) == 1
 
 
@@ -182,11 +182,11 @@ async def test_a_subscription_made_while_unreachable_waits_and_is_told_disconnec
     states: list[bool] = []
     await connector.subscribe(READBACK, seen.append, on_connection=states.append)
     assert states == [False]
-    await connector._notify()
+    await connector._periodic_pass()
     assert seen == [] and states == [False]
     _activate(state_dir)
     connector._sync()
-    await connector._notify()
+    await connector._periodic_pass()
     assert states == [False, True]
     assert len(seen) == 1 and seen[0].value == pytest.approx(5.0)
 
@@ -200,12 +200,12 @@ async def test_a_held_subscription_is_told_when_unreachable_and_when_reachable_a
     assert states == [True]
     _activate(state_dir, SP_GONE)
     connector._sync()
-    await connector._notify()
-    await connector._notify()
+    await connector._periodic_pass()
+    await connector._periodic_pass()
     assert states == [True, False]
     _activate(state_dir)
     connector._sync()
-    await connector._notify()
+    await connector._periodic_pass()
     assert states == [True, False, True]
 
 
@@ -243,7 +243,7 @@ async def test_a_channel_reachable_again_answers_its_current_value_not_one_held_
     _activate(state_dir, MOVING_GONE)
     with pytest.raises(ChannelUnreachableError):
         await connector.read_channel(MOVING)
-    await connector._notify()
+    await connector._periodic_pass()
     now[0] += DRIFT["period_s"] / 4
     _activate(state_dir)
     current = 5.0 + texture.motion(MOVING, now[0], base=5.0)
@@ -251,5 +251,5 @@ async def test_a_channel_reachable_again_answers_its_current_value_not_one_held_
     assert (await connector.read_channel(MOVING)).value == pytest.approx(current)
     seen.clear()
     connector._sync()
-    await connector._notify()
+    await connector._periodic_pass()
     assert [reading.value for reading in seen] == [pytest.approx(current)]

@@ -1,0 +1,1 @@
+**Breaking change:** The start set is stated only in the deployment's config: `simulation.default_scenarios` (a list, or a map of `va` and `standin` to lists) is its one producer, also for a deployment that mounts a machine root. A scenario that still states `start` or `start_on` is refused, naming the scenario to list under `simulation.default_scenarios`.

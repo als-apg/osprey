@@ -61,7 +61,7 @@ def _render_with_standin(
 ) -> str:
     """Render the recorder template for a deployment that also deploys a stand-in.
 
-    ``services.live_standin`` is written and ``live_standin`` is listed in
+    ``services.standin`` is written and ``standin`` is listed in
     ``deployed_services``, the two spellings a build leaves behind when a
     profile asked for a stand-in — so the template is given every chance to
     read the stand-in and the test is that it never does. ``standin_port=None``
@@ -69,12 +69,12 @@ def _render_with_standin(
     once refused at render time.
     """
     services: dict[str, Any] = {"virtual_accelerator": {"port": va_port}}
-    services["live_standin"] = {} if standin_port is None else {"port": standin_port}
+    services["standin"] = {} if standin_port is None else {"port": standin_port}
     return _render_service_template(
         RECORDER_TEMPLATE,
         project_name,
         services=services,
-        deployed_services=[*BASE_DEPLOYED, "live_standin"],
+        deployed_services=[*BASE_DEPLOYED, "standin"],
     )
 
 
@@ -101,7 +101,7 @@ def test_the_recorder_waits_for_the_virtual_accelerator_only() -> None:
     depends = _recorder_service(_render_with_standin())["depends_on"]
     assert depends["virtual-accelerator"] == {"condition": "service_healthy"}
     assert depends["mongodb"] == {"condition": "service_healthy"}
-    assert "live-standin" not in depends
+    assert "standin" not in depends
 
 
 def test_the_virtual_accelerators_port_override_moves_the_recorder() -> None:
@@ -114,8 +114,8 @@ def test_the_standins_port_reaches_nothing_in_the_render() -> None:
     """A distinctive stand-in port appears nowhere: no site reads the stand-in."""
     rendered = _render_with_standin(standin_port=5999)
     assert "5999" not in rendered
-    assert "live-standin" not in rendered
-    assert "live_standin" not in rendered
+    assert "standin" not in rendered
+    assert "standin" not in rendered
 
 
 def test_a_portless_standin_block_is_not_the_recorders_business() -> None:
