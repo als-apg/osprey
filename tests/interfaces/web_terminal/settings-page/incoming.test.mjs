@@ -649,6 +649,16 @@ describe('prepare a pull request', () => {
     expect(link.href).toBe('https://forge.example/pr/7');
   });
 
+  test('a pull-request URL that is not http(s) renders no link', async () => {
+    prepareAnswer = { status: 200, body: { url: 'javascript:alert(1)', prepared: [] } };
+    await openIncoming();
+    button('Prepare pull request', view()).click();
+    await settle();
+    button('Prepare pull request', dialog()).click();
+    await settle();
+    expect(dialog().querySelector('a.prepare-open')).toBeNull();
+  });
+
   test('a failed open shows the server sentence and the lines stay accepted', async () => {
     prepareAnswer = { status: 502, body: { detail: FAILED } };
     await openIncoming();

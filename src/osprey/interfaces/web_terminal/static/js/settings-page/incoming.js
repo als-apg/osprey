@@ -33,6 +33,7 @@ import {
 import { registerSettingsDetail, textEl } from './page.js';
 import { el } from '/design-system/js/dom.js';
 import { hasDiff, lineLabel, textLineParts } from './diff.js';
+import { safeLink } from './my-requests.js';
 
 /** @typedef {import('./draft.js').ChangesOverview} ChangesOverview */
 
@@ -453,7 +454,7 @@ function renderIncoming(body, { overview }) {
         return;
       }
       go.hidden = true;
-      const url = typeof answer.body?.url === 'string' ? answer.body.url : '';
+      const url = safeLink(answer.body?.url);
       if (url) {
         const link = /** @type {HTMLAnchorElement} */ (
           el('a', 'osprey-btn sm primary prepare-open')
