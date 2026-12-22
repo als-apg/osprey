@@ -248,8 +248,8 @@ services:
       # the lane (the target it serves, above all) is then read from
       # `services.<lane>` in the mounted config rather than duplicated here.
       #
-      # Absent on a lane that declares no target, which is always the single
-      # `bluesky` block: the reader defaults to `bluesky`.
+      # Absent only on a lane that declares no target, which the build no
+      # longer writes: the reader then defaults to `bluesky`.
       OSPREY_BLUESKY_LANE: "{{ lane_key }}"
 {%- endif %}
 {%- if external %}
