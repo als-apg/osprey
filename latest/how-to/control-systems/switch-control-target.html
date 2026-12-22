@@ -626,7 +626,7 @@ here moves nothing real.</p></td>
 <td><p><em>Rehearsal</em></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">rehearsal</span></code></p></td>
 <td><p>The <strong>live stand-in</strong>: a second soft IOC the deployment runs for itself,
-configured from its own <code class="docutils literal notranslate"><span class="pre">control_system.connector.live_standin</span></code> block.
+configured from its own <code class="docutils literal notranslate"><span class="pre">control_system.connector.standin</span></code> block.
 It is a target of its own, not a relabelled <code class="docutils literal notranslate"><span class="pre">live</span></code>. It is operated
 like the real one, which is what makes it worth rehearsing on.</p></td>
 </tr>
@@ -642,7 +642,7 @@ config shows its endpoint to be the stand-in this deployment runs, and
 <li><p><strong>Stand-in.</strong> <em>Live stand-in</em>, <em>stand-in</em> and <em>Rehearsal</em> all name the
 <code class="docutils literal notranslate"><span class="pre">standin</span></code> target. The build-profile key
 <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin:</span> <span class="pre">true</span></code> deploys it, and
-<code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">live_standin</span></code> makes it the default target.</p></li>
+<code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">standin</span></code> makes it the default target.</p></li>
 <li><p><strong>Default target.</strong> The target a deployment starts on before anything has ever
 switched it, and the one it comes home to. <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> sets it.
 A login file can start that login elsewhere; see <a class="reference internal" href="#a-login-s-own-start">A login’s own start</a>.</p></li>
@@ -718,7 +718,7 @@ about the tools changes; only the machine behind them does.</p>
 </section>
 <section id="go-live">
 <h3>Go live<a class="headerlink" href="#go-live" title="Link to this heading">#</a></h3>
-<p>A deployment whose default target is the stand-in (<code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">live_standin</span></code>)
+<p>A deployment whose default target is the stand-in (<code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">standin</span></code>)
 starts on <code class="docutils literal notranslate"><span class="pre">standin</span></code>. There, going to the real machine is one tool call: the
 same call, and the same prompts, as on a deployment that never had a stand-in
 at all. The <code class="docutils literal notranslate"><span class="pre">demo</span></code> preset starts on the simulator (<code class="docutils literal notranslate"><span class="pre">va</span></code>) instead, so there
@@ -840,7 +840,7 @@ configures; <code class="docutils literal notranslate"><span class="pre">osprey<
 refuses the key in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, where <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> is the
 start, and <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> in a login file. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span>
 <span class="pre">--revalidate</span></code> moves a login file’s <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> of <code class="docutils literal notranslate"><span class="pre">epics</span></code>,
-<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> or <code class="docutils literal notranslate"><span class="pre">live_standin</span></code> to the matching start.</p>
+<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code> to the matching start.</p>
 <p>The start is a switch, not a second default. When the login opens and nobody
 has switched it yet, the start is asked for once, and the same gates answer
 as for any switch:</p>
@@ -933,7 +933,7 @@ the simulator’s gateway pointed at the Virtual Accelerator the stack
 deploys.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">standin</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">control_system.connector.live_standin</span></code>: derived, and only when the
+<td><p><code class="docutils literal notranslate"><span class="pre">control_system.connector.standin</span></code>: derived, and only when the
 build profile asks for a stand-in. See <a class="reference internal" href="#rehearse-on-a-stand-in-live-machine">Rehearse on a stand-in live
 machine</a>.</p></td>
 </tr>
@@ -1067,9 +1067,10 @@ one.</p></td>
 it. A row older than three probe intervals is marked <code class="docutils literal notranslate"><span class="pre">stale</span></code> rather
 than presented as current.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">writes_permitted</span></code>, <code class="docutils literal notranslate"><span class="pre">real_machine</span></code>, <code class="docutils literal notranslate"><span class="pre">probe_channel</span></code></p></td>
-<td><p>Whether writes are permitted on <strong>this target</strong>, whether this target is
-the real machine, and the channel a switch would prove it with. Two rows
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">writes_permitted</span></code>, <code class="docutils literal notranslate"><span class="pre">target_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">probe_channel</span></code></p></td>
+<td><p>Whether writes are permitted on <strong>this target</strong>, its target kind
+(<code class="docutils literal notranslate"><span class="pre">real</span></code>, <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code> or <code class="docutils literal notranslate"><span class="pre">virtual</span></code>), and the channel a switch would
+prove it with. Two rows
 of the same deployment can disagree about the first one: the switch is
 per machine, so the simulator may be armed beside a real machine that is off.</p></td>
 </tr>
@@ -1323,7 +1324,7 @@ something to rehearse the procedure on. It is a second soft IOC the deployment
 runs for itself, deployed as a third control target of its own.</p>
 <p>Setting <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin:</span> <span class="pre">true</span></code> in the build profile deploys
 it, and the <code class="docutils literal notranslate"><span class="pre">demo</span></code> preset ships that line on. From it, the build derives the
-stand-in’s own <code class="docutils literal notranslate"><span class="pre">control_system.connector.live_standin</span></code> block and nothing
+stand-in’s own <code class="docutils literal notranslate"><span class="pre">control_system.connector.standin</span></code> block and nothing
 else: where the stand-in listens, and what proves it reachable. The <code class="docutils literal notranslate"><span class="pre">epics</span></code>
 block beside it is untouched. So a facility already pointed at its own control
 system can stand a rehearsal up next to it, without losing sight of its
@@ -1352,8 +1353,8 @@ row per configured machine:</p>
 switch does: the probe, the approval prompt, and the write posture that follows
 the target. From there, <code class="docutils literal notranslate"><span class="pre">control_target_set</span> <span class="pre">live</span></code> walks the real go-live
 path (<a class="reference internal" href="#go-live">Go live</a>) against a machine that cannot move a magnet.</p>
-<p><strong>Start there rather than switch there.</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">set</span> <span class="pre">connector=live_standin</span></code>
-writes <code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">live_standin</span></code> into the profile. From the next
+<p><strong>Start there rather than switch there.</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">set</span> <span class="pre">connector=standin</span></code>
+writes <code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">standin</span></code> into the profile. From the next
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>, the deployment <em>starts</em> on the stand-in. Use this posture for
 a deployment that is not yet wired to its facility, or whose machine is down.</p>
 <p>Flipping it back takes three settings, not one, because the archive goes with
@@ -1369,7 +1370,7 @@ osprey<span class="w"> </span><span class="nb">set</span><span class="w"> </span
 <p><code class="docutils literal notranslate"><span class="pre">epics</span></code> stands for your control system; see <a class="reference internal" href="use-connectors.html"><span class="doc">Use Connectors</span></a> for the
 others and their archivers.</p>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> does not offer the stand-in. The build refuses
-<code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">live_standin</span></code> on a profile that asks for no
+<code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">standin</span></code> on a profile that asks for no
 <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin</span></code>. Both would name a machine the deployment
 does not run.</p>
 <p><strong>The label stays honest.</strong> Nothing calls the stand-in the live machine. The
@@ -1385,7 +1386,7 @@ ways:</p>
 <ul class="simple">
 <li><p>A write to the sandbox does not show on the stand-in.</p></li>
 <li><p>The model RPC status names its instance (<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> or
-<code class="docutils literal notranslate"><span class="pre">live_standin</span></code>).</p></li>
+<code class="docutils literal notranslate"><span class="pre">standin</span></code>).</p></li>
 </ul>
 <p><strong>The archive belongs to the machine.</strong> The stand-in rehearses your real
 machine, so the past it is shown is the real machine’s:</p>

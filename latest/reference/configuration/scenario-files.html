@@ -584,17 +584,6 @@ scenarios state it, the smallest number serves. A step change reads
 every served name, so choose a number that makes it rare against the
 client’s write rate.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">start</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code> puts the scenario in the start set of every simulator
-instance the deployment runs: the set an instance that has never
-been given one starts in.</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">start_on</span></code></p></td>
-<td><p>The simulator instances whose start set holds the scenario, a list of
-<code class="docutils literal notranslate"><span class="pre">va</span></code> and <code class="docutils literal notranslate"><span class="pre">standin</span></code>: <code class="docutils literal notranslate"><span class="pre">start_on:</span> <span class="pre">[standin]</span></code> starts it on the live
-stand-in alone. A scenario states <code class="docutils literal notranslate"><span class="pre">start</span></code> or <code class="docutils literal notranslate"><span class="pre">start_on</span></code>, not both.
-An instance the deployment does not run is no error.</p></td>
-</tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sessions</span></code></p></td>
 <td><p>Past agent sessions, <code class="docutils literal notranslate"><span class="pre">[{slug,</span> <span class="pre">title,</span> <span class="pre">when,</span> <span class="pre">parts}]</span></code>. Each part has
 a <code class="docutils literal notranslate"><span class="pre">title</span></code> and <code class="docutils literal notranslate"><span class="pre">turns</span></code>; a <code class="docutils literal notranslate"><span class="pre">/clear</span></code> starts the next part. A turn
@@ -863,7 +852,7 @@ meaning of “fault”.</p></td>
 </tr>
 <tr class="row-odd"><td><p>start set</p></td>
 <td><p>The set a simulator starts with when none was ever applied to it.</p></td>
-<td><p>start set, <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code>, default set, start marks</p></td>
+<td><p>start set, <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code>, default set</p></td>
 </tr>
 <tr class="row-even"><td><p>base machine</p></td>
 <td><p>The simulated machine with no scenario active.</p></td>
@@ -880,7 +869,7 @@ channel, or the channel or element and the field.</p></td>
 <td><p>The control target only, the machine a session talks to: <code class="docutils literal notranslate"><span class="pre">live</span></code>,
 <code class="docutils literal notranslate"><span class="pre">va</span></code>, <code class="docutils literal notranslate"><span class="pre">standin</span></code>. A simulator is called by its control target.</p></td>
 <td><p>control target; also “simulator target”, instance,
-<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> / <code class="docutils literal notranslate"><span class="pre">live_standin</span></code>; also what a scenario writes</p></td>
+the connector type <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code>; also what a scenario writes</p></td>
 </tr>
 <tr class="row-odd"><td><p>apply time</p></td>
 <td><p>The instant an active set was applied; stored history is placed

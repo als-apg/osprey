@@ -482,7 +482,7 @@
 <span class="sd">spawned — the pool&#39;s share of the eligibility gates the controls MCP server&#39;s</span>
 <span class="sd">target switch runs:</span>
 
-<span class="sd">* a Channel Access type (``epics``, ``virtual_accelerator``, ``live_standin``)</span>
+<span class="sd">* a Channel Access type (``epics``, ``virtual_accelerator``, ``standin``)</span>
 <span class="sd">  whose block has no gateway for the role this run selects. Its child would set</span>
 <span class="sd">  no ``EPICS_CA_*`` variable at all and search by broadcast, which the real</span>
 <span class="sd">  machine can answer — and the post-connect check below would pass it, since a</span>
@@ -491,7 +491,7 @@
 <span class="sd">  is one the ``live`` target derives — its read-only or write-access gateway:</span>
 <span class="sd">  the same address string, stripped and case-folded, and the same port as</span>
 <span class="sd">  verification compares ports — such as a stand-in port variable set to the</span>
-<span class="sd">  live gateway&#39;s port, or a live block copied into ``live_standin``. That is</span>
+<span class="sd">  live gateway&#39;s port, or a live block copied into ``standin``. That is</span>
 <span class="sd">  all it requires: unlike the switch, the pool asks for no loopback host (a</span>
 <span class="sd">  stand-in may be a compose service such as ``tuning-epics-ioc:5064``) and</span>
 <span class="sd">  resolves no name.</span>
@@ -678,7 +678,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.posture_env</span><span class="w"> </span><span class="kn">import</span> <span class="n">is_readonly_run</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.process</span><span class="w"> </span><span class="kn">import</span> <span class="n">DEFAULT_TERMINATE_GRACE_S</span><span class="p">,</span> <span class="n">reap_exit_code</span><span class="p">,</span> <span class="n">terminate</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.recovery</span><span class="w"> </span><span class="kn">import</span> <span class="n">RecoveryAction</span><span class="p">,</span> <span class="n">RecoveryPolicy</span><span class="p">,</span> <span class="n">Timing</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">TRANSPORT_CA</span><span class="p">,</span> <span class="n">machine_kind</span><span class="p">,</span> <span class="n">published_machine_kind</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">TRANSPORT_CA</span><span class="p">,</span> <span class="n">published_target_kind</span><span class="p">,</span> <span class="n">target_kind_by_name</span>
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
     <span class="s2">&quot;DEFAULT_CALL_DEADLINE_S&quot;</span><span class="p">,</span>
@@ -1752,8 +1752,8 @@
                 <span class="c1"># has no read gateway for it.</span>
                 <span class="k">return</span> <span class="n">readonly_gateway_refusal</span><span class="p">(</span>
                     <span class="kc">None</span>
-                    <span class="k">if</span> <span class="n">machine_kind</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
-                    <span class="k">else</span> <span class="n">published_machine_kind</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+                    <span class="k">if</span> <span class="n">target_kind_by_name</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
+                    <span class="k">else</span> <span class="n">published_target_kind</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
                 <span class="p">)</span>
             <span class="n">configured</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">derivation</span><span class="o">.</span><span class="n">endpoints</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">&quot;none&quot;</span>
             <span class="k">return</span> <span class="p">(</span>

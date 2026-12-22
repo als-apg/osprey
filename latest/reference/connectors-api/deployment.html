@@ -517,7 +517,7 @@ machine until the config proves otherwise, and a real machine’s readings
 must never land in a synthesized past.</p></li>
 </ul>
 <p>The second predicate is the simulator’s twin of
-<a class="reference internal" href="#osprey_connectors.standin.live_standin_active" title="osprey_connectors.standin.live_standin_active"><code class="xref py py-func docutils literal notranslate"><span class="pre">osprey_connectors.standin.live_standin_active()</span></code></a>, with the same three
+<a class="reference internal" href="#osprey_connectors.standin.standin_active" title="osprey_connectors.standin.standin_active"><code class="xref py py-func docutils literal notranslate"><span class="pre">osprey_connectors.standin.standin_active()</span></code></a>, with the same three
 conjuncts and the same fail-closed answers: the deployment built a simulator,
 the endpoint is on its port, and the endpoint is loopback. A <code class="docutils literal notranslate"><span class="pre">va</span></code> block whose
 gateways were moved off this host — to a simulator another host runs, or to
@@ -605,15 +605,15 @@ saying where its simulator is.</p>
 <p><code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin:</span> <span class="pre">&lt;port&gt;</span></code> stands a <em>second</em> virtual
 accelerator up — its own physics state, its own deterministic readout
 perturbation — and wires it in as the deployment’s own <code class="docutils literal notranslate"><span class="pre">standin</span></code> control
-target, dialled through its own <code class="docutils literal notranslate"><span class="pre">control_system.connector.live_standin</span></code>
+target, dialled through its own <code class="docutils literal notranslate"><span class="pre">control_system.connector.standin</span></code>
 block. It is not a relabelled <code class="docutils literal notranslate"><span class="pre">live</span></code>: <code class="docutils literal notranslate"><span class="pre">live</span></code> always means the facility’s
 authored <code class="docutils literal notranslate"><span class="pre">epics</span></code> block, and an operator who selects <code class="docutils literal notranslate"><span class="pre">standin</span></code> has already
 said which machine they mean. Nothing about the stand-in pretends to be a
 simulation — the gateways really do dial it, and every warning, approval
 prompt and write refusal an operator meets is the one hardware shows. Its
 target kind is <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code>
-(<a class="reference internal" href="building.html#osprey_connectors.types.target_kind" title="osprey_connectors.types.target_kind"><code class="xref py py-func docutils literal notranslate"><span class="pre">osprey_connectors.types.target_kind()</span></code></a>), so <code class="docutils literal notranslate"><span class="pre">real_machine</span></code> is false.</p>
-<p>One predicate lives here. <a class="reference internal" href="#osprey_connectors.standin.live_standin_active" title="osprey_connectors.standin.live_standin_active"><code class="xref py py-func docutils literal notranslate"><span class="pre">live_standin_active()</span></code></a> asks about <strong>an
+(<a class="reference internal" href="building.html#osprey_connectors.types.target_kind" title="osprey_connectors.types.target_kind"><code class="xref py py-func docutils literal notranslate"><span class="pre">osprey_connectors.types.target_kind()</span></code></a>).</p>
+<p>One predicate lives here. <a class="reference internal" href="#osprey_connectors.standin.standin_active" title="osprey_connectors.standin.standin_active"><code class="xref py py-func docutils literal notranslate"><span class="pre">standin_active()</span></code></a> asks about <strong>an
 endpoint, right now</strong> — is the stand-in container actually up where a
 <code class="docutils literal notranslate"><span class="pre">standin</span></code> session would dial? It may not be re-derived by a caller. <strong>A
 guard that re-implements what the reader resolves can disagree, and the
@@ -625,8 +625,8 @@ rehearses the facility’s real machine and is shown that machine’s past, whil
 the deployment’s own store is the virtual accelerator’s — see
 <a class="reference internal" href="#module-osprey_connectors.archive_targets" title="osprey_connectors.archive_targets"><code class="xref py py-mod docutils literal notranslate"><span class="pre">osprey_connectors.archive_targets</span></code></a>, which decides whose history an
 <code class="docutils literal notranslate"><span class="pre">archiver:</span></code> block holds, and reads no stand-in key to do so.</p>
-<section id="live-standin-active-the-standin-target-s-deployed-container-gate">
-<h2><code class="docutils literal notranslate"><span class="pre">live_standin_active</span></code> — the <code class="docutils literal notranslate"><span class="pre">standin</span></code> target’s deployed-container gate<a class="headerlink" href="#live-standin-active-the-standin-target-s-deployed-container-gate" title="Link to this heading">#</a></h2>
+<section id="standin-active-the-standin-target-s-deployed-container-gate">
+<h2><code class="docutils literal notranslate"><span class="pre">standin_active</span></code> — the <code class="docutils literal notranslate"><span class="pre">standin</span></code> target’s deployed-container gate<a class="headerlink" href="#standin-active-the-standin-target-s-deployed-container-gate" title="Link to this heading">#</a></h2>
 <p>Since the stand-in is its own target, nothing here has to rename anything: the
 target carries its own name, and an operator on <code class="docutils literal notranslate"><span class="pre">standin</span></code> is told
 <code class="docutils literal notranslate"><span class="pre">standin</span></code>. What still has to be established is that the endpoint that target
@@ -634,7 +634,7 @@ resolves to really is <em>this deployment’s</em> stand-in container, and not s
 other listener that happens to sit on this host. That is the question this
 predicate answers, and its three conjuncts must all hold:</p>
 <ol class="arabic simple">
-<li><p><strong>The deployment built a stand-in.</strong> <code class="docutils literal notranslate"><span class="pre">services.live_standin.port</span></code> is set
+<li><p><strong>The deployment built a stand-in.</strong> <code class="docutils literal notranslate"><span class="pre">services.standin.port</span></code> is set
 and names a port. The build writes that block only when a profile asked for
 a stand-in, so its presence is the deployment saying it stood a second
 virtual accelerator up.</p></li>
@@ -656,7 +656,7 @@ seen through a tier render. The projected port is the whole evidence, and it is
 enough.</p>
 <p>An SSH tunnel is the case this predicate must <em>not</em> claim. Forwarding a real
 gateway to <code class="docutils literal notranslate"><span class="pre">localhost:5064</span></code> satisfies loopback and nothing else: either the
-deployment stood no stand-in up (no <code class="docutils literal notranslate"><span class="pre">services.live_standin</span></code> block at all), or
+deployment stood no stand-in up (no <code class="docutils literal notranslate"><span class="pre">services.standin</span></code> block at all), or
 it stood one up on another port. Conjunct 1 or 2 fails, the endpoint is treated
 as a real machine, and that is the truth — the operator is one hop from
 hardware.</p>
@@ -665,20 +665,20 @@ predicate in this package fails closed: the expensive mistake is telling
 someone that the machine in front of them is only a stand-in when it is not.</p>
 <p>The config is read as nested sections only, because that is how the rendered
 <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> is read by everything that acts on it. A top-level
-<code class="docutils literal notranslate"><span class="pre">services.live_standin.port:</span></code> line in that file configures nothing, and
+<code class="docutils literal notranslate"><span class="pre">services.standin.port:</span></code> line in that file configures nothing, and
 reading one here would let an inert line vouch for a machine.</p>
 </section>
 <dl class="py data">
-<dt class="sig sig-object py" id="osprey_connectors.standin.LIVE_STANDIN_PORT_KEY">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.standin.</span></span><span class="sig-name descname"><span class="pre">LIVE_STANDIN_PORT_KEY</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'services.live_standin.port'</span></span><a class="headerlink" href="#osprey_connectors.standin.LIVE_STANDIN_PORT_KEY" title="Link to this definition">#</a></dt>
+<dt class="sig sig-object py" id="osprey_connectors.standin.STANDIN_PORT_KEY">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.standin.</span></span><span class="sig-name descname"><span class="pre">STANDIN_PORT_KEY</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'services.standin.port'</span></span><a class="headerlink" href="#osprey_connectors.standin.STANDIN_PORT_KEY" title="Link to this definition">#</a></dt>
 <dd><p>Where a rendered <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> states the stand-in’s Channel Access port,
 dotted as the build’s service injector projects it and as this module walks
 it. One key, because one key is the whole evidence that a stand-in exists.</p>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="osprey_connectors.standin.live_standin_active">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.standin.</span></span><span class="sig-name descname"><span class="pre">live_standin_active</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">endpoint_host</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">endpoint_port</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/standin.html#live_standin_active"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.standin.live_standin_active" title="Link to this definition">#</a></dt>
+<dt class="sig sig-object py" id="osprey_connectors.standin.standin_active">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.standin.</span></span><span class="sig-name descname"><span class="pre">standin_active</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">endpoint_host</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">endpoint_port</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/standin.html#standin_active"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.standin.standin_active" title="Link to this definition">#</a></dt>
 <dd><p>Whether <em>endpoint</em> is this deployment’s stand-in rather than a real machine.</p>
 <p>The <code class="docutils literal notranslate"><span class="pre">standin</span></code> target’s deployed-container gate: all three conjuncts
 described in the module docstring must hold. Anything less — no stand-in
@@ -705,8 +705,8 @@ and no stand-in to claim.</p></li>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="osprey_connectors.standin.live_standin_port">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.standin.</span></span><span class="sig-name descname"><span class="pre">live_standin_port</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/standin.html#live_standin_port"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.standin.live_standin_port" title="Link to this definition">#</a></dt>
+<dt class="sig sig-object py" id="osprey_connectors.standin.standin_port">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.standin.</span></span><span class="sig-name descname"><span class="pre">standin_port</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/standin.html#standin_port"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.standin.standin_port" title="Link to this definition">#</a></dt>
 <dd><p>The Channel Access port the deployment’s stand-in serves, if it built one.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -1116,10 +1116,10 @@ inert flat line when one is what misled the writer.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulator.has_simulator"><code class="docutils literal notranslate"><span class="pre">has_simulator()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulator.virtual_accelerator_active"><code class="docutils literal notranslate"><span class="pre">virtual_accelerator_active()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulator.virtual_accelerator_port"><code class="docutils literal notranslate"><span class="pre">virtual_accelerator_port()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#live-standin-active-the-standin-target-s-deployed-container-gate"><code class="docutils literal notranslate"><span class="pre">live_standin_active</span></code> — the <code class="docutils literal notranslate"><span class="pre">standin</span></code> target’s deployed-container gate</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.standin.LIVE_STANDIN_PORT_KEY"><code class="docutils literal notranslate"><span class="pre">LIVE_STANDIN_PORT_KEY</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.standin.live_standin_active"><code class="docutils literal notranslate"><span class="pre">live_standin_active()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.standin.live_standin_port"><code class="docutils literal notranslate"><span class="pre">live_standin_port()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#standin-active-the-standin-target-s-deployed-container-gate"><code class="docutils literal notranslate"><span class="pre">standin_active</span></code> — the <code class="docutils literal notranslate"><span class="pre">standin</span></code> target’s deployed-container gate</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.standin.STANDIN_PORT_KEY"><code class="docutils literal notranslate"><span class="pre">STANDIN_PORT_KEY</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.standin.standin_active"><code class="docutils literal notranslate"><span class="pre">standin_active()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.standin.standin_port"><code class="docutils literal notranslate"><span class="pre">standin_port()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.archive_targets.APPLIANCE_TARGETS"><code class="docutils literal notranslate"><span class="pre">APPLIANCE_TARGETS</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.archive_targets.archive_targets"><code class="docutils literal notranslate"><span class="pre">archive_targets()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.archive_targets.archive_withheld"><code class="docutils literal notranslate"><span class="pre">archive_withheld()</span></code></a></li>

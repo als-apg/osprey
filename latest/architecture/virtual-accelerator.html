@@ -515,7 +515,7 @@ container and no network.</p>
   <!-- bands: tag · name · note -->
   <text class="te" x="160" y="56">01</text>
   <text class="tn" x="200" y="56">simulator/</text>
-  <text class="ts" x="800" y="56" text-anchor="end">the view osprey build writes: addresses.json · variables.json · served_models.json · decks/</text>
+  <text class="ts" x="800" y="56" text-anchor="end">the view osprey build writes: addresses.json · variables.json · simulated_models.json · decks/</text>
   <text class="te" x="160" y="112">02</text>
   <text class="tn" x="200" y="112">decks/&lt;model&gt;.json</text>
   <text class="ts" x="800" y="112" text-anchor="end">the deck a served physics model names, a byte copy from the facility tree</text>
@@ -554,7 +554,7 @@ every channel address the facility declares, then one
 <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code> address for each served physics model, then the
 view’s <code class="docutils literal notranslate"><span class="pre">server_health</span></code> list: read-only <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:HEARTBEAT</span></code>,
 <code class="docutils literal notranslate"><span class="pre">UPTIME</span></code> and <code class="docutils literal notranslate"><span class="pre">ENGINEER</span></code> addresses for every served model, texture
-included. Which models are served is the view’s <code class="docutils literal notranslate"><span class="pre">served_models.json</span></code>, with
+included. Which models are served is the view’s <code class="docutils literal notranslate"><span class="pre">simulated_models.json</span></code>, with
 the texture model always last. A physics model is one child of the composite,
 built from the view’s <code class="docutils literal notranslate"><span class="pre">variables.json</span></code> and its deck,
 <code class="docutils literal notranslate"><span class="pre">decks/&lt;model&gt;.&lt;its</span> <span class="pre">suffix&gt;</span></code>, through the engine plug-in its record names;
@@ -680,7 +680,7 @@ serves both; any other value refuses the boot.</p>
 </section>
 <section id="physics-is-optional">
 <h2>Physics is optional<a class="headerlink" href="#physics-is-optional" title="Link to this heading">#</a></h2>
-<p>Which models are served is the view’s <code class="docutils literal notranslate"><span class="pre">served_models.json</span></code>, written from the
+<p>Which models are served is the view’s <code class="docutils literal notranslate"><span class="pre">simulated_models.json</span></code>, written from the
 profile’s <code class="docutils literal notranslate"><span class="pre">simulation.models</span></code>; the texture model is always served, last. A
 render whose served set is <code class="docutils literal notranslate"><span class="pre">texture</span></code> alone boots the same service with no
 physics model built. It serves the same channels, without the status address a

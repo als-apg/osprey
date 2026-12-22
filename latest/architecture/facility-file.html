@@ -929,11 +929,9 @@ render that carries the simulator’s block</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code></p></td>
 <td><p>the key</p></td>
-<td><p>the scenarios marked <code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">true</span></code>, as a list; with a <code class="docutils literal notranslate"><span class="pre">start_on</span></code>
-mark, the names each simulator instance starts in, as <code class="docutils literal notranslate"><span class="pre">{va:</span> <span class="pre">[...],</span>
-<span class="pre">standin:</span> <span class="pre">[...]}</span></code></p></td>
+<td><p>nothing; absent, the start set is <code class="docutils literal notranslate"><span class="pre">nominal</span></code> alone</p></td>
 <td><p>name only scenarios the facility serves (its own and the built-in
-<code class="docutils literal notranslate"><span class="pre">still</span></code>), and be absent beside a mark or a mounted machine</p></td>
+<code class="docutils literal notranslate"><span class="pre">still</span></code>)</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ariel.vocabulary.enabled</span></code></p></td>
 <td><p>the key</p></td>
@@ -1051,7 +1049,7 @@ its address (one holding a comma, a bracket or a space), or its slices mix
 zero-length and thick elements.</p>
 <p><strong>Simulator.</strong> The view lists every channel address of the facility and each
 served model’s status address (<code class="docutils literal notranslate"><span class="pre">addresses.json</span></code>), every model with its wiring (<code class="docutils literal notranslate"><span class="pre">variables.json</span></code>), the
-models this render serves (<code class="docutils literal notranslate"><span class="pre">served_models.json</span></code>), the seeds, the scenarios
+models this render serves (<code class="docutils literal notranslate"><span class="pre">simulated_models.json</span></code>), the seeds, the scenarios
 and a byte copy of each deck and of each file a model’s settings name
 beside it, such as a pickup’s table. A simulator serves exactly the channels of
 <code class="docutils literal notranslate"><span class="pre">addresses.json</span></code>; an address outside it does not exist.</p>
@@ -1198,7 +1196,7 @@ model is still a whole machine to a client.</p>
 <p><strong>A render chooses what it serves.</strong> <code class="docutils literal notranslate"><span class="pre">simulation.models</span></code> names the physics
 models a render serves; absent, it serves every model the facility file holds,
 and <code class="docutils literal notranslate"><span class="pre">[]</span></code> serves <code class="docutils literal notranslate"><span class="pre">texture</span></code> alone. The choice is written into the simulator
-view’s <code class="docutils literal notranslate"><span class="pre">served_models.json</span></code>. Every model’s record and deck are in the view
+view’s <code class="docutils literal notranslate"><span class="pre">simulated_models.json</span></code>. Every model’s record and deck are in the view
 whether or not it is served, so the set can change without a different view
 shape.</p>
 <p><strong>A failed model does not take the machine down.</strong> Each served physics model
@@ -1214,7 +1212,7 @@ simulator the deployment serves from a container (the <code class="docutils lite
 targets) and reports a failed model as an <code class="docutils literal notranslate"><span class="pre">error</span></code> row of its <code class="docutils literal notranslate"><span class="pre">simulator</span></code>
 category, since the container itself keeps serving and stays healthy.</p>
 <p>A model that names no deck and wires no channel is not a failure: nothing is
-built for it, its status is <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">deck</span></code>, and every channel of that machine is
+built for it, its status is <code class="docutils literal notranslate"><span class="pre">no_deck</span></code>, and every channel of that machine is
 the texture’s.</p>
 <p>Every served model, <code class="docutils literal notranslate"><span class="pre">texture</span></code> included, also has read-only health channels
 for its simulated server, <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:HEARTBEAT</span></code>, <code class="docutils literal notranslate"><span class="pre">UPTIME</span></code> and

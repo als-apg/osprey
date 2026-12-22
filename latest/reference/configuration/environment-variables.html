@@ -713,7 +713,7 @@ points it reads.</p>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">VA_INSTANCE</span></code></p></td>
 <td><p>Which instance the container serves as: <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> or
-<code class="docutils literal notranslate"><span class="pre">live_standin</span></code>. Required; a missing or unknown value refuses the
+<code class="docutils literal notranslate"><span class="pre">standin</span></code>. Required; a missing or unknown value refuses the
 boot. It is written into the model logs and the model RPC’s
 <code class="docutils literal notranslate"><span class="pre">status</span></code> reply.</p></td>
 </tr>
@@ -722,12 +722,12 @@ boot. It is written into the model logs and the model RPC’s
 <code class="docutils literal notranslate"><span class="pre">&lt;VA_DATA_DIR&gt;/simulator/</span></code>. Default <code class="docutils literal notranslate"><span class="pre">/data</span></code>, where the compose file
 mounts the render’s <code class="docutils literal notranslate"><span class="pre">build/data</span></code> read-only.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">VA_POLL_INTERVAL_S</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">VA_TICK_S</span></code></p></td>
 <td><p>The pause between the served model’s periodic passes, in seconds,
 greater than zero. Set by <code class="docutils literal notranslate"><span class="pre">simulation.tick_s</span></code>; a project <code class="docutils literal notranslate"><span class="pre">.env</span></code>
 value is not read.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">VA_FAST_INTERVAL_S</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">VA_FAST_TICK_S</span></code></p></td>
 <td><p>The fast period, at which the served model publishes its <code class="docutils literal notranslate"><span class="pre">fast</span></code>
 channels, in seconds, greater than zero. Set by
 <code class="docutils literal notranslate"><span class="pre">simulation.fast_tick_s</span></code>; a project <code class="docutils literal notranslate"><span class="pre">.env</span></code> value is not read.</p></td>

@@ -1431,7 +1431,7 @@ here):</p>
 <span class="pre">&lt;sigma&gt;}</span></code> in the channel’s unit or <code class="docutils literal notranslate"><span class="pre">{relative:</span> <span class="pre">&lt;fraction&gt;}</span></code>; <code class="docutils literal notranslate"><span class="pre">drift</span></code> is
 <code class="docutils literal notranslate"><span class="pre">{amplitude,</span> <span class="pre">period_s}</span></code>; <code class="docutils literal notranslate"><span class="pre">clamp</span></code> is <code class="docutils literal notranslate"><span class="pre">[low,</span> <span class="pre">high]</span></code>; <code class="docutils literal notranslate"><span class="pre">linear</span></code> makes the
 value a weighted sum of other channels. A wired channel starts from its deck
-and needs no seed. The build stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when a start value, or a
+and needs no seed. The build stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when a start value, or a
 wired channel’s operating point, lies outside the <code class="docutils literal notranslate"><span class="pre">min_value</span></code> and
 <code class="docutils literal notranslate"><span class="pre">max_value</span></code> of the channel’s limits record.</p>
 <p><code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code> gives a float channel its warning and alarm limits, each
@@ -1463,7 +1463,7 @@ it, by its path relative to the facility tree, in place of <code class="docutils
 <p>The file holds the channel’s numbers in the order an inline list has,
 separated by commas or white space; a line that starts with <code class="docutils literal notranslate"><span class="pre">#</span></code> is skipped.
 The facility file keeps the path, and the simulator starts the channel at the
-file’s numbers. The build stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when the path leaves the
+file’s numbers. The build stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when the path leaves the
 facility tree, names no file there, or sits beside <code class="docutils literal notranslate"><span class="pre">start</span></code> or on a wired
 channel, and with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when the channel is no waveform, the file
 holds a word that is no finite number, or it holds another count of numbers
@@ -1500,7 +1500,7 @@ in another byte order than the machine’s, holds Python objects or records, or
 is cut short. A text file or an inline <code class="docutils literal notranslate"><span class="pre">start</span></code> seeds a typed waveform as
 well: for an integer type every number is whole and inside the type’s range,
 or the build stops with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code>. <code class="docutils literal notranslate"><span class="pre">pulse</span></code> on a waveform of an
-integer type stops the build with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code>, and <code class="docutils literal notranslate"><span class="pre">noise</span></code> and
+integer type stops the build with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code>, and <code class="docutils literal notranslate"><span class="pre">noise</span></code> and
 <code class="docutils literal notranslate"><span class="pre">drift</span></code> are for float channels, not waveforms. A client’s write to a typed
 waveform is refused whole when one element is no whole number or lies outside
 the type’s range; nothing is wrapped.</p>
@@ -1556,7 +1556,7 @@ int. A waveform of more than 100,000 elements is posted at most 2 times a
 second: a higher <code class="docutils literal notranslate"><span class="pre">rate_hz</span></code> on one stops the build with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code>,
 since every post copies the whole array to each client that monitors it. The
 two numbers are <code class="docutils literal notranslate"><span class="pre">STREAM_LARGE_ELEMENTS</span></code> and <code class="docutils literal notranslate"><span class="pre">STREAM_LARGE_MAX_RATE_HZ</span></code> in
-<code class="docutils literal notranslate"><span class="pre">osprey_facility.validate</span></code>. The build stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when
+<code class="docutils literal notranslate"><span class="pre">osprey_facility.validate</span></code>. The build stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when
 <code class="docutils literal notranslate"><span class="pre">stream</span></code> sits beside <code class="docutils literal notranslate"><span class="pre">pulse</span></code> or on a channel a model wires, and when
 <code class="docutils literal notranslate"><span class="pre">counts</span></code> sits beside <code class="docutils literal notranslate"><span class="pre">start</span></code>, on a setpoint, on a channel a model
 wires, or names a channel whose seed states no <code class="docutils literal notranslate"><span class="pre">stream</span></code>.</p>
@@ -1645,7 +1645,7 @@ not the channel’s array, a <code class="docutils literal notranslate"><span cl
 or enum channel with one of its labels, a centre, size or intensity channel
 is not float or int, <code class="docutils literal notranslate"><span class="pre">counts_per_unit</span></code> or a <code class="docutils literal notranslate"><span class="pre">length_per_pixel</span></code> is not
 above 0, <code class="docutils literal notranslate"><span class="pre">noise</span></code> is below 0, or <code class="docutils literal notranslate"><span class="pre">ceiling</span></code> is not between 1 and the most
-the element type holds. It stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when <code class="docutils literal notranslate"><span class="pre">frame</span></code> sits on
+the element type holds. It stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when <code class="docutils literal notranslate"><span class="pre">frame</span></code> sits on
 a setpoint, on a channel a model wires, beside <code class="docutils literal notranslate"><span class="pre">start</span></code> or
 <code class="docutils literal notranslate"><span class="pre">start_file</span></code>, or on a channel whose seed states no <code class="docutils literal notranslate"><span class="pre">stream</span></code>, and when a
 background file is no <code class="docutils literal notranslate"><span class="pre">.npy</span></code> file of the facility tree.</p>
@@ -1696,7 +1696,7 @@ always agree.</p>
 <p>The channel holds the sawtooth’s mean, which is what its limits and the
 archive’s start state see. The build stops with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when
 <code class="docutils literal notranslate"><span class="pre">topoff</span></code> sits on a channel that is not float or <code class="docutils literal notranslate"><span class="pre">lifetime_h</span></code> or
-<code class="docutils literal notranslate"><span class="pre">period_s</span></code> is not above zero, and with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when <code class="docutils literal notranslate"><span class="pre">topoff</span></code> has
+<code class="docutils literal notranslate"><span class="pre">period_s</span></code> is not above zero, and with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when <code class="docutils literal notranslate"><span class="pre">topoff</span></code> has
 a <code class="docutils literal notranslate"><span class="pre">start</span></code> beside it or <code class="docutils literal notranslate"><span class="pre">topoff_lifetime.of</span></code> names no channel with a
 <code class="docutils literal notranslate"><span class="pre">topoff</span></code> seed. Live reads and the archive show the same sawtooth.</p>
 <p><code class="docutils literal notranslate"><span class="pre">follows</span></code> says whether the simulation copies a setpoint’s writes into this
@@ -1714,7 +1714,7 @@ index. From a labelled setpoint of as many labels, <code class="docutils literal
 <code class="docutils literal notranslate"><span class="pre">1</span></code> (or <code class="docutils literal notranslate"><span class="pre">1.0</span></code>) holds the readback’s second label, and a fraction or a number
 past its labels is refused and holds nothing. The default never copies by
 index: only a seed asks for it.</p>
-<p>The build stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when <code class="docutils literal notranslate"><span class="pre">follows</span></code> sits on a channel no
+<p>The build stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when <code class="docutils literal notranslate"><span class="pre">follows</span></code> sits on a channel no
 setpoint names, on a readback several setpoints name, names a setpoint whose
 <code class="docutils literal notranslate"><span class="pre">pair</span></code> is another channel, or names a setpoint it cannot copy: one of another
 type into an unlabelled readback, one with a different number of labels, or one
@@ -1745,7 +1745,7 @@ status reads its gated value while an act runs.</p>
 <span class="w">    </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">MOVING</span>
 </pre></div>
 </div>
-<p>The build stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when a model wires the status, the
+<p>The build stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when a model wires the status, the
 status states no <code class="docutils literal notranslate"><span class="pre">idle</span></code>, the seed states <code class="docutils literal notranslate"><span class="pre">start</span></code> or a value of its own
 beside <code class="docutils literal notranslate"><span class="pre">responds</span></code>, <code class="docutils literal notranslate"><span class="pre">to</span></code> names a further address or no command paired with
 the status, or <code class="docutils literal notranslate"><span class="pre">value</span></code> is left out on a status without exactly two labels
@@ -1767,7 +1767,7 @@ keeps the written value.</p>
 <span class="w">    </span><span class="nt">for_s</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.5</span>
 </pre></div>
 </div>
-<p>The build stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when a model wires the channel, the
+<p>The build stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when a model wires the channel, the
 channel is no command, or the seed states <code class="docutils literal notranslate"><span class="pre">responds</span></code> or a value of its own
 beside <code class="docutils literal notranslate"><span class="pre">momentary</span></code>. It stops with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when the command is a
 string or waveform channel or <code class="docutils literal notranslate"><span class="pre">for_s</span></code> is not a finite number above zero.</p>
@@ -2053,11 +2053,11 @@ that run these measurements are in <a class="reference internal" href="pyaml/ind
 <p>Each file under <code class="docutils literal notranslate"><span class="pre">simulation/scenarios/</span></code> is one way the simulated machine departs from
 the base machine: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
-simulator activates the scenarios marked <code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">true</span></code> when it first comes
-up; with such marks the profile states no <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code>.
-A deployment that runs the live stand-in has two simulator instances, and
-<code class="docutils literal notranslate"><span class="pre">start_on:</span> <span class="pre">[standin]</span></code> or <code class="docutils literal notranslate"><span class="pre">start_on:</span> <span class="pre">[va]</span></code> starts a scenario on one of
-them alone, so one machine boots clean and the other with a set of errors.
+simulator activates the scenarios the profile lists under
+<code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code> when it first comes up. A scenario file that
+states <code class="docutils literal notranslate"><span class="pre">start</span></code> or <code class="docutils literal notranslate"><span class="pre">start_on</span></code> stops the build, naming the list. A deployment that runs the live stand-in has two
+simulator instances, and <code class="docutils literal notranslate"><span class="pre">{va:</span> <span class="pre">[...],</span> <span class="pre">standin:</span> <span class="pre">[...]}</span></code> gives each its own
+list, so one machine boots clean and the other with a set of errors.
 Writing and applying them is in <a class="reference internal" href="control-systems/use-virtual-accelerator.html#how-to-run-scenarios"><span class="std std-ref">Scenarios</span></a>.</p>
 </section>
 <section id="knowledge">

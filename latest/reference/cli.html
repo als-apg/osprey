@@ -701,7 +701,7 @@ search a channel database file; <code class="docutils literal notranslate"><span
 a database file.</p>
 <p>One shorthand stands in for a longer key path: <code class="docutils literal notranslate"><span class="pre">connector=</span></code> writes
 <code class="docutils literal notranslate"><span class="pre">config.control_system.type</span></code>. It takes the built-in types <code class="docutils literal notranslate"><span class="pre">epics</span></code>,
-<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code>, <code class="docutils literal notranslate"><span class="pre">doocs</span></code>, <code class="docutils literal notranslate"><span class="pre">tango</span></code>, <code class="docutils literal notranslate"><span class="pre">opcua</span></code> and <code class="docutils literal notranslate"><span class="pre">live_standin</span></code>; whether the
+<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code>, <code class="docutils literal notranslate"><span class="pre">doocs</span></code>, <code class="docutils literal notranslate"><span class="pre">tango</span></code>, <code class="docutils literal notranslate"><span class="pre">opcua</span></code> and <code class="docutils literal notranslate"><span class="pre">standin</span></code>; whether the
 simulator runs in process is set by
 <code class="docutils literal notranslate"><span class="pre">config.control_system.connector.virtual_accelerator.serving</span></code>. (Control
 systems beyond the bundled ones are reachable through custom connector
@@ -1888,7 +1888,7 @@ is <code class="docutils literal notranslate"><span class="pre">active</span> <s
 exits 1 naming the two commands.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span> <span class="pre">[--target</span> <span class="pre">&lt;live|va|standin&gt;]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Print one <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;:</span> <span class="pre">&lt;status&gt;</span></code> line per served physics model, sorted by
-name, where the status is <code class="docutils literal notranslate"><span class="pre">ok</span></code>, <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">deck</span></code> for a model that names no deck
+name, where the status is <code class="docutils literal notranslate"><span class="pre">ok</span></code>, <code class="docutils literal notranslate"><span class="pre">no_deck</span></code> for a model that names no deck
 and wires no channel (it is not built, by design, and its channels are the
 texture’s), or <code class="docutils literal notranslate"><span class="pre">FAILED:</span></code> followed by the model’s error text. The command
 exits 1 when any model failed, after printing every line. A line

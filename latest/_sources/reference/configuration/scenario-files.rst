@@ -82,15 +82,6 @@ Every key is optional.
        scenarios state it, the smallest number serves. A step change reads
        every served name, so choose a number that makes it rare against the
        client's write rate.
-   * - ``start``
-     - ``true`` puts the scenario in the start set of every simulator
-       instance the deployment runs: the set an instance that has never
-       been given one starts in.
-   * - ``start_on``
-     - The simulator instances whose start set holds the scenario, a list of
-       ``va`` and ``standin``: ``start_on: [standin]`` starts it on the live
-       stand-in alone. A scenario states ``start`` or ``start_on``, not both.
-       An instance the deployment does not run is no error.
    * - ``sessions``
      - Past agent sessions, ``[{slug, title, when, parts}]``. Each part has
        a ``title`` and ``turns``; a ``/clear`` starts the next part. A turn
@@ -360,7 +351,7 @@ current ones.
      - active set, active scenarios, scenario set, scenario state
    * - start set
      - The set a simulator starts with when none was ever applied to it.
-     - start set, ``simulation.default_scenarios``, default set, start marks
+     - start set, ``simulation.default_scenarios``, default set
    * - base machine
      - The simulated machine with no scenario active.
      - the scenario ``nominal``, baseline scenario, clean model
@@ -374,7 +365,7 @@ current ones.
      - The control target only, the machine a session talks to: ``live``,
        ``va``, ``standin``. A simulator is called by its control target.
      - control target; also "simulator target", instance,
-       ``virtual_accelerator`` / ``live_standin``; also what a scenario writes
+       the connector type ``virtual_accelerator``; also what a scenario writes
    * - apply time
      - The instant an active set was applied; stored history is placed
        against it.

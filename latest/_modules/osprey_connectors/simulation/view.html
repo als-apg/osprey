@@ -493,13 +493,13 @@
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>  <span class="c1"># pragma: no cover - typing only</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.records</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
         <span class="n">AddressesDocument</span><span class="p">,</span>
+        <span class="n">BehaviourRecord</span><span class="p">,</span>
+        <span class="n">BehavioursDocument</span><span class="p">,</span>
         <span class="n">ChannelRecord</span><span class="p">,</span>
         <span class="n">ModelEntry</span><span class="p">,</span>
         <span class="n">ScenarioRecord</span><span class="p">,</span>
         <span class="n">ScenariosDocument</span><span class="p">,</span>
-        <span class="n">SeedRecord</span><span class="p">,</span>
-        <span class="n">SeedsDocument</span><span class="p">,</span>
-        <span class="n">ServedModelsDocument</span><span class="p">,</span>
+        <span class="n">SimulatedModelsDocument</span><span class="p">,</span>
         <span class="n">VariablesDocument</span><span class="p">,</span>
         <span class="n">WiringRecord</span><span class="p">,</span>
     <span class="p">)</span>
@@ -515,12 +515,10 @@
     <span class="s2">&quot;ENGINEER&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ENGINE_ROLES&quot;</span><span class="p">,</span>
     <span class="s2">&quot;HEARTBEAT&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;IOC_HEALTH_SIGNALS&quot;</span><span class="p">,</span>
     <span class="s2">&quot;MARKS&quot;</span><span class="p">,</span>
     <span class="s2">&quot;MONITOR&quot;</span><span class="p">,</span>
     <span class="s2">&quot;OUTPUT&quot;</span><span class="p">,</span>
     <span class="s2">&quot;PERIODIC&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;PERIODIC_IOC_HEALTH&quot;</span><span class="p">,</span>
     <span class="s2">&quot;PERIODIC_SERVER_HEALTH&quot;</span><span class="p">,</span>
     <span class="s2">&quot;PLANES&quot;</span><span class="p">,</span>
     <span class="s2">&quot;READBACK&quot;</span><span class="p">,</span>
@@ -531,8 +529,8 @@
     <span class="s2">&quot;SERVED_SIGNAL_PROPERTY&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVER_HEALTH_SIGNALS&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SCHEMAS&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;SERVED_MODELS_FILE&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;SERVED_MODELS_SCHEMA&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;SIMULATED_MODELS_FILE&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;SIMULATED_MODELS_SCHEMA&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SETPOINT&quot;</span><span class="p">,</span>
     <span class="s2">&quot;STATUS_SIGNAL&quot;</span><span class="p">,</span>
     <span class="s2">&quot;UPTIME&quot;</span><span class="p">,</span>
@@ -553,8 +551,8 @@
 
 <span class="c1">#: The file names are ``Final`` so that :meth:`SimulatorView.document` types</span>
 <span class="c1">#: each one&#39;s document.</span>
-<span class="n">SERVED_MODELS_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;served_models.json&quot;</span>
-<span class="n">SERVED_MODELS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.served_models/1&quot;</span>
+<span class="n">SIMULATED_MODELS_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;simulated_models.json&quot;</span>
+<span class="n">SIMULATED_MODELS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.simulated_models/1&quot;</span>
 <span class="n">ADDRESSES_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;addresses.json&quot;</span>
 <span class="n">ADDRESSES_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.addresses/1&quot;</span>
 <span class="n">VARIABLES_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;variables.json&quot;</span>
@@ -563,6 +561,15 @@
 <span class="n">BEHAVIOURS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.behaviours/1&quot;</span>
 <span class="c1">#: The name ``behaviours.json`` had before; a view holding only it is refused.</span>
 <span class="n">_RETIRED_BEHAVIOURS_FILE</span> <span class="o">=</span> <span class="s2">&quot;seeds.json&quot;</span>
+<span class="c1">#: The name ``simulated_models.json`` had before; a view holding only it is refused.</span>
+<span class="n">_RETIRED_SIMULATED_MODELS_FILE</span> <span class="o">=</span> <span class="s2">&quot;served_models.json&quot;</span>
+<span class="c1">#: Each view file whose name changed, and the name it had.</span>
+<span class="n">_RETIRED_FILES</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">MappingProxyType</span><span class="p">(</span>
+    <span class="p">{</span>
+        <span class="n">BEHAVIOURS_FILE</span><span class="p">:</span> <span class="n">_RETIRED_BEHAVIOURS_FILE</span><span class="p">,</span>
+        <span class="n">SIMULATED_MODELS_FILE</span><span class="p">:</span> <span class="n">_RETIRED_SIMULATED_MODELS_FILE</span><span class="p">,</span>
+    <span class="p">}</span>
+<span class="p">)</span>
 <span class="n">SCENARIOS_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;scenarios.json&quot;</span>
 <span class="c1">#: Schema 4 states a scenario&#39;s errors under ``errors`` by error target; the</span>
 <span class="c1">#: ``faults`` of schema 3 is not read. Schema 5 states a channel that gives no</span>
@@ -583,7 +590,7 @@
 <span class="c1">#: Each view file and the schema it carries.</span>
 <span class="n">SCHEMAS</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">MappingProxyType</span><span class="p">(</span>
     <span class="p">{</span>
-        <span class="n">SERVED_MODELS_FILE</span><span class="p">:</span> <span class="n">SERVED_MODELS_SCHEMA</span><span class="p">,</span>
+        <span class="n">SIMULATED_MODELS_FILE</span><span class="p">:</span> <span class="n">SIMULATED_MODELS_SCHEMA</span><span class="p">,</span>
         <span class="n">ADDRESSES_FILE</span><span class="p">:</span> <span class="n">ADDRESSES_SCHEMA</span><span class="p">,</span>
         <span class="n">VARIABLES_FILE</span><span class="p">:</span> <span class="n">VARIABLES_SCHEMA</span><span class="p">,</span>
         <span class="n">BEHAVIOURS_FILE</span><span class="p">:</span> <span class="n">BEHAVIOURS_SCHEMA</span><span class="p">,</span>
@@ -633,10 +640,6 @@
 <span class="n">SERVER_HEALTH_SIGNALS</span> <span class="o">=</span> <span class="p">(</span><span class="n">HEARTBEAT</span><span class="p">,</span> <span class="n">UPTIME</span><span class="p">,</span> <span class="n">ENGINEER</span><span class="p">)</span>
 <span class="c1">#: The server health signals each periodic pass publishes.</span>
 <span class="n">PERIODIC_SERVER_HEALTH</span> <span class="o">=</span> <span class="p">(</span><span class="n">HEARTBEAT</span><span class="p">,</span> <span class="n">UPTIME</span><span class="p">)</span>
-<span class="c1">#: The name :data:`SERVER_HEALTH_SIGNALS` was first released under.</span>
-<span class="n">IOC_HEALTH_SIGNALS</span> <span class="o">=</span> <span class="n">SERVER_HEALTH_SIGNALS</span>
-<span class="c1">#: The name :data:`PERIODIC_SERVER_HEALTH` was first released under.</span>
-<span class="n">PERIODIC_IOC_HEALTH</span> <span class="o">=</span> <span class="n">PERIODIC_SERVER_HEALTH</span>
 <span class="c1">#: The directory property the simulator sets on each status and server health row,</span>
 <span class="c1">#: valued with that row&#39;s signal; channel rows carry none.</span>
 <span class="n">SERVED_SIGNAL_PROPERTY</span> <span class="o">=</span> <span class="s2">&quot;signal&quot;</span>
@@ -919,7 +922,7 @@
 <span class="sd">    Attributes:</span>
 <span class="sd">        name: The model&#39;s name.</span>
 <span class="sd">        engine: The engine the model names.</span>
-<span class="sd">        served: Whether the render serves the model.</span>
+<span class="sd">        simulated: Whether the render simulates the model.</span>
 <span class="sd">        settings: The model&#39;s settings, read-only.</span>
 <span class="sd">        deck: The path of the view&#39;s copy of the model&#39;s deck, or ``None``.</span>
 <span class="sd">        bindings: The model&#39;s wiring records, in wiring order; empty for a</span>
@@ -932,7 +935,7 @@
 
     <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">engine</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
-    <span class="n">served</span><span class="p">:</span> <span class="nb">bool</span>
+    <span class="n">simulated</span><span class="p">:</span> <span class="nb">bool</span>
     <span class="n">settings</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span>
     <span class="n">deck</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span>
     <span class="n">bindings</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Binding</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
@@ -1078,13 +1081,13 @@
     <span class="c1"># before it writes ``scenarios.json``, and ``ArchiverEvent`` states what</span>
     <span class="c1"># that check guarantees.</span>
     <span class="nd">@overload</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">document</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;served_models.json&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">ServedModelsDocument</span><span class="p">:</span> <span class="o">...</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">document</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;simulated_models.json&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">SimulatedModelsDocument</span><span class="p">:</span> <span class="o">...</span>
     <span class="nd">@overload</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">document</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;addresses.json&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">AddressesDocument</span><span class="p">:</span> <span class="o">...</span>
     <span class="nd">@overload</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">document</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;variables.json&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">VariablesDocument</span><span class="p">:</span> <span class="o">...</span>
     <span class="nd">@overload</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">document</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;behaviours.json&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">SeedsDocument</span><span class="p">:</span> <span class="o">...</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">document</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;behaviours.json&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">BehavioursDocument</span><span class="p">:</span> <span class="o">...</span>
     <span class="nd">@overload</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">document</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;scenarios.json&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">ScenariosDocument</span><span class="p">:</span> <span class="o">...</span>
     <span class="nd">@overload</span>
@@ -1284,16 +1287,17 @@
                         <span class="sa">f</span><span class="s2">&quot;but </span><span class="si">{</span><span class="n">refusal</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
                     <span class="p">)</span>
 
-<div class="viewcode-block" id="SimulatorView.seed_array">
-<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.seed_array">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">seed_array</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The NumPy array file the seed of the channel at ``address`` starts from.</span>
+<div class="viewcode-block" id="SimulatorView.start_array_file">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.start_array_file">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">start_array_file</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The NumPy array file the channel at ``address`` starts from.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            The file, under the view&#39;s :data:`ARRAYS_DIR`, or ``None`` when</span>
-<span class="sd">            the channel has no seed or its seed states no ``start_array``.</span>
+<span class="sd">            the channel has no behaviour or its behaviour states no</span>
+<span class="sd">            ``start_array``.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">named</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;start_array&quot;</span><span class="p">)</span>
+        <span class="n">named</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">behaviour</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;start_array&quot;</span><span class="p">)</span>
         <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">named</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">named</span></div>
 
 
@@ -1364,14 +1368,15 @@
             <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reading</span><span class="p">:</span>
                 <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_raw</span><span class="p">:</span>
                     <span class="n">path</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">name</span>
+                    <span class="n">retired</span> <span class="o">=</span> <span class="n">_RETIRED_FILES</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
                     <span class="k">if</span> <span class="p">(</span>
-                        <span class="n">name</span> <span class="o">==</span> <span class="n">BEHAVIOURS_FILE</span>
+                        <span class="n">retired</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
                         <span class="ow">and</span> <span class="ow">not</span> <span class="n">path</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span>
-                        <span class="ow">and</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">_RETIRED_BEHAVIOURS_FILE</span><span class="p">)</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span>
+                        <span class="ow">and</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">retired</span><span class="p">)</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span>
                     <span class="p">):</span>
                         <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
-                            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="si">}</span><span class="s2">: the view holds </span><span class="si">{</span><span class="n">_RETIRED_BEHAVIOURS_FILE</span><span class="si">}</span><span class="s2">, which is &quot;</span>
-                            <span class="sa">f</span><span class="s2">&quot;now </span><span class="si">{</span><span class="n">BEHAVIOURS_FILE</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
+                            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="si">}</span><span class="s2">: the view holds </span><span class="si">{</span><span class="n">retired</span><span class="si">}</span><span class="s2">, which is &quot;</span>
+                            <span class="sa">f</span><span class="s2">&quot;now </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
                         <span class="p">)</span>
                     <span class="n">parsed</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">))</span>
                     <span class="n">expected</span> <span class="o">=</span> <span class="n">SCHEMAS</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
@@ -1402,13 +1407,18 @@
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_model</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">entry</span><span class="p">:</span> <span class="n">ModelEntry</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Model</span><span class="p">:</span>
         <span class="n">name</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">entry</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">])</span>
+        <span class="k">if</span> <span class="s2">&quot;served&quot;</span> <span class="ow">in</span> <span class="n">entry</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">VARIABLES_FILE</span><span class="si">}</span><span class="s2">: model </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> states `served`, which is now &quot;</span>
+                <span class="s2">&quot;`simulated`: rebuild with osprey build&quot;</span>
+            <span class="p">)</span>
         <span class="n">engine</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;engine&quot;</span><span class="p">)</span>
         <span class="n">deck</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;deck&quot;</span><span class="p">)</span>
         <span class="n">wiring</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;wiring&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">()</span>
         <span class="k">return</span> <span class="n">Model</span><span class="p">(</span>
             <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
             <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span>
-            <span class="n">served</span><span class="o">=</span><span class="nb">bool</span><span class="p">(</span><span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;served&quot;</span><span class="p">)),</span>
+            <span class="n">simulated</span><span class="o">=</span><span class="nb">bool</span><span class="p">(</span><span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;simulated&quot;</span><span class="p">)),</span>
             <span class="n">settings</span><span class="o">=</span><span class="n">MappingProxyType</span><span class="p">(</span><span class="n">_copied</span><span class="p">(</span><span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;settings&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})),</span>
             <span class="n">deck</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">deck</span> <span class="k">if</span> <span class="n">deck</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
             <span class="n">bindings</span><span class="o">=</span><span class="p">()</span>
@@ -1431,18 +1441,20 @@
         <span class="k">raise</span> <span class="ne">KeyError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;the simulator view has no model </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2">&quot;</span><span class="p">)</span></div>
 
 
-<div class="viewcode-block" id="SimulatorView.served">
-<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.served">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">served</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The names of the models the render serves, in ``served_models.json`` order.&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">SERVED_MODELS_FILE</span><span class="p">)[</span><span class="s2">&quot;models&quot;</span><span class="p">])</span></div>
+<div class="viewcode-block" id="SimulatorView.simulated">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.simulated">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">simulated</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The names of the models the render simulates, in ``simulated_models.json`` order.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">SIMULATED_MODELS_FILE</span><span class="p">)[</span><span class="s2">&quot;models&quot;</span><span class="p">])</span></div>
 
 
 <div class="viewcode-block" id="SimulatorView.physics_models">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.physics_models">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">physics_models</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Model</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;The served models whose engine is not ``texture``, sorted by name.&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">model</span> <span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">models</span><span class="p">()</span> <span class="k">if</span> <span class="n">model</span><span class="o">.</span><span class="n">served</span> <span class="ow">and</span> <span class="n">model</span><span class="o">.</span><span class="n">engine</span> <span class="o">!=</span> <span class="n">_TEXTURE</span><span class="p">)</span></div>
+        <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span>
+            <span class="n">model</span> <span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">models</span><span class="p">()</span> <span class="k">if</span> <span class="n">model</span><span class="o">.</span><span class="n">simulated</span> <span class="ow">and</span> <span class="n">model</span><span class="o">.</span><span class="n">engine</span> <span class="o">!=</span> <span class="n">_TEXTURE</span>
+        <span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="SimulatorView.channels">
@@ -1473,18 +1485,21 @@
 
 <span class="sd">        An address is ``&lt;code&gt;:SIM:&lt;model&gt;:&lt;signal&gt;`` with ``&lt;signal&gt;`` one of</span>
 <span class="sd">        :data:`SERVER_HEALTH_SIGNALS`; each model&#39;s signals keep the list&#39;s order.</span>
-<span class="sd">        The list is read from ``server_health``, or from ``ioc_health``, the key</span>
-<span class="sd">        it was first written under, when the document has no ``server_health``.</span>
-<span class="sd">        Both are optional under :data:`ADDRESSES_SCHEMA`: a view from a build</span>
-<span class="sd">        that wrote neither yields an empty mapping. Unlike the status</span>
-<span class="sd">        addresses, it lists the ``texture`` model too.</span>
+<span class="sd">        The list is ``server_health``, optional under :data:`ADDRESSES_SCHEMA`:</span>
+<span class="sd">        a view from a build that wrote none yields an empty mapping. Unlike the</span>
+<span class="sd">        status addresses, it lists the ``texture`` model too.</span>
 
 <span class="sd">        Raises:</span>
-<span class="sd">            ViewSchemaError: a listed entry is not such an address.</span>
+<span class="sd">            ViewSchemaError: a listed entry is not such an address, or the</span>
+<span class="sd">                document lists ``ioc_health``, the key&#39;s retired name.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">document</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">ADDRESSES_FILE</span><span class="p">)</span>
-        <span class="n">key</span> <span class="o">=</span> <span class="s2">&quot;server_health&quot;</span> <span class="k">if</span> <span class="s2">&quot;server_health&quot;</span> <span class="ow">in</span> <span class="n">document</span> <span class="k">else</span> <span class="s2">&quot;ioc_health&quot;</span>
-        <span class="n">listed</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;server_health&quot;</span><span class="p">,</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;ioc_health&quot;</span><span class="p">,</span> <span class="p">()))</span>
+        <span class="k">if</span> <span class="s2">&quot;ioc_health&quot;</span> <span class="ow">in</span> <span class="n">document</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">ADDRESSES_FILE</span><span class="si">}</span><span class="s2"> lists `ioc_health`, which is now &quot;</span>
+                <span class="s2">&quot;`server_health`: rebuild with osprey build&quot;</span>
+            <span class="p">)</span>
+        <span class="n">listed</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;server_health&quot;</span><span class="p">,</span> <span class="p">())</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">listed</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">MappingProxyType</span><span class="p">({})</span>
         <span class="n">prefix</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">code</span><span class="si">}</span><span class="s2">:SIM:&quot;</span>
@@ -1497,7 +1512,7 @@
                 <span class="ow">or</span> <span class="n">signal</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">SERVER_HEALTH_SIGNALS</span>
             <span class="p">):</span>
                 <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">ADDRESSES_FILE</span><span class="si">}</span><span class="s2"> lists </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> under </span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">, &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">ADDRESSES_FILE</span><span class="si">}</span><span class="s2"> lists </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> under server_health, &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;which is not </span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">&lt;model&gt;:&lt;signal&gt; with &lt;signal&gt; one of &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="s1">&#39;, &#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">SERVER_HEALTH_SIGNALS</span><span class="p">)</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
                 <span class="p">)</span>
@@ -1505,13 +1520,6 @@
         <span class="k">return</span> <span class="n">MappingProxyType</span><span class="p">(</span>
             <span class="p">{</span><span class="n">model</span><span class="p">:</span> <span class="n">MappingProxyType</span><span class="p">(</span><span class="n">signals</span><span class="p">)</span> <span class="k">for</span> <span class="n">model</span><span class="p">,</span> <span class="n">signals</span> <span class="ow">in</span> <span class="n">by_model</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
         <span class="p">)</span></div>
-
-
-<div class="viewcode-block" id="SimulatorView.ioc_health_by_model">
-<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.ioc_health_by_model">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">ioc_health_by_model</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;:meth:`server_health_by_model`, under the name it was first released with.&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">server_health_by_model</span><span class="p">()</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_channels</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Channel</span><span class="p">]:</span>
@@ -1572,7 +1580,7 @@
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_all_bindings</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">served_only</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Iterator</span><span class="p">[</span><span class="n">Binding</span><span class="p">]:</span>
         <span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">models</span><span class="p">():</span>
-            <span class="k">if</span> <span class="n">model</span><span class="o">.</span><span class="n">engine</span> <span class="o">==</span> <span class="n">_TEXTURE</span> <span class="ow">or</span> <span class="p">(</span><span class="n">served_only</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">model</span><span class="o">.</span><span class="n">served</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">model</span><span class="o">.</span><span class="n">engine</span> <span class="o">==</span> <span class="n">_TEXTURE</span> <span class="ow">or</span> <span class="p">(</span><span class="n">served_only</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">model</span><span class="o">.</span><span class="n">simulated</span><span class="p">):</span>
                 <span class="k">continue</span>
             <span class="k">yield from</span> <span class="n">model</span><span class="o">.</span><span class="n">bindings</span>
 
@@ -1610,9 +1618,9 @@
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_record_addresses</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">address</span><span class="p">)</span></div>
 
 
-<div class="viewcode-block" id="SimulatorView.seed">
-<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.seed">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">seed</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SeedRecord</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<div class="viewcode-block" id="SimulatorView.behaviour">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.behaviour">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">behaviour</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">BehaviourRecord</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;The seed record of the channel at ``address``, or ``None``.&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">BEHAVIOURS_FILE</span><span class="p">)[</span><span class="s2">&quot;behaviours&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span></div>
 

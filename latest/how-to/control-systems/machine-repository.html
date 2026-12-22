@@ -579,11 +579,12 @@ my-deployment/                a deployment
     knowledge/  ariel/  benchmarks/
 </pre></div>
 </div>
-<p>The machine repository holds every machine fact, including its start set: the
-scenarios marked <code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">true</span></code> or <code class="docutils literal notranslate"><span class="pre">start_on</span></code>, which the simulator
-activates when it first comes up. The deployment keeps only what it writes about its own use of the
-machine: <code class="docutils literal notranslate"><span class="pre">knowledge/</span></code>, <code class="docutils literal notranslate"><span class="pre">ariel/</span></code> and <code class="docutils literal notranslate"><span class="pre">benchmarks/</span></code>
-(<a class="reference internal" href="../describe-your-facility.html"><span class="doc">Describe your facility</span></a>).</p>
+<p>The machine repository holds every machine fact, scenarios included. The
+deployment keeps only what it writes about its own use of the machine:
+<code class="docutils literal notranslate"><span class="pre">knowledge/</span></code>, <code class="docutils literal notranslate"><span class="pre">ariel/</span></code> and <code class="docutils literal notranslate"><span class="pre">benchmarks/</span></code>
+(<a class="reference internal" href="../describe-your-facility.html"><span class="doc">Describe your facility</span></a>), and its own start set,
+<code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code>. The machine’s profile does not lend it one:
+a deployment that states none starts in <code class="docutils literal notranslate"><span class="pre">nominal</span></code> alone.</p>
 </section>
 <section id="the-machine-s-own-profile">
 <h2>The machine’s own profile<a class="headerlink" href="#the-machine-s-own-profile" title="Link to this heading">#</a></h2>
@@ -596,8 +597,7 @@ records it in a stored archive. It runs no agent, so it needs no provider key:</
 <span class="c1"># It serves the facility&#39;s virtual accelerator and records it in a stored</span>
 <span class="c1"># archive, with no agent services: building and serving it needs no provider</span>
 <span class="c1"># key. It is an ordinary profile, not a materialized one, so `osprey validate`</span>
-<span class="c1"># checks it as written. The start set is not stated here: the scenarios marked</span>
-<span class="c1"># `start: true` in data/facility/simulation/scenarios/ are the machine&#39;s start set.</span>
+<span class="c1"># checks it as written. The start set names scenarios of facility/simulation/scenarios/.</span>
 <span class="nt">extends</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">hello-world</span>
 <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Example Machine</span>
 <span class="nt">project_name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">example-machine</span>
@@ -611,6 +611,7 @@ records it in a stored archive. It runs no agent, so it needs no provider key:</
 <span class="nt">config</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">control_system.connector.virtual_accelerator.serving</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">container</span>
 <span class="w">  </span><span class="nt">archiver.type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">mongodb_archiver</span>
+<span class="w">  </span><span class="nt">simulation.default_scenarios</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">rf-thermal</span><span class="p p-Indicator">]</span>
 </pre></div>
 </div>
 </div>
@@ -696,10 +697,8 @@ repository top instead of its <code class="docutils literal notranslate"><span c
 <code class="docutils literal notranslate"><span class="pre">ariel/</span></code> and <code class="docutils literal notranslate"><span class="pre">benchmarks/</span></code>. Edit the fact in the machine repository and
 remove the deployment’s copy.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">profile-invalid</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">machine:</span></code> and <code class="docutils literal notranslate"><span class="pre">facility/</span></code> overlap; a login file states <code class="docutils literal notranslate"><span class="pre">machine:</span></code>; or the
-profile states <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code> beside <code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">true</span></code> or
-<code class="docutils literal notranslate"><span class="pre">start_on</span></code> marks or a mounted machine. <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios:</span> <span class="pre">null</span></code> cancels a
-preset’s value.</p>
+<dt><code class="docutils literal notranslate"><span class="pre">profile-invalid</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">machine:</span></code> and <code class="docutils literal notranslate"><span class="pre">facility/</span></code> overlap; a login file states <code class="docutils literal notranslate"><span class="pre">machine:</span></code>; or
+<code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code> names a scenario the machine does not hold.</p>
 </dd>
 </dl>
 </section>

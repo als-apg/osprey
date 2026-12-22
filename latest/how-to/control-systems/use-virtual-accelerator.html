@@ -608,7 +608,7 @@ process, with no container; see <a class="reference internal" href="#two-venues"
 <td><p>Production EPICS, pointed at the facility gateway. Untouched by this
 guide.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">live_standin</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">standin</span></code></p></td>
 <td><p>The <strong>live stand-in</strong> — a second soft IOC the deployment runs for
 itself, served by the EPICS connector from its own connector block.
 Available only where the build profile stood one up; see <a class="reference internal" href="#rehearsing-against-a-live-target">Rehearsing
@@ -750,7 +750,7 @@ all.</p>
 serve the same channels and the same models. Each holds an active scenario set
 of its own. The two machines are told apart by a write to
 the sandbox not showing on the stand-in and by the model RPC status naming its
-instance (<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> or <code class="docutils literal notranslate"><span class="pre">live_standin</span></code>). The label stays honest:
+instance (<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>). The label stays honest:
 the banner reads <code class="docutils literal notranslate"><span class="pre">Rehearsal</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves</span></code> and the Web Terminal’s header
 chip reads <em>Rehearsal</em>.
 <a class="reference internal" href="switch-control-target.html"><span class="doc">Switch the Control Target at Run Time</span></a> has the ritual itself.</p>
@@ -767,12 +767,10 @@ output names the instance. A default target of <code class="docutils literal not
 that runs no stand-in is refused, with <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">va</span></code> as the fix.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">list</span> <span class="pre">--target</span> <span class="pre">standin</span></code> marks the stand-in’s active set, and
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span></code> prints the active set of the target it reports on.</p></li>
-<li><p>A scenario file states where it starts: <code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">true</span></code> on every instance,
-<code class="docutils literal notranslate"><span class="pre">start_on:</span> <span class="pre">[standin]</span></code> on the stand-in alone
-(<a class="reference internal" href="../../reference/configuration/scenario-files.html#reference-scenario-files"><span class="std std-ref">Scenario files</span></a>).</p></li>
 <li><p>A profile states the start sets with <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code>: a
 list is every instance’s start set, and <code class="docutils literal notranslate"><span class="pre">{va:</span> <span class="pre">[...],</span> <span class="pre">standin:</span> <span class="pre">[...]}</span></code>
-gives each instance its own (<a class="reference internal" href="../../reference/configuration/config.html"><span class="doc">Runtime Configuration — config.yml</span></a>).</p></li>
+gives each instance its own, so <code class="docutils literal notranslate"><span class="pre">{standin:</span> <span class="pre">[&lt;scenario&gt;]}</span></code> starts a
+scenario on the stand-in alone (<a class="reference internal" href="../../reference/configuration/config.html"><span class="doc">Runtime Configuration — config.yml</span></a>).</p></li>
 <li><p>The logbook, the stored archive and the example sessions follow the <code class="docutils literal notranslate"><span class="pre">va</span></code>
 set. A set applied to the stand-in changes its telemetry and nothing stored.
 On a deployment whose own target is the stand-in, that is what a plain
@@ -893,7 +891,7 @@ standing in for, or of who may alter it, rather than of OSPREY:</p>
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">VA_POLL_INTERVAL_S</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">VA_TICK_S</span></code></p></td>
 <td><p>Seconds the IOC pauses between two periodic passes, in which it
 republishes the values it reads out of the composite. Set by
 <code class="docutils literal notranslate"><span class="pre">simulation.tick_s</span></code> (default <code class="docutils literal notranslate"><span class="pre">1.0</span></code>), which <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> renders
@@ -901,7 +899,7 @@ into the compose file; a project <code class="docutils literal notranslate"><spa
 for a demo that should look live. A write is answered without waiting
 for a periodic pass to finish.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">VA_FAST_INTERVAL_S</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">VA_FAST_TICK_S</span></code></p></td>
 <td><p>The fast period: seconds between publications of the readings a model
 serves faster than its passes, such as an injection chain’s
 fast current (<a class="reference internal" href="#va-injection-chain"><span class="std std-ref">An injection chain</span></a>). Set by
@@ -2746,7 +2744,7 @@ it has.</p>
 <p>There is one configuration this stack refuses: a machine the deployment stands
 up for itself and serves over the network, paired with the <strong>mock archiver</strong>.
 Such a machine is the <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> control system served from its
-container, or the <code class="docutils literal notranslate"><span class="pre">live_standin</span></code> one. No archiver set at all resolves to the
+container, or the <code class="docutils literal notranslate"><span class="pre">standin</span></code> one. No archiver set at all resolves to the
 same thing as the mock archiver, so it is refused the same way.</p>
 <p>The reason is what the two do differently. The Virtual Accelerator serves
 channels that move for modelled reasons: you step a corrector, the orbit

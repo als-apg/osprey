@@ -472,9 +472,9 @@
     <span class="s2">&quot;RespondsRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ScenarioRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ScenariosDocument&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;SeedRecord&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;SeedsDocument&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;ServedModelsDocument&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;BehaviourRecord&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;BehavioursDocument&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;SimulatedModelsDocument&quot;</span><span class="p">,</span>
     <span class="s2">&quot;StreamRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;TopoffRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;VariablesDocument&quot;</span><span class="p">,</span>
@@ -616,9 +616,9 @@
 
 
 
-<div class="viewcode-block" id="SeedRecord">
-<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.SeedRecord">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">SeedRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">,</span> <span class="n">total</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+<div class="viewcode-block" id="BehaviourRecord">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.BehaviourRecord">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">BehaviourRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">,</span> <span class="n">total</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;One channel&#39;s behaviour in ``behaviours.json``.</span>
 
 <span class="sd">    A waveform&#39;s start value is ``start``, a list, or ``start_array``, the</span>
@@ -700,7 +700,7 @@
 
     <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">engine</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
-    <span class="n">served</span><span class="p">:</span> <span class="nb">bool</span>
+    <span class="n">simulated</span><span class="p">:</span> <span class="nb">bool</span>
     <span class="n">settings</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span>
     <span class="n">deck</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
     <span class="n">wiring</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">WiringRecord</span><span class="p">]</span>
@@ -827,10 +827,10 @@
 
 
 
-<div class="viewcode-block" id="ServedModelsDocument">
-<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.ServedModelsDocument">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">ServedModelsDocument</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;``served_models.json``: the models the render serves, in serving order.&quot;&quot;&quot;</span>
+<div class="viewcode-block" id="SimulatedModelsDocument">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.SimulatedModelsDocument">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">SimulatedModelsDocument</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``simulated_models.json``: the models the render serves, in serving order.&quot;&quot;&quot;</span>
 
     <span class="n">schema</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">models</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span></div>
@@ -843,16 +843,14 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;``addresses.json``: every channel address, sorted, and the simulator&#39;s own addresses.</span>
 
 <span class="sd">    ``status`` lists each served physics model&#39;s status address and</span>
-<span class="sd">    ``server_health`` each served model&#39;s server health addresses.</span>
-<span class="sd">    ``ioc_health`` is the key that list was first written under, read when a</span>
-<span class="sd">    document has no ``server_health``; a build that wrote neither lists none.</span>
+<span class="sd">    ``server_health`` each served model&#39;s server health addresses; a build</span>
+<span class="sd">    that wrote none lists none.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">schema</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">channels</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
     <span class="n">status</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-    <span class="n">server_health</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>
-    <span class="n">ioc_health</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span></div>
+    <span class="n">server_health</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span></div>
 
 
 
@@ -868,13 +866,13 @@
 
 
 
-<div class="viewcode-block" id="SeedsDocument">
-<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.SeedsDocument">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">SeedsDocument</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+<div class="viewcode-block" id="BehavioursDocument">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.BehavioursDocument">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">BehavioursDocument</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;``behaviours.json``: each simulated channel&#39;s behaviour, by address.&quot;&quot;&quot;</span>
 
     <span class="n">schema</span><span class="p">:</span> <span class="nb">str</span>
-    <span class="n">behaviours</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">SeedRecord</span><span class="p">]</span></div>
+    <span class="n">behaviours</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">BehaviourRecord</span><span class="p">]</span></div>
 
 
 

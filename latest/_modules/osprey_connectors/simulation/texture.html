@@ -534,6 +534,8 @@
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>  <span class="c1"># pragma: no cover - typing only</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.records</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
         <span class="n">AlarmLimitsRecord</span><span class="p">,</span>
+        <span class="n">BehaviourRecord</span><span class="p">,</span>
+        <span class="n">BehavioursDocument</span><span class="p">,</span>
         <span class="n">ChannelRecord</span><span class="p">,</span>
         <span class="n">GateRecord</span><span class="p">,</span>
         <span class="n">LinearTerm</span><span class="p">,</span>
@@ -543,8 +545,6 @@
         <span class="n">PulseRecord</span><span class="p">,</span>
         <span class="n">ResolvedCoupling</span><span class="p">,</span>
         <span class="n">RespondsRecord</span><span class="p">,</span>
-        <span class="n">SeedRecord</span><span class="p">,</span>
-        <span class="n">SeedsDocument</span><span class="p">,</span>
         <span class="n">StreamRecord</span><span class="p">,</span>
         <span class="n">VariablesDocument</span><span class="p">,</span>
     <span class="p">)</span>
@@ -766,7 +766,7 @@
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">variables</span><span class="p">:</span> <span class="n">VariablesDocument</span><span class="p">,</span>
-        <span class="n">seeds</span><span class="p">:</span> <span class="n">SeedsDocument</span><span class="p">,</span>
+        <span class="n">seeds</span><span class="p">:</span> <span class="n">BehavioursDocument</span><span class="p">,</span>
         <span class="o">*</span><span class="p">,</span>
         <span class="n">clock</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">,</span>
         <span class="n">view_dir</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -777,7 +777,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_clock</span> <span class="o">=</span> <span class="n">clock</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_view_dir</span> <span class="o">=</span> <span class="n">view_dir</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_motion_clock</span> <span class="o">=</span> <span class="n">clock</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_seeds</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">SeedRecord</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_seeds</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">BehaviourRecord</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
             <span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">):</span> <span class="n">seed</span> <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">seed</span> <span class="ow">in</span> <span class="p">(</span><span class="n">seeds</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;behaviours&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
         <span class="p">}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">ChannelRecord</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
@@ -785,7 +785,7 @@
         <span class="p">}</span>
         <span class="n">models</span> <span class="o">=</span> <span class="n">variables</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;models&quot;</span><span class="p">,</span> <span class="p">[])</span>
         <span class="n">unserved_defaults</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_unserved_wiring_defaults</span><span class="p">(</span><span class="n">models</span><span class="p">)</span>
-        <span class="n">unserved</span> <span class="o">=</span> <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">model</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">])</span> <span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="n">models</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;served&quot;</span><span class="p">)}</span>
+        <span class="n">unserved</span> <span class="o">=</span> <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">model</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">])</span> <span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="n">models</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;simulated&quot;</span><span class="p">)}</span>
 
         <span class="n">owned</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span>
             <span class="n">address</span>
@@ -892,7 +892,7 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">_unserved_wiring_defaults</span><span class="p">(</span><span class="n">models</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">ModelEntry</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
         <span class="n">defaults</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="n">models</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;served&quot;</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;simulated&quot;</span><span class="p">):</span>
                 <span class="k">continue</span>
             <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">model</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;wiring&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]:</span>
                 <span class="k">if</span> <span class="s2">&quot;default&quot;</span> <span class="ow">in</span> <span class="n">record</span><span class="p">:</span>
