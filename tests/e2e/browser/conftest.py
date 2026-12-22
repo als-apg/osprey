@@ -271,7 +271,7 @@ class Operator:
         wait_for_page_ready(self.page)
         self.page.click(f'.panel-rail-button[data-panel-id="{CANOPY}"]', timeout=30_000)
         frame = self.page.wait_for_selector(
-            f'iframe[src*="/panel/{CANOPY}"]', state="attached", timeout=60_000
+            f'iframe.panel-iframe[data-panel-id="{CANOPY}"]', state="attached", timeout=60_000
         ).content_frame()
         assert frame is not None, "the SCREENS panel holds no frame"
         frame.wait_for_function(
@@ -382,7 +382,10 @@ def operator(demo_stack: DemoStack) -> Iterator[Operator]:
             context = browser.new_context(viewport={"width": 1440, "height": 900})
             page = context.new_page()
             page.goto(f"{demo_stack.terminal}/", wait_until="load")
-            page.fill("#username", OPERATOR)
+            # An own card states the user and asks only for the password; a
+            # shared card also asks the opener's name.
+            if page.locator("#username").count():
+                page.fill("#username", OPERATOR)
             page.fill("#password", OPERATOR_PASSWORD)
             with page.expect_navigation():
                 page.click("button.login-submit")
@@ -489,6 +492,17 @@ class _Agent(ScriptedModel):
     def __init__(self):
         super().__init__([[ScriptedCall("unused")]])
         self.conversation = []
+        self.naming = 0
+
+    def note_unexpected(self, method, path):
+        # The hub names each chat session in one OpenAI-protocol completion on
+        # the same provider (osprey.services.session_naming). That is no agent
+        # turn; refused, the session keeps its first-prompt title.
+        if method == "POST" and path.split("?")[0].endswith("/chat/completions"):
+            with self._lock:
+                self.naming += 1
+            return
+        super().note_unexpected(method, path)
 
     def start(self):
         self._server = ThreadingHTTPServer(("127.0.0.1", _PORT), _handler_for(self))

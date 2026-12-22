@@ -137,9 +137,13 @@ def _keys(value: Any) -> Iterator[str]:
 
 
 def _holds_no_password_hash(text: str) -> None:
-    named = [key for key in _keys(json.loads(text)) if re.search(r"password|hash", key, re.I)]
+    record = json.loads(text)
+    named = [key for key in _keys(record) if re.search(r"password|hash", key, re.I)]
     assert named == [], f"the record names password fields: {named}"
-    found = _HASH.search(text)
+    # ``screen.rev`` is the screen file's content revision, a digest by design.
+    if isinstance(record, dict) and isinstance(record.get("screen"), dict):
+        record["screen"] = {**record["screen"], "rev": None}
+    found = _HASH.search(json.dumps(record))
     assert found is None, f"the record holds what looks like a hash: {found and found.group()}"
 
 
@@ -169,7 +173,8 @@ def test_the_screenshot_record_and_its_pages_agree_with_the_page(
 
     shot, *pages = run.calls
     assert shot.name == SCREENSHOT and shot.image, shot
-    inline = next(t for t in shot.texts if '"canopy-screen-record"' in t)
+    inline = next((t for t in shot.texts if '"canopy-screen-record"' in t), None)
+    assert inline is not None, f"the screenshot carried no record: {[t[:400] for t in shot.texts]}"
     info = next(o for o in shot.objects() if "recordBytes" in o)
     full_bytes = container_file(demo_stack, info["capture"]["record_path"])
     full = json.loads(full_bytes)
