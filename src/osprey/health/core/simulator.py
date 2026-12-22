@@ -1,6 +1,6 @@
 """Core ``simulator`` health category.
 
-One row per served physics model on each simulator the deployment serves from
+One row per simulated model on each simulator the deployment serves from
 a process of its own -- the ``va`` target when its virtual accelerator runs in
 a container, and the ``standin`` target -- **only when the render carries a
 simulator view** that names a physics model. A deployment with no view, or one
@@ -15,7 +15,7 @@ target here would repoint the connector the rest of the suite reads through.
 
 * ``ok`` -- the model serves;
 * ``ok`` -- the model names no deck and wires no channel, so it is not built,
-  by design; the message says so, so it is never mistaken for a served model;
+  by design; the message says so, so it is never mistaken for a simulated model;
 * ``error`` -- the model failed; the message names it and its error. Its
   readbacks serve NaN while every other model and the behaviour model serve on, which
   is why the container's own healthcheck stays green and only this row says

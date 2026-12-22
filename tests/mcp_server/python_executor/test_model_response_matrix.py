@@ -1,4 +1,4 @@
-"""``model_response_matrix``: a served model's orbit response, solved in a child process.
+"""``model_response_matrix``: a simulated model's orbit response, solved in a child process.
 
 The SR cases read the built demo's render; the line cases read a three-cell
 synthetic render. The tool's own cases run the real executor: the generated

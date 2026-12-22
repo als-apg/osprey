@@ -350,8 +350,8 @@ class SimulatedModelsDocument(TypedDict):
 class AddressesDocument(TypedDict):
     """``addresses.json``: every channel address, sorted, and the simulator's own addresses.
 
-    ``status`` lists each served physics model's status address and
-    ``server_health`` each served model's server health addresses; a build
+    ``status`` lists each simulated model's status address and
+    ``server_health`` each simulated model's server health addresses; a build
     that wrote none lists none.
     """
 

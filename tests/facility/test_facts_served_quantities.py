@@ -1,6 +1,6 @@
 """The facts' ``served_quantities``: what each served single-pass model serves.
 
-For every served model whose path does not close, the facts list one entry per
+For every simulated model whose path does not close, the facts list one entry per
 monitor or output wiring record whose binding words name a quantity: the
 quantity, the channel address, a monitor's device s or a waveform's s source,
 and whether the quantity is accepted as measured. Texture and rings carry no

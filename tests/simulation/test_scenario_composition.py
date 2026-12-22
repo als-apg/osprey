@@ -41,7 +41,7 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A project whose render holds the example facility's simulator view, as a build writes it."""
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     root = tmp_path_factory.mktemp("project")
     doc = demo_facility_document()
@@ -51,7 +51,7 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
             records=FacilityRecords(doc),
             rendered_config=VIEW_CONFIG,
             facility_dir=TEMPLATE_FACILITY,
-            served=resolve_served(VIEW_CONFIG, FacilityRecords(doc)),
+            simulated=resolve_simulated(VIEW_CONFIG, FacilityRecords(doc)),
             reported=None,
         ),
     )

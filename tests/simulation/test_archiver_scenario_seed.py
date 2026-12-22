@@ -1361,7 +1361,7 @@ class TestRefusals:
 
         result = _apply(root, ["burst"])
 
-        assert "not been seeded" in result.archiver.skipped
+        assert "holds no history yet" in result.archiver.skipped
 
     def test_a_project_with_no_store_says_so(self, tmp_path):
         root = _write_project(tmp_path / "plain", None, password=None)

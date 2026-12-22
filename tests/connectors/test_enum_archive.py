@@ -73,7 +73,7 @@ def view_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     root = tmp_path_factory.mktemp("project")
     view = root / "data" / "simulator"
@@ -84,7 +84,7 @@ def view_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
             records=records,
             rendered_config=VIEW_CONFIG,
             facility_dir=TEMPLATE_FACILITY,
-            served=resolve_served(VIEW_CONFIG, records),
+            simulated=resolve_simulated(VIEW_CONFIG, records),
             reported=None,
         ),
     )

@@ -3710,7 +3710,7 @@ VIEW_STAGE: frozenset[str] = frozenset(
 
 #: The view inputs of a render whose config sets nothing.
 _NO_CONFIG = ViewInputs(
-    records=FacilityRecords({}), rendered_config={}, facility_dir=Path(), served=[]
+    records=FacilityRecords({}), rendered_config={}, facility_dir=Path(), simulated=[]
 )
 
 #: The lines a build may print before a stop in a render: the main render has

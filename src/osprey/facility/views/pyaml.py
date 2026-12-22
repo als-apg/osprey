@@ -185,7 +185,7 @@ def measured_models(inputs: ViewInputs) -> tuple[list[str], dict[str, str]]:
         inputs: The render's view inputs.
 
     Returns:
-        ``(written, omitted)``: the model names, sorted, and each served model
+        ``(written, omitted)``: the model names, sorted, and each simulated model
         that has no view with the reason, sorted by name. ``texture`` is never
         named.
     """
@@ -195,7 +195,7 @@ def measured_models(inputs: ViewInputs) -> tuple[list[str], dict[str, str]]:
         name = str(model["name"])
         if name == TEXTURE:
             continue
-        if name not in inputs.served:
+        if name not in inputs.simulated:
             continue
         if not model.get("deck"):
             omitted[name] = "the model names no deck"
@@ -213,7 +213,7 @@ def pyaml_view_wanted(inputs: ViewInputs) -> tuple[bool, str]:
         inputs: The render's view inputs.
 
     Returns:
-        ``(True, ...)`` when one served model names a deck and has a
+        ``(True, ...)`` when one simulated model names a deck and has a
         measurement file; otherwise ``False`` with the reason, which names each
         served deck model as its note would.
     """
@@ -221,7 +221,7 @@ def pyaml_view_wanted(inputs: ViewInputs) -> tuple[bool, str]:
     if written:
         return True, "a served deck model has a measurement file"
     if not omitted:
-        return False, "no served model names a deck"
+        return False, "no simulated model names a deck"
     return False, "; ".join(_omitted_note(name, reason) for name, reason in omitted.items())
 
 
@@ -1414,7 +1414,7 @@ def _shown(addresses: Sequence[str]) -> str:
 def write_pyaml_view(root: Path, inputs: ViewInputs) -> list[Path]:
     """Write every measured model's pyAML view into ``root``.
 
-    Each served model without a view is named in a note on stderr, once per build.
+    Each simulated model without a view is named in a note on stderr, once per build.
 
     Args:
         root: The render's ``data/pyaml`` directory.

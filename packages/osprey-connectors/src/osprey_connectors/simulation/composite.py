@@ -3,7 +3,7 @@
 :class:`Composite` reads the simulator view a render writes under
 ``data/simulator/`` and serves its channels through two kinds of child:
 
-* one **physics child** per served model whose engine is not ``texture``,
+* one **physics child** per simulated model whose engine is not ``texture``,
   built by the engine plug-in the
   :data:`~osprey_connectors.simulation.engines.ENGINE_GROUP` entry-point group
   names, through ``build(model, wiring, deck, settings, active=...)``;
@@ -1149,7 +1149,7 @@ class Composite(LUMEModel):
 
     @property
     def models(self) -> list[str]:
-        """The served physics models, sorted by name."""
+        """The simulated models, sorted by name."""
         return sorted(self._children)
 
     @property
@@ -1574,13 +1574,13 @@ class Composite(LUMEModel):
         return None if limits is None else limit_alarm(limits, value)
 
     def status(self, model: str) -> str:
-        """A served physics model's status: ``ok`` or its engine's capped text.
+        """A simulated model's status: ``ok`` or its engine's capped text.
 
         The text is a failed model's error, or a built model's reason while
         it holds a state with no solve.
 
         Raises:
-            ValueError: ``model`` is not a served physics model; the message
+            ValueError: ``model`` is not a simulated model; the message
                 names the served ones.
         """
         if model not in self._children:
@@ -1926,7 +1926,7 @@ class Composite(LUMEModel):
         """Read the children's own variables, each named ``<model>/<name>``.
 
         Raises:
-            ValueError: A name names no served model, a channel, an unknown
+            ValueError: A name names no simulated model, a channel, an unknown
                 variable, or a variable of a failed model.
         """
         self._refresh()
@@ -1941,7 +1941,7 @@ class Composite(LUMEModel):
         """Write the children's own variables, each named ``<model>/<name>``.
 
         Raises:
-            ValueError: A name names no served model, a channel, an unknown
+            ValueError: A name names no simulated model, a channel, an unknown
                 variable, or a variable of a failed model; or the child
                 refuses the write.
         """

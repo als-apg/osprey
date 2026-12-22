@@ -5468,7 +5468,7 @@ def _build_repo(
             # Advisory: the build is sound, half the reports go upstream.
             for advisory in feedback_owner_advisories(rendered):
                 output.note(f"⚠ {advisory}")
-            # A served model on a declared engine needs the virtual
+            # A simulated model on a declared engine needs the virtual
             # accelerator's image; a target that runs the simulator in process
             # cannot serve it. Judged on the rendered config and the facility
             # records, before any other render.

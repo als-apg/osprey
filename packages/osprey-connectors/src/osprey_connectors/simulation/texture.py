@@ -1,10 +1,10 @@
-"""The texture model: the simulator's value for every channel no served model wires.
+"""The texture model: the simulator's value for every channel no simulated model wires.
 
 :class:`TextureModel` is a ``LUMEModel`` built from two documents of the
 simulator view, ``variables.json`` and ``behaviours.json``. It owns the VALUE of a
 channel whose ``owner`` is ``texture`` or names a model the view marks
 unserved, and the MOTION (keyed noise and drift) and clamp of every channel
-the view declares, so a served model's readbacks can carry the same motion.
+the view declares, so a simulated model's readbacks can carry the same motion.
 
 A texture channel reads ``clamp(held + drift(t) + couplings(t) + noise(t))``.
 ``held`` starts at the channel's nominal: the behaviour's ``start``, else the

@@ -68,7 +68,7 @@ RENDERED_CONFIG_RELPATH = f"{BUILD_DIR_NAME}/config.yml"
 DEFAULT_AGENT_DATA_BASE_DIR = f"{_STATE_DIR_NAME}/agent_data"
 
 #: The simulator's model-log directory, relative to the repo root: the composite
-#: appends one ``<model>.log`` per served physics model here, from whichever
+#: appends one ``<model>.log`` per simulated model here, from whichever
 #: process serves it. Durable, like the agent-data root beside it.
 SIMULATOR_LOG_DIR_RELPATH = f"{_STATE_DIR_NAME}/simulator"
 

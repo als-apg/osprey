@@ -3,7 +3,7 @@
 ``render_facility_outputs`` writes ``simulated_models.json`` (the models the
 render's ``simulation.models`` serves, texture last), ``addresses.json`` (every
 channel address of the facility file, one status address per served physics
-model and the IOC health addresses of every served model, texture included), ``decks/<model><suffix>`` (a byte copy of each deck-bearing model's
+model and the IOC health addresses of every simulated model, texture included), ``decks/<model><suffix>`` (a byte copy of each deck-bearing model's
 deck under its own suffix, served or not), ``variables.json`` (every model with its wiring and every
 channel with its write facts), ``behaviours.json`` (each channel's seed record) and
 ``scenarios.json`` (every scenario's writes, with a byte copy of each file
@@ -94,7 +94,7 @@ def _render_simulator(
     """``render_facility_outputs`` with the simulator view alone in the view table.
 
     Every case of this module reads the simulator view only, and the render
-    writes the facility file and resolves the served models before any view,
+    writes the facility file and resolves the simulated models before any view,
     so the other views are left out. The table is narrowed for the one call:
     ``built_demo`` may be built in this module, and its render needs them all.
     """
@@ -578,7 +578,7 @@ def test_started_by_on_a_setpoint_a_served_model_wires_stops_the_build(
     assert stopped.value.record_id == UNLISTED_SETPOINT
     assert stopped.value.sources == ("records/channels.yaml",)
     assert stopped.value.detail == (
-        f"`started_by` on {UNLISTED_SETPOINT}, which served model SR wires"
+        f"`started_by` on {UNLISTED_SETPOINT}, which simulated model SR wires"
     )
     assert stopped.value.remedy == (
         f"serve {UNLISTED_SETPOINT} from the behaviour model in this render, or remove `started_by`; "

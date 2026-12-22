@@ -60,7 +60,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from osprey_facility import TEXTURE, source_tree, wiring_addresses
 from osprey_facility.errors import FacilityBuildError, FacilityBuildWarning, exact_number
@@ -77,7 +77,7 @@ from osprey_facility.scenarios import (
     check_scenario_attachments,
     check_scenario_events,
 )
-from osprey_facility.served import CONFIG_SOURCE, SIMULATION_MODELS_KEY
+from osprey_facility.simulated_models import CONFIG_SOURCE, SIMULATION_MODELS_KEY
 from osprey_facility.sources import AUTHORED
 from osprey_facility.validate import (
     Validated,
@@ -97,11 +97,14 @@ from osprey_facility.wiring_records import (
     record_channels,
 )
 
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from osprey_connectors.simulation.records import BehaviourRecord
+
 __all__ = [
     "TEXTURE",
     "check_compute",
     "check_model_inputs",
-    "check_served_inputs",
+    "check_simulated_inputs",
     "compute_ordinals",
     "resolve_groups",
 ]
@@ -392,7 +395,7 @@ def check_model_inputs(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     an engine without ``take_inputs``, or one whose ``describe_input`` raises
     ``ValueError`` on the input (``engine-invalid``, carrying its text). The
     engine is asked only about inputs no other check stopped. Whether the
-    producer is served is a render's question (``check_served_inputs``).
+    producer is served is a render's question (``check_simulated_inputs``).
 
     Args:
         document: The combined document.
@@ -525,10 +528,10 @@ def _input_cycles(
     return errors
 
 
-def check_served_inputs(
+def check_simulated_inputs(
     document: Mapping[str, Any], served: Sequence[str]
 ) -> list[FacilityBuildError]:
-    """Check that every served model's inputs come from served models.
+    """Check that every simulated model's inputs come from simulated models.
 
     A render serves the models its ``simulation.models`` names; a served
     consumer whose input's producer is not served would read nothing.
@@ -555,7 +558,7 @@ def check_served_inputs(
                     [CONFIG_SOURCE, *stating_files(model, None, _MODELS_FILE)],
                     f"serve model {producer} in `{SIMULATION_MODELS_KEY}`, or drop the input",
                     record_kind="model",
-                    detail=f"input `{address}` is model {producer}'s, which is not served",
+                    detail=f"input `{address}` is model {producer}'s, which is not simulated",
                 )
                 for producer in unserved
             )
@@ -1210,7 +1213,7 @@ def _relative_noise(
             continue
         setpoint = setpoint_of.get(address)
         bound = None if setpoint is None else tolerance_bound(channels[setpoint])
-        envelope = motion_envelope(behaviour, start=starts[address])
+        envelope = motion_envelope(cast("BehaviourRecord", behaviour), start=starts[address])
         if setpoint is None or bound is None or envelope <= bound:
             continue
         unit = channels[setpoint].get("unit", "")

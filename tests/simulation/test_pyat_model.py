@@ -21,7 +21,7 @@ import pytest
 from pydantic import ValidationError
 
 from osprey.simulation.engines import pyat_model
-from osprey.simulation.engines.pyat_faults import supply_attribute
+from osprey.simulation.engines.pyat_errors import supply_attribute
 from osprey.simulation.engines.pyat_model import (
     BETA_AT_MONITORS,
     CHROMATICITY,
@@ -171,12 +171,12 @@ class TestErrorRoster:
             assert f"{address}/cal_factor" in model.supported_variables
             assert f"{address}/cal_offset" in model.supported_variables
 
-    def test_derived_names_are_the_faults_and_the_optics(self, model):
+    def test_derived_names_are_the_errors_and_the_optics(self, model):
         channels = {record["address"] for record in wired_channels(wiring())}
         assert model.derived_names == frozenset(model.supported_variables) - channels
         assert {TUNES, CHROMATICITY, BETA_AT_MONITORS, ORBIT_AT_MONITORS} <= model.derived_names
 
-    def test_faults_sit_on_the_element_attributes_at_identity(self, model):
+    def test_errors_sit_on_the_element_attributes_at_identity(self, model):
         monitor = model.simulator.element("BPM_01")
         assert monitor.readout_offset_x == 0.0
         assert monitor.readout_gain_y == 1.0
@@ -197,7 +197,7 @@ class TestErrorRoster:
         assert variables["HCOR:01:SP/cal_factor"].unit is None
 
     def test_a_seed_is_the_default_and_lands_on_the_element(self):
-        model = build(faults={"BPM:02:Y/offset": 0.25, "QF:01:SP/cal_factor": 1.1})
+        model = build(errors={"BPM:02:Y/offset": 0.25, "QF:01:SP/cal_factor": 1.1})
         assert model.simulator.element("BPM_02").readout_offset_y == 0.25
         quad = model.simulator.element("QF_01")
         assert getattr(quad, supply_attribute("QF:01:SP", "cal_factor")) == 1.1
@@ -206,10 +206,10 @@ class TestErrorRoster:
         assert model.get(["BPM:02:Y/offset"])["BPM:02:Y/offset"] == 0.25
         assert model.simulator.element("BPM_02").readout_offset_y == 0.25
 
-    def test_a_seed_naming_no_fault_is_refused_before_the_lattice_is_touched(self):
+    def test_a_seed_naming_no_error_is_refused_before_the_lattice_is_touched(self):
         lattice = build_test_lattice()
         with pytest.raises(ValueError, match=r"BPM:01:X/drift"):
-            PyATLatticeModel(lattice, variables(), faults={"BPM:01:X/drift": 1.0})
+            PyATLatticeModel(lattice, variables(), errors={"BPM:01:X/drift": 1.0})
         assert not hasattr(lattice[lattice.get_uint32_index("BPM_01")[0]], "readout_offset_x")
 
     @pytest.mark.parametrize(
@@ -225,34 +225,34 @@ class TestErrorRoster:
     )
     def test_a_seed_outside_its_bounds_is_refused(self, name, value):
         with pytest.raises(ValidationError):
-            build(faults={name: value})
+            build(errors={name: value})
 
-    def test_a_readout_fault_write_leaves_the_orbit_alone(self, model):
+    def test_a_readout_error_write_leaves_the_orbit_alone(self, model):
         model.set({"HCOR:01:SP": 5.0})
         kick = model.simulator.element(_named("HCOR", 1)).KickAngle[0]
         model.set({"BPM:03:X/offset": 1.0})
         assert model.simulator.element(_named("HCOR", 1)).KickAngle[0] == kick
 
     @pytest.mark.parametrize(
-        ("fault", "value", "delivered"),
+        ("error", "value", "delivered"),
         [
             ("HCOR:01:SP/cal_factor", 2.0, 2.0 * 5.0e-5),
             ("HCOR:01:SP/cal_offset", 1.0, (5.0 + 1.0) * 1.0e-5),
             ("HCOR:01:SP/polarity", -1.0, -5.0e-5),
         ],
     )
-    def test_a_supply_fault_acts_at_once_on_the_held_setpoint(self, model, fault, value, delivered):
+    def test_a_supply_error_acts_at_once_on_the_held_setpoint(self, model, error, value, delivered):
         model.set({"HCOR:01:SP": 5.0})
         before = model.get(["BPM:03:X"])["BPM:03:X"]
 
-        model.set({fault: value})
+        model.set({error: value})
 
         kick = model.simulator.element(_named("HCOR", 1)).KickAngle
         assert kick[0] == pytest.approx(delivered, rel=1e-12)
         assert model.get(["HCOR:01:SP"])["HCOR:01:SP"] == 5.0
         assert model.get(["BPM:03:X"])["BPM:03:X"] != before
 
-    def test_a_supply_fault_written_with_its_setpoint_converts_the_new_value(self, model):
+    def test_a_supply_error_written_with_its_setpoint_converts_the_new_value(self, model):
         model.set({"HCOR:01:SP": 5.0})
         model.set({"HCOR:01:SP": 3.0, "HCOR:01:SP/cal_factor": 2.0})
         kick = model.simulator.element(_named("HCOR", 1)).KickAngle
@@ -303,7 +303,7 @@ class TestErrorRoster:
 
     def test_a_calibration_factor_states_no_sign(self):
         with pytest.raises(ValidationError):
-            build(faults={"HCOR:01:SP/cal_factor": -1.0})
+            build(errors={"HCOR:01:SP/cal_factor": -1.0})
 
     def test_a_trim_calibration_leaves_its_family_supply_alone(self):
         family = {
@@ -364,7 +364,7 @@ class TestBatchOrder:
             1.05 * 1.04, rel=1e-12
         )
 
-    def test_a_reset_after_a_calibration_fault_is_a_fresh_model(self):
+    def test_a_reset_after_a_calibration_error_is_a_fresh_model(self):
         fresh = build()
         model = build()
         model.set({"QF:01:SP/cal_factor": 1.05, "HCOR:02:SP": 3.0})

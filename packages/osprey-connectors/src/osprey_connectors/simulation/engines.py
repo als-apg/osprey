@@ -139,7 +139,7 @@ class EnginePlugin(Protocol):
     """The functions an engine plug-in module states.
 
     A facility build calls the first four without building a model; the
-    virtual accelerator calls ``build`` once per served model.
+    virtual accelerator calls ``build`` once per simulated model.
     ``isinstance(module, EnginePlugin)`` checks each is present, not its
     signature.
 

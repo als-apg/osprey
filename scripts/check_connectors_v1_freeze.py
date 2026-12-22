@@ -375,6 +375,19 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     "osprey_connectors.types.STANDIN_TYPES": (
         "Attribute value was changed: (LIVE_STANDIN,) -> (STANDIN,)",
     ),
+    # The text calls the stand-in by its one name (was the live stand-in).
+    "osprey_connectors.honesty.VA_MOCK_ARCHIVER_WHY": (
+        "Attribute value was changed: 'a virtual accelerator and the live stand-in are "
+        "machines this deployment stands up for itself, with no past anybody recorded, "
+        "while the mock archiver synthesizes history at read time. Paired, the agent "
+        "reports a past that never happened and nothing can catch it — the one failure a "
+        "simulated facility exists to make visible rather than to have.' -> 'a virtual "
+        "accelerator and the stand-in are machines this deployment stands up for itself, "
+        "with no past anybody recorded, while the mock archiver synthesizes history at "
+        "read time. Paired, the agent reports a past that never happened and nothing can "
+        "catch it — the one failure a simulated facility exists to make visible rather "
+        "than to have.'",
+    ),
     # Renamed no_deck: a deckless model's status has one spelling, no_deck.
     "osprey_connectors.simulation.status.STATUS_NO_DECK": (
         "Attribute value was changed: 'no deck' -> 'no_deck'",

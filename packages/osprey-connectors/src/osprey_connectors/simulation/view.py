@@ -973,7 +973,7 @@ class SimulatorView:
         return tuple(str(name) for name in self.document(SIMULATED_MODELS_FILE)["models"])
 
     def physics_models(self) -> tuple[Model, ...]:
-        """The served models whose engine is not ``texture``, sorted by name."""
+        """The simulated models whose engine is not ``texture``, sorted by name."""
         return tuple(
             model for model in self.models() if model.simulated and model.engine != _TEXTURE
         )
@@ -983,7 +983,7 @@ class SimulatorView:
         return tuple(str(address) for address in self.document(ADDRESSES_FILE)["channels"])
 
     def status_addresses(self) -> Mapping[str, str]:
-        """Each served physics model's status address, ``<code>:SIM:<model>:STATUS``."""
+        """Each simulated model's status address, ``<code>:SIM:<model>:STATUS``."""
         listed = set(self.document(ADDRESSES_FILE)["status"])
         return MappingProxyType(
             {
@@ -1072,7 +1072,7 @@ class SimulatorView:
             plane: Only records of this plane.
             node: Only records whose channel is on this node (a value of the
                 channel's ``on``).
-            served_only: Only the served models' records.
+            served_only: Only the simulated models' records.
         """
         channels = self._channels()
         return tuple(
@@ -1091,7 +1091,7 @@ class SimulatorView:
             yield from model.bindings
 
     def binding(self, address: str) -> Binding | None:
-        """The served physics model's wiring record of ``address``, or ``None``."""
+        """The simulated model's wiring record of ``address``, or ``None``."""
         for binding in self._all_bindings(served_only=True):
             if binding.address == address:
                 return binding
@@ -1104,7 +1104,7 @@ class SimulatorView:
             address: A channel address.
 
         Returns:
-            The ``address`` of the served physics model's wiring record that
+            The ``address`` of the simulated model's wiring record that
             names ``address`` under ``also``; ``address`` itself for any other
             channel.
         """

@@ -1,12 +1,12 @@
-"""The pyat engine's readout faults and supply calibration.
+"""The pyat engine's readout errors and supply calibration.
 
-The faults live on the deck elements as attributes; a monitor reading is the
+The errors live on the deck elements as attributes; a monitor reading is the
 solved truth plus whatever motion the caller adds, read out through
-:func:`~osprey.simulation.engines.pyat_faults.readout`. The reference every
+:func:`~osprey.simulation.engines.pyat_errors.readout`. The reference every
 reading is held to is the closed-form
-:func:`~osprey.simulation.engines.pyat_faults.bpm_read`, called on the same
+:func:`~osprey.simulation.engines.pyat_errors.bpm_read`, called on the same
 truth plus motion with its noise and calibration error off, after
-:func:`~osprey.simulation.engines.pyat_faults.rolled` has turned it.
+:func:`~osprey.simulation.engines.pyat_errors.rolled` has turned it.
 ``bpm_read`` itself is held to its written-out expression in
 :class:`TestBpmReadFormula`, and ``rolled`` in :class:`TestRolled`.
 """
@@ -25,9 +25,9 @@ import yaml
 from lume_pyat.model import LUMEPyATModel
 from lume_pyat.simulator import PyATSimulator
 
-from osprey.simulation.engines import pyat_faults
-from osprey.simulation.engines.pyat_faults import bpm_read as reference_bpm_read
-from osprey.simulation.engines.pyat_faults import (
+from osprey.simulation.engines import pyat_errors
+from osprey.simulation.engines.pyat_errors import bpm_read as reference_bpm_read
+from osprey.simulation.engines.pyat_errors import (
     magnet_cal,
     monitor_reads,
     readout,
@@ -104,15 +104,15 @@ def moving_truth(model: LUMEPyATModel) -> dict[str, float]:
     return {address: float(truth[address]) + MOTION[address] for address in MOTION}
 
 
-def seed(model: LUMEPyATModel, element: str, faults: dict[str, float]) -> None:
+def seed(model: LUMEPyATModel, element: str, errors: dict[str, float]) -> None:
     target = model.simulator.element(element)
-    for keyword, value in faults.items():
+    for keyword, value in errors.items():
         setattr(target, attribute_of(keyword), value)
 
 
-def reference(values: dict[str, float], faults: dict[str, float]) -> tuple[float, float]:
+def reference(values: dict[str, float], errors: dict[str, float]) -> tuple[float, float]:
     """The reading of an identity-conversion monitor: the roll, then the capture chain."""
-    chain = dict(faults)
+    chain = dict(errors)
     x, y = rolled(values[X_ADDRESS], values[Y_ADDRESS], chain.pop("roll", 0.0))
     return reference_bpm_read(
         x,
@@ -130,8 +130,8 @@ TRUE_X = 1.0e-3
 TRUE_Y = 2.0e-3
 
 
-def _read(x: float, y: float, **faults: float) -> tuple[float, float]:
-    """The reference reading with every fault at identity except ``faults``."""
+def _read(x: float, y: float, **errors: float) -> tuple[float, float]:
+    """The reference reading with every error at identity except ``errors``."""
     return reference_bpm_read(
         x,
         y,
@@ -141,7 +141,7 @@ def _read(x: float, y: float, **faults: float) -> tuple[float, float]:
             "cal_y": 0.0,
             "normal_x": 0.0,
             "normal_y": 0.0,
-            **faults,
+            **errors,
         },
     )
 
@@ -225,7 +225,7 @@ class TestRolled:
 
 class TestReadout:
     @pytest.mark.parametrize(
-        "faults",
+        "errors",
         [
             pytest.param({"offset_x": 3.0e-4, "offset_y": -1.0e-4}, id="offset"),
             pytest.param({"gain_x": 1.07, "gain_y": 0.91}, id="gain"),
@@ -233,13 +233,13 @@ class TestReadout:
             pytest.param({"polarity_x": -1.0, "polarity_y": -1.0}, id="polarity"),
         ],
     )
-    def test_a_reading_matches_the_serving_formula(self, model, faults) -> None:
+    def test_a_reading_matches_the_serving_formula(self, model, errors) -> None:
         values = moving_truth(model)
-        seed(model, MONITOR, faults)
+        seed(model, MONITOR, errors)
 
         read = readout(model, values, 1_000)
 
-        expected_x, expected_y = reference(values, faults)
+        expected_x, expected_y = reference(values, errors)
         assert read[X_ADDRESS] == pytest.approx(expected_x, abs=1e-12)
         assert read[Y_ADDRESS] == pytest.approx(expected_y, abs=1e-12)
 
@@ -256,7 +256,7 @@ class TestReadout:
         assert read[X_ADDRESS] == pytest.approx(0.0, abs=1e-15)
         assert read[Y_ADDRESS] == pytest.approx(1.0e-3, abs=1e-15)
 
-    def test_a_fault_on_one_monitor_leaves_the_next_alone(self, model) -> None:
+    def test_an_error_on_one_monitor_leaves_the_next_alone(self, model) -> None:
         values = moving_truth(model)
         seed(model, MONITOR, {"offset_x": 1.0, "gain_x": 2.0})
 
@@ -428,12 +428,12 @@ class TestReadoutOverManyInstants:
         cached = [readout(model, values, t_ms) for t_ms in instants]
         uncached = []
         for t_ms in instants:
-            pyat_faults._MONITORS.clear()
+            pyat_errors._MONITORS.clear()
             uncached.append(readout(model, values, t_ms))
 
         assert cached == uncached
 
-    def test_a_fault_written_after_the_first_read_still_reads(self, model) -> None:
+    def test_an_error_written_after_the_first_read_still_reads(self, model) -> None:
         values = moving_truth(model)
         before = readout(model, values, 1_000)
         seed(model, MONITOR, {"offset_x": 3.0e-4})
@@ -518,7 +518,7 @@ class TestMonitorReads:
             assert x[sample] == pytest.approx(physics_of(X_ADDRESS, read[X_ADDRESS]), abs=1e-15)
             assert y[sample] == pytest.approx(physics_of(Y_ADDRESS, read[Y_ADDRESS]), abs=1e-15)
 
-    def test_noise_is_the_faults_width_times_the_draws_handed_in(self, converted) -> None:
+    def test_noise_is_the_errors_width_times_the_draws_handed_in(self, converted) -> None:
         seed(converted, MONITOR, {"noise_x": 2.0e-2})
         draws = np.array([1.0, -1.0, 0.5])
         asked: list[str] = []

@@ -3,7 +3,7 @@
 ``sim list`` names the view's scenarios, marking the active set with ``*``.
 
 ``sim status`` connects the deployment's in-process simulator to the simulator view
-the build wrote, prints ``<model>: <status>`` per served physics model, then
+the build wrote, prints ``<model>: <status>`` per simulated model, then
 ``log: <absolute path>`` per model, the path being the file the composite
 appends to. Conflict records from a model's log follow its ``log:`` line,
 prefixed ``(log, …)`` so they never read as the model's status; every other
@@ -394,7 +394,7 @@ def test_list_names_the_views_scenarios_and_marks_the_active_set(deployment: Pat
 def test_list_names_the_built_in_still(lifecycle_repo: Path) -> None:
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view as render_simulator_view
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     stub_build(lifecycle_repo, config=IN_PROCESS_CONFIG)
     facility = Path(__file__).resolve().parents[2] / "src/osprey/templates/facilities/example"
@@ -406,7 +406,7 @@ def test_list_names_the_built_in_still(lifecycle_repo: Path) -> None:
             records=FacilityRecords(doc),
             rendered_config=config,
             facility_dir=facility,
-            served=resolve_served(config, FacilityRecords(doc)),
+            simulated=resolve_simulated(config, FacilityRecords(doc)),
             reported=None,
         ),
     )

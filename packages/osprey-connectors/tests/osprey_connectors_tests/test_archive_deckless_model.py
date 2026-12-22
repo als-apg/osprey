@@ -13,7 +13,7 @@ T0 = 1_760_000_000.0
 
 
 def _view(path: Path) -> Path:
-    """A texture channel held at 5.0 beside a served model ``D`` that names no deck."""
+    """A texture channel held at 5.0 beside a simulated model ``D`` that names no deck."""
     channel = {
         "address": "T:RB",
         "role": "readback",

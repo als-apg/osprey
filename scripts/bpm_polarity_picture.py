@@ -85,7 +85,7 @@ def render_simulator_view(facility_dir: Path, root: Path) -> Path:
     from osprey.facility.views.simulator import write_simulator_view
     from osprey.registry.scenario_servers import check_scenario_servers
     from osprey_facility.build import build_facility
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     doc = build_facility(
         facility_dir, project_name="example", extra_checks=(check_scenario_servers,)
@@ -98,7 +98,7 @@ def render_simulator_view(facility_dir: Path, root: Path) -> Path:
             records=records,
             rendered_config=config,
             facility_dir=facility_dir,
-            served=resolve_served(config, records),
+            simulated=resolve_simulated(config, records),
             reported=None,
         ),
     )

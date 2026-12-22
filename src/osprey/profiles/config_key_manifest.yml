@@ -6459,11 +6459,11 @@ page_sections:
           only_with: only when some hierarchy levels may be left out
           absent: no hierarchy level may be left out
         pyat-every-model-loadable:
-          only_with: only when the accelerator model helper can load every served model
-          absent: a served model's engine is one the accelerator model helper cannot load
+          only_with: only when the accelerator model helper can load every simulated model
+          absent: a simulated model's engine is one the accelerator model helper cannot load
         pyat-unloadable-models:
-          only_with: only when a served model's engine is one the accelerator model helper cannot load
-          absent: the accelerator model helper can load every served model
+          only_with: only when a simulated model's engine is one the accelerator model helper cannot load
+          absent: the accelerator model helper can load every simulated model
         pyat-one-ring-deck-beside-lines:
           only_with: only when one ring deck is served beside single-pass decks
           absent: not exactly one ring deck is served beside single-pass decks
@@ -6567,7 +6567,7 @@ page_sections:
           only_with: only when a single-pass model is served
           absent: this deployment serves no single-pass model
         pyat-no-line-decks:
-          only_with: only when every served model is a ring
+          only_with: only when every simulated model is a ring
           absent: this deployment serves a single-pass model
         pyaml-measure:
           only_with: only with the accelerator middle-layer view and Python execution
@@ -6725,7 +6725,7 @@ page_sections:
           helper-channel-finder-in-context-terminology-table: The word table's head
           helper-channel-finder-in-context-terminology-rows: The device classes, places and signal roles
           helper-channel-finder-guidelines: Guidelines and the answer
-          helper-pyat-specialist-models-decks: The served models
+          helper-pyat-specialist-models-decks: The simulated models
           helper-pyat-specialist-models-load: Loading a model
           helper-pyat-specialist-models-load-unloadable: Loading a model it can compute on
           helper-pyat-specialist-models-unloadable: Models it cannot load

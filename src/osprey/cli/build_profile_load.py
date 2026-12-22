@@ -57,7 +57,7 @@ from osprey_connectors.types import (
     talks_to_network,
 )
 from osprey_facility.errors import FacilityBuildError
-from osprey_facility.served import SIMULATION_MODELS_KEY
+from osprey_facility.simulated_models import SIMULATION_MODELS_KEY
 
 from .build_profile_archiver import _expand_dotted, parse_va_archiver_block
 from .build_profile_deploy import _limits_block_leaf, _rendered_leaf_paths, parse_deploy_block

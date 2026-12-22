@@ -157,10 +157,10 @@ resource count) — cite it when the user has run it.
 
 If the failure involves channels served by a simulator — the `va` target, the
 `standin` target (the stand-in) or the in-process mock — and readings came
-back NaN or INVALID, check each served physics model:
+back NaN or INVALID, check each simulated model:
 
 1. **Status addresses** — `Read` `data/simulator/addresses.json`. Its `status`
-   list holds one address per served physics model, `<code>:SIM:<model>:STATUS`.
+   list holds one address per simulated model, `<code>:SIM:<model>:STATUS`.
 2. **Status values** — read those addresses with `channel_read` (the `controls`
    server's tool, `mcp__controls__channel_read`). A value of `ok` means the
    model's engine serves it; any other value is the engine's own error text.

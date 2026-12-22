@@ -319,7 +319,7 @@ def build_past_the_seed_stops(
 
 
 def simulator_view(repo: Path) -> dict[str, dict]:
-    """The simulator view's addresses and served models, as the container reads them."""
+    """The simulator view's addresses and simulated models, as the container reads them."""
     view = repo / SIMULATOR_VIEW
     return {
         name: json.loads((view / name).read_text(encoding="utf-8"))
