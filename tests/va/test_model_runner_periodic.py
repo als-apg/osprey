@@ -448,7 +448,7 @@ def test_a_round_of_the_pass_thread_that_raises_is_logged_and_the_thread_keeps_g
     rounds: list[float] = []
     again = threading.Event()
 
-    def flaky(now: float) -> float:
+    def flaky(now: float, _passes: Any = None) -> float:
         rounds.append(now)
         if len(rounds) == 1:
             raise RuntimeError("a round failed")
@@ -468,3 +468,118 @@ def test_a_round_of_the_pass_thread_that_raises_is_logged_and_the_thread_keeps_g
     assert rounds[1] - rounds[0] >= 0.04
     (line,) = [record for record in caplog.records if "a round failed" in str(record.exc_info)]
     assert line.exc_info is not None
+
+
+def test_a_periodic_pass_that_cannot_be_queued_frees_the_next(module: Any) -> None:
+    """A slice that never reached the queue leaves no pass under way."""
+    runner = _scheduled_runner(module, 10.0, now=0.0)
+    enqueue = runner._enqueue
+    failures = [RuntimeError("the queue refused the slice")]
+
+    def refusing(*args: Any, **kwargs: Any) -> None:
+        if failures:
+            raise failures.pop()
+        enqueue(*args, **kwargs)
+
+    runner._enqueue = refusing
+    with pytest.raises(RuntimeError, match="refused"):
+        runner._queue_due_passes(10.0)
+
+    assert runner._passes.periodic_running is False
+    assert runner._periodic_idle.is_set()
+    assert runner.queue.empty()
+    runner._queue_due_passes(time.monotonic() + 10.0)
+    (job,) = runner.queue.get_nowait()["jobs"]
+    assert job == runner._periodic_slice
+
+
+def test_a_restart_holds_a_pass_under_way_only_while_its_slice_is_queued(module: Any) -> None:
+    """The run loop can lose a dequeued item; a restart then starts with no pass under way."""
+    runner = _scheduled_runner(module, 60.0, now=time.monotonic())
+    assert runner._start_periodic() is True
+    runner._start_ticker()
+    runner._stop_ticker()
+    # The slice is still queued: the pass is under way across the restart.
+    assert runner._passes.periodic_running is True
+
+    runner.queue.get_nowait()  # lost, as a run loop left by an interrupt loses it
+    runner._start_ticker()
+    runner._stop_ticker()
+
+    assert runner._passes.periodic_running is False
+    assert runner._periodic_idle.is_set()
+
+
+def test_a_superseded_pass_thread_drives_no_scheduler_and_ends(module: Any) -> None:
+    runner = _scheduled_runner(module, 0.05, now=time.monotonic())
+    old = runner._passes
+
+    runner._passes = module.PassScheduler(0.05, 0.1, timed=False, now=0.0)
+    assert runner._queue_due_passes(time.monotonic() + 60.0, old) is None
+    assert runner.queue.empty()
+
+    runner._passes = old
+    runner._start_ticker()
+    thread = runner._scheduler
+    assert thread is not None
+    with runner._tick_lock:
+        runner._passes = module.PassScheduler(None, 0.1, timed=False, now=0.0)
+    runner._rearm.set()
+    thread.join(30)
+    assert not thread.is_alive()
+
+
+def _failing_rounds(
+    module: Any, monkeypatch: pytest.MonkeyPatch, failures: int
+) -> tuple[Any, threading.Event]:
+    monkeypatch.setattr(module, "_PASS_POLL_S", 0.005)
+    runner = _scheduled_runner(module, 60.0, now=time.monotonic())
+    rounds: list[float] = []
+    recovered = threading.Event()
+
+    def flaky(now: float, _passes: Any = None) -> float:
+        rounds.append(now)
+        if len(rounds) <= failures:
+            raise RuntimeError("the round failed")
+        recovered.set()
+        return now + 60.0
+
+    runner._queue_due_passes = flaky
+    return runner, recovered
+
+
+def test_a_recurring_pass_thread_failure_is_logged_once_with_its_traceback(
+    module: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    runner, recovered = _failing_rounds(module, monkeypatch, failures=20)
+    with caplog.at_level("INFO"):
+        runner._start_ticker()
+        try:
+            assert recovered.wait(30)
+        finally:
+            runner._stop_ticker()
+
+    failed = [record for record in caplog.records if "the round failed" in record.getMessage()]
+    assert len(failed) == 1
+    assert failed[0].exc_info is not None
+    (back,) = [record for record in caplog.records if "succeed again" in record.getMessage()]
+    assert "20" in back.getMessage()
+
+
+def test_a_recurring_pass_thread_failure_is_counted_at_each_repeat_interval(
+    module: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(module, "_REPEAT_LOG_S", 0.0)
+    runner, recovered = _failing_rounds(module, monkeypatch, failures=3)
+    with caplog.at_level("INFO"):
+        runner._start_ticker()
+        try:
+            assert recovered.wait(30)
+        finally:
+            runner._stop_ticker()
+
+    failed = [record for record in caplog.records if "the round failed" in record.getMessage()]
+    assert len(failed) == 3
+    assert failed[0].exc_info is not None
+    assert all(record.exc_info is None for record in failed[1:])
+    assert all("1 more" in record.getMessage() for record in failed[1:])

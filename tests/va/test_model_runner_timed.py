@@ -119,6 +119,7 @@ def _runner(
     runner._scheduler = None
     runner._scheduler_stop = None
     runner._rearm = threading.Event()
+    runner._periodic_idle = threading.Event()
     runner._passes = module.PassScheduler(
         None, fast_interval_s, timed=runner._needs_timed, now=time.monotonic()
     )

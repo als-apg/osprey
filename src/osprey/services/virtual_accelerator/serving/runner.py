@@ -208,6 +208,10 @@ POST_SLICE = 2000
 #: moved deadline that set no wake is seen within it.
 _PASS_POLL_S = 1.0
 
+#: How often a pass thread failure that keeps recurring is logged again, with
+#: the count of rounds it failed since.
+_REPEAT_LOG_S = 60.0
+
 #: How long the CA server's thread processes before it looks again for what the
 #: run loop handed it. A put the run loop completed is told to its client by
 #: that thread's next processing call, so this is the longest a served put
@@ -979,11 +983,19 @@ class ModelRunner(Runner):
         always comes after its start.
         """
         with self._tick_lock:
-            if self._passes.periodic_running:
+            passes = self._passes
+            if passes.periodic_running:
                 return False
-            self._passes.periodic_started()
+            passes.periodic_started()
             self._periodic_idle.clear()
-        self._enqueue({}, jobs=[self._periodic_slice])
+        try:
+            self._enqueue({}, jobs=[self._periodic_slice])
+        except BaseException:
+            # The slice never reached the queue, so no slice will end the pass.
+            with self._tick_lock:
+                passes.periodic_ended(time.monotonic())
+                self._periodic_idle.set()
+            raise
         return True
 
     def _periodic_slice(self, roster: list[str] | None = None, start: int = 0) -> None:
@@ -1083,36 +1095,63 @@ class ModelRunner(Runner):
             self._write_health(error)
         return posted
 
-    def _queue_timed_pass(self, fast_due: bool) -> None:
-        """Queue one timed pass, unless one is already waiting."""
+    def _queue_timed_pass(self, fast_due: bool) -> bool:
+        """Queue one timed pass, unless one is already waiting; whether it queued one."""
         with self._timed_lock:
             if self._timed_pending:
-                return
+                return False
             self._timed_pending = True
-        self._enqueue({}, jobs=[partial(self._timed_pass, fast_due)])
+        try:
+            self._enqueue({}, jobs=[partial(self._timed_pass, fast_due)])
+        except BaseException:
+            with self._timed_lock:
+                self._timed_pending = False
+            raise
+        return True
 
-    def _queue_due_passes(self, now: float) -> float:
+    def _queue_due_passes(self, now: float, passes: PassScheduler | None = None) -> float | None:
         """Queue the passes due at ``now``, a monotonic instant; the instant the next falls due.
 
         One round of the pass thread: a periodic pass unless one is queued or
         under way, and a timed pass unless one is waiting. The passes run on
         the run loop, in the order they were queued.
+
+        Args:
+            now: The instant, on the monotonic clock.
+            passes: The scheduler the calling pass thread was started with, or
+                ``None`` for the runner's own.
+
+        Returns:
+            The instant the next pass falls due, or ``None`` when ``passes`` is
+            no longer the runner's scheduler: a restart replaced it, and the
+            thread that holds it ends.
         """
         deadline = self._deadline
         with self._tick_lock:
-            passes = self._passes
-            due: Due = passes.due(now, deadline)
+            current = self._passes
+            if passes is not None and passes is not current:
+                return None
+            due: Due = current.due(now, deadline)
         if due.periodic:
             self._start_periodic()
+        if due.timed and self._queue_timed_pass(due.fast):
+            with self._tick_lock:
+                if self._passes is current:
+                    current.timed_ran(now, fast=due.fast)
         with self._timed_lock:
             pending = self._timed_pending
-        if due.timed and not pending:
-            self._queue_timed_pass(due.fast)
-            with self._tick_lock:
-                passes.timed_ran(now, fast=due.fast)
-            pending = True
         with self._tick_lock:
-            return passes.wake(now, deadline, timed=not pending)
+            return self._passes.wake(now, deadline, timed=not pending)
+
+    def _queued_jobs(self, job: Callable[..., None]) -> bool:
+        """Whether an item in the queue holds ``job``, bare or partly applied."""
+        with self.queue.mutex:
+            items = list(self.queue.queue)
+        return any(
+            getattr(queued, "func", queued) == job
+            for item in items
+            for queued in item.get("jobs", ())
+        )
 
     def _start_ticker(self) -> None:
         """Start the pass thread, the one thread that queues every periodic and timed pass.
@@ -1134,8 +1173,11 @@ class ModelRunner(Runner):
             if stop is not None and not stop.is_set():
                 return
             scheduler.join(timeout=self._ticker_join_timeout())
+        # Started on the run loop's thread before it serves, so no job runs
+        # now: a pass is pending only while its job is still queued. A run loop
+        # left by an interrupt may have lost the item it had taken off.
         with self._timed_lock:
-            self._timed_pending = False
+            self._timed_pending = self._queued_jobs(self._timed_pass)
         passes = PassScheduler(
             self._tick_interval_s,
             self._fast_interval_s,
@@ -1143,26 +1185,51 @@ class ModelRunner(Runner):
             now=time.monotonic(),
         )
         with self._tick_lock:
-            if self._passes.periodic_running:
+            if self._queued_jobs(self._periodic_slice):
                 passes.periodic_started()
+            else:
+                self._periodic_idle.set()
             self._passes = passes
         stop = threading.Event()
         rearm = self._rearm
 
         def schedule() -> None:
+            failing: str | None = None
+            failed = repeats = 0
+            logged_at = 0.0
             while True:
                 rearm.clear()
                 if stop.is_set():
                     return
                 now = time.monotonic()
                 try:
-                    wake = self._queue_due_passes(now)
-                except Exception:
-                    # The one thread that queues every periodic and timed
-                    # pass: a failed round is logged and the next one tried
-                    # after the usual wait.
-                    LOG.exception("Pass thread round failed; trying again")
+                    wake = self._queue_due_passes(now, passes)
+                except Exception as exc:
+                    # The one thread that queues every periodic and timed pass:
+                    # a failed round is logged and the next one tried after the
+                    # usual wait. A failure that recurs is logged once with its
+                    # traceback, then counted.
+                    error = f"{type(exc).__name__}: {exc}"
+                    failed += 1
+                    if error != failing:
+                        failing, repeats, logged_at = error, 0, now
+                        LOG.exception("Pass thread round failed: (%s); trying again", error)
+                    else:
+                        repeats += 1
+                        if now - logged_at >= _REPEAT_LOG_S:
+                            LOG.error(
+                                "Pass thread round failed: (%s); %d more since last logged",
+                                error,
+                                repeats,
+                            )
+                            repeats, logged_at = 0, now
                     wake = now + _PASS_POLL_S
+                else:
+                    if wake is None:
+                        return
+                    if failed:
+                        LOG.info("Pass thread rounds succeed again after %d failed", failed)
+                        failing, failed, repeats = None, 0, 0
                 rearm.wait(min(wake - now, _PASS_POLL_S))
 
         scheduler = threading.Thread(target=schedule, name=SCHEDULER_THREAD, daemon=True)
