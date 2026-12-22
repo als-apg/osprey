@@ -1398,8 +1398,8 @@ the base scenario: value overrides, errors, channel faults, its own motion
 simulator activates the scenarios the profile lists under
 ``simulation.default_scenarios`` when it first comes up. A scenario file that
 states ``start`` or ``start_on`` stops the build, naming the list. A deployment that runs the live stand-in has two
-simulator instances, and ``{va: [...], standin: [...]}`` gives each its own
-list, so one machine boots clean and the other with a set of errors.
+simulator targets, and ``{va: [...], standin: [...]}`` gives each its own
+list, so one target starts clean and the other with a set of errors.
 Writing and applying them is in :ref:`how-to-run-scenarios`.
 
 Knowledge

@@ -61,11 +61,11 @@ it is not synced to any real machine. The OSPREY agent reads and writes it
 exactly as it does a real machine; only the backend changes.
 
 The physics behind the channels comes from the profile's ``simulation.models``.
-The container builds each served physics model through the engine its record
-names. It serves those models together with the behaviour model as one composite.
+The container builds each simulated model through the engine its record
+names. It runs those models together with the behaviour model as one composite.
 The shipped lattice engine is pyAT, built on the facility-agnostic ``lume-pyat``
-package, over the deck your facility tree stages. A render that serves
-the behaviour model (``texture``) alone serves the same channels with no physics behind them: a
+package, over the deck your facility tree stages. A render that simulates
+no model answers the same channels from the behaviour model (``texture``) alone, with no physics behind them: a
 setpoint holds the value written to it and a readback follows its behaviour. The
 two other shipped engines model an injection chain and a device's state
 ladder, and any other engine is a plug-in; all are covered in
@@ -80,10 +80,10 @@ which the compose file mounts at ``/data/simulator/``.
 
 The container serves the ``channels`` of the view's ``addresses.json``, which
 holds every channel address the facility declares. It also serves one
-``<code>:SIM:<model>:STATUS`` channel for each served physics model, and the
+``<code>:SIM:<model>:STATUS`` channel for each simulated model, and the
 read-only ``<code>:SIM:<model>:HEARTBEAT``, ``UPTIME`` and ``ENGINEER`` IOC
-health channels for every served model. Its ready line in ``docker logs``
-prints the count.
+health channels for every model the simulator view lists. Its ready line in
+``docker logs`` prints the count.
 
 Nothing is invented, and no other channel list feeds the set:
 
@@ -507,7 +507,7 @@ before anything is written, and the refusal names the channel or element. Archiv
 events never conflict: events of several scenarios on one channel combine, so
 ``[vacuum-burst, rf-thermal]`` composes.
 
-What a switch does to the running simulator
+What an apply does to the running simulator
 -------------------------------------------
 
 ``osprey sim apply <scenario>`` works the same in both venues (`Two venues`_).
@@ -522,7 +522,7 @@ To return to the start state without changing the set, run
 ``osprey sim reset`` (``--target standin`` for the stand-in). It keeps the set
 and its apply time and touches nothing stored; see :ref:`cli-osprey-sim`.
 
-The served simulator's container mounts two directories:
+In a container, the simulator's container mounts two directories:
 
 - the render's data root, ``build/data``: read-only, holding the simulator view
   the build writes, rebuilt on every ``osprey build``;

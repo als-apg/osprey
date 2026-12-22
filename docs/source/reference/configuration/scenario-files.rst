@@ -348,10 +348,11 @@ current ones.
        meaning of "fault".
      - ``channel_faults``
    * - active set
-     - The scenarios switched on in one simulator.
+     - The scenarios last applied to one simulator target.
      - active set, active scenarios, scenario set, scenario state
    * - start set
-     - The set a simulator starts with when none was ever applied to it.
+     - The set ``osprey up`` applies to a simulator target that has never had
+       one.
      - start set, ``simulation.default_scenarios``, default set
    * - base scenario
      - The scenario in every active set (stored name ``nominal``). A target
