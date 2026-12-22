@@ -58,8 +58,6 @@ logger = get_logger("deployment.dispatch_worker_env")
 DISPATCH_WORKER_ENV_FILENAME = ".env.dispatch-worker"
 #: The variable the worker's digest label is interpolated from.
 DIGEST_ENV = "OSPREY_DISPATCH_WORKER_ENV_DIGEST"
-#: The label on every dispatch-worker container that carries the file's digest.
-DIGEST_LABEL = "osprey.dispatch-worker.env.digest"
 
 #: The forge services' variables: only the forge holders are handed them.
 _FORGE_PREFIXES = ("CHANGE_PROPOSALS_", "PANEL_BUILDER_")
