@@ -514,6 +514,7 @@ class RequestStore:
             RequesterState.SENT,
             RequesterState.WITHDRAWN,
             login,
+            sender=login,
         )
         assert isinstance(line, Line)
         return line

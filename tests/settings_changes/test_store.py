@@ -356,6 +356,13 @@ class TestWithdraw:
         assert withdrawn.state is RequesterState.WITHDRAWN
         assert alice.mine("alice")[0].state(TOOL) is RequesterState.WITHDRAWN
 
+    def test_withdraw_for_another_login_is_refused(self, alice):
+        sent = _send_two(alice)
+        with pytest.raises(StoreRefused) as caught:
+            alice.withdraw("bob", sent.id, TOOL)
+        assert caught.value.code == "not_yours"
+        assert alice.mine("alice")[0].state(TOOL) is SENT
+
     def test_withdraw_is_refused_once_decided(self, alice, admin):
         sent = _send_two(alice)
         admin.transition(Side.DECISION, sent.id, TOOL, SENT, ACCEPTED, "carol")
