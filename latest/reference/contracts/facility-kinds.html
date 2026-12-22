@@ -695,7 +695,9 @@ roles, <code class="docutils literal notranslate"><span class="pre">hcor</span><
 magnet: the setpoints the model wires to a lattice element, by <code class="docutils literal notranslate"><span class="pre">element</span></code> or
 by <code class="docutils literal notranslate"><span class="pre">slices</span></code>, <code class="docutils literal notranslate"><span class="pre">hcor</span></code> and <code class="docutils literal notranslate"><span class="pre">vcor</span></code> each those of its plane. A written input
 the model wires with no element, such as an input a supply sums into its
-setpoint, is a member of no magnet role, whatever device it is on. A role a
+setpoint, is a member of no magnet role, whatever device it is on, unless its
+channel names the member device in <code class="docutils literal notranslate"><span class="pre">endpoint_of</span></code>: a supply that feeds
+several magnets beside their own supplies is in their role. A role a
 kind declares with the sort <code class="docutils literal notranslate"><span class="pre">setpoints</span></code> holds every setpoint the model wires
 on its devices, with or without an element.</p>
 </section>

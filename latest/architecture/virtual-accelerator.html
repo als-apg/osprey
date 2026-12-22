@@ -563,9 +563,11 @@ prints how many channels it serves, so the count is read off the running
 service rather than kept in prose that would rot.</p>
 <p>The entrypoint, the runner and the model surface read the view through
 <code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.view.SimulatorView</span></code>, the one reader every
-consumer of a view opens it with. Each wiring record of <code class="docutils literal notranslate"><span class="pre">variables.json</span></code>
-states what its engine’s <code class="docutils literal notranslate"><span class="pre">describe()</span></code> said of it at build time, written
-into the facility file:</p>
+consumer of a view opens it with. A wiring record of <code class="docutils literal notranslate"><span class="pre">variables.json</span></code> is
+one quantity of a device or place, with the channels that set it under
+<code class="docutils literal notranslate"><span class="pre">inputs</span></code> and those that read it under <code class="docutils literal notranslate"><span class="pre">reads</span></code>. Each record states what its
+engine’s <code class="docutils literal notranslate"><span class="pre">describe()</span></code> said of it at build time, written into the facility
+file:</p>
 <ul class="simple">
 <li><p>its <code class="docutils literal notranslate"><span class="pre">engine_role</span></code>: <code class="docutils literal notranslate"><span class="pre">setpoint</span></code>, <code class="docutils literal notranslate"><span class="pre">readback</span></code>, <code class="docutils literal notranslate"><span class="pre">monitor</span></code> or <code class="docutils literal notranslate"><span class="pre">output</span></code>;</p></li>
 <li><p>the transverse <code class="docutils literal notranslate"><span class="pre">plane</span></code> it steers or reads: <code class="docutils literal notranslate"><span class="pre">x</span></code>, <code class="docutils literal notranslate"><span class="pre">y</span></code> or none;</p></li>
@@ -575,11 +577,13 @@ the fast period, <code class="docutils literal notranslate"><span class="pre">si
 <code class="docutils literal notranslate"><span class="pre">event</span></code>, one that changes with each event the engine raises, such as a
 shot.</p></li>
 </ul>
-<p>A wiring record that states further addresses under <code class="docutils literal notranslate"><span class="pre">also</span></code> is still one
-record and one engine variable, named by its <code class="docutils literal notranslate"><span class="pre">address</span></code>. The served composite
-answers a read, a write or a readout group under a further address as it
-answers the record’s address, so every address of a record shows one value at
-one instant; no engine sees a further address.</p>
+<p>The reader lists a record’s channels one by one, as <em>bindings</em>: a record with
+a setpoint and a readback gives a binding of direction <code class="docutils literal notranslate"><span class="pre">write</span></code> and one of
+direction <code class="docutils literal notranslate"><span class="pre">read</span></code>. A channel entry that states further addresses under
+<code class="docutils literal notranslate"><span class="pre">also</span></code> is still one binding and one engine variable, named by its
+<code class="docutils literal notranslate"><span class="pre">address</span></code>. The served composite answers a read, a write or a readout group
+under a further address as it answers that address, so every address of an
+entry shows one value at one instant; no engine sees a further address.</p>
 <p>Each channel also names the node it is <code class="docutils literal notranslate"><span class="pre">on</span></code>.</p>
 <p>The server publishes channel values in <em>passes</em>: one after each write, one at
 start-up, the periodic passes, and the timed passes of a view holding a
@@ -648,8 +652,8 @@ due timed pass between two. The <code class="docutils literal notranslate"><span
 together in the first slice, however many, so no timed pass posts a later
 step between two of them.</p>
 <p>A view an older OSPREY wrote is refused before the ready line, with a message
-asking for <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>. The one exception is a view of the previous
-schema, <code class="docutils literal notranslate"><span class="pre">osprey.facility.simulator/3</span></code>, which loads with no model inputs.</p>
+asking for <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>. The current schema is
+<code class="docutils literal notranslate"><span class="pre">osprey.facility.simulator/5</span></code>.</p>
 </section>
 <section id="two-transports-one-write-path">
 <h2>Two transports, one write path<a class="headerlink" href="#two-transports-one-write-path" title="Link to this heading">#</a></h2>
@@ -873,8 +877,8 @@ whose <code class="docutils literal notranslate"><span class="pre">build(model,<
 machine declares the package that carries it in <code class="docutils literal notranslate"><span class="pre">simulation/engines.yaml</span></code>
 (<a class="reference internal" href="../how-to/control-systems/machine-repository.html#machine-repository-engine-packages"><span class="std std-ref">Engine packages: the machine’s own code</span></a>), and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> installs it
 into the virtual accelerator’s image; the entrypoint stays the shipped one.</p>
-<p>Either way the serving layer does not change. Each variable is named for the
-channel address its wiring record claims before the engine sees it, so a
+<p>Either way the serving layer does not change. Each variable is named for a
+channel address its wiring record lists before the engine sees it, so a
 backend parses no channel names. The extension seam is under
 <a class="reference internal" href="../contributing/extending-osprey.html#extending-lume-model"><span class="std std-ref">LUME model</span></a>.</p>
 <section id="served-and-model-only-variables">
@@ -886,8 +890,8 @@ variables are read and written like any other channel, on either transport.
 Model-only variables sit on no channel at all; the model RPC is the only way to
 reach them, as <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;/&lt;name&gt;</span></code>.</p>
 <p>Where the line falls here is not a judgement call. The pyat engine names every
-variable it builds from a wiring record for the channel address that record
-claims, so the served half is exactly the model’s wired addresses. Everything
+variable it builds from a wiring record for a channel address that record
+lists, so the served half is exactly the model’s wired addresses. Everything
 on the model-only half is something the model declares beside them: the errors
 every wired monitor and magnet can carry, and the optics of the whole solved
 lattice.</p>

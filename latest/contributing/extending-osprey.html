@@ -738,6 +738,17 @@ deck. A plug-in setting <code class="docutils literal notranslate"><span class="
 <code class="docutils literal notranslate"><span class="pre">deck</span></code> <code class="docutils literal notranslate"><span class="pre">None</span></code> for a model that names no deck.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">describe(record)</span></code> says what one wiring record is.</p></li>
 </ul>
+<p>A wiring record is one quantity of a device or place: its <code class="docutils literal notranslate"><span class="pre">element</span></code> or
+<code class="docutils literal notranslate"><span class="pre">slices</span></code> and <code class="docutils literal notranslate"><span class="pre">engine</span></code> block, the channels that set it under <code class="docutils literal notranslate"><span class="pre">inputs</span></code>
+(each an <code class="docutils literal notranslate"><span class="pre">address</span></code> and a <code class="docutils literal notranslate"><span class="pre">weight</span></code>) and the channels that read it under
+<code class="docutils literal notranslate"><span class="pre">reads</span></code>. For an engine that serves one variable per channel,
+<code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.engines.wired_channels(wiring)</span></code> lists the
+records channel by channel, each entry with its <code class="docutils literal notranslate"><span class="pre">address</span></code>, its
+<code class="docutils literal notranslate"><span class="pre">direction</span></code> (<code class="docutils literal notranslate"><span class="pre">write</span></code> or <code class="docutils literal notranslate"><span class="pre">read</span></code>) and the record’s fields. An engine
+that sums no inputs calls
+<code class="docutils literal notranslate"><span class="pre">osprey_facility.wiring_records.one_input_channels(wiring,</span> <span class="pre">engine=&lt;name&gt;)</span></code>
+instead: the same list, and <code class="docutils literal notranslate"><span class="pre">engine-invalid</span></code> on a record with more than
+one input or a weighted one.</p>
 <p><code class="docutils literal notranslate"><span class="pre">describe</span></code> returns <code class="docutils literal notranslate"><span class="pre">{engine_role,</span> <span class="pre">plane,</span> <span class="pre">refresh}</span></code>:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">engine_role</span></code> is <code class="docutils literal notranslate"><span class="pre">setpoint</span></code>, <code class="docutils literal notranslate"><span class="pre">readback</span></code>, <code class="docutils literal notranslate"><span class="pre">monitor</span></code> or <code class="docutils literal notranslate"><span class="pre">output</span></code>.</p></li>
@@ -758,7 +769,7 @@ record, so no reader re-derives it from engine attributes.</p>
 It returns the <code class="docutils literal notranslate"><span class="pre">LUMEModel</span></code>. The arguments:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">wiring</span></code> is the model’s wiring records from the simulator view’s
-<code class="docutils literal notranslate"><span class="pre">variables.json</span></code>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">variables.json</span></code>, one per quantity as above.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">deck</span></code> is the path of the model’s deck, <code class="docutils literal notranslate"><span class="pre">decks/&lt;model&gt;.&lt;its</span> <span class="pre">suffix&gt;</span></code>,
 or <code class="docutils literal notranslate"><span class="pre">None</span></code> for a model that names none.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">settings</span></code> is the model record’s settings. Where they name a file
@@ -771,8 +782,8 @@ A plug-in without it gets its settings as authored and the deck alone.</p></li>
 </ul>
 </li>
 <li><p><strong>Set and get.</strong> The composite reaches the model only through its <code class="docutils literal notranslate"><span class="pre">set()</span></code>
-and <code class="docutils literal notranslate"><span class="pre">get()</span></code>. Each variable is named for the channel address its wiring
-record claims, so a plug-in parses no channel names.</p></li>
+and <code class="docutils literal notranslate"><span class="pre">get()</span></code>. Each variable is named for a channel address its wiring
+record lists, so a plug-in parses no channel names.</p></li>
 <li><p><strong>Report a failed build.</strong> A <code class="docutils literal notranslate"><span class="pre">build</span></code> that raises leaves the model failed.
 Its <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code> channel carries the text the module’s
 optional <code class="docutils literal notranslate"><span class="pre">error_text(exc)</span></code> gives, else the exception’s own text. The

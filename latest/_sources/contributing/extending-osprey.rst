@@ -333,6 +333,18 @@ What a plug-in is given and asked for:
     ``deck`` ``None`` for a model that names no deck.
   - ``describe(record)`` says what one wiring record is.
 
+  A wiring record is one quantity of a device or place: its ``element`` or
+  ``slices`` and ``engine`` block, the channels that set it under ``inputs``
+  (each an ``address`` and a ``weight``) and the channels that read it under
+  ``reads``. For an engine that serves one variable per channel,
+  ``osprey_connectors.simulation.engines.wired_channels(wiring)`` lists the
+  records channel by channel, each entry with its ``address``, its
+  ``direction`` (``write`` or ``read``) and the record's fields. An engine
+  that sums no inputs calls
+  ``osprey_facility.wiring_records.one_input_channels(wiring, engine=<name>)``
+  instead: the same list, and ``engine-invalid`` on a record with more than
+  one input or a weighted one.
+
   ``describe`` returns ``{engine_role, plane, refresh}``:
 
   - ``engine_role`` is ``setpoint``, ``readback``, ``monitor`` or ``output``.
@@ -352,7 +364,7 @@ What a plug-in is given and asked for:
   It returns the ``LUMEModel``. The arguments:
 
   - ``wiring`` is the model's wiring records from the simulator view's
-    ``variables.json``.
+    ``variables.json``, one per quantity as above.
   - ``deck`` is the path of the model's deck, ``decks/<model>.<its suffix>``,
     or ``None`` for a model that names none.
   - ``settings`` is the model record's settings. Where they name a file
@@ -364,8 +376,8 @@ What a plug-in is given and asked for:
   - ``active`` holds the active scenarios' setpoint values and error seeds.
 
 - **Set and get.** The composite reaches the model only through its ``set()``
-  and ``get()``. Each variable is named for the channel address its wiring
-  record claims, so a plug-in parses no channel names.
+  and ``get()``. Each variable is named for a channel address its wiring
+  record lists, so a plug-in parses no channel names.
 - **Report a failed build.** A ``build`` that raises leaves the model failed.
   Its ``<code>:SIM:<model>:STATUS`` channel carries the text the module's
   optional ``error_text(exc)`` gives, else the exception's own text. The

@@ -1114,7 +1114,7 @@ in the order a view lists them.</p>
 
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.view.SCHEMAS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.view.</span></span><span class="sig-name descname"><span class="pre">SCHEMAS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'simulated_models.json':</span> <span class="pre">'osprey.facility.simulated_models/1',</span> <span class="pre">'addresses.json':</span> <span class="pre">'osprey.facility.addresses/1',</span> <span class="pre">'variables.json':</span> <span class="pre">'osprey.facility.simulator/4',</span> <span class="pre">'behaviours.json':</span> <span class="pre">'osprey.facility.behaviours/1',</span> <span class="pre">'scenarios.json':</span> <span class="pre">'osprey.facility.scenarios/5'})</span></span><a class="headerlink" href="#osprey_connectors.simulation.view.SCHEMAS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.view.</span></span><span class="sig-name descname"><span class="pre">SCHEMAS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'simulated_models.json':</span> <span class="pre">'osprey.facility.simulated_models/1',</span> <span class="pre">'addresses.json':</span> <span class="pre">'osprey.facility.addresses/1',</span> <span class="pre">'variables.json':</span> <span class="pre">'osprey.facility.simulator/5',</span> <span class="pre">'behaviours.json':</span> <span class="pre">'osprey.facility.behaviours/1',</span> <span class="pre">'scenarios.json':</span> <span class="pre">'osprey.facility.scenarios/5'})</span></span><a class="headerlink" href="#osprey_connectors.simulation.view.SCHEMAS" title="Link to this definition">#</a></dt>
 <dd><p>Each view file and the schema it carries.</p>
 </dd></dl>
 
@@ -1141,16 +1141,21 @@ each one’s document.</p>
 <dt class="sig sig-object py" id="osprey_connectors.simulation.view.Binding">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.view.</span></span><span class="sig-name descname"><span class="pre">Binding</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">id</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">address</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">direction</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">engine_role</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">plane</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">refresh</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">element</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">record</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">marks</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">frozenset({})</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">also</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/view.html#Binding"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.view.Binding" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
-<p>One wiring record of a physics model: the address it serves and what it is.</p>
+<p>One wired channel of a physics model: the address it serves and what it is.</p>
+<p>A wiring record is one quantity of a node, set through the channels under
+its <code class="docutils literal notranslate"><span class="pre">inputs</span></code> and read back through those under its <code class="docutils literal notranslate"><span class="pre">reads</span></code>. A binding
+is one of those channels
+(<a class="reference internal" href="#osprey_connectors.simulation.engines.wired_channels" title="osprey_connectors.simulation.engines.wired_channels"><code class="xref py py-func docutils literal notranslate"><span class="pre">wired_channels()</span></code></a>); a model’s
+records as the view states them are <a class="reference internal" href="#osprey_connectors.simulation.view.Model.wiring" title="osprey_connectors.simulation.view.Model.wiring"><code class="xref py py-attr docutils literal notranslate"><span class="pre">Model.wiring</span></code></a>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Variables<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>str</em>) – The wiring record’s id.</p></li>
+<li><p><strong>id</strong> (<em>str</em>) – The id of the wiring record that names the channel.</p></li>
 <li><p><strong>model</strong> (<em>str</em>) – The model the record belongs to.</p></li>
-<li><p><strong>address</strong> (<em>str</em>) – The channel address the record serves.</p></li>
+<li><p><strong>address</strong> (<em>str</em>) – The channel address.</p></li>
 <li><p><strong>also</strong> (<em>tuple</em><em>[</em><em>str</em><em>, </em><em>...</em><em>]</em>) – The further addresses that serve what <code class="docutils literal notranslate"><span class="pre">address</span></code> serves; empty
-when the record states none.</p></li>
-<li><p><strong>direction</strong> (<em>str</em>) – <code class="docutils literal notranslate"><span class="pre">write</span></code> or <code class="docutils literal notranslate"><span class="pre">read</span></code>.</p></li>
+when the channel’s entry states none.</p></li>
+<li><p><strong>direction</strong> (<em>str</em>) – <code class="docutils literal notranslate"><span class="pre">write</span></code> for an input, <code class="docutils literal notranslate"><span class="pre">read</span></code> for a read.</p></li>
 <li><p><strong>engine_role</strong> (<em>str</em>) – One of <a class="reference internal" href="#osprey_connectors.simulation.view.ENGINE_ROLES" title="osprey_connectors.simulation.view.ENGINE_ROLES"><code class="xref py py-data docutils literal notranslate"><span class="pre">ENGINE_ROLES</span></code></a>.
 A <code class="docutils literal notranslate"><span class="pre">readback</span></code> reads an element’s setting, paired with a setpoint
 or not; the setpoint channel’s <code class="docutils literal notranslate"><span class="pre">pair</span></code> names its readback.</p></li>
@@ -1159,8 +1164,9 @@ plane, else <code class="docutils literal notranslate"><span class="pre">None</s
 <li><p><strong>refresh</strong> (<em>str</em>) – One of <a class="reference internal" href="#osprey_connectors.simulation.view.REFRESH" title="osprey_connectors.simulation.view.REFRESH"><code class="xref py py-data docutils literal notranslate"><span class="pre">REFRESH</span></code></a>.</p></li>
 <li><p><strong>element</strong> (<em>str</em><em> | </em><em>None</em>) – The element the record names, or <code class="docutils literal notranslate"><span class="pre">None</span></code> (a record naming
 slices, or none).</p></li>
-<li><p><strong>record</strong> (<em>collections.abc.Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>]</em>) – The wiring record as the view states it, read-only; the
-engine’s <code class="docutils literal notranslate"><span class="pre">build</span></code> takes it verbatim.</p></li>
+<li><p><strong>record</strong> (<em>collections.abc.Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>]</em>) – The channel’s entry, read-only: the fields of its wiring
+record, then its own (<code class="docutils literal notranslate"><span class="pre">address</span></code>, <code class="docutils literal notranslate"><span class="pre">also</span></code>, <code class="docutils literal notranslate"><span class="pre">unit</span></code>,
+<code class="docutils literal notranslate"><span class="pre">default</span></code>, a read’s <code class="docutils literal notranslate"><span class="pre">calibration</span></code>).</p></li>
 <li><p><strong>marks</strong> (<em>frozenset</em><em>[</em><em>str</em><em>]</em>) – The <a class="reference internal" href="#osprey_connectors.simulation.view.MARKS" title="osprey_connectors.simulation.view.MARKS"><code class="xref py py-data docutils literal notranslate"><span class="pre">MARKS</span></code></a> the record carries; empty when it carries
 none.</p></li>
 </ul>
@@ -1235,7 +1241,7 @@ none.</p></li>
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.view.Binding.from_record">
 <span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">from_record</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">record</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/view.html#Binding.from_record"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.view.Binding.from_record" title="Link to this definition">#</a></dt>
-<dd><p>Read one wiring record of <code class="docutils literal notranslate"><span class="pre">variables.json</span></code>.</p>
+<dd><p>Read one channel entry of a wiring record of <code class="docutils literal notranslate"><span class="pre">variables.json</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.simulation.view.ViewSchemaError" title="osprey_connectors.simulation.view.ViewSchemaError"><strong>ViewSchemaError</strong></a> – the record lacks <code class="docutils literal notranslate"><span class="pre">engine_role</span></code>, <code class="docutils literal notranslate"><span class="pre">plane</span></code> or
@@ -1380,7 +1386,7 @@ not <code class="docutils literal notranslate"><span class="pre">float64</span><
 
 <dl class="py class">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.view.Model">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.view.</span></span><span class="sig-name descname"><span class="pre">Model</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">engine</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">simulated</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">deck</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bindings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">inputs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/view.html#Model"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.view.Model" title="Link to this definition">#</a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.view.</span></span><span class="sig-name descname"><span class="pre">Model</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">engine</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">simulated</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">deck</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bindings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">inputs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">wiring</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/view.html#Model"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.view.Model" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
 <p>One model of the view.</p>
 <dl class="field-list simple">
@@ -1391,8 +1397,10 @@ not <code class="docutils literal notranslate"><span class="pre">float64</span><
 <li><p><strong>simulated</strong> (<em>bool</em>) – Whether the render simulates the model.</p></li>
 <li><p><strong>settings</strong> (<em>collections.abc.Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>]</em>) – The model’s settings, read-only.</p></li>
 <li><p><strong>deck</strong> (<em>pathlib.Path</em><em> | </em><em>None</em>) – The path of the view’s copy of the model’s deck, or <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
-<li><p><strong>bindings</strong> (<em>tuple</em><em>[</em><a class="reference internal" href="#osprey_connectors.simulation.view.Binding" title="osprey_connectors.simulation.view.Binding"><em>osprey_connectors.simulation.view.Binding</em></a><em>, </em><em>...</em><em>]</em>) – The model’s wiring records, in wiring order; empty for a
-<code class="docutils literal notranslate"><span class="pre">texture</span></code> model or one without wiring.</p></li>
+<li><p><strong>bindings</strong> (<em>tuple</em><em>[</em><a class="reference internal" href="#osprey_connectors.simulation.view.Binding" title="osprey_connectors.simulation.view.Binding"><em>osprey_connectors.simulation.view.Binding</em></a><em>, </em><em>...</em><em>]</em>) – The channels the model’s wiring records name, in wiring
+order; empty for a <code class="docutils literal notranslate"><span class="pre">texture</span></code> model or one without wiring.</p></li>
+<li><p><strong>wiring</strong> (<em>tuple</em><em>[</em><em>collections.abc.Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>]</em><em>, </em><em>...</em><em>]</em>) – The model’s wiring records as the view states them,
+read-only; an engine’s <code class="docutils literal notranslate"><span class="pre">build</span></code> takes them verbatim.</p></li>
 <li><p><strong>inputs</strong> (<em>tuple</em><em>[</em><em>collections.abc.Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>]</em><em>, </em><em>...</em><em>]</em>) – The model’s inputs, in declared order, each a read-only
 <code class="docutils literal notranslate"><span class="pre">{address,</span> <span class="pre">engine}</span></code> record: the producer channel’s address and
 the engine block the consuming engine reads; empty when the model
@@ -1435,9 +1443,14 @@ declares none.</p></li>
 <span class="sig-name descname"><span class="pre">inputs</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">object</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">()</span></span><a class="headerlink" href="#osprey_connectors.simulation.view.Model.inputs" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.view.Model.wiring">
+<span class="sig-name descname"><span class="pre">wiring</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">object</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">()</span></span><a class="headerlink" href="#osprey_connectors.simulation.view.Model.wiring" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.view.Model.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">engine</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">simulated</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">deck</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bindings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">inputs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#osprey_connectors.simulation.view.Model.__init__" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">engine</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">simulated</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">deck</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bindings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">inputs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">wiring</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#osprey_connectors.simulation.view.Model.__init__" title="Link to this definition">#</a></dt>
 <dd><dl class="field-list simple">
 </dl>
 </dd></dl>
@@ -1917,6 +1930,11 @@ and a linear gain of 0, have no way back (<a class="reference internal" href="#o
 <p>A physics value stated at the deck energy is worth <a class="reference internal" href="#osprey_connectors.simulation.engines.energy_factor" title="osprey_connectors.simulation.engines.energy_factor"><code class="xref py py-func docutils literal notranslate"><span class="pre">energy_factor()</span></code></a> of
 itself at another energy when it scales with the beam rigidity
 (<code class="docutils literal notranslate"><span class="pre">energy_scaling:</span> <span class="pre">brho</span></code>).</p>
+<p>A wiring record is one model quantity of a node: the written channels under
+<code class="docutils literal notranslate"><span class="pre">inputs</span></code> set it and the channels under <code class="docutils literal notranslate"><span class="pre">reads</span></code> read it back.
+<a class="reference internal" href="#osprey_connectors.simulation.engines.wired_channels" title="osprey_connectors.simulation.engines.wired_channels"><code class="xref py py-func docutils literal notranslate"><span class="pre">wired_channels()</span></code></a> lists a model’s records channel by channel, which is
+how an engine that serves one variable per channel reads them, and
+<a class="reference internal" href="#osprey_connectors.simulation.engines.record_addresses" title="osprey_connectors.simulation.engines.record_addresses"><code class="xref py py-func docutils literal notranslate"><span class="pre">record_addresses()</span></code></a> gives every address a record names.</p>
 <p>The module is pure stdlib at import time: it loads neither numpy nor an
 engine library, so a reader that only needs the group’s name or the
 calibration math pays for nothing else.</p>
@@ -1933,6 +1951,13 @@ takes the name from here.</p>
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.engines.</span></span><span class="sig-name descname"><span class="pre">ENGINE_HOST_PROTOCOL</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1</span></span><a class="headerlink" href="#osprey_connectors.simulation.engines.ENGINE_HOST_PROTOCOL" title="Link to this definition">#</a></dt>
 <dd><p>The version of the frame protocol an engine host speaks. A host and its
 caller agree on it before any call crosses between them.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.engines.BARE_QUANTITY_WORDS">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.engines.</span></span><span class="sig-name descname"><span class="pre">BARE_QUANTITY_WORDS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('axis',</span> <span class="pre">'signal')</span></span><a class="headerlink" href="#osprey_connectors.simulation.engines.BARE_QUANTITY_WORDS" title="Link to this definition">#</a></dt>
+<dd><p>The words of an engine block a record’s id writes bare, in this order;
+every other word is written <code class="docutils literal notranslate"><span class="pre">&lt;key&gt;=&lt;value&gt;</span></code>.</p>
 </dd></dl>
 
 <dl class="py data">
@@ -2534,6 +2559,25 @@ its first or last segment beyond the grid.</p>
 </dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.engines.record_addresses">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.engines.</span></span><span class="sig-name descname"><span class="pre">record_addresses</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">record</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/engines.html#record_addresses"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.engines.record_addresses" title="Link to this definition">#</a></dt>
+<dd><p>Every channel address a wiring record names, in stated order.</p>
+<p>Each input’s <code class="docutils literal notranslate"><span class="pre">address</span></code>, the addresses under its <code class="docutils literal notranslate"><span class="pre">also</span></code> and the channel
+its <code class="docutils literal notranslate"><span class="pre">weight</span></code> names, then each read’s <code class="docutils literal notranslate"><span class="pre">address</span></code> and <code class="docutils literal notranslate"><span class="pre">also</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>record</strong> (<em>Any</em>) – A wiring record, checked against the schema or not.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The addresses, each once; an entry that is no string is left out.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>list[str]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.engines.shifted">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.engines.</span></span><span class="sig-name descname"><span class="pre">shifted</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">curve</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">by</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">on_values</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/engines.html#shifted"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.engines.shifted" title="Link to this definition">#</a></dt>
 <dd><p>Move a curve along its hardware axis.</p>
@@ -2601,6 +2645,54 @@ the hardware value is the physics value.</p></li>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>float</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.engines.wired_channels">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.engines.</span></span><span class="sig-name descname"><span class="pre">wired_channels</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">wiring</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/engines.html#wired_channels"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.engines.wired_channels" title="Link to this definition">#</a></dt>
+<dd><p>List a model’s wiring records channel by channel.</p>
+<p>A record is one model quantity; an engine that serves one variable per
+channel reads the records through this list. Each entry carries the
+record’s <code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">on</span></code>, <code class="docutils literal notranslate"><span class="pre">element</span></code> or <code class="docutils literal notranslate"><span class="pre">slices</span></code>, <code class="docutils literal notranslate"><span class="pre">engine</span></code> block and
+every further key of the record, then the keys of the one channel:
+<code class="docutils literal notranslate"><span class="pre">address</span></code>, <code class="docutils literal notranslate"><span class="pre">also</span></code>, <code class="docutils literal notranslate"><span class="pre">unit</span></code>, <code class="docutils literal notranslate"><span class="pre">default</span></code> and whatever else its entry
+under <code class="docutils literal notranslate"><span class="pre">inputs</span></code> or <code class="docutils literal notranslate"><span class="pre">reads</span></code> states.</p>
+<ul class="simple">
+<li><p>A record with inputs gives one entry of <code class="docutils literal notranslate"><span class="pre">direction:</span> <span class="pre">write</span></code> that
+carries <code class="docutils literal notranslate"><span class="pre">inputs</span></code>, each <code class="docutils literal notranslate"><span class="pre">{address,</span> <span class="pre">weight}</span></code> in stated order, the
+record’s <code class="docutils literal notranslate"><span class="pre">calibration</span></code> and, where the record has them,
+<code class="docutils literal notranslate"><span class="pre">value_range</span></code> and <code class="docutils literal notranslate"><span class="pre">marks</span></code>. Its <code class="docutils literal notranslate"><span class="pre">address</span></code> is the first input’s when
+that input has weight 1 and no earlier record of the list is named by
+it: a write to that channel is then the quantity’s own setpoint and the
+other inputs add to it. Otherwise the entry is <code class="docutils literal notranslate"><span class="pre">mixed</span></code>: its <code class="docutils literal notranslate"><span class="pre">address</span></code> is
+the record’s <code class="docutils literal notranslate"><span class="pre">id</span></code>, no channel is written under that name and it
+carries no <code class="docutils literal notranslate"><span class="pre">default</span></code>.</p></li>
+<li><p>Every other input, and every channel a weight names, gives one entry of
+<code class="docutils literal notranslate"><span class="pre">direction:</span> <span class="pre">write</span></code> marked <code class="docutils literal notranslate"><span class="pre">held</span></code>: a written channel the model holds
+and sums. It names no element; where its record is described it is a
+<code class="docutils literal notranslate"><span class="pre">setpoint</span></code> of no plane with the record’s <code class="docutils literal notranslate"><span class="pre">refresh</span></code>. A channel is listed once however many
+records it feeds.</p></li>
+<li><p>Each read gives one entry of <code class="docutils literal notranslate"><span class="pre">direction:</span> <span class="pre">read</span></code> with its own
+<code class="docutils literal notranslate"><span class="pre">calibration</span></code> when it states one, else the record’s. On a record with
+inputs its <code class="docutils literal notranslate"><span class="pre">engine_role</span></code> is <code class="docutils literal notranslate"><span class="pre">readback</span></code>.</p></li>
+</ul>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>wiring</strong> (<em>Iterable</em><em>[</em><em>Any</em><em>]</em>) – The wiring records of one model, as the facility file or the
+simulator view states them, read by key or by attribute.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>per record its written entry, its held
+inputs, then its reads. The entries share no list with the records.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>The entries, in record order</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – a record states <code class="docutils literal notranslate"><span class="pre">address</span></code>. That is one entry of this
+    list, or a record of the retired form, and not a wiring record.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -5056,7 +5148,7 @@ so a client’s read times out and its write is never sent.</p></li>
 the composite share one table.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf',</span> <span class="pre">answers=True),</span> <span class="pre">'unreachable':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=False,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=False)})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'readback',</span> <span class="pre">'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf',</span> <span class="pre">answers=True),</span> <span class="pre">'unreachable':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'readback',</span> <span class="pre">'setpoint'}),</span> <span class="pre">write=False,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=False)})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
 <dd><p>Every channel fault, by its word.</p>
 </dd></dl>
 
@@ -6726,6 +6818,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Model.deck"><code class="docutils literal notranslate"><span class="pre">Model.deck</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Model.bindings"><code class="docutils literal notranslate"><span class="pre">Model.bindings</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Model.inputs"><code class="docutils literal notranslate"><span class="pre">Model.inputs</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Model.wiring"><code class="docutils literal notranslate"><span class="pre">Model.wiring</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Model.__init__"><code class="docutils literal notranslate"><span class="pre">Model.__init__()</span></code></a></li>
 </ul>
 </li>
@@ -6763,6 +6856,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.retired_behaviours_spelling"><code class="docutils literal notranslate"><span class="pre">retired_behaviours_spelling()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.ENGINE_GROUP"><code class="docutils literal notranslate"><span class="pre">ENGINE_GROUP</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.ENGINE_HOST_PROTOCOL"><code class="docutils literal notranslate"><span class="pre">ENGINE_HOST_PROTOCOL</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.BARE_QUANTITY_WORDS"><code class="docutils literal notranslate"><span class="pre">BARE_QUANTITY_WORDS</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.OPTIONAL_NAMES"><code class="docutils literal notranslate"><span class="pre">OPTIONAL_NAMES</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.REST_MASS_GEV"><code class="docutils literal notranslate"><span class="pre">REST_MASS_GEV</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.RIGIDITY_PER_MOMENTUM"><code class="docutils literal notranslate"><span class="pre">RIGIDITY_PER_MOMENTUM</span></code></a></li>
@@ -6811,9 +6905,11 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.evaluate"><code class="docutils literal notranslate"><span class="pre">evaluate()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.field"><code class="docutils literal notranslate"><span class="pre">field()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.prepared_facts"><code class="docutils literal notranslate"><span class="pre">prepared_facts()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.record_addresses"><code class="docutils literal notranslate"><span class="pre">record_addresses()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.shifted"><code class="docutils literal notranslate"><span class="pre">shifted()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.to_hardware"><code class="docutils literal notranslate"><span class="pre">to_hardware()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.to_physics"><code class="docutils literal notranslate"><span class="pre">to_physics()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.wired_channels"><code class="docutils literal notranslate"><span class="pre">wired_channels()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AddressesDocument"><code class="docutils literal notranslate"><span class="pre">AddressesDocument</span></code></a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AddressesDocument.schema"><code class="docutils literal notranslate"><span class="pre">AddressesDocument.schema</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AddressesDocument.channels"><code class="docutils literal notranslate"><span class="pre">AddressesDocument.channels</span></code></a></li>

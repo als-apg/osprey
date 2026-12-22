@@ -616,7 +616,9 @@ filled and the fixes applied. Both are described in full under
 <a class="reference internal" href="../reference/cli.html#cli-osprey-facility"><span class="std std-ref">osprey facility</span></a>.</p>
 <p>A tree that still holds a file at a retired path is refused before anything is
 read, with the commands that move it (<a class="reference internal" href="build-profiles.html#profile-root-migration"><span class="std std-ref">A repository at a retired layout</span></a>).
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> makes the same moves
+So is a tree that states one wiring record per address, as an earlier OSPREY
+had it (<a class="reference internal" href="#facility-models-and-decks"><span class="std std-ref">Models and decks</span></a>). <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> makes
+the moves and rewrites the wiring
 (<a class="reference internal" href="../reference/cli.html#cli-osprey-init-revalidate"><span class="std std-ref">–revalidate</span></a>).</p>
 </section>
 <section id="identity">
@@ -734,9 +736,9 @@ any other readback it drives from no setpoint. The readback’s seed <code class
 <td><p>On a float setpoint, how close its readback must come before a move
 counts as done: <code class="docutils literal notranslate"><span class="pre">{absolute:</span> <span class="pre">&lt;x&gt;}</span></code> in the channel’s unit or
 <code class="docutils literal notranslate"><span class="pre">{relative:</span> <span class="pre">&lt;fraction&gt;}</span></code> of its seed’s <code class="docutils literal notranslate"><span class="pre">start</span></code>. The setpoint and
-its readback must both state a <code class="docutils literal notranslate"><span class="pre">unit</span></code>. An address under a wiring
-record’s <code class="docutils literal notranslate"><span class="pre">also</span></code> settles within the tolerance of the record’s
-<code class="docutils literal notranslate"><span class="pre">address</span></code> and states none of its own.</p></td>
+its readback must both state a <code class="docutils literal notranslate"><span class="pre">unit</span></code>. An address under the
+<code class="docutils literal notranslate"><span class="pre">also</span></code> of a wired channel settles within the tolerance of that
+channel’s <code class="docutils literal notranslate"><span class="pre">address</span></code> and states none of its own.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idle</span></code></p></td>
 <td><p>On a readback a command pairs with, its status: what it reads while no
@@ -776,7 +778,9 @@ its limits record.</p></td>
 <code class="docutils literal notranslate"><span class="pre">{place:</span> <span class="pre">&lt;id&gt;}</span></code>. Absent, the channel belongs to nothing.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">endpoint_of</span></code></p></td>
-<td><p>The devices that share the channel, for a supply feeding several.</p></td>
+<td><p>The devices that share the channel, for a supply feeding several. A
+supply that feeds several magnets beside their own supplies is an
+input of each magnet’s wiring record and keeps <code class="docutils literal notranslate"><span class="pre">endpoint_of</span></code>.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">signal</span></code></p></td>
 <td><p>A signal role of the shared vocabulary, such as <code class="docutils literal notranslate"><span class="pre">current_setpoint</span></code> or
@@ -820,6 +824,7 @@ float channel that states none with 4.</p></td>
 <span class="w">  </span><span class="nt">pair</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:QF:01:CURRENT:RB</span>
 <span class="w">  </span><span class="nt">tolerance</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">absolute</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.01</span>
+<span class="w">  </span><span class="nt">on</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">device</span><span class="p">:</span><span class="w"> </span><span class="nv">SR/QF01</span><span class="p p-Indicator">}</span>
 <span class="w">  </span><span class="nt">unit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">A</span>
 <span class="w">  </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">focusing quadrupole current setpoint</span>
 <span class="w">  </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Focusing quadrupole current setpoint</span>
@@ -960,7 +965,8 @@ families the model drives or reads. Per family it names the
 <code class="docutils literal notranslate"><span class="pre">element_field</span></code>, the family field the model wires; <code class="docutils literal notranslate"><span class="pre">engine</span></code>, the deck
 attribute, index or axis the field acts on; and <code class="docutils literal notranslate"><span class="pre">calibration</span></code>,
 <code class="docutils literal notranslate"><span class="pre">linear</span></code> or <code class="docutils literal notranslate"><span class="pre">table</span></code>. From it the import writes one wiring record per
-address into <code class="docutils literal notranslate"><span class="pre">imported/mml/models.yaml</span></code>, and the deck it serves, its
+quantity of a device into <code class="docutils literal notranslate"><span class="pre">imported/mml/models.yaml</span></code>, a setpoint and its
+readback together, and the deck it serves, its
 wired elements renamed, into <code class="docutils literal notranslate"><span class="pre">imported/mml/decks/&lt;model&gt;.json</span></code>;
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> copies both into the simulator view the simulator serves.</p></li>
 <li><p><strong>Accept.</strong> Run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">validate</span></code>. For each model whose export
@@ -1148,7 +1154,8 @@ channel list above:</p>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">set</span></code> replaces the fields it names, each whole; <code class="docutils literal notranslate"><span class="pre">add</span></code> adds a record;
 <code class="docutils literal notranslate"><span class="pre">drop</span></code> removes one. <code class="docutils literal notranslate"><span class="pre">kind</span></code> is <code class="docutils literal notranslate"><span class="pre">place</span></code>, <code class="docutils literal notranslate"><span class="pre">device</span></code>, <code class="docutils literal notranslate"><span class="pre">channel</span></code>,
-<code class="docutils literal notranslate"><span class="pre">wiring</span></code>, <code class="docutils literal notranslate"><span class="pre">group</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code> or <code class="docutils literal notranslate"><span class="pre">relation</span></code>. A <code class="docutils literal notranslate"><span class="pre">set</span></code> states under <code class="docutils literal notranslate"><span class="pre">was</span></code> the value
+<code class="docutils literal notranslate"><span class="pre">wiring</span></code>, <code class="docutils literal notranslate"><span class="pre">group</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code> or <code class="docutils literal notranslate"><span class="pre">relation</span></code>; a wiring record is named by
+the id the build gives it (<a class="reference internal" href="#facility-models-and-decks"><span class="std std-ref">Models and decks</span></a>). A <code class="docutils literal notranslate"><span class="pre">set</span></code> states under <code class="docutils literal notranslate"><span class="pre">was</span></code> the value
 each layer held when the fix was written. When <code class="docutils literal notranslate"><span class="pre">was</span></code> is missing, or a later
 import changes that value, the build stops with <code class="docutils literal notranslate"><span class="pre">fix-stale</span></code> and prints the
 corrected fix to paste in its place, so a fix never silently outlives the fact it corrected. The result
@@ -1783,10 +1790,14 @@ blocks. Live reads, change notifications and the archive’s seeded history all
 see the same gated value.</p>
 </section>
 <section id="models-and-decks">
-<h2>Models and decks<a class="headerlink" href="#models-and-decks" title="Link to this heading">#</a></h2>
+<span id="facility-models-and-decks"></span><h2>Models and decks<a class="headerlink" href="#models-and-decks" title="Link to this heading">#</a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">simulation/models.yaml</span></code> lists the simulation models. A model has a <code class="docutils literal notranslate"><span class="pre">name</span></code>, the
 <code class="docutils literal notranslate"><span class="pre">engine</span></code> that runs it, the <code class="docutils literal notranslate"><span class="pre">deck</span></code> it runs over, the engine’s <code class="docutils literal notranslate"><span class="pre">settings</span></code>
-and a <code class="docutils literal notranslate"><span class="pre">wiring</span></code> list that ties channel addresses to elements of the deck:</p>
+and a <code class="docutils literal notranslate"><span class="pre">wiring</span></code> list. A model computes quantities, not addresses: the
+strength of a magnet, the position at a monitor. So a wiring record is one
+quantity of a device or place. It states what the quantity is in the model (an
+<code class="docutils literal notranslate"><span class="pre">element</span></code> of the deck and an <code class="docutils literal notranslate"><span class="pre">engine</span></code> block), the channels that set it
+under <code class="docutils literal notranslate"><span class="pre">inputs</span></code> and the channels that read it under <code class="docutils literal notranslate"><span class="pre">reads</span></code>:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">BTS</span>
 <span class="w">  </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">pyat</span>
 <span class="w">  </span><span class="nt">deck</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">simulation/decks/BTS.json</span>
@@ -1798,7 +1809,8 @@ and a <code class="docutils literal notranslate"><span class="pre">wiring</span>
 <span class="w">        </span><span class="nt">alpha</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">-0.32</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">2.42</span><span class="p p-Indicator">]</span>
 <span class="w">        </span><span class="nt">dispersion</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">0.074</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">0.018</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">0.0</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">0.0</span><span class="p p-Indicator">]</span>
 <span class="w">  </span><span class="nt">wiring</span><span class="p">:</span>
-<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">BTS:DIAG:BPM:01:POSITION:X</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">reads</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">BTS</span><span class="p p-Indicator">:</span><span class="nv">DIAG</span><span class="p p-Indicator">:</span><span class="nv">BPM</span><span class="p p-Indicator">:</span><span class="nv">01</span><span class="p p-Indicator">:</span><span class="nv">POSITION</span><span class="p p-Indicator">:</span><span class="nv">X</span><span class="p p-Indicator">}</span>
 <span class="w">    </span><span class="nt">element</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">BPM1</span>
 <span class="w">    </span><span class="nt">engine</span><span class="p">:</span>
 <span class="w">      </span><span class="nt">axis</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">x</span>
@@ -1812,7 +1824,38 @@ and a <code class="docutils literal notranslate"><span class="pre">wiring</span>
 <code class="docutils literal notranslate"><span class="pre">{element:</span> <span class="pre">&lt;name&gt;,</span> <span class="pre">multipoles:</span> <span class="pre">true|false}</span></code> naming deck elements no wiring
 record binds that a scenario may still misalign or give a multipole error; see
 <em>Element errors</em> in <a class="reference internal" href="../architecture/virtual-accelerator.html"><span class="doc">Virtual Accelerator</span></a>.</p>
-<p>A wiring record’s <code class="docutils literal notranslate"><span class="pre">calibration</span></code> converts between the channel’s hardware
+<p>A setpoint and the readback of the same quantity are one record, the setpoint
+under <code class="docutils literal notranslate"><span class="pre">inputs</span></code> and the readback under <code class="docutils literal notranslate"><span class="pre">reads</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">inputs</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">SR</span><span class="p p-Indicator">:</span><span class="nv">MAG</span><span class="p p-Indicator">:</span><span class="nv">QF</span><span class="p p-Indicator">:</span><span class="nv">01</span><span class="p p-Indicator">:</span><span class="nv">CURRENT</span><span class="p p-Indicator">:</span><span class="nv">SP</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">reads</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">SR</span><span class="p p-Indicator">:</span><span class="nv">MAG</span><span class="p p-Indicator">:</span><span class="nv">QF</span><span class="p p-Indicator">:</span><span class="nv">01</span><span class="p p-Indicator">:</span><span class="nv">CURRENT</span><span class="p p-Indicator">:</span><span class="nv">RB</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">element</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">QF01</span>
+<span class="w">  </span><span class="nt">engine</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">attribute</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PolynomB</span>
+<span class="w">    </span><span class="nt">index</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<span class="w">  </span><span class="nt">calibration</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">curve</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">linear</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">gain</span><span class="p">:</span><span class="w"> </span><span class="nv">0.006006155556990854</span><span class="p p-Indicator">,</span><span class="nt"> offset</span><span class="p">:</span><span class="w"> </span><span class="nv">0.0</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="nt">energy_scaling</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">brho</span>
+</pre></div>
+</div>
+<p>The record belongs to the device or place its channels are <code class="docutils literal notranslate"><span class="pre">on</span></code>. Where
+they are on different ones, the record states its own, as
+<code class="docutils literal notranslate"><span class="pre">on:</span> <span class="pre">{device:</span> <span class="pre">&lt;id&gt;}</span></code> or <code class="docutils literal notranslate"><span class="pre">on:</span> <span class="pre">{place:</span> <span class="pre">&lt;id&gt;}</span></code>; the build stops with
+<code class="docutils literal notranslate"><span class="pre">wiring-conflict</span></code> on a wired channel that is on neither. The build gives
+each record the id <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;/&lt;device</span> <span class="pre">or</span> <span class="pre">place&gt;/&lt;quantity&gt;</span></code>, here
+<code class="docutils literal notranslate"><span class="pre">SR/SR/QF01/QF01.PolynomB[1]</span></code>. Its messages name a record by that id, and
+so does a fix. One record of a model writes an element quantity: a second
+record with <code class="docutils literal notranslate"><span class="pre">inputs</span></code> on the same element, or on a slice of it, whose
+<code class="docutils literal notranslate"><span class="pre">engine</span></code> block names the same quantity (here the same <code class="docutils literal notranslate"><span class="pre">attribute</span></code> and
+<code class="docutils literal notranslate"><span class="pre">index</span></code>), stops the build with <code class="docutils literal notranslate"><span class="pre">wiring-conflict</span></code> on any device or place.
+Setpoints that add into one quantity are the <code class="docutils literal notranslate"><span class="pre">inputs</span></code> of one record, and a
+setpoint may be an input of several records. A held setting that names no
+element is a quantity of its own. A
+layer states a record once: a second one of the same id that is no second
+writer stops the build with <code class="docutils literal notranslate"><span class="pre">layer-duplicate</span></code>.</p>
+<p>A record’s <code class="docutils literal notranslate"><span class="pre">calibration</span></code> converts between the channels’ hardware
 value and the engine’s physics value, as a <code class="docutils literal notranslate"><span class="pre">linear</span></code> gain and offset or a
 <code class="docutils literal notranslate"><span class="pre">table</span></code>.</p>
 <p>A record that drives several elements names them as <code class="docutils literal notranslate"><span class="pre">slices</span></code> in place of
@@ -1832,102 +1875,122 @@ The setpoint starts at the design value, the first element’s deck value over
 its <code class="docutils literal notranslate"><span class="pre">weight</span></code>, whatever the factors, and each simulated magnet starts at
 that value through its own <code class="docutils literal notranslate"><span class="pre">factor</span></code>; the response matrix is computed on
 that machine. Two slices of a family, each stating its magnet’s <code class="docutils literal notranslate"><span class="pre">factor</span></code>:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">BR:MAG:DIPOLE-RAMP:01:CURRENT:SP</span>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">inputs</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">BR</span><span class="p p-Indicator">:</span><span class="nv">MAG</span><span class="p p-Indicator">:</span><span class="nv">DIPOLE-RAMP</span><span class="p p-Indicator">:</span><span class="nv">01</span><span class="p p-Indicator">:</span><span class="nv">CURRENT</span><span class="p p-Indicator">:</span><span class="nv">SP</span><span class="p p-Indicator">}</span>
 <span class="w">  </span><span class="nt">slices</span><span class="p">:</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">element</span><span class="p">:</span><span class="w"> </span><span class="nv">BU1</span><span class="p p-Indicator">,</span><span class="nt"> device</span><span class="p">:</span><span class="w"> </span><span class="nv">BR/DIPOLE01</span><span class="p p-Indicator">,</span><span class="nt"> factor</span><span class="p">:</span><span class="w"> </span><span class="nv">1.003</span><span class="p p-Indicator">}</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">element</span><span class="p">:</span><span class="w"> </span><span class="nv">BU2</span><span class="p p-Indicator">,</span><span class="nt"> device</span><span class="p">:</span><span class="w"> </span><span class="nv">BR/DIPOLE02</span><span class="p p-Indicator">,</span><span class="nt"> factor</span><span class="p">:</span><span class="w"> </span><span class="nv">0.998</span><span class="p p-Indicator">}</span>
 </pre></div>
 </div>
-<p>A readback record reads the setpoint record that names the same element (or
-the same elements in its slices), engine <code class="docutils literal notranslate"><span class="pre">attribute</span></code> and <code class="docutils literal notranslate"><span class="pre">index</span></code>. How a
-value is split between the elements is the setpoint’s to state: a readback’s
-slices need no <code class="docutils literal notranslate"><span class="pre">weight</span></code>, and one that states weights other than its
-setpoint’s stops the build. A readback that states the
-setpoint’s calibration, or none, reads the setpoint’s value on the setpoint’s
-way back. A readback that states another calibration reads the same physics
-value through its own: the setpoint’s <code class="docutils literal notranslate"><span class="pre">curve</span></code> gives the physics value, and
-the readback’s <code class="docutils literal notranslate"><span class="pre">inverse</span></code> (or, with none, the inverse of its <code class="docutils literal notranslate"><span class="pre">linear</span></code>
-curve) gives the reading. So one quantity can be read in a second unit. The
-voltage of the quadrupole’s circuit, 0.1 V per ampere, is a channel of its own:</p>
+<p>A channel under <code class="docutils literal notranslate"><span class="pre">reads</span></code> reads the value the record’s inputs set, on the
+record’s way back. A read may state a <code class="docutils literal notranslate"><span class="pre">calibration</span></code> of its own and then
+reads the same physics value through it: the record’s <code class="docutils literal notranslate"><span class="pre">curve</span></code> gives the
+physics value, and the read’s <code class="docutils literal notranslate"><span class="pre">inverse</span></code> (or, with none, the inverse of its
+<code class="docutils literal notranslate"><span class="pre">linear</span></code> curve) gives the reading. So one quantity can be read in a second
+unit. The voltage of the quadrupole’s circuit, 0.1 V per ampere, is a channel
+of its own:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:QF:01:VOLTAGE:RB</span>
+<span class="w">  </span><span class="nt">on</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">device</span><span class="p">:</span><span class="w"> </span><span class="nv">SR/QF01</span><span class="p p-Indicator">}</span>
 <span class="w">  </span><span class="nt">unit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">V</span>
 <span class="w">  </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">focusing quadrupole circuit voltage</span>
 </pre></div>
 </div>
-<p>and a third record on the element the current setpoint and its readback are
-wired to, with the strength a volt stands for as its curve:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:QF:01:VOLTAGE:RB</span>
+<p>and a second entry under the <code class="docutils literal notranslate"><span class="pre">reads</span></code> of the quadrupole’s record, with the
+strength a volt stands for as its curve:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">inputs</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">SR</span><span class="p p-Indicator">:</span><span class="nv">MAG</span><span class="p p-Indicator">:</span><span class="nv">QF</span><span class="p p-Indicator">:</span><span class="nv">01</span><span class="p p-Indicator">:</span><span class="nv">CURRENT</span><span class="p p-Indicator">:</span><span class="nv">SP</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">reads</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">SR</span><span class="p p-Indicator">:</span><span class="nv">MAG</span><span class="p p-Indicator">:</span><span class="nv">QF</span><span class="p p-Indicator">:</span><span class="nv">01</span><span class="p p-Indicator">:</span><span class="nv">CURRENT</span><span class="p p-Indicator">:</span><span class="nv">RB</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:QF:01:VOLTAGE:RB</span>
+<span class="w">    </span><span class="nt">calibration</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">curve</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">linear</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">gain</span><span class="p">:</span><span class="w"> </span><span class="nv">0.06006155556990854</span><span class="p p-Indicator">,</span><span class="nt"> offset</span><span class="p">:</span><span class="w"> </span><span class="nv">0.0</span><span class="p p-Indicator">}</span>
+<span class="w">      </span><span class="nt">energy_scaling</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">brho</span>
 <span class="w">  </span><span class="nt">element</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">QF01</span>
 <span class="w">  </span><span class="nt">engine</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">attribute</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PolynomB</span>
 <span class="w">    </span><span class="nt">index</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
 <span class="w">  </span><span class="nt">calibration</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">curve</span><span class="p">:</span>
-<span class="w">      </span><span class="nt">linear</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">gain</span><span class="p">:</span><span class="w"> </span><span class="nv">0.06006155556990854</span><span class="p p-Indicator">,</span><span class="nt"> offset</span><span class="p">:</span><span class="w"> </span><span class="nv">0.0</span><span class="p p-Indicator">}</span>
+<span class="w">      </span><span class="nt">linear</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">gain</span><span class="p">:</span><span class="w"> </span><span class="nv">0.006006155556990854</span><span class="p p-Indicator">,</span><span class="nt"> offset</span><span class="p">:</span><span class="w"> </span><span class="nv">0.0</span><span class="p p-Indicator">}</span>
 <span class="w">    </span><span class="nt">energy_scaling</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">brho</span>
 </pre></div>
 </div>
-<p>The readback’s <code class="docutils literal notranslate"><span class="pre">curve</span></code> runs the way every curve does, from its own unit to
-the physics value; a <code class="docutils literal notranslate"><span class="pre">table</span></code> needs an <code class="docutils literal notranslate"><span class="pre">inverse</span></code>. State the setpoint’s
+<p>A read’s <code class="docutils literal notranslate"><span class="pre">curve</span></code> runs the way every curve does, from its own unit to
+the physics value; a <code class="docutils literal notranslate"><span class="pre">table</span></code> needs an <code class="docutils literal notranslate"><span class="pre">inverse</span></code>. State the record’s
 <code class="docutils literal notranslate"><span class="pre">energy_scaling</span></code> on it unless its unit does not move with the beam energy
 as the setpoint’s does. Its computed <code class="docutils literal notranslate"><span class="pre">default</span></code> is the value it is served
 with at start, and its seed’s noise and drift act in its own unit.</p>
-<p>A setpoint may drive a property of the whole deck: a record that names no
+<p>A record may be a property of the whole deck: one that names no
 element and the engine <code class="docutils literal notranslate"><span class="pre">attribute:</span> <span class="pre">energy</span></code> is the deck’s energy, set through
 the curve from its unit to electron-volts. The deck is at its own energy while
-that setpoint holds its <code class="docutils literal notranslate"><span class="pre">default</span></code>, and moves from there as the curve’s value
-does. A readback record with the same engine block reads that setpoint, and it
-too may state its own calibration. The current of a string of bending magnets
-and the string’s voltage, 0.5 V per ampere, are two channels:</p>
+the setpoint holds its <code class="docutils literal notranslate"><span class="pre">default</span></code>, and moves from there as the curve’s value
+does. The current of a string of bending magnets and the string’s voltage,
+0.5 V per ampere, are two channels on the string’s supply, a device of
+<code class="docutils literal notranslate"><span class="pre">records/devices.yaml</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR/BEND-PS</span>
+<span class="w">  </span><span class="nt">class</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PowerSupply</span>
+<span class="w">  </span><span class="nt">place</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR</span>
+</pre></div>
+</div>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:BEND:CURRENT:SP</span>
 <span class="w">  </span><span class="nt">role</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">setpoint</span>
 <span class="w">  </span><span class="nt">unit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">A</span>
 <span class="w">  </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">bending magnet string current</span>
+<span class="w">  </span><span class="nt">on</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">device</span><span class="p">:</span><span class="w"> </span><span class="nv">SR/BEND-PS</span><span class="p p-Indicator">}</span>
 <span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:BEND:VOLTAGE:RB</span>
 <span class="w">  </span><span class="nt">unit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">V</span>
 <span class="w">  </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">bending magnet string voltage</span>
+<span class="w">  </span><span class="nt">on</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">device</span><span class="p">:</span><span class="w"> </span><span class="nv">SR/BEND-PS</span><span class="p p-Indicator">}</span>
 </pre></div>
 </div>
-<p>and two records that name no element:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:BEND:CURRENT:SP</span>
+<p>and one record that names no element:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">inputs</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">SR</span><span class="p p-Indicator">:</span><span class="nv">MAG</span><span class="p p-Indicator">:</span><span class="nv">BEND</span><span class="p p-Indicator">:</span><span class="nv">CURRENT</span><span class="p p-Indicator">:</span><span class="nv">SP</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">reads</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:BEND:VOLTAGE:RB</span>
+<span class="w">    </span><span class="nt">calibration</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">curve</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">linear</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">gain</span><span class="p">:</span><span class="w"> </span><span class="nv">8.0e+6</span><span class="p p-Indicator">,</span><span class="nt"> offset</span><span class="p">:</span><span class="w"> </span><span class="nv">0.0</span><span class="p p-Indicator">}</span>
+<span class="w">      </span><span class="nt">energy_scaling</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">none</span>
 <span class="w">  </span><span class="nt">engine</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">attribute</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">energy</span>
 <span class="w">  </span><span class="nt">calibration</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">curve</span><span class="p">:</span>
 <span class="w">      </span><span class="nt">linear</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">gain</span><span class="p">:</span><span class="w"> </span><span class="nv">4.0e+6</span><span class="p p-Indicator">,</span><span class="nt"> offset</span><span class="p">:</span><span class="w"> </span><span class="nv">0.0</span><span class="p p-Indicator">}</span>
 <span class="w">    </span><span class="nt">energy_scaling</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">none</span>
-<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:BEND:VOLTAGE:RB</span>
-<span class="w">  </span><span class="nt">engine</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">attribute</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">energy</span>
-<span class="w">  </span><span class="nt">calibration</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">curve</span><span class="p">:</span>
-<span class="w">      </span><span class="nt">linear</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">gain</span><span class="p">:</span><span class="w"> </span><span class="nv">8.0e+6</span><span class="p p-Indicator">,</span><span class="nt"> offset</span><span class="p">:</span><span class="w"> </span><span class="nv">0.0</span><span class="p p-Indicator">}</span>
-<span class="w">    </span><span class="nt">energy_scaling</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">none</span>
 </pre></div>
 </div>
-<p>The voltage reads the value of the setpoint’s curve at the current the
+<p>The voltage reads the value of the record’s curve at the current the
 setpoint holds, through its own way back: 250 V at 500 A here. Both curves end
-in the same unit, the one the setpoint’s curve states, so write the readback’s
-curve against the setpoint’s curve and not against the deck, whose energy may
-differ from the curve’s by a constant factor. Such a readback states
-<code class="docutils literal notranslate"><span class="pre">energy_scaling:</span> <span class="pre">none</span></code>, as the value of the setpoint’s curve does not move
+in the same unit, the one the record’s curve states, so write the read’s
+curve against the record’s curve and not against the deck, whose energy may
+differ from the curve’s by a constant factor. Such a read states
+<code class="docutils literal notranslate"><span class="pre">energy_scaling:</span> <span class="pre">none</span></code>, as the value of the record’s curve does not move
 with the beam rigidity; the build stops on any other with <code class="docutils literal notranslate"><span class="pre">engine-invalid</span></code>.</p>
-<p>The model computes a wired readback from the setpoint record on its element,
-so it reads that setpoint whether or not the channels <code class="docutils literal notranslate"><span class="pre">pair</span></code> the two, where
-several setpoints name it, and where its seed states <code class="docutils literal notranslate"><span class="pre">follows:</span> <span class="pre">none</span></code>; its
-<code class="docutils literal notranslate"><span class="pre">default</span></code> is the value it is served with in each case.</p>
+<p>The model computes a read from the inputs of its record, so it reads them
+whether or not the channels <code class="docutils literal notranslate"><span class="pre">pair</span></code> the two and where its seed states
+<code class="docutils literal notranslate"><span class="pre">follows:</span> <span class="pre">none</span></code>; its <code class="docutils literal notranslate"><span class="pre">default</span></code> is the value it is served with in each
+case.</p>
+<p>A quantity several setpoints add up to lists them all under <code class="docutils literal notranslate"><span class="pre">inputs</span></code>, each
+with the <code class="docutils literal notranslate"><span class="pre">weight</span></code> its value is taken with (<code class="docutils literal notranslate"><span class="pre">1</span></code> by default; a number, or
+the address of a setpoint whose value is the weight). The inputs state one
+unit. Each written value is served as written, and a channel under <code class="docutils literal notranslate"><span class="pre">reads</span></code>
+reads the sum. Only the <code class="docutils literal notranslate"><span class="pre">pyat</span></code> engine sums: on <code class="docutils literal notranslate"><span class="pre">injection</span></code>, <code class="docutils literal notranslate"><span class="pre">ladder</span></code>,
+<code class="docutils literal notranslate"><span class="pre">pyorbit</span></code> and <code class="docutils literal notranslate"><span class="pre">dt4acc</span></code> a record takes one input of weight 1, and the build
+stops with <code class="docutils literal notranslate"><span class="pre">engine-invalid</span></code> on any other.</p>
 <p>Channels no served model wires are served by the texture model from
 their seeds. Which models a deployment serves, and what a failed one looks like, is
 in <a class="reference internal" href="../architecture/facility-file.html#architecture-simulation-models"><span class="std std-ref">Simulation models</span></a>.</p>
-<p>A value served under more than one address has one wiring record. Each
+<p>A value served under more than one address is still one channel entry. Each
 further address is a channel of its own:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">BTS:RACK:03:UNIT:01:X</span>
 <span class="w">  </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">BPM 01 horizontal position, as the rack unit names it</span>
 </pre></div>
 </div>
-<p>and the record lists it under <code class="docutils literal notranslate"><span class="pre">also</span></code>:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">BTS:DIAG:BPM:01:POSITION:X</span>
-<span class="w">  </span><span class="nt">also</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">BTS</span><span class="p p-Indicator">:</span><span class="nv">RACK</span><span class="p p-Indicator">:</span><span class="nv">03</span><span class="p p-Indicator">:</span><span class="nv">UNIT</span><span class="p p-Indicator">:</span><span class="nv">01</span><span class="p p-Indicator">:</span><span class="nv">X</span><span class="p p-Indicator">]</span>
+<p>and the entry lists it under <code class="docutils literal notranslate"><span class="pre">also</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">reads</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">BTS</span><span class="p p-Indicator">:</span><span class="nv">DIAG</span><span class="p p-Indicator">:</span><span class="nv">BPM</span><span class="p p-Indicator">:</span><span class="nv">01</span><span class="p p-Indicator">:</span><span class="nv">POSITION</span><span class="p p-Indicator">:</span><span class="nv">X</span><span class="p p-Indicator">,</span><span class="nt"> also</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">BTS</span><span class="p p-Indicator">:</span><span class="nv">RACK</span><span class="p p-Indicator">:</span><span class="nv">03</span><span class="p p-Indicator">:</span><span class="nv">UNIT</span><span class="p p-Indicator">:</span><span class="nv">01</span><span class="p p-Indicator">:</span><span class="nv">X</span><span class="p p-Indicator">]}</span>
 <span class="w">  </span><span class="nt">element</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">BPM1</span>
 <span class="w">  </span><span class="nt">engine</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">axis</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">x</span>
@@ -1936,19 +1999,21 @@ further address is a channel of its own:</p>
 <p>Each address under <code class="docutils literal notranslate"><span class="pre">also</span></code> is a channel of <code class="docutils literal notranslate"><span class="pre">records/channels.yaml</span></code> that
 states only its <code class="docutils literal notranslate"><span class="pre">id</span></code>, its place (<code class="docutils literal notranslate"><span class="pre">on</span></code>, <code class="docutils literal notranslate"><span class="pre">endpoint_of</span></code>), its names
 (<code class="docutils literal notranslate"><span class="pre">names</span></code>, <code class="docutils literal notranslate"><span class="pre">former_addresses</span></code>), its <code class="docutils literal notranslate"><span class="pre">label</span></code> and its <code class="docutils literal notranslate"><span class="pre">description</span></code>.
-Every other slot is the record’s, <code class="docutils literal notranslate"><span class="pre">role</span></code> and <code class="docutils literal notranslate"><span class="pre">unit</span></code> included: the build
-writes the record’s <code class="docutils literal notranslate"><span class="pre">role</span></code>, <code class="docutils literal notranslate"><span class="pre">value_type</span></code>, <code class="docutils literal notranslate"><span class="pre">options</span></code> and <code class="docutils literal notranslate"><span class="pre">shape</span></code> on it,
-and stops when a source states any slot but its own on it, naming the slot
-and the record’s <code class="docutils literal notranslate"><span class="pre">address</span></code>. It reads what <code class="docutils literal notranslate"><span class="pre">address</span></code> reads at the same instant,
-with the same calibration, motion and readout noise, a write to it is a write
-to <code class="docutils literal notranslate"><span class="pre">address</span></code>, it reads back the <code class="docutils literal notranslate"><span class="pre">pair</span></code> of <code class="docutils literal notranslate"><span class="pre">address</span></code> and settles within
-its <code class="docutils literal notranslate"><span class="pre">tolerance</span></code>, and on a command it has the time bound and the status of
-<code class="docutils literal notranslate"><span class="pre">address</span></code>; a limit is still stated per address, and the build stops when a
-setpoint’s <code class="docutils literal notranslate"><span class="pre">pair</span></code> names an address under <code class="docutils literal notranslate"><span class="pre">also</span></code>. An error target is named by <code class="docutils literal notranslate"><span class="pre">address</span></code>
-only; a scenario block that names channels by address (<code class="docutils literal notranslate"><span class="pre">overrides</span></code>, <code class="docutils literal notranslate"><span class="pre">noise</span></code>,
-<code class="docutils literal notranslate"><span class="pre">couple</span></code>, <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code>, <code class="docutils literal notranslate"><span class="pre">still</span></code>, <code class="docutils literal notranslate"><span class="pre">errors.channels</span></code>) may name
-either. An address belongs to one wiring record: the build stops when two
-records name it, and when two records read the same axis of one monitor.</p>
+Every other slot is that of the entry’s <code class="docutils literal notranslate"><span class="pre">address</span></code>, <code class="docutils literal notranslate"><span class="pre">role</span></code> and <code class="docutils literal notranslate"><span class="pre">unit</span></code>
+included: the build writes its <code class="docutils literal notranslate"><span class="pre">role</span></code>, <code class="docutils literal notranslate"><span class="pre">value_type</span></code>, <code class="docutils literal notranslate"><span class="pre">options</span></code> and
+<code class="docutils literal notranslate"><span class="pre">shape</span></code> on the further address, and stops when a source states any slot but
+its own on it, naming the slot and the <code class="docutils literal notranslate"><span class="pre">address</span></code>. It reads what <code class="docutils literal notranslate"><span class="pre">address</span></code>
+reads at the same instant, with the same calibration, motion and readout
+noise, a write to it is a write to <code class="docutils literal notranslate"><span class="pre">address</span></code>, it reads back the <code class="docutils literal notranslate"><span class="pre">pair</span></code> of
+<code class="docutils literal notranslate"><span class="pre">address</span></code> and settles within its <code class="docutils literal notranslate"><span class="pre">tolerance</span></code>, and on a command it has the
+time bound and the status of <code class="docutils literal notranslate"><span class="pre">address</span></code>; a limit is still stated per address,
+and the build stops when a setpoint’s <code class="docutils literal notranslate"><span class="pre">pair</span></code> names an address under
+<code class="docutils literal notranslate"><span class="pre">also</span></code>. An error target is named by <code class="docutils literal notranslate"><span class="pre">address</span></code> only; a scenario block that
+names channels by address (<code class="docutils literal notranslate"><span class="pre">overrides</span></code>, <code class="docutils literal notranslate"><span class="pre">noise</span></code>, <code class="docutils literal notranslate"><span class="pre">couple</span></code>,
+<code class="docutils literal notranslate"><span class="pre">channel_faults</span></code>, <code class="docutils literal notranslate"><span class="pre">still</span></code>, <code class="docutils literal notranslate"><span class="pre">errors.channels</span></code>) may name either. An
+address is read through one record: the build stops when two records name it
+under <code class="docutils literal notranslate"><span class="pre">reads</span></code> or <code class="docutils literal notranslate"><span class="pre">also</span></code>. A setpoint may be an input of several records of
+its model.</p>
 </section>
 <section id="measurement">
 <h2>Measurement<a class="headerlink" href="#measurement" title="Link to this heading">#</a></h2>
@@ -2040,7 +2105,8 @@ only <code class="docutils literal notranslate"><span class="pre">hcor</span></c
 groups is one pyAML array named after the role. A magnet role (<code class="docutils literal notranslate"><span class="pre">hcor</span></code>,
 <code class="docutils literal notranslate"><span class="pre">vcor</span></code>, <code class="docutils literal notranslate"><span class="pre">quad</span></code>, <code class="docutils literal notranslate"><span class="pre">sext</span></code>) holds the setpoints of its devices that set a
 magnet, those the model wires to a lattice element; a written input wired with
-no element, such as an input a supply sums into its setpoint, is no member.
+no element, such as an input a supply sums into its setpoint, is no member,
+unless its channel names the magnet in <code class="docutils literal notranslate"><span class="pre">endpoint_of</span></code>.
 The build stops on a magnet
 role naming a setpoint that supplies a device that is no corrector, quadrupole,
 sextupole or

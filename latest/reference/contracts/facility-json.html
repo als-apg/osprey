@@ -512,11 +512,11 @@ the build for it.</p>
 <section id="the-header">
 <h2>The header<a class="headerlink" href="#the-header" title="Link to this heading">#</a></h2>
 <p>The document’s first key is its header:</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">&quot;schema&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;osprey.facility.facility/5&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;identity&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;...&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">}}</span>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">&quot;schema&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;osprey.facility.facility/6&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;identity&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;...&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">}}</span>
 </pre></div>
 </div>
 <p>The header is <code class="docutils literal notranslate"><span class="pre">osprey.facility.facility/N</span></code>, where <code class="docutils literal notranslate"><span class="pre">N</span></code> is a positive integer
-with no leading zero. The current version is <code class="docutils literal notranslate"><span class="pre">5</span></code>; the build takes it from
+with no leading zero. The current version is <code class="docutils literal notranslate"><span class="pre">6</span></code>; the build takes it from
 <code class="docutils literal notranslate"><span class="pre">osprey_facility.validate.FACILITY_HEADER</span></code>.</p>
 </section>
 <section id="tables-a-reader-needs-besides-the-records">
@@ -565,8 +565,8 @@ strings, and compares the document’s <code class="docutils literal notranslate
 A document whose header is missing, malformed or not in the set is one the
 reader cannot read. The framework’s readers share this check in
 <code class="docutils literal notranslate"><span class="pre">osprey_facility.reading</span></code>, and its message names the rebuild:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>build/facility.json is osprey.facility.facility/4; this reader reads
-osprey.facility.facility/5 -- rebuild with osprey build
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>build/facility.json is osprey.facility.facility/5; this reader reads
+osprey.facility.facility/6 -- rebuild with osprey build
 </pre></div>
 </div>
 <p>What a reader does next is its channel, one of three:</p>
@@ -588,7 +588,7 @@ index’s facility links. A write never does.</p>
 </dl>
 <p>A reader does not try to read a version it did not declare, older or newer, and
 does not guess from the keys present. A fork that tracks the document declares
-the versions it has been tested against – today that is <code class="docutils literal notranslate"><span class="pre">/5</span></code> – and adds a
+the versions it has been tested against – today that is <code class="docutils literal notranslate"><span class="pre">/6</span></code> – and adds a
 new <code class="docutils literal notranslate"><span class="pre">N</span></code> only after it has read that version’s breaking change.</p>
 </section>
 <section id="the-published-schema">
@@ -605,14 +605,14 @@ current shape only grows additively, so the <code class="docutils literal notran
 additive form of <code class="docutils literal notranslate"><span class="pre">N</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">facility-&lt;N&gt;.schema.json</span></code> is the floor for version <code class="docutils literal notranslate"><span class="pre">N</span></code>, written once
 when <code class="docutils literal notranslate"><span class="pre">N</span></code> first appears and never rewritten. It carries no <code class="docutils literal notranslate"><span class="pre">$schema</span></code> or
-<code class="docutils literal notranslate"><span class="pre">$id</span></code>. <code class="docutils literal notranslate"><span class="pre">facility-5.schema.json</span></code> is today’s floor.</p></li>
+<code class="docutils literal notranslate"><span class="pre">$id</span></code>. <code class="docutils literal notranslate"><span class="pre">facility-6.schema.json</span></code> is today’s floor.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">facility-&lt;N&gt;.final.schema.json</span></code> is written at a bump of <code class="docutils literal notranslate"><span class="pre">N</span></code>: the last
 current of the old <code class="docutils literal notranslate"><span class="pre">N</span></code>, with its <code class="docutils literal notranslate"><span class="pre">$id</span></code>, so the old URL keeps serving.</p></li>
 </ul>
 <p>The docs serve these files, copied from the package at build time:</p>
 <ul class="simple">
 <li><p>the current schema and each final at <code class="docutils literal notranslate"><span class="pre">schemas/facility/&lt;N&gt;.schema.json</span></code>;
-today that is <code class="docutils literal notranslate"><span class="pre">https://als-apg.github.io/osprey/latest/schemas/facility/5.schema.json</span></code>;</p></li>
+today that is <code class="docutils literal notranslate"><span class="pre">https://als-apg.github.io/osprey/latest/schemas/facility/6.schema.json</span></code>;</p></li>
 <li><p>each floor at <code class="docutils literal notranslate"><span class="pre">schemas/facility/&lt;N&gt;.floor.schema.json</span></code>.</p></li>
 </ul>
 <p><code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">python</span> <span class="pre">-m</span> <span class="pre">osprey_facility.schema._generate</span></code> regenerates them, and

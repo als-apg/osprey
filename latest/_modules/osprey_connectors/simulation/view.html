@@ -488,7 +488,9 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span><span class="p">,</span> <span class="n">PurePosixPath</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">types</span><span class="w"> </span><span class="kn">import</span> <span class="n">MappingProxyType</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Final</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">overload</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Final</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">cast</span><span class="p">,</span> <span class="n">overload</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.engines</span><span class="w"> </span><span class="kn">import</span> <span class="n">wired_channels</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>  <span class="c1"># pragma: no cover - typing only</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.records</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -556,7 +558,7 @@
 <span class="n">ADDRESSES_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;addresses.json&quot;</span>
 <span class="n">ADDRESSES_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.addresses/1&quot;</span>
 <span class="n">VARIABLES_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;variables.json&quot;</span>
-<span class="n">VARIABLES_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.simulator/4&quot;</span>
+<span class="n">VARIABLES_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.simulator/5&quot;</span>
 <span class="n">BEHAVIOURS_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;behaviours.json&quot;</span>
 <span class="n">BEHAVIOURS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.behaviours/1&quot;</span>
 <span class="c1">#: The name ``behaviours.json`` had before; a view holding only it is refused.</span>
@@ -599,13 +601,9 @@
 <span class="p">)</span>
 
 <span class="c1">#: The schemas this OSPREY reads besides the one :data:`SCHEMAS` names, per</span>
-<span class="c1">#: file: a released ``/3`` facility file reads as one whose models declare no</span>
-<span class="c1">#: inputs.</span>
-<span class="n">_ALSO_READ</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">MappingProxyType</span><span class="p">(</span>
-    <span class="p">{</span>
-        <span class="n">VARIABLES_FILE</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s2">&quot;osprey.facility.simulator/3&quot;</span><span class="p">}),</span>
-    <span class="p">}</span>
-<span class="p">)</span>
+<span class="c1">#: file. A view from before ``simulator/5`` states wiring one record per</span>
+<span class="c1">#: address and is rebuilt, not read.</span>
+<span class="n">_ALSO_READ</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">MappingProxyType</span><span class="p">({})</span>
 
 <span class="c1">#: The engine of the model that serves every channel no physics model wires.</span>
 <span class="n">_TEXTURE</span> <span class="o">=</span> <span class="s2">&quot;texture&quot;</span>
@@ -840,15 +838,21 @@
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.Binding">[docs]</a>
 <span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Binding</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;One wiring record of a physics model: the address it serves and what it is.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;One wired channel of a physics model: the address it serves and what it is.</span>
+
+<span class="sd">    A wiring record is one quantity of a node, set through the channels under</span>
+<span class="sd">    its ``inputs`` and read back through those under its ``reads``. A binding</span>
+<span class="sd">    is one of those channels</span>
+<span class="sd">    (:func:`~osprey_connectors.simulation.engines.wired_channels`); a model&#39;s</span>
+<span class="sd">    records as the view states them are :attr:`Model.wiring`.</span>
 
 <span class="sd">    Attributes:</span>
-<span class="sd">        id: The wiring record&#39;s id.</span>
+<span class="sd">        id: The id of the wiring record that names the channel.</span>
 <span class="sd">        model: The model the record belongs to.</span>
-<span class="sd">        address: The channel address the record serves.</span>
+<span class="sd">        address: The channel address.</span>
 <span class="sd">        also: The further addresses that serve what ``address`` serves; empty</span>
-<span class="sd">            when the record states none.</span>
-<span class="sd">        direction: ``write`` or ``read``.</span>
+<span class="sd">            when the channel&#39;s entry states none.</span>
+<span class="sd">        direction: ``write`` for an input, ``read`` for a read.</span>
 <span class="sd">        engine_role: One of :data:`ENGINE_ROLES`.</span>
 <span class="sd">            A ``readback`` reads an element&#39;s setting, paired with a setpoint</span>
 <span class="sd">            or not; the setpoint channel&#39;s ``pair`` names its readback.</span>
@@ -857,8 +861,9 @@
 <span class="sd">        refresh: One of :data:`REFRESH`.</span>
 <span class="sd">        element: The element the record names, or ``None`` (a record naming</span>
 <span class="sd">            slices, or none).</span>
-<span class="sd">        record: The wiring record as the view states it, read-only; the</span>
-<span class="sd">            engine&#39;s ``build`` takes it verbatim.</span>
+<span class="sd">        record: The channel&#39;s entry, read-only: the fields of its wiring</span>
+<span class="sd">            record, then its own (``address``, ``also``, ``unit``,</span>
+<span class="sd">            ``default``, a read&#39;s ``calibration``).</span>
 <span class="sd">        marks: The :data:`MARKS` the record carries; empty when it carries</span>
 <span class="sd">            none.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -884,7 +889,7 @@
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.Binding.from_record">[docs]</a>
     <span class="nd">@classmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">from_record</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">record</span><span class="p">:</span> <span class="n">WiringRecord</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Binding</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Read one wiring record of ``variables.json``.</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Read one channel entry of a wiring record of ``variables.json``.</span>
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ViewSchemaError: the record lacks ``engine_role``, ``plane`` or</span>
@@ -925,8 +930,10 @@
 <span class="sd">        simulated: Whether the render simulates the model.</span>
 <span class="sd">        settings: The model&#39;s settings, read-only.</span>
 <span class="sd">        deck: The path of the view&#39;s copy of the model&#39;s deck, or ``None``.</span>
-<span class="sd">        bindings: The model&#39;s wiring records, in wiring order; empty for a</span>
-<span class="sd">            ``texture`` model or one without wiring.</span>
+<span class="sd">        bindings: The channels the model&#39;s wiring records name, in wiring</span>
+<span class="sd">            order; empty for a ``texture`` model or one without wiring.</span>
+<span class="sd">        wiring: The model&#39;s wiring records as the view states them,</span>
+<span class="sd">            read-only; an engine&#39;s ``build`` takes them verbatim.</span>
 <span class="sd">        inputs: The model&#39;s inputs, in declared order, each a read-only</span>
 <span class="sd">            ``{address, engine}`` record: the producer channel&#39;s address and</span>
 <span class="sd">            the engine block the consuming engine reads; empty when the model</span>
@@ -939,7 +946,8 @@
     <span class="n">settings</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span>
     <span class="n">deck</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span>
     <span class="n">bindings</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Binding</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
-    <span class="n">inputs</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span></div>
+    <span class="n">inputs</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>
+    <span class="n">wiring</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span></div>
 
 
 
@@ -1415,6 +1423,10 @@
         <span class="n">engine</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;engine&quot;</span><span class="p">)</span>
         <span class="n">deck</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;deck&quot;</span><span class="p">)</span>
         <span class="n">wiring</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;wiring&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">()</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">channels</span> <span class="o">=</span> <span class="n">wired_channels</span><span class="p">(</span><span class="n">wiring</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">refused</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="si">}</span><span class="s2">: model </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">refused</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">refused</span>
         <span class="k">return</span> <span class="n">Model</span><span class="p">(</span>
             <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
             <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span>
@@ -1423,8 +1435,14 @@
             <span class="n">deck</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">deck</span> <span class="k">if</span> <span class="n">deck</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
             <span class="n">bindings</span><span class="o">=</span><span class="p">()</span>
             <span class="k">if</span> <span class="n">engine</span> <span class="o">==</span> <span class="n">_TEXTURE</span>
-            <span class="k">else</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">Binding</span><span class="o">.</span><span class="n">from_record</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">record</span><span class="p">)</span> <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">wiring</span><span class="p">),</span>
+            <span class="k">else</span> <span class="nb">tuple</span><span class="p">(</span>
+                <span class="n">Binding</span><span class="o">.</span><span class="n">from_record</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">cast</span><span class="p">(</span><span class="s2">&quot;WiringRecord&quot;</span><span class="p">,</span> <span class="n">channel</span><span class="p">))</span>
+                <span class="k">for</span> <span class="n">channel</span> <span class="ow">in</span> <span class="n">channels</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;mixed&quot;</span><span class="p">)</span>
+            <span class="p">),</span>
             <span class="n">inputs</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">_freeze</span><span class="p">(</span><span class="n">record</span><span class="p">)</span> <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;inputs&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">()),</span>
+            <span class="c1"># Read-only at the top; nested lists stay lists, as the engines read them.</span>
+            <span class="n">wiring</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">MappingProxyType</span><span class="p">(</span><span class="n">_copied</span><span class="p">(</span><span class="n">record</span><span class="p">))</span> <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">wiring</span><span class="p">),</span>
         <span class="p">)</span>
 
 <div class="viewcode-block" id="SimulatorView.model">

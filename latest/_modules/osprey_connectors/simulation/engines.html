@@ -462,6 +462,12 @@
 <span class="sd">itself at another energy when it scales with the beam rigidity</span>
 <span class="sd">(``energy_scaling: brho``).</span>
 
+<span class="sd">A wiring record is one model quantity of a node: the written channels under</span>
+<span class="sd">``inputs`` set it and the channels under ``reads`` read it back.</span>
+<span class="sd">:func:`wired_channels` lists a model&#39;s records channel by channel, which is</span>
+<span class="sd">how an engine that serves one variable per channel reads them, and</span>
+<span class="sd">:func:`record_addresses` gives every address a record names.</span>
+
 <span class="sd">The module is pure stdlib at import time: it loads neither numpy nor an</span>
 <span class="sd">engine library, so a reader that only needs the group&#39;s name or the</span>
 <span class="sd">calibration math pays for nothing else.</span>
@@ -471,7 +477,7 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">numbers</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterable</span><span class="p">,</span> <span class="n">Mapping</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">Protocol</span><span class="p">,</span> <span class="n">TypeAlias</span><span class="p">,</span> <span class="n">runtime_checkable</span>
 
@@ -487,6 +493,7 @@
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
     <span class="s2">&quot;ENGINE_GROUP&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ENGINE_HOST_PROTOCOL&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;BARE_QUANTITY_WORDS&quot;</span><span class="p">,</span>
     <span class="s2">&quot;OPTIONAL_NAMES&quot;</span><span class="p">,</span>
     <span class="s2">&quot;REST_MASS_GEV&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RIGIDITY_PER_MOMENTUM&quot;</span><span class="p">,</span>
@@ -506,9 +513,11 @@
     <span class="s2">&quot;evaluate&quot;</span><span class="p">,</span>
     <span class="s2">&quot;field&quot;</span><span class="p">,</span>
     <span class="s2">&quot;prepared_facts&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;record_addresses&quot;</span><span class="p">,</span>
     <span class="s2">&quot;shifted&quot;</span><span class="p">,</span>
     <span class="s2">&quot;to_hardware&quot;</span><span class="p">,</span>
     <span class="s2">&quot;to_physics&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;wired_channels&quot;</span><span class="p">,</span>
 <span class="p">]</span>
 
 <span class="c1">#: The entry-point group every engine plug-in registers under. It is named</span>
@@ -895,6 +904,190 @@
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
         <span class="k">return</span> <span class="n">record</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
     <span class="k">return</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span></div>
+
+
+
+<span class="c1">#: The keys of a wiring record that list its channels, in the order a record is read.</span>
+<span class="n">_CHANNEL_LISTS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;inputs&quot;</span><span class="p">,</span> <span class="s2">&quot;reads&quot;</span><span class="p">)</span>
+<span class="c1">#: The record keys no channel entry of :func:`wired_channels` copies from the record.</span>
+<span class="n">_RECORD_ONLY</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">({</span><span class="o">*</span><span class="n">_CHANNEL_LISTS</span><span class="p">,</span> <span class="s2">&quot;direction&quot;</span><span class="p">,</span> <span class="s2">&quot;value_range&quot;</span><span class="p">,</span> <span class="s2">&quot;marks&quot;</span><span class="p">,</span> <span class="s2">&quot;provenance&quot;</span><span class="p">})</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_as_mapping</span><span class="p">(</span><span class="n">record</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A record read by key: itself when a mapping, else the fields it was built from.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">record</span>
+    <span class="n">dump</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="s2">&quot;model_dump&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">callable</span><span class="p">(</span><span class="n">dump</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">dict</span><span class="p">(</span><span class="n">dump</span><span class="p">(</span><span class="n">exclude_none</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+    <span class="k">return</span> <span class="nb">dict</span><span class="p">(</span><span class="nb">vars</span><span class="p">(</span><span class="n">record</span><span class="p">))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_flat_entry_refusal</span><span class="p">(</span><span class="n">record</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The sentence refusing a record that states ``address`` where a wiring record is read.&quot;&quot;&quot;</span>
+    <span class="n">name</span> <span class="o">=</span> <span class="n">record</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;id&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="n">record</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;address&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">(</span>
+        <span class="sa">f</span><span class="s2">&quot;wiring </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">: the record states `address`; a wiring record names its channels &quot;</span>
+        <span class="s2">&quot;under `inputs` and `reads`, each entry with its own `address`&quot;</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_entries</span><span class="p">(</span><span class="n">record</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">],</span> <span class="n">side</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]]:</span>
+    <span class="n">stated</span> <span class="o">=</span> <span class="n">record</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">side</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">stated</span><span class="p">,</span> <span class="nb">list</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">[]</span>
+    <span class="k">return</span> <span class="p">[</span><span class="n">_as_mapping</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span> <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">stated</span> <span class="k">if</span> <span class="n">entry</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">]</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_weight_address</span><span class="p">(</span><span class="n">entry</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">weight</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;weight&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">weight</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">weight</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">weight</span> <span class="k">else</span> <span class="kc">None</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_held_description</span><span class="p">(</span><span class="n">record</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;What a held input of a described record is: a setpoint of no plane.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="s2">&quot;engine_role&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">record</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">{}</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;engine_role&quot;</span><span class="p">:</span> <span class="s2">&quot;setpoint&quot;</span><span class="p">,</span> <span class="s2">&quot;plane&quot;</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">&quot;refresh&quot;</span><span class="p">:</span> <span class="n">record</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;refresh&quot;</span><span class="p">)}</span>
+
+
+<span class="c1">#: The words of an engine block a record&#39;s id writes bare, in this order;</span>
+<span class="c1">#: every other word is written ``&lt;key&gt;=&lt;value&gt;``.</span>
+<span class="n">BARE_QUANTITY_WORDS</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;axis&quot;</span><span class="p">,</span> <span class="s2">&quot;signal&quot;</span><span class="p">)</span>
+
+
+<div class="viewcode-block" id="record_addresses">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.record_addresses">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">record_addresses</span><span class="p">(</span><span class="n">record</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Every channel address a wiring record names, in stated order.</span>
+
+<span class="sd">    Each input&#39;s ``address``, the addresses under its ``also`` and the channel</span>
+<span class="sd">    its ``weight`` names, then each read&#39;s ``address`` and ``also``.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        record: A wiring record, checked against the schema or not.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The addresses, each once; an entry that is no string is left out.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">stated</span> <span class="o">=</span> <span class="n">_as_mapping</span><span class="p">(</span><span class="n">record</span><span class="p">)</span> <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}</span>
+    <span class="n">named</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">_EngineAny</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">side</span> <span class="ow">in</span> <span class="n">_CHANNEL_LISTS</span><span class="p">:</span>
+        <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">_entries</span><span class="p">(</span><span class="n">stated</span><span class="p">,</span> <span class="n">side</span><span class="p">):</span>
+            <span class="n">also</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;also&quot;</span><span class="p">)</span>
+            <span class="n">named</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;address&quot;</span><span class="p">))</span>
+            <span class="n">named</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">also</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">also</span><span class="p">,</span> <span class="nb">list</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">)</span> <span class="k">else</span> <span class="p">())</span>
+            <span class="k">if</span> <span class="n">side</span> <span class="o">==</span> <span class="s2">&quot;inputs&quot;</span><span class="p">:</span>
+                <span class="n">named</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">_weight_address</span><span class="p">(</span><span class="n">entry</span><span class="p">))</span>
+    <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">address</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">named</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="nb">str</span><span class="p">)))</span></div>
+
+
+
+<div class="viewcode-block" id="wired_channels">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.wired_channels">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">wired_channels</span><span class="p">(</span><span class="n">wiring</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">_EngineAny</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;List a model&#39;s wiring records channel by channel.</span>
+
+<span class="sd">    A record is one model quantity; an engine that serves one variable per</span>
+<span class="sd">    channel reads the records through this list. Each entry carries the</span>
+<span class="sd">    record&#39;s ``id``, ``on``, ``element`` or ``slices``, ``engine`` block and</span>
+<span class="sd">    every further key of the record, then the keys of the one channel:</span>
+<span class="sd">    ``address``, ``also``, ``unit``, ``default`` and whatever else its entry</span>
+<span class="sd">    under ``inputs`` or ``reads`` states.</span>
+
+<span class="sd">    * A record with inputs gives one entry of ``direction: write`` that</span>
+<span class="sd">      carries ``inputs``, each ``{address, weight}`` in stated order, the</span>
+<span class="sd">      record&#39;s ``calibration`` and, where the record has them,</span>
+<span class="sd">      ``value_range`` and ``marks``. Its ``address`` is the first input&#39;s when</span>
+<span class="sd">      that input has weight 1 and no earlier record of the list is named by</span>
+<span class="sd">      it: a write to that channel is then the quantity&#39;s own setpoint and the</span>
+<span class="sd">      other inputs add to it. Otherwise the entry is ``mixed``: its ``address`` is</span>
+<span class="sd">      the record&#39;s ``id``, no channel is written under that name and it</span>
+<span class="sd">      carries no ``default``.</span>
+<span class="sd">    * Every other input, and every channel a weight names, gives one entry of</span>
+<span class="sd">      ``direction: write`` marked ``held``: a written channel the model holds</span>
+<span class="sd">      and sums. It names no element; where its record is described it is a</span>
+<span class="sd">      ``setpoint`` of no plane with the record&#39;s ``refresh``. A channel is listed once however many</span>
+<span class="sd">      records it feeds.</span>
+<span class="sd">    * Each read gives one entry of ``direction: read`` with its own</span>
+<span class="sd">      ``calibration`` when it states one, else the record&#39;s. On a record with</span>
+<span class="sd">      inputs its ``engine_role`` is ``readback``.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        wiring: The wiring records of one model, as the facility file or the</span>
+<span class="sd">            simulator view states them, read by key or by attribute.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The entries, in record order: per record its written entry, its held</span>
+<span class="sd">        inputs, then its reads. The entries share no list with the records.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: a record states ``address``. That is one entry of this</span>
+<span class="sd">            list, or a record of the retired form, and not a wiring record.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">records</span> <span class="o">=</span> <span class="p">[</span><span class="n">_as_mapping</span><span class="p">(</span><span class="n">record</span><span class="p">)</span> <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">wiring</span><span class="p">]</span>
+    <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">records</span><span class="p">:</span>
+        <span class="k">if</span> <span class="s2">&quot;address&quot;</span> <span class="ow">in</span> <span class="n">record</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">_flat_entry_refusal</span><span class="p">(</span><span class="n">record</span><span class="p">))</span>
+    <span class="n">channels</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">held</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="n">own</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+    <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">records</span><span class="p">:</span>
+        <span class="n">shared</span> <span class="o">=</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="n">value</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">record</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_RECORD_ONLY</span><span class="p">}</span>
+        <span class="n">inputs</span> <span class="o">=</span> <span class="n">_entries</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="s2">&quot;inputs&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">inputs</span><span class="p">:</span>
+            <span class="n">first</span> <span class="o">=</span> <span class="n">inputs</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+            <span class="n">weight</span> <span class="o">=</span> <span class="n">first</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;weight&quot;</span><span class="p">)</span>
+            <span class="n">unweighted</span> <span class="o">=</span> <span class="n">weight</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="p">(</span><span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">weight</span><span class="p">,</span> <span class="nb">bool</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">weight</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span>
+            <span class="n">written</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">shared</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">unweighted</span> <span class="ow">and</span> <span class="nb">str</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;address&quot;</span><span class="p">))</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">own</span><span class="p">:</span>
+                <span class="n">written</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="n">k</span><span class="p">:</span> <span class="n">v</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">first</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">k</span> <span class="o">!=</span> <span class="s2">&quot;weight&quot;</span><span class="p">})</span>
+                <span class="n">own</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;address&quot;</span><span class="p">)))</span>
+                <span class="n">rest</span> <span class="o">=</span> <span class="n">inputs</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">written</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="s2">&quot;address&quot;</span><span class="p">:</span> <span class="n">record</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;id&quot;</span><span class="p">),</span> <span class="s2">&quot;mixed&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">})</span>
+                <span class="n">rest</span> <span class="o">=</span> <span class="n">inputs</span>
+            <span class="n">written</span><span class="p">[</span><span class="s2">&quot;direction&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;write&quot;</span>
+            <span class="n">written</span><span class="p">[</span><span class="s2">&quot;inputs&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="p">{</span>
+                    <span class="s2">&quot;address&quot;</span><span class="p">:</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;address&quot;</span><span class="p">),</span>
+                    <span class="s2">&quot;weight&quot;</span><span class="p">:</span> <span class="mf">1.0</span> <span class="k">if</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;weight&quot;</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;weight&quot;</span><span class="p">),</span>
+                <span class="p">}</span>
+                <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">inputs</span>
+            <span class="p">]</span>
+            <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;value_range&quot;</span><span class="p">,</span> <span class="s2">&quot;marks&quot;</span><span class="p">):</span>
+                <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">record</span><span class="p">:</span>
+                    <span class="n">written</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">record</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
+            <span class="n">channels</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">written</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">rest</span><span class="p">:</span>
+                <span class="n">address</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;address&quot;</span><span class="p">))</span>
+                <span class="k">if</span> <span class="n">address</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">held</span><span class="p">:</span>
+                    <span class="n">held</span><span class="p">[</span><span class="n">address</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+                        <span class="s2">&quot;id&quot;</span><span class="p">:</span> <span class="n">record</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;id&quot;</span><span class="p">),</span>
+                        <span class="o">**</span><span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">v</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">entry</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">k</span> <span class="o">!=</span> <span class="s2">&quot;weight&quot;</span><span class="p">},</span>
+                        <span class="s2">&quot;direction&quot;</span><span class="p">:</span> <span class="s2">&quot;write&quot;</span><span class="p">,</span>
+                        <span class="s2">&quot;held&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+                        <span class="o">**</span><span class="n">_held_description</span><span class="p">(</span><span class="n">record</span><span class="p">),</span>
+                    <span class="p">}</span>
+                    <span class="n">channels</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">held</span><span class="p">[</span><span class="n">address</span><span class="p">])</span>
+            <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">inputs</span><span class="p">:</span>
+                <span class="n">named_weight</span> <span class="o">=</span> <span class="n">_weight_address</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">named_weight</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">named_weight</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">held</span><span class="p">:</span>
+                    <span class="n">held</span><span class="p">[</span><span class="n">named_weight</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+                        <span class="s2">&quot;id&quot;</span><span class="p">:</span> <span class="n">record</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;id&quot;</span><span class="p">),</span>
+                        <span class="s2">&quot;address&quot;</span><span class="p">:</span> <span class="n">named_weight</span><span class="p">,</span>
+                        <span class="s2">&quot;direction&quot;</span><span class="p">:</span> <span class="s2">&quot;write&quot;</span><span class="p">,</span>
+                        <span class="s2">&quot;held&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+                        <span class="o">**</span><span class="n">_held_description</span><span class="p">(</span><span class="n">record</span><span class="p">),</span>
+                    <span class="p">}</span>
+                    <span class="n">channels</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">held</span><span class="p">[</span><span class="n">named_weight</span><span class="p">])</span>
+        <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">_entries</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="s2">&quot;reads&quot;</span><span class="p">):</span>
+            <span class="n">read</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">shared</span><span class="p">,</span> <span class="o">**</span><span class="n">entry</span><span class="p">,</span> <span class="s2">&quot;direction&quot;</span><span class="p">:</span> <span class="s2">&quot;read&quot;</span><span class="p">}</span>
+            <span class="k">if</span> <span class="n">inputs</span> <span class="ow">and</span> <span class="s2">&quot;engine_role&quot;</span> <span class="ow">in</span> <span class="n">record</span><span class="p">:</span>
+                <span class="n">read</span><span class="p">[</span><span class="s2">&quot;engine_role&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;readback&quot;</span>
+            <span class="n">channels</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">read</span><span class="p">)</span>
+    <span class="c1"># A channel that is one record&#39;s own setpoint is no held input of another.</span>
+    <span class="k">return</span> <span class="p">[</span><span class="n">entry</span> <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">channels</span> <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;held&quot;</span><span class="p">)</span> <span class="ow">and</span> <span class="n">entry</span><span class="p">[</span><span class="s2">&quot;address&quot;</span><span class="p">]</span> <span class="ow">in</span> <span class="n">own</span><span class="p">)]</span></div>
 
 
 

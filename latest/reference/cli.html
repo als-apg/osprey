@@ -666,6 +666,19 @@ you is printed under “Left for you to do by hand”; that includes the command
 for a facility tree in another repository, such as a mounted machine repository
 (<a class="reference internal" href="../how-to/control-systems/machine-repository.html#machine-repository-upgrade"><span class="std std-ref">upgrade order</span></a>). The retired paths and what
 the run leaves to you are under <a class="reference internal" href="../how-to/build-profiles.html#profile-root-migration"><span class="std std-ref">A repository at a retired layout</span></a>.</p>
+<p>A facility tree that states its wiring one record per address, which the
+build refuses, is rewritten to one record per quantity
+(<a class="reference internal" href="../how-to/describe-your-facility.html#facility-models-and-decks"><span class="std std-ref">Models and decks</span></a>): <code class="docutils literal notranslate"><span class="pre">simulation/models.yaml</span></code>, each
+<code class="docutils literal notranslate"><span class="pre">imported/&lt;layer&gt;/models.yaml</span></code> and the wiring fixes of
+<code class="docutils literal notranslate"><span class="pre">provenance/fixes.yaml</span></code>. Text outside the rewritten records is left as it
+was, and the comment of a record that joins another stays with the joined
+record. A calibration or an <code class="docutils literal notranslate"><span class="pre">also</span></code> that one file states for an address
+another file wires becomes a wiring fix. A wired channel on no device or
+place is given a device named <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;/&lt;address&gt;</span></code>; the output lists each
+with its channels, for you to rename. For a facility tree in another
+repository the output names the command to run there,
+<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span> <span class="pre">osprey_facility.wiring_rewrite</span> <span class="pre">&lt;facility</span> <span class="pre">directory&gt;</span></code>. Records the
+run cannot rewrite stop it with the reason for each, and nothing is changed.</p>
 <p>The step is one-way: an older OSPREY refuses the revalidated repository. To go
 back, check out the repository as it was before the commit and install the
 previous release.</p>
@@ -1778,7 +1791,8 @@ export.</p>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">import</span> <span class="pre">pyaml</span> <span class="pre">CONFIGURATION</span> <span class="pre">[--allow-partial]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Write a pyAML configuration as the pyaml layer’s sources under
 <code class="docutils literal notranslate"><span class="pre">facility/imported/pyaml/</span></code> and seed the limit, identity and measurement
 files that do not exist yet. Each magnet is a device named as the configuration
-names it, magnets on one setpoint share its wiring record, and every array
+names it, magnets on one setpoint share its wiring record, a setpoint and
+its readback are one record, and every array
 is a group. <code class="docutils literal notranslate"><span class="pre">CONFIGURATION</span></code> is the configuration’s top
 file (<code class="docutils literal notranslate"><span class="pre">.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">.yml</span></code> or <code class="docutils literal notranslate"><span class="pre">.json</span></code>); pyAML reads the files it includes
 and the lattice its simulator names relative to it. The import prints three
