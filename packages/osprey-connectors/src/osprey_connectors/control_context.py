@@ -24,22 +24,29 @@ somewhere else is worse than no record at all. An unresolvable root makes
 :func:`write_record` raise — a route surfaces that as ``store_unavailable``
 rather than writing where no reader will look.
 
-**2. What a payload must carry.** ``schema`` (exactly
-:data:`_SCHEMA_VERSION`), ``target`` (a member of
+**2. What a payload must carry.** ``schema`` (:data:`_SCHEMA_VERSION`, or
+:data:`_NO_TARGET_SCHEMA_VERSION` for a record on no target, below), ``target`` (a member of
 :data:`~osprey_connectors.types.CONTROL_TARGETS`) and ``generation`` (a
 non-negative integer) are the record's identity. If any of the three is
 absent, of the wrong type, or unrecognised, there is no record: this is a
 file that decides whether a real machine is written to, so a hand-edited or
 future-version payload must not be honoured in part.
 
-``target`` may also be ``null``, and then the payload must carry a
+``target`` may also be ``null``, and then the payload is schema
+:data:`_NO_TARGET_SCHEMA_VERSION` and must carry a
 ``no_target`` block, ``{"targets": [...], "start": <target> | null}``: the
 login this record belongs to may be on the listed targets only and is on none
 of them, because its start was refused or has not been answered yet
 (:class:`NoTarget`). That is a state of the record, not a reading of it: a
 reader that knows nothing about a login's own targets reads ``target`` as
 ``None`` and resolves no connector, archiver or lane from it. A ``null``
-target without a usable block is no record, like any other unusable identity.
+target without a usable block is no record, like any other unusable identity,
+and so is a schema-1 payload with a ``null`` target or a schema-2 payload with
+one. A record on a target is written at schema 1 exactly as before, so a login
+whose file names no targets writes the same bytes as a version without them;
+the second schema marks the one shape a reader from before it cannot read.
+Such a reader takes it as no record, as it took a ``null`` target at schema 1:
+the bump states the version, it does not change what an older reader does.
 
 The other fields are annotations on that identity and degrade on their
 own, because each has a meaningful "not stated" value that a reader can act
@@ -217,10 +224,14 @@ __all__ = [
     "RecordUnavailable",
 ]
 
-#: The payload version. There is exactly one, and a payload that does not
-#: spell it is not this record: hooks and record change together, and a
-#: deployment is regenerated rather than migrated.
+#: The payload version of a record on a target. A payload that spells neither
+#: this nor :data:`_NO_TARGET_SCHEMA_VERSION` is not this record: hooks and
+#: record change together, and a deployment is regenerated rather than migrated.
 _SCHEMA_VERSION = 1
+
+#: The payload version of a record on no target (``target`` null, with a
+#: ``no_target`` block). The stdlib hooks restate this literal.
+_NO_TARGET_SCHEMA_VERSION = 2
 
 #: The record's filename inside the state directory. The stdlib hooks restate
 #: this literal.
@@ -418,7 +429,7 @@ class ControlContext:
         never :attr:`posture`: a narrowing is not something a writer can store.
         """
         return {
-            "schema": _SCHEMA_VERSION,
+            "schema": _SCHEMA_VERSION if self.target is not None else _NO_TARGET_SCHEMA_VERSION,
             "owner": None if self.owner is None else self.owner.to_payload(),
             "target": self.target,
             "generation": self.generation,
@@ -702,12 +713,18 @@ def parse_record(raw: object) -> ControlContext | None:
             return None
     if not isinstance(raw, dict):
         return None
-    if raw.get("schema") is not _SCHEMA_VERSION:
-        # Identity comparison, so a JSON ``true`` cannot pass for schema 1.
-        return None
+    schema = raw.get("schema")
     target = raw.get("target")
-    no_target = _parse_no_target(raw.get("no_target")) if target is None else None
-    if target not in CONTROL_TARGETS and no_target is None:
+    no_target: NoTarget | None = None
+    # Identity comparisons, so a JSON ``true`` cannot pass for schema 1.
+    if schema is _SCHEMA_VERSION:
+        if target not in CONTROL_TARGETS:
+            return None
+    elif schema is _NO_TARGET_SCHEMA_VERSION:
+        no_target = _parse_no_target(raw.get("no_target")) if target is None else None
+        if no_target is None:
+            return None
+    else:
         return None
     generation = raw.get("generation")
     if isinstance(generation, bool) or not isinstance(generation, int) or generation < 0:
