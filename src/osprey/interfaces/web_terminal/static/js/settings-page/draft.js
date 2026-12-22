@@ -27,15 +27,17 @@ import { el } from '/design-system/js/dom.js';
 export const BASE = '/api/settings-changes';
 
 /**
- * A POST that keeps the whole answer, refusals included: a refusal's body
- * can carry more than its sentence (the marks a moved line has now).
+ * A write (a POST unless `method` names another verb) that keeps the whole
+ * answer, refusals included: a refusal's body can carry more than its
+ * sentence (the marks a moved line has now).
  * @param {string} url
  * @param {any} [json]
+ * @param {{ method?: string }} [options]
  * @returns {Promise<{ ok: boolean, status: number, body: any }>}
  */
-export async function postAnswer(url, json) {
+export async function postAnswer(url, json, { method = 'POST' } = {}) {
   /** @type {RequestInit} */
-  const init = { method: 'POST' };
+  const init = { method };
   if (json !== undefined) {
     init.headers = { 'Content-Type': 'application/json' };
     init.body = JSON.stringify(json);
@@ -52,7 +54,7 @@ export async function postAnswer(url, json) {
 }
 
 /**
- * A POST that never reached an answer, in the shape of one that was refused.
+ * A write that never reached an answer, in the shape of one that was refused.
  * @param {unknown} err
  * @returns {{ ok: false, status: number, body: { detail: string } }}
  */

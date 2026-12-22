@@ -21,7 +21,8 @@
  * question is asked before another selection replaces the detail.
  */
 
-import { fetchJSON, withPrefix } from '../api.js';
+import { fetchJSON } from '../api.js';
+import { postAnswer, sentenceOf, unanswered } from './draft.js';
 import { el } from '/design-system/js/dom.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { renderState } from '/design-system/js/panel-state.js';
@@ -84,29 +85,13 @@ const bindDrawer = drawerBinder(() => {
 }, mayLeave);
 
 /**
- * Send a change to a note; resolves with the answer's status and the
- * server's sentence when it refused.
+ * Send a change to a note; never throws.
  * @param {string} url
  * @param {string} method
  * @param {any} [json]
- * @returns {Promise<{ ok: boolean, status: number, detail: string }>}
  */
-async function send(url, method, json) {
-  /** @type {RequestInit} */
-  const init = { method };
-  if (json !== undefined) {
-    init.headers = { 'Content-Type': 'application/json' };
-    init.body = JSON.stringify(json);
-  }
-  try {
-    const resp = await fetch(withPrefix(url), init);
-    if (resp.ok) return { ok: true, status: resp.status, detail: '' };
-    const answer = await resp.json().catch(() => ({}));
-    const detail = typeof answer?.detail === 'string' ? answer.detail : '';
-    return { ok: false, status: resp.status, detail };
-  } catch (err) {
-    return { ok: false, status: 0, detail: err instanceof Error ? err.message : String(err) };
-  }
+function send(url, method, json) {
+  return postAnswer(url, json, { method }).catch(unanswered);
 }
 
 /** @param {string} handle */
@@ -184,7 +169,7 @@ function notebookView(body, label) {
    * Act on a change's answer: a success or a 409 re-reads the notebook, and
    * the overview's Notes row at the next show; any other refusal keeps the
    * editor open with the reason.
-   * @param {{ ok: boolean, status: number, detail: string }} result
+   * @param {{ ok: boolean, status: number, body: any }} result
    */
   async function settle(result) {
     if (!live()) return;
@@ -195,7 +180,7 @@ function notebookView(body, label) {
       await read();
       return;
     }
-    error = result.detail || `The note could not be changed (HTTP ${result.status}).`;
+    error = sentenceOf(result.body, `The note could not be changed (HTTP ${result.status}).`);
     if (result.status === 409) {
       close();
       overviewChanged();
