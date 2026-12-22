@@ -1,14 +1,10 @@
 """Pure translation functions between Anthropic Messages API and OpenAI Responses.
 
-OpenAI's newest reasoning models take tool calls only on ``/v1/responses``; a
-provider whose adapter declares ``openai_route = "responses"`` is translated
-here instead of to Chat Completions (see :mod:`.translator`).
-
-The request carries no ``reasoning`` setting, so every model runs at its own
-default effort: these models refuse ``reasoning.effort: none``, the one value
-that would let a Chat Completions request carry tools. ``store`` is False, so
-the upstream keeps nothing between turns; the proxy is stateless and replays
-the whole conversation on every request, as on the Chat Completions route.
+The proxy translates here, instead of to Chat Completions (see
+:mod:`.translator`), for a provider that declares ``openai_route =
+"responses"``. The request carries no ``reasoning`` setting, so each model
+runs at its own default effort, and ``store`` is False: the proxy replays the
+whole conversation on every request, as on the Chat Completions route.
 
 All functions are stateless and perform no I/O — they transform dicts.
 """
@@ -19,14 +15,18 @@ import json
 from collections.abc import Mapping
 
 from osprey.infrastructure.proxy.translator import (
-    _IMAGE_IN_NEXT_MESSAGE,
     TranslatedRequest,
+    _add_sampling,
+    _anthropic_message,
     _gen_id,
     _image_part,
     _not_carried,
     _Notes,
-    _system_text,
-    coerce_tool_input,
+    _tool_choice,
+    _tool_result_text,
+    _tool_schemas,
+    _tool_use_block,
+    _walk_messages,
 )
 
 # ── Request: Anthropic → Responses ───────────────────────────────────
@@ -52,7 +52,13 @@ def anthropic_to_responses_request(
         the number of images it carries.
     """
     notes = _Notes(supports_images=supports_images)
-    instructions, items = _convert_input(body.get("messages", []), body.get("system"), notes)
+    instructions, items = _walk_messages(
+        body.get("messages", []),
+        body.get("system"),
+        notes,
+        user=_convert_user_message,
+        assistant=_convert_assistant_message,
+    )
 
     responses_body: dict = {
         "model": body.get("model", ""),
@@ -64,22 +70,11 @@ def anthropic_to_responses_request(
         responses_body["instructions"] = instructions
     if body.get("max_tokens"):
         responses_body["max_output_tokens"] = body["max_tokens"]
-    if body.get("temperature") is not None:
-        if accepts_temperature:
-            responses_body["temperature"] = body["temperature"]
-        else:
-            notes.dropped.add("temperature")
-    thinking = body.get("thinking")
-    if isinstance(thinking, dict) and thinking.get("type") != "disabled":
-        notes.dropped.add("thinking")
-    if body.get("top_p") is not None:
-        responses_body["top_p"] = body["top_p"]
+    _add_sampling(body, responses_body, notes, accepts_temperature=accepts_temperature)
     if body.get("stop_sequences"):
         # The Responses API has no stop sequences.
         notes.dropped.add("stop sequences")
-
-    anthropic_tools = body.get("tools") or []
-    if anthropic_tools:
+    if body.get("tools"):
         responses_body["tools"] = [
             {
                 "type": "function",
@@ -90,24 +85,16 @@ def anthropic_to_responses_request(
                 # that does not list every property as required.
                 "strict": False,
             }
-            for tool in anthropic_tools
+            for tool in body["tools"]
         ]
+    tool_choice = _tool_choice(
+        body.get("tool_choice"), lambda name: {"type": "function", "name": name}
+    )
+    if tool_choice is not None:
+        responses_body["tool_choice"] = tool_choice
 
-    tc = body.get("tool_choice")
-    if tc and isinstance(tc, dict):
-        tc_type = tc.get("type")
-        if tc_type == "auto":
-            responses_body["tool_choice"] = "auto"
-        elif tc_type == "any":
-            responses_body["tool_choice"] = "required"
-        elif tc_type == "tool":
-            responses_body["tool_choice"] = {"type": "function", "name": tc.get("name", "")}
-
-    tool_schemas = {
-        tool.get("name", ""): tool.get("input_schema") or {} for tool in anthropic_tools
-    }
     return TranslatedRequest(
-        responses_body, frozenset(notes.dropped), notes.images_sent, tool_schemas
+        responses_body, frozenset(notes.dropped), notes.images_sent, _tool_schemas(body)
     )
 
 
@@ -116,56 +103,6 @@ def _input_image(part: dict | str) -> dict:
     if isinstance(part, dict):
         return {"type": "input_image", "image_url": part["image_url"]["url"]}
     return {"type": "input_text", "text": part}
-
-
-def _convert_input(
-    anthropic_messages: list[dict],
-    system: str | list | None,
-    notes: _Notes,
-) -> tuple[str, list[dict]]:
-    """The Anthropic messages as Responses ``instructions`` and ``input`` items.
-
-    Every system text, the top-level ``system`` first, goes into the one
-    ``instructions`` string.
-    """
-    items: list[dict] = []
-    system_texts = [_system_text(system)] if system else []
-
-    for msg in anthropic_messages:
-        role = msg.get("role", "user")
-        content = msg.get("content")
-        if role == "user":
-            items.extend(_convert_user_message(content, notes))
-        elif role == "assistant":
-            items.extend(_convert_assistant_message(content, notes))
-        elif role == "system":
-            system_texts.append(_system_text(content))
-
-    return "\n\n".join(t for t in system_texts if t), items
-
-
-def _tool_output_text(content, images: list[dict], notes: _Notes) -> str:
-    """A tool result's content as ``function_call_output`` text; carried images go to *images*."""
-    if not isinstance(content, list):
-        return str(content)
-    lines = []
-    for block in content:
-        if not isinstance(block, dict):
-            continue
-        btype = block.get("type")
-        if btype == "text":
-            lines.append(block.get("text", ""))
-        elif btype == "image":
-            part = _image_part(block, notes)
-            if isinstance(part, dict):
-                images.append(_input_image(part))
-                lines.append(_IMAGE_IN_NEXT_MESSAGE)
-            else:
-                lines.append(part)
-        else:
-            notes.dropped.add(str(btype))
-            lines.append(_not_carried(str(btype)))
-    return "\n".join(lines)
 
 
 def _convert_user_message(content, notes: _Notes) -> list[dict]:
@@ -179,8 +116,8 @@ def _convert_user_message(content, notes: _Notes) -> list[dict]:
         return [{"role": "user", "content": str(content) if content is not None else ""}]
 
     parts: list[dict] = []
-    outputs: list[dict] = []
-    tool_images: list[tuple[str, list[dict]]] = []
+    items: list[dict] = []
+    image_parts: list[dict] = []
     for block in content:
         if isinstance(block, str):
             parts.append({"type": "input_text", "text": block})
@@ -193,24 +130,19 @@ def _convert_user_message(content, notes: _Notes) -> list[dict]:
             elif btype == "tool_result":
                 call_id = block.get("tool_use_id", "")
                 images: list[dict] = []
-                text = _tool_output_text(block.get("content", ""), images, notes)
-                outputs.append({"type": "function_call_output", "call_id": call_id, "output": text})
+                text = _tool_result_text(block.get("content", ""), images, notes)
+                items.append({"type": "function_call_output", "call_id": call_id, "output": text})
                 if images:
-                    tool_images.append((call_id, images))
+                    image_parts.append(
+                        {"type": "input_text", "text": f"Images returned by tool call {call_id}:"}
+                    )
+                    image_parts.extend(_input_image(image) for image in images)
             else:
                 notes.dropped.add(str(btype))
                 parts.append({"type": "input_text", "text": _not_carried(str(btype))})
 
-    items = list(outputs)
-    message_parts: list[dict] = []
-    for call_id, images in tool_images:
-        message_parts.append(
-            {"type": "input_text", "text": f"Images returned by tool call {call_id}:"}
-        )
-        message_parts.extend(images)
-    message_parts.extend(parts)
-    if message_parts:
-        items.append({"role": "user", "content": message_parts})
+    if image_parts or parts:
+        items.append({"role": "user", "content": image_parts + parts})
     return items or [{"role": "user", "content": ""}]
 
 
@@ -244,24 +176,20 @@ def _convert_assistant_message(content, notes: _Notes) -> list[dict]:
         else:
             notes.dropped.add(str(btype))
 
-    items: list[dict] = []
     text = "\n".join(t for t in text_parts if t)
-    if text:
-        items.append({"role": "assistant", "content": text})
-    items.extend(calls)
-    return items
+    return ([{"role": "assistant", "content": text}] if text else []) + calls
 
 
 # ── Response: Responses → Anthropic ──────────────────────────────────
 
 
-def responses_stop_reason(response: Mapping, *, called_tool: bool) -> str:
+def responses_stop_reason(response: Mapping) -> str:
     """The Anthropic ``stop_reason`` of a finished Responses *response*."""
-    if response.get("status") == "incomplete":
-        details = response.get("incomplete_details") or {}
-        if details.get("reason") == "max_output_tokens":
-            return "max_tokens"
-    return "tool_use" if called_tool else "end_turn"
+    details = response.get("incomplete_details") or {}
+    if response.get("status") == "incomplete" and details.get("reason") == "max_output_tokens":
+        return "max_tokens"
+    called = any(item.get("type") == "function_call" for item in response.get("output") or [])
+    return "tool_use" if called else "end_turn"
 
 
 def responses_to_anthropic_response(
@@ -269,16 +197,11 @@ def responses_to_anthropic_response(
 ) -> dict:
     """Convert an OpenAI Responses response to Anthropic Messages format.
 
-    Reasoning items are left out: the route carries no thinking. A function
-    call's arguments are coerced to the offered tool's schema in
-    *tool_schemas* (see :func:`~.translator.coerce_tool_input`).
+    Reasoning items are left out: the route carries no thinking.
     """
     content_blocks: list[dict] = []
-    called_tool = False
-
     for item in response.get("output") or []:
-        itype = item.get("type")
-        if itype == "message":
+        if item.get("type") == "message":
             text = "".join(
                 part.get("text", "")
                 for part in item.get("content") or []
@@ -286,36 +209,21 @@ def responses_to_anthropic_response(
             )
             if text:
                 content_blocks.append({"type": "text", "text": text})
-        elif itype == "function_call":
-            called_tool = True
-            name = item.get("name", "")
-            try:
-                input_data = json.loads(item.get("arguments") or "{}")
-            except json.JSONDecodeError:
-                input_data = {"raw": item.get("arguments", "")}
-            schema = (tool_schemas or {}).get(name)
-            if schema is not None and isinstance(input_data, dict):
-                input_data = coerce_tool_input(input_data, schema)
+        elif item.get("type") == "function_call":
             content_blocks.append(
-                {
-                    "type": "tool_use",
-                    "id": item.get("call_id") or _gen_id("toolu_"),
-                    "name": name,
-                    "input": input_data,
-                }
+                _tool_use_block(
+                    item.get("call_id") or _gen_id("toolu_"),
+                    item.get("name", ""),
+                    item.get("arguments") or "{}",
+                    tool_schemas,
+                )
             )
 
     usage = response.get("usage") or {}
-    return {
-        "id": _gen_id("msg_"),
-        "type": "message",
-        "role": "assistant",
-        "content": content_blocks or [{"type": "text", "text": ""}],
-        "model": model,
-        "stop_reason": responses_stop_reason(response, called_tool=called_tool),
-        "stop_sequence": None,
-        "usage": {
-            "input_tokens": usage.get("input_tokens", 0),
-            "output_tokens": usage.get("output_tokens", 0),
-        },
-    }
+    return _anthropic_message(
+        content_blocks,
+        model,
+        responses_stop_reason(response),
+        usage.get("input_tokens", 0),
+        usage.get("output_tokens", 0),
+    )

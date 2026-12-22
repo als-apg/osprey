@@ -1,13 +1,14 @@
-"""FastAPI application that translates Anthropic Messages API to OpenAI's API.
+"""FastAPI application that translates Anthropic Messages API to OpenAI Chat Completions.
 
 Claude Code sends requests here (via ANTHROPIC_BASE_URL); the proxy translates
-and forwards to the real OpenAI-compatible upstream provider, on Chat
-Completions or, for a provider that declares it, on Responses.
+and forwards to the real OpenAI-compatible upstream provider, or to its
+Responses API when the provider declares that route.
 """
 
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import logging
 import re
@@ -124,14 +125,31 @@ def create_proxy_app(
         usage_per_chunk: Whether the upstream reports token usage on every
             stream chunk when asked, so a streamed reply starts with the
             prompt size.
-        openai_route: The upstream route: ``chat_completions``, or
-            ``responses``, which OpenAI's reasoning models need for tool calls.
+        openai_route: The upstream route, ``chat_completions`` or ``responses``.
     """
-    if openai_route not in ("chat_completions", "responses"):
-        raise ValueError(
-            f"openai_route is {openai_route!r}; expected chat_completions or responses"
+    if openai_route == "responses":
+        translate = functools.partial(
+            anthropic_to_responses_request, supports_images=supports_images
         )
-    use_responses = openai_route == "responses"
+        path, stream, to_anthropic = (
+            "/responses",
+            _stream_responses_proxy,
+            responses_to_anthropic_response,
+        )
+    else:
+        translate = functools.partial(
+            anthropic_to_openai_request,
+            max_tokens_param=max_tokens_param,
+            supports_images=supports_images,
+            usage_per_chunk=usage_per_chunk,
+        )
+        path, stream, to_anthropic = (
+            "/chat/completions",
+            _stream_proxy,
+            openai_to_anthropic_response,
+        )
+    url = upstream_base_url.rstrip("/") + path
+
     declared = frozenset(n.strip().lower() for n in forward_headers if n.strip())
     refused = declared & _PROXY_OWNED_HEADERS
     forwarded = declared - refused
@@ -185,19 +203,10 @@ def create_proxy_app(
                 api_key = auth_header[7:]
 
         # Translate request
-        takes_temperature = accepts_temperature is None or accepts_temperature(model)
-        if use_responses:
-            translated = anthropic_to_responses_request(
-                body, accepts_temperature=takes_temperature, supports_images=supports_images
-            )
-        else:
-            translated = anthropic_to_openai_request(
-                body,
-                max_tokens_param=max_tokens_param,
-                accepts_temperature=takes_temperature,
-                supports_images=supports_images,
-                usage_per_chunk=usage_per_chunk,
-            )
+        translated = translate(
+            body,
+            accepts_temperature=accepts_temperature is None or accepts_temperature(model),
+        )
         if translated.dropped:
             conversation = request.headers.get(_CONVERSATION_HEADER, "")
             new = notices.unnamed(conversation, translated.dropped)
@@ -217,9 +226,7 @@ def create_proxy_app(
                     hint,
                 )
 
-        # Build upstream URL and headers
-        route = "/responses" if use_responses else "/chat/completions"
-        url = upstream_base_url.rstrip("/") + route
+        # Build upstream headers
         # Exactly the headers the launch declared go upstream, so the upstream sees
         # the same operator and attribution headers as on the Anthropic-native
         # route. The proxy's own values are set last and always win.
@@ -251,7 +258,6 @@ def create_proxy_app(
                     images_sent=translated.images_sent,
                     provider=provider,
                 )
-            stream = _stream_responses_proxy if use_responses else _stream_proxy
             return StreamingResponse(
                 stream(upstream, model, translated.tool_schemas, close=opened.aclose),
                 media_type="text/event-stream",
@@ -272,9 +278,6 @@ def create_proxy_app(
         except httpx.RequestError as exc:
             return _unreachable(exc)
 
-        to_anthropic = (
-            responses_to_anthropic_response if use_responses else openai_to_anthropic_response
-        )
         anthropic_resp = to_anthropic(resp.json(), model, tool_schemas=translated.tool_schemas)
         return JSONResponse(anthropic_resp)
 
@@ -406,13 +409,7 @@ async def _stream_proxy(
         yield make_message_stop()
 
     except httpx.RequestError as exc:
-        yield format_sse(
-            "error",
-            {
-                "type": "error",
-                "error": {"type": "api_error", "message": str(exc)},
-            },
-        )
+        yield _sse_error(str(exc))
     finally:
         await close()
 
@@ -427,36 +424,17 @@ async def _stream_responses_proxy(
     """Translate an open upstream OpenAI Responses SSE stream to Anthropic SSE.
 
     *resp* is the upstream response, already known to be a 200; *close* closes
-    it. Each output item becomes at most one Anthropic block: a message's text
-    streams as it arrives, and a function call's arguments are held until the
-    item is done and then sent coerced to the offered tool's schema in
-    *tool_schemas*. Reasoning items are left out. The token usage arrives with
-    the finished response, so ``message_start`` carries none.
+    it. The output items arrive one after another, and each message or
+    function call becomes one Anthropic block. A message's text streams as it
+    arrives; a function call's arguments are sent when the item is done,
+    coerced to the offered tool's schema in *tool_schemas*. Reasoning items
+    are left out, and usage arrives only with the finished response.
     """
     msg_id = _gen_id("msg_")
     block_index = 0
-    open_block: tuple[int, str] | None = None  # (output_index, "text" | "tool")
-    tool_blocks: dict[int, dict] = {}  # output_index → {name, arguments}
-    called_tool = False
-    output_tokens = 0
-    input_tokens: int | None = None
-    stop_reason: str | None = None
-
-    def close_open_block():
-        nonlocal block_index, open_block
-        if open_block is None:
-            return
-        output_index, kind = open_block
-        if kind == "tool":
-            tb = tool_blocks.pop(output_index)
-            arguments = coerce_tool_arguments(
-                "".join(tb["arguments"]), tool_schemas.get(tb["name"])
-            )
-            if arguments:
-                yield make_tool_input_delta(block_index, arguments)
-        yield make_content_block_stop(block_index)
-        block_index += 1
-        open_block = None
+    open_item: int | None = None  # the output_index whose block is open
+    usage: dict = {}
+    stop_reason = "end_turn"
 
     yield make_message_start(model, msg_id, 0)
     try:
@@ -468,85 +446,61 @@ async def _stream_responses_proxy(
             except json.JSONDecodeError:
                 continue
             etype = event.get("type")
-            output_index = event.get("output_index", 0)
+            item = event.get("item") or {}
 
-            if etype == "response.output_item.added":
-                item = event.get("item") or {}
-                if item.get("type") == "function_call":
-                    for e in close_open_block():
-                        yield e
-                    called_tool = True
-                    name = item.get("name", "")
-                    tool_blocks[output_index] = {"name": name, "arguments": []}
-                    open_block = (output_index, "tool")
-                    yield make_content_block_start(
-                        block_index,
-                        "tool_use",
-                        tool_id=item.get("call_id") or _gen_id("toolu_"),
-                        tool_name=name,
-                    )
-            elif etype == "response.output_text.delta":
-                text = event.get("delta", "")
-                if not text:
-                    continue
-                if open_block != (output_index, "text"):
-                    for e in close_open_block():
-                        yield e
-                    open_block = (output_index, "text")
+            if etype == "response.output_item.added" and item.get("type") == "function_call":
+                open_item = event.get("output_index")
+                yield make_content_block_start(
+                    block_index,
+                    "tool_use",
+                    tool_id=item.get("call_id") or _gen_id("toolu_"),
+                    tool_name=item.get("name", ""),
+                )
+            elif etype == "response.output_text.delta" and event.get("delta"):
+                if open_item is None:
+                    open_item = event.get("output_index")
                     yield make_content_block_start(block_index, "text")
-                yield make_text_delta(block_index, text)
-            elif etype == "response.function_call_arguments.delta":
-                tb = tool_blocks.get(output_index)
-                if tb is not None and event.get("delta"):
-                    tb["arguments"].append(event["delta"])
-            elif etype == "response.output_item.done":
-                item = event.get("item") or {}
-                tb = tool_blocks.get(output_index)
-                if tb is not None and isinstance(item.get("arguments"), str):
+                yield make_text_delta(block_index, event["delta"])
+            elif etype == "response.output_item.done" and event.get("output_index") == open_item:
+                if item.get("type") == "function_call":
                     # The finished item carries the arguments whole.
-                    tb["arguments"] = [item["arguments"]]
-                if open_block is not None and open_block[0] == output_index:
-                    for e in close_open_block():
-                        yield e
+                    arguments = coerce_tool_arguments(
+                        item.get("arguments") or "", tool_schemas.get(item.get("name", ""))
+                    )
+                    if arguments:
+                        yield make_tool_input_delta(block_index, arguments)
+                yield make_content_block_stop(block_index)
+                block_index += 1
+                open_item = None
             elif etype in ("response.completed", "response.incomplete"):
                 response = event.get("response") or {}
                 usage = response.get("usage") or {}
-                output_tokens = usage.get("output_tokens", output_tokens)
-                input_tokens = usage.get("input_tokens", input_tokens)
-                stop_reason = responses_stop_reason(response, called_tool=called_tool)
+                stop_reason = responses_stop_reason(response)
                 break
             elif etype in ("response.failed", "error"):
                 failed = (event.get("response") or {}).get("error") or event.get("error") or event
                 message = failed.get("message") if isinstance(failed, dict) else None
-                for e in close_open_block():
-                    yield e
-                yield format_sse(
-                    "error",
-                    {
-                        "type": "error",
-                        "error": {"type": "api_error", "message": message or json.dumps(event)},
-                    },
-                )
+                yield _sse_error(message or json.dumps(event))
                 return
 
-        for e in close_open_block():
-            yield e
-        if stop_reason is None:
-            # Stream ended without a finished response
-            stop_reason = "tool_use" if called_tool else "end_turn"
-        yield make_message_delta(stop_reason, output_tokens, input_tokens)
+        if open_item is not None:
+            yield make_content_block_stop(block_index)
+        yield make_message_delta(
+            stop_reason, usage.get("output_tokens", 0), usage.get("input_tokens")
+        )
         yield make_message_stop()
 
     except httpx.RequestError as exc:
-        yield format_sse(
-            "error",
-            {
-                "type": "error",
-                "error": {"type": "api_error", "message": str(exc)},
-            },
-        )
+        yield _sse_error(str(exc))
     finally:
         await close()
+
+
+def _sse_error(message: str) -> str:
+    """An Anthropic SSE ``error`` event carrying *message*."""
+    return format_sse(
+        "error", {"type": "error", "error": {"type": "api_error", "message": message}}
+    )
 
 
 #: The Anthropic API's own error type for each upstream status; any other
