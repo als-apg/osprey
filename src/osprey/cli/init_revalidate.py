@@ -125,6 +125,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -1938,6 +1939,30 @@ def _facility_roots(root: Path, documents: dict[str, Any]) -> list[FacilityRoots
     return found
 
 
+def _planned_wiring(directory: Path, moves: Sequence[Move]) -> Rewrite | None:
+    """What the wiring rewrite does to the tree at *directory* once *moves* are made.
+
+    The rewrite reads a tree where its files lie after the moves, and the
+    plan is made before any of them. With moves pending it is worked out on a
+    copy of the tree that has them made, so a problem in a file still at a
+    retired path stops the run before anything is written.
+
+    Returns:
+        The planned rewrite, or ``None`` for a tree with no wiring record of
+        the earlier form.
+    """
+    if not moves:
+        return rewrite_wiring(directory, write=False) if old_form_files(directory) else None
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch) / directory.name
+        shutil.copytree(directory, copy, symlinks=True)
+        for move in moves:
+            target = copy / move.new
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(copy / move.old, target)
+        return rewrite_wiring(copy, write=False) if old_form_files(copy) else None
+
+
 def _plan_facility(
     root: Path,
     layout: RetiredRoot,
@@ -1999,9 +2024,10 @@ def _plan_facility(
         for directory in dict.fromkeys((roots.machine.resolve(), roots.content.resolve())):
             if directory in wiring_here or directory in wiring_there:
                 continue
-            if not old_form_files(now(directory)):
+            pending = [move for move in found.moves if move.root.resolve() == directory]
+            planned = _planned_wiring(now(directory), pending)
+            if planned is None:
                 continue
-            planned: Rewrite = rewrite_wiring(now(directory), write=False)
             wiring_problems.extend(f"{now(directory)}: {problem}" for problem in planned.problems)
             wiring_devices.extend(
                 f"#   {device} holds {', '.join(planned.held[device])}"

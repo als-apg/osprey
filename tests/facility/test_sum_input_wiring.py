@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from osprey.facility.views.simulator import simulator_wiring
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.records import FacilityRecords
 from tests.facility.test_wiring_slots import _files, _lines, _records, _run
 
@@ -177,3 +178,44 @@ class TestRules:
         assert any("pair-invalid" in line and "Q1:SP twice" in line for line in _lines(result)), (
             _lines(result)
         )
+
+
+class TestLimits:
+    """Each input keeps its own limits; the summed quantity itself has none."""
+
+    LIMITS = {
+        "records": [
+            {"address": "Q1:SP", "min_value": -10.0, "max_value": 10.0},
+            {"address": "TRIM:SP", "min_value": -1.0, "max_value": 1.0},
+        ]
+    }
+
+    def _served(self, tmp_path: Path, inputs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        files = _imported(_files())
+        _input_channels(files, "TRIM:SP")
+        files[FIXES] = _fixes(_set_inputs(inputs))
+        files["limits.yaml"] = self.LIMITS
+        result = _run(tmp_path, files)
+        assert result.ok, _lines(result)
+        wiring = simulator_wiring(FacilityRecords(result.validated.document), "SR")
+        (record,) = [item for item in wiring if item["id"] == RECORD]
+        return wired_channels([record])
+
+    def _ranges(self, channels: list[dict[str, Any]]) -> dict[str, Any]:
+        return {str(entry["address"]): entry.get("value_range") for entry in channels}
+
+    def test_a_lone_setpoint_carries_its_limits(self, tmp_path):
+        ranges = self._ranges(self._served(tmp_path, [{"address": "Q1:SP"}]))
+        assert ranges["Q1:SP"] == [-10.0, 10.0]
+
+    def test_every_summed_input_carries_its_own_limits(self, tmp_path):
+        served = self._served(tmp_path, [{"address": "Q1:SP"}, {"address": "TRIM:SP"}])
+        ranges = self._ranges(served)
+        assert ranges["Q1:SP"] == [-10.0, 10.0]
+        assert ranges["TRIM:SP"] == [-1.0, 1.0]
+
+    def test_one_weighted_input_keeps_its_limits_off_the_quantity(self, tmp_path):
+        served = self._served(tmp_path, [{"address": "Q1:SP", "weight": 2.0}])
+        (mixed,) = [entry for entry in served if entry.get("mixed")]
+        assert "value_range" not in mixed
+        assert self._ranges(served)["Q1:SP"] == [-10.0, 10.0]

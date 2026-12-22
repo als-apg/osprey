@@ -79,7 +79,6 @@ DESCRIPTION_DEPENDENCIES: Mapping[str, str] = {
     "yaml": "PyYAML (ruling 3)",
     "packaging": "packaging (ruling 3)",
     "numpy": "numpy (ruling 3)",
-    "ruamel": "ruamel.yaml (the wiring rewrite keeps a file's comments and order)",
 }
 
 #: The ``mml`` extra of the description (ruling 3), for ``osprey_facility.layers.mml``.

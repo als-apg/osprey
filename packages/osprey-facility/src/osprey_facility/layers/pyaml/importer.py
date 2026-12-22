@@ -34,7 +34,7 @@ from osprey_facility import source_tree
 from osprey_facility.errors import ImportStop
 from osprey_facility.layers.pyaml.mapping import Plan, Report, map_configuration
 from osprey_facility.layers.pyaml.reading import read_configuration
-from osprey_facility.wiring_rewrite import records_by_quantity
+from osprey_facility.wiring_join import records_by_quantity
 
 __all__ = ["import_pyaml"]
 

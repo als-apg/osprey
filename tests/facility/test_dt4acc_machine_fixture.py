@@ -48,6 +48,7 @@ from osprey_dt4acc_tests._harness.ring import ring_variant, save_deck, synthetic
 from osprey_facility.engine_packages import read_declaration
 from osprey_facility.errors import FacilityBuildError
 from tests._builds import FRAMEWORK_CHECKS
+from tests._simulator_view import channel_record
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "dt4acc_machine"
 ENGINE = "dt4acc"
@@ -169,7 +170,9 @@ def test_every_wired_record_is_a_channel_the_engine_describes() -> None:
     roles: dict[str, set[str]] = {}
     for record in wired_channels(_wiring()):
         assert record["address"] in channels, record["address"]
-        roles.setdefault(plugin.describe(record)["engine_role"], set()).add(record["address"])
+        roles.setdefault(plugin.describe(channel_record(record))["engine_role"], set()).add(
+            record["address"]
+        )
 
     assert set(channels) == {record["address"] for record in wired_channels(_wiring())}
     assert roles["monitor"] == {*BPMS_X, *BPMS_Y}
@@ -404,5 +407,5 @@ def test_a_wiring_record_on_a_repeated_element_id_stops_the_build_naming_it(
         _build(facility_dir, "dt4acc-repeated")
 
     text = str(stopped.value)
-    assert "RING:QF01:K1" in text
+    assert "wiring RING/RING/QF_01.property=main_strength" in text
     assert "QF_01 appears 2 times" in text

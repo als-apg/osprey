@@ -12,6 +12,7 @@ from typing import Any
 import at
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_dt4acc import vocabulary
 from osprey_dt4acc.deck import ElementStop, LoadedDeck, load_deck
 from osprey_dt4acc_tests._harness.ring import (
@@ -121,8 +122,7 @@ def test_a_tune_is_an_output_with_no_element(axis: str) -> None:
 def test_describe_reads_a_record_by_attribute_too() -> None:
     class Record:
         id = "wiring-attr"
-        address = "SR:ATTR"
-        direction = "write"
+        inputs = [{"address": "SR:ATTR"}]
         element = QUADRUPOLES[0]
         engine = {"property": "main_strength"}
 
@@ -194,9 +194,10 @@ def test_a_record_of_several_inputs_is_refused() -> None:
 
 
 def test_parse_carries_the_block_and_the_description() -> None:
-    entry = vocabulary.parse(
-        record({"result": "twiss", "parameter": "beta", "axis": "y"}, element=MONITORS[2])
+    (channel,) = wired_channels(
+        [record({"result": "twiss", "parameter": "beta", "axis": "y"}, element=MONITORS[2])]
     )
+    entry = vocabulary.parse(channel)
 
     assert entry == vocabulary.WiredRecord(
         record_id="wiring-test-1",

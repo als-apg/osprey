@@ -87,6 +87,7 @@ __all__ = [
     "build",
     "deck_length",
     "describe",
+    "describe_channel",
     "element_index",
     "error_text",
     "locate",
@@ -589,11 +590,27 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
         ValueError: naming the record's address, for a record none of the
             rules describes or one with more than one input.
     """
+    return describe_channel(described_channel(wiring_record))
+
+
+def describe_channel(wiring_record: Any) -> Mapping[str, Any]:
+    """Say what one channel of a wiring record is.
+
+    Args:
+        wiring_record: One entry of
+            :func:`~osprey_facility.wiring_records.one_input_channels`: a
+            channel with the element and engine block of its record.
+
+    Returns:
+        What :func:`describe` returns for the channel's record.
+
+    Raises:
+        ValueError: As :func:`describe`.
+    """
     block = field(wiring_record, "engine")
     attribute = field(block, "attribute")
     axis = field(block, "axis")
     names_element = field(wiring_record, "element") is not None
-    wiring_record = described_channel(wiring_record)
     if (
         field(wiring_record, "held")
         or field(wiring_record, "mixed")
@@ -750,7 +767,7 @@ def start_values(
     for record in one_input_channels(wiring, engine=ENGINE):
         address = str(field(record, "address"))
         record_id = str(field(record, "id") or address)
-        role = describe(record)["engine_role"]
+        role = describe_channel(record)["engine_role"]
         value_type = value_types.get(address, "float")
         if role == "output":
             if value_type != "waveform":
@@ -916,7 +933,7 @@ def _corrector(record: Any | None) -> bool:
     if record is None:
         return False
     try:
-        described = describe(record)
+        described = describe_channel(record)
     except ValueError:
         return False
     return bool(described["engine_role"] == "setpoint" and described["kind"] == _KICK_KIND)
@@ -925,7 +942,7 @@ def _corrector(record: Any | None) -> bool:
 def _orbit_monitor(record: Any) -> str | None:
     """The plane a BPM's ``x`` or ``y`` record reads, else ``None``."""
     try:
-        described = describe(record)
+        described = describe_channel(record)
     except ValueError:
         return None
     if described["engine_role"] == "monitor" and described["plane"] in PLANES:
@@ -1000,7 +1017,7 @@ def response_matrix(
         place.setdefault(element.id, index)
 
     def build_copy() -> Any:
-        return build("", records, loaded, settings)
+        return build("", wiring, loaded, settings)
 
     model = build_copy()
     planes = {

@@ -17,7 +17,6 @@ dependencies = [
     "osprey-connectors>=2026.12.4",
     "pydantic>=2.11,<3",
     "PyYAML>=6.0.2",
-    "ruamel.yaml>=0.18.0",  # rewrites hand-kept YAML, keeping comments and order
     "packaging>=26.3",
     "numpy>=2.2.6",
 ]

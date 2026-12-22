@@ -35,6 +35,7 @@ from osprey_facility.engine_packages import read_declaration
 from osprey_facility.errors import FacilityBuildError
 from osprey_pyorbit import engine as plugin
 from tests._builds import FRAMEWORK_CHECKS
+from tests._simulator_view import channel_record
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "pyorbit_machine"
 ENGINE = "pyorbit"
@@ -130,7 +131,10 @@ def test_the_engine_states_the_contract_for_the_line() -> None:
 
 
 def test_every_wired_record_is_one_the_engine_describes() -> None:
-    described = {record["address"]: plugin.describe(record) for record in wired_channels(_wiring())}
+    described = {
+        record["address"]: plugin.describe(channel_record(record))
+        for record in wired_channels(_wiring())
+    }
     roles = {address: about["engine_role"] for address, about in described.items()}
 
     assert {address for address, role in roles.items() if role == "output"} == set(OUTPUTS)

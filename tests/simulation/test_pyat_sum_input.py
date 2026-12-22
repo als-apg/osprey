@@ -139,6 +139,29 @@ class TestTwoInputsAdd:
         )
 
 
+class TestLimits:
+    """Each input keeps its own limits; the summed quantity has none."""
+
+    def _model(self, demo: dict[str, Any], first: dict[str, Any] | None = None) -> Any:
+        wiring = _summed(demo, [{"address": TRIM, "value_range": [-1.0, 1.0]}], TRIM)
+        record = _record(wiring, CORRECTOR)
+        record.pop("value_range", None)
+        own, *more = record["inputs"]
+        record["inputs"] = [{**own, "value_range": [-10.0, 10.0], **(first or {})}, *more]
+        return _build(demo, wiring)
+
+    def test_each_input_is_bounded_by_its_own_limits(self, demo):
+        variables = self._model(demo).supported_variables
+        assert variables[CORRECTOR].value_range == (-10.0, 10.0)
+        assert variables[TRIM].value_range == (-1.0, 1.0)
+
+    def test_a_weighted_first_input_keeps_its_limits_off_the_summed_quantity(self, demo):
+        variables = self._model(demo, {"weight": 2.0}).supported_variables
+        record = _record(demo["wiring"], CORRECTOR)["id"]
+        assert variables[CORRECTOR].value_range == (-10.0, 10.0)
+        assert getattr(variables[record], "value_range", None) is None
+
+
 class TestAddressWeight:
     def _model(self, demo: dict[str, Any]) -> Any:
         terms = [{"address": TRIM}, {"address": FEED, "weight": GAIN}]
@@ -188,11 +211,7 @@ class TestWithoutTheKind:
         assert engine.describe(summing) == engine.describe(corrector)
 
     def test_an_input_is_a_setpoint_of_no_plane(self):
-        wiring = wired_channels(
-            [_input(FEED), {**_input(TRIM), "inputs": [{"address": FEED}, {"address": TRIM}]}]
-        )
-        (held,) = [entry for entry in wiring if entry["address"] == TRIM]
-        description = engine.describe(held)
+        description = engine.describe(_input(TRIM))
         assert description["engine_role"] == "setpoint"
         assert description["plane"] is None
         assert description["kind"] == "input"

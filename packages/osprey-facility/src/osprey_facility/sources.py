@@ -52,6 +52,7 @@ from osprey_facility.errors import FacilityBuildError
 from osprey_facility.retired import refuse_retired, refuse_retired_wiring
 from osprey_facility.wiring_records import (
     channel_entries,
+    is_retired,
     node_text,
     record_channels,
     shared_node,
@@ -145,7 +146,7 @@ COMPUTED_SLOTS: dict[str, frozenset[str]] = {
 }
 
 #: The slots the build alone writes on a wiring record's channel entry.
-COMPUTED_ENTRY_SLOTS: frozenset[str] = frozenset({"unit", "default"})
+COMPUTED_ENTRY_SLOTS: frozenset[str] = frozenset({"unit", "default", "value_range"})
 #: The schema class of a channel entry, per side of a wiring record.
 _ENTRY_CLASS: dict[str, str] = {"inputs": "WiringInput", "reads": "WiringRead"}
 
@@ -594,8 +595,10 @@ def load_sources(facility_dir: Path) -> LoadResult:
             wiring one record per address; nothing is read.
     """
     refuse_retired(facility_dir)
-    refuse_retired_wiring(facility_dir)
-    return _Reader(facility_dir).read()
+    reader = _Reader(facility_dir)
+    result = reader.read()
+    refuse_retired_wiring(facility_dir, sorted(reader.retired_wiring))
+    return result
 
 
 def _channel_nodes(records: Iterable[SourceRecord], fixes: Any) -> dict[str, Any]:
@@ -673,6 +676,8 @@ class _Reader:
         #: Each wiring entry read, as (model, layer, file, entry), in read order;
         #: its id waits for every layer's channels and the fixes.
         self._wiring: list[tuple[str, str, str, dict[str, Any]]] = []
+        #: The files that state wiring one record per address.
+        self.retired_wiring: set[str] = set()
 
     def read(self) -> LoadResult:
         root = self.root
@@ -697,6 +702,12 @@ class _Reader:
         fixes = self._parse(self._slot_file("fixes"))
         if fixes is not _ABSENT:
             self.sources.fixes = fixes
+            held = fixes.get("fixes") if isinstance(fixes, dict) else None
+            for fix in held if isinstance(held, list) else []:
+                if isinstance(fix, dict) and fix.get("kind") == "wiring":
+                    stated = fix.get("fields") if fix.get("op") == "set" else fix.get("record")
+                    if is_retired(stated):
+                        self.retired_wiring.add(self._rel(self._slot_file("fixes")))
         self._read_wiring()
         self._read_documents()
         self._read_policy()
@@ -856,6 +867,9 @@ class _Reader:
         if rows is not None:
             rel = self._rel(models_file)
             for index, row in enumerate(rows):
+                wiring = row.get("wiring") if isinstance(row, dict) else None
+                if any(is_retired(entry) for entry in (wiring if isinstance(wiring, list) else [])):
+                    self.retired_wiring.add(rel)
                 self._read_model(layer, rel, index, row)
 
     def _record_id(self, row: Any, key: str, rel: str, index: int) -> str | None:

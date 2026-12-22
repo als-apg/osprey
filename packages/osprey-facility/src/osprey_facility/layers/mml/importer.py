@@ -967,7 +967,7 @@ def _wire(
             ``mapping-undecided``, as the wiring pass states them.
     """
     from osprey_facility.layers.mml.wiring import wire_model
-    from osprey_facility.wiring_rewrite import records_by_quantity
+    from osprey_facility.wiring_join import records_by_quantity
 
     served: list[tuple[str, Any]] = []
     lines: list[str] = []

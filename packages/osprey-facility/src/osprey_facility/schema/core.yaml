@@ -1197,8 +1197,9 @@ classes:
         multivalued: true
         list_elements_ordered: true
         description: >-
-          Computed from the limits record of the one input; absent on a record
-          with several inputs, where each input has its own limits.
+          Computed from the limits record of the one input of weight 1; absent
+          on a record with several inputs or a weighted one, where each input
+          carries its own.
       engine_role:
         range: engine_role_enum
         description: Computed; what the model's engine says the record is.
@@ -1233,6 +1234,13 @@ classes:
         description: >-
           Further addresses of this channel. Each serves what `address`
           serves, and a write to a settable one writes the input.
+      value_range:
+        range: float
+        multivalued: true
+        list_elements_ordered: true
+        description: >-
+          Computed from the channel's limits record, on a record with several
+          inputs or a weighted one: the range a write to this channel is held to.
       unit:
         description: Computed from the channel.
       default:

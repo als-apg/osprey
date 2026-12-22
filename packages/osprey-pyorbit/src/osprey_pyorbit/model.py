@@ -77,7 +77,7 @@ from osprey_pyorbit.engine import (
     _lookup,
     _s_grid,
     _stop,
-    describe,
+    describe_channel,
     prepare,
     start_values,
 )
@@ -313,7 +313,7 @@ def build_model(
     for record in records:
         address = str(field(record, "address"))
         record_id = str(field(record, "id") or address)
-        role = describe(record)["engine_role"]
+        role = describe_channel(record)["engine_role"]
         block = field(record, "engine")
         attribute, axis = field(block, "attribute"), field(block, "axis")
         unit = field(record, "unit")

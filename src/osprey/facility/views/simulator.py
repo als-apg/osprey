@@ -223,7 +223,15 @@ _WIRING_RECORD_KEYS = (
 )
 
 #: The keys a channel entry under a record's ``inputs`` or ``reads`` may carry.
-_WIRING_CHANNEL_KEYS = ("address", "weight", "also", "calibration", "unit", "default")
+_WIRING_CHANNEL_KEYS = (
+    "address",
+    "weight",
+    "also",
+    "calibration",
+    "unit",
+    "default",
+    "value_range",
+)
 
 #: The channels and models last wired and each model's wiring of them, keyed on
 #: the model: every render of one build hands in the same document, and a render

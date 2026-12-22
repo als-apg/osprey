@@ -159,3 +159,45 @@ def test_revalidate_changes_nothing_where_one_record_cannot_be_decided(tmp_path:
     assert "QD:SP, QD2:SP" in result.output, result.output
     assert "model LINE states wiring records in both forms" in result.output, result.output
     assert old_form_files(repo / "facility") == [MODELS]
+
+
+@pytest.mark.parametrize("retired", ["models.yaml", "classes.yaml"])
+def test_a_wiring_problem_stops_every_other_move_of_the_run(tmp_path: Path, retired: str) -> None:
+    tree = _earlier_tree()
+    model(tree, "SR")["wiring"].append(
+        {"address": "QD2:SP", "element": "QD", "engine": dict(SETTING)}
+    )
+    tree[CHANNELS].append({"id": "QD2:SP", "role": "setpoint", "on": {"device": "SR/QD"}})
+    repo = _plant(tmp_path, tree)
+    # A file at a path the run moves: the models file itself, or one beside it.
+    successor = {"models.yaml": MODELS, "classes.yaml": "vocabulary/classes.yaml"}[retired]
+    held = repo / "facility" / successor
+    if not held.is_file():
+        held.parent.mkdir(parents=True, exist_ok=True)
+        held.write_text("[]\n", encoding="utf-8")
+    held.rename(repo / "facility" / retired)
+    before = _files(repo)
+
+    result = _revalidate(repo)
+
+    assert result.exit_code != 0, result.output
+    assert "nothing was changed" in result.output
+    assert "QD:SP, QD2:SP" in result.output, result.output
+    assert _files(repo) == before
+
+
+def test_revalidate_moves_a_models_file_and_rewrites_its_wiring_in_one_run(
+    tmp_path: Path,
+) -> None:
+    repo = _plant(tmp_path, _earlier_tree())
+    (repo / "facility" / MODELS).rename(repo / "facility" / "models.yaml")
+
+    result = _revalidate(repo)
+
+    assert result.exit_code == 0, result.output
+    assert not (repo / "facility" / "models.yaml").exists()
+    assert old_form_files(repo / "facility") == []
+    document = build_facility(
+        repo / "facility", project_name="plant", extra_checks=FRAMEWORK_CHECKS
+    )
+    assert sorted(_served(document, "SR")) == sorted(record["address"] for record in EARLIER)

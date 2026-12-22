@@ -85,7 +85,9 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
     * ``unit``, on each channel entry: the channel's unit, when the channel
       states one;
     * ``value_range``: ``[min_value, max_value]`` of the limits record of the
-      record's one input, when that record states both bounds;
+      record's one input of weight 1, when that record states both bounds; on
+      a record with several inputs, or one weighted input, each input entry
+      carries the range of its own limits record instead, and the sum has none;
     * ``engine_role``, ``plane``, ``refresh`` and ``marks``: what the model's engine
       ``describe()`` says the record is; ``plane`` is null for a record that
       steers or reads no plane, and ``marks`` is absent for a record the
@@ -468,11 +470,24 @@ def _fill_record(
     entries = list(channel_entries(record))
     inputs = [entry for side, _position, entry in entries if side == INPUTS]
     slots: dict[str, Any] = {"direction": "write" if inputs else "read"}
-    limit = limits.get(str(inputs[0]["address"])) if len(inputs) == 1 else None
-    if limit is not None and (span := record_range(limit)) is not None:
-        slots["value_range"] = list(span)
-    _write_slots(record, slots)
     filled: set[str] = set()
+    # The quantity of one input of weight 1 is that channel's own setpoint and
+    # has its range. A sum has none: each of its inputs keeps its own.
+    weight = inputs[0].get("weight") if inputs else None
+    own = len(inputs) == 1 and (
+        weight is None or (not isinstance(weight, bool | str) and weight == 1)
+    )
+    for entry in inputs:
+        limit = limits.get(str(entry["address"]))
+        span = record_range(limit) if limit is not None else None
+        if span is None:
+            continue
+        if own:
+            slots["value_range"] = list(span)
+        else:
+            _write_entry(record, entry, "value_range", list(span))
+            filled.add(f"{INPUTS}.value_range")
+    _write_slots(record, slots)
     for side, _position, entry in entries:
         channel = channels[str(entry["address"])]
         if "unit" in channel:

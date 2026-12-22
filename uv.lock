@@ -5581,7 +5581,6 @@ dependencies = [
     { name = "packaging" },
     { name = "pydantic" },
     { name = "pyyaml" },
-    { name = "ruamel-yaml" },
 ]
 
 [package.optional-dependencies]
@@ -5614,7 +5613,6 @@ requires-dist = [
     { name = "packaging", specifier = ">=26.3" },
     { name = "pydantic", specifier = ">=2.11,<3" },
     { name = "pyyaml", specifier = ">=6.0.2" },
-    { name = "ruamel-yaml", specifier = ">=0.18.0" },
     { name = "scipy", marker = "extra == 'mml'", specifier = ">=1.17.1" },
 ]
 provides-extras = ["mml", "pyaml"]

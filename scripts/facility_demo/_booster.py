@@ -79,7 +79,7 @@ import _transfer
 import _tree
 
 from osprey_facility import source_tree
-from osprey_facility.wiring_rewrite import records_by_quantity
+from osprey_facility.wiring_join import records_by_quantity
 
 #: The model's name, the booster's section.
 NAME = "BR"

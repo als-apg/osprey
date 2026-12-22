@@ -124,6 +124,25 @@ def view_record(record_id: str, address: str, direction: str, **keys: Any) -> di
     return {"id": record_id, side: [entry], **keys}
 
 
+#: The keys of a channel entry that are the entry's own, and none of its record's.
+_CHANNEL_ONLY = frozenset({"id", "address", "direction", "held", "mixed", "inputs"})
+
+
+def channel_record(channel: Mapping[str, Any]) -> dict[str, Any]:
+    """The wiring record of one channel alone, from its ``wired_channels`` entry.
+
+    An engine describes a record. What it makes of one channel of a record of
+    several is what it makes of the record that names that channel alone.
+    """
+    keys = {key: value for key, value in channel.items() if key not in _CHANNEL_ONLY}
+    return view_record(
+        str(channel.get("id", channel["address"])),
+        str(channel["address"]),
+        str(channel["direction"]),
+        **keys,
+    )
+
+
 #: The fields of a :func:`write_texture_view` channel that go to ``behaviours.json``.
 _SEED_FIELDS = ("start", "noise", "drift", "clamp")
 

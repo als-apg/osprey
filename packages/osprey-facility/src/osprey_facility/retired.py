@@ -36,7 +36,7 @@ import os
 import re
 import shlex
 import subprocess
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -559,21 +559,22 @@ def refuse_retired(
     )
 
 
-def refuse_retired_wiring(facility_dir: Path, *, repo: Path | None = None) -> None:
+def refuse_retired_wiring(
+    facility_dir: Path, files: Sequence[str], *, repo: Path | None = None
+) -> None:
     """Stop when a facility directory still states wiring one record per address.
 
     Args:
         facility_dir: The ``facility`` directory.
+        files: The files the reader found the retired form in, relative to
+            the directory: a models file with a wiring record keyed by
+            ``address``, the fixes file with such a wiring fix.
         repo: The deployment repo the refusal's closing command migrates;
             ``None`` means the one :func:`_deployment_of` finds.
 
     Raises:
-        RetiredWiringRefused: A models file or a wiring fix states the
-            retired form (:func:`osprey_facility.wiring_rewrite.old_form_files`).
+        RetiredWiringRefused: ``files`` names a file.
     """
-    from osprey_facility.wiring_rewrite import old_form_files
-
-    files = old_form_files(facility_dir)
     if files:
         raise RetiredWiringRefused(
             facility_dir.resolve(),

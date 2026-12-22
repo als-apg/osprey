@@ -3636,7 +3636,7 @@
             }
           ],
           "default": null,
-          "description": "Computed from the limits record of the one input; absent on a record with several inputs, where each input has its own limits.",
+          "description": "Computed from the limits record of the one input of weight 1; absent on a record with several inputs or a weighted one, where each input carries its own.",
           "title": "Value Range"
         }
       },
@@ -3693,6 +3693,22 @@
           "default": null,
           "description": "Computed from the channel.",
           "title": "Unit"
+        },
+        "value_range": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Computed from the channel's limits record, on a record with several inputs or a weighted one: the range a write to this channel is held to.",
+          "title": "Value Range"
         },
         "weight": {
           "anyOf": [

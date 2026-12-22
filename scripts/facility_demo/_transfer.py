@@ -105,7 +105,7 @@ import _standin
 import _tree
 
 from osprey_facility import source_tree
-from osprey_facility.wiring_rewrite import records_by_quantity
+from osprey_facility.wiring_join import records_by_quantity
 
 #: The transfer lines this module builds, in beam order.
 SECTIONS = ("LTB", "BTS")

@@ -151,7 +151,7 @@ def response_matrix(
 
     loaded = load_deck(deck)
     refuse_settings(loaded, settings, model_id(deck, None))
-    wired = channels(records, loaded)
+    wired = channels(wiring, loaded)
     monitors = sorted(
         (
             channel.record

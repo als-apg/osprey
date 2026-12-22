@@ -34,6 +34,7 @@ from osprey_facility.layers.mml.mapping import (
     parse_mapping,
 )
 from osprey_facility.sources import load_sources
+from tests._simulator_view import channel_record
 from tests.facility._mml_built import MmlImport, read_yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -330,7 +331,7 @@ def test_the_storage_model_gives_disjoint_corrector_candidates_per_plane(nsls2: 
     model = _by(document["models"], "name")["StorageRing"]
     candidates: dict[str, set[str]] = {"x": set(), "y": set()}
     for record in wired_channels(model["wiring"]):
-        found = describe(record)["plane"]
+        found = describe(channel_record(record))["plane"]
         if found is not None and record["address"] in setpoints:
             candidates[found].add(record["address"])
 

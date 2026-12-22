@@ -44,6 +44,7 @@ from osprey_facility.records import FacilityRecords
 from osprey_facility.render import FACILITY_FILE
 from osprey_facility.scenario_channels import channel_faults
 from tests._builds import copy_build, init_project, run_build
+from tests._simulator_view import channel_record
 
 if TYPE_CHECKING:
     from tests.facility.conftest import BuiltProject
@@ -454,7 +455,7 @@ def test_every_wiring_entry_carries_the_engines_description(
     roles = set()
     for entry in wired_channels(sr["wiring"]):
         record = {key: value for key, value in entry.items() if key not in DESCRIPTION_KEYS}
-        described = pyat.describe(record)
+        described = pyat.describe(channel_record(record))
         assert {key: entry[key] for key in DESCRIPTION_KEYS} == {
             key: described[key] for key in DESCRIPTION_KEYS
         }

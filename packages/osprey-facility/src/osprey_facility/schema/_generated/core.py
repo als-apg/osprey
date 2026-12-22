@@ -2265,7 +2265,7 @@ class Wiring(ConfiguredBaseModel):
     reads: Optional[list[WiringRead]] = Field(default=None, description="""The channels the quantity is read back on.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring'], 'list_elements_ordered': True} })
     calibration: Optional[Calibration] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'WiringRead']} })
     direction: Optional[str] = Field(default=None, description="""Computed: `write` for a record with inputs, else `read`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
-    value_range: Optional[list[float]] = Field(default=None, description="""Computed from the limits record of the one input; absent on a record with several inputs, where each input has its own limits.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring'], 'list_elements_ordered': True} })
+    value_range: Optional[list[float]] = Field(default=None, description="""Computed from the limits record of the one input of weight 1; absent on a record with several inputs or a weighted one, where each input carries its own.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'WiringInput'], 'list_elements_ordered': True} })
     engine_role: Optional[EngineRoleEnum] = Field(default=None, description="""Computed; what the model's engine says the record is.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
     plane: Optional[PlaneEnum] = Field(default=None, description="""Computed; the plane the engine says the record steers or reads, null for none.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
     refresh: Optional[RefreshEnum] = Field(default=None, description="""Computed; when the engine recomputes the record's value.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
@@ -2294,6 +2294,7 @@ class WiringInput(ConfiguredBaseModel):
                        'LimitRecord']} })
     weight: Optional[Any] = Field(default=None, description="""A finite number other than 0, or the address of a written channel whose value is the weight; absent means 1.""", json_schema_extra = { "linkml_meta": {'domain_of': ['WiringInput', 'Slice']} })
     also: Optional[list[str]] = Field(default=None, description="""Further addresses of this channel. Each serves what `address` serves, and a write to a settable one writes the input.""", json_schema_extra = { "linkml_meta": {'domain_of': ['WiringInput', 'WiringRead'], 'list_elements_ordered': True} })
+    value_range: Optional[list[float]] = Field(default=None, description="""Computed from the channel's limits record, on a record with several inputs or a weighted one: the range a write to this channel is held to.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'WiringInput'], 'list_elements_ordered': True} })
     unit: Optional[str] = Field(default=None, description="""Computed from the channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel', 'WiringInput', 'WiringRead', 'RelationEnd']} })
     default: Optional[Any] = Field(default=None, description="""Computed; the value the channel starts at.""", json_schema_extra = { "linkml_meta": {'domain_of': ['WiringInput', 'WiringRead']} })
 

@@ -30,6 +30,7 @@ __all__ = [
     "READS",
     "channel_entries",
     "described_channel",
+    "is_retired",
     "entry_addresses",
     "node_text",
     "one_input_channels",
@@ -58,6 +59,11 @@ def channel_entries(record: Mapping[str, Any]) -> Iterator[tuple[str, int, dict[
         for position, entry in enumerate(stated):
             if isinstance(entry, dict):
                 yield side, position, entry
+
+
+def is_retired(entry: Any) -> bool:
+    """Whether a wiring record, or what a wiring fix states, is in the form of one record per address."""
+    return isinstance(entry, Mapping) and any(key in entry for key in ("address", "also", "sum"))
 
 
 def entry_addresses(entry: Mapping[str, Any]) -> list[str]:
@@ -181,14 +187,14 @@ def described_channel(record: Any) -> dict[str, Any]:
         record: One wiring record, read by key or by attribute.
 
     Returns:
-        The entry; a channel entry handed in is returned as it is, and a
-        record naming no channel gives its own fields under its ``id`` as
-        ``address``.
+        The entry; a record naming no channel gives its own fields under its
+        ``id`` as ``address``.
+
+    Raises:
+        ValueError: ``record`` states ``address``: one channel's entry, or a
+            record of the retired form, and no wiring record.
     """
     stated = dict(record) if isinstance(record, Mapping) else _attributes(record)
-    if "address" in stated:
-        # Already one channel's entry.
-        return stated
     listed = wired_channels([stated])
     return listed[0] if listed else {**stated, "address": stated.get("id")}
 

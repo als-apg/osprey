@@ -132,7 +132,7 @@ class TestEntryPoint:
     ],
 )
 def test_describe(address: str, role: str, refresh: str):
-    record = next(r for r in wired_channels(_wiring()) if r["address"] == address)
+    record = next(r for r in _wiring() if address in record_addresses(r))
     description = engine.describe(record)
     assert description["engine_role"] == role
     assert description["refresh"] == refresh
@@ -141,16 +141,17 @@ def test_describe(address: str, role: str, refresh: str):
 
 def test_the_request_alone_carries_the_command_mark():
     marked = {
-        r["address"]
-        for r in wired_channels(_wiring())
+        address
+        for r in _wiring()
         if "command" in engine.describe(r).get("marks", ())
+        for address in record_addresses(r)
     }
     assert marked == {"req"}
 
 
 def test_describe_reads_attributes_too():
     class Record:
-        address = "count"
+        reads = [{"address": "count"}]
         engine = {"signal": "counter", "offset_s": 0.5}
 
     assert engine.describe(Record())["refresh"] == "event"

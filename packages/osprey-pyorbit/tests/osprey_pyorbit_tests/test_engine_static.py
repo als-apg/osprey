@@ -441,8 +441,7 @@ def test_start_values_refuses_a_record_of_several_inputs():
 
 def test_describe_reads_records_by_attribute_too():
     class Record:
-        address = "BX"
-        direction = "read"
+        reads = [{"address": "BX"}]
         element = "B1"
         engine = {"axis": "x"}
 

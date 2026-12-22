@@ -135,6 +135,7 @@ from osprey.services.virtual_accelerator.serving.model_rpc import (  # noqa: E40
     parse_reply,
 )
 from tests._builds import BuiltProject, init_project, run_build  # noqa: E402
+from tests._simulator_view import view_record  # noqa: E402
 from tests.facility._synthetic_trees import write_tree  # noqa: E402
 
 #: The model write token every served runner is started with.
@@ -363,21 +364,21 @@ def _write_stub_view(root: Path) -> Path:
         "M": {
             "settings": {},
             "wiring": [
-                {
-                    "id": "1",
-                    "address": STUB_SETPOINT,
-                    "direction": "write",
-                    "default": STUB_SETPOINT_START,
+                view_record(
+                    "1",
+                    STUB_SETPOINT,
+                    "write",
+                    default=STUB_SETPOINT_START,
                     **_DESCRIBED_SETPOINT,
-                },
-                {"id": "2", "address": STUB_RANGE, "direction": "read", **_DESCRIBED_READBACK},
+                ),
+                view_record("2", STUB_RANGE, "read", **_DESCRIBED_READBACK),
             ],
         },
         "F": {
             "settings": {"fail": "the stub has no deck"},
             "wiring": [
-                {"id": "3", "address": STUB_FLAG, "direction": "read", **_DESCRIBED_READBACK},
-                {"id": "4", "address": STUB_MODE, "direction": "read", **_DESCRIBED_READBACK},
+                view_record("3", STUB_FLAG, "read", **_DESCRIBED_READBACK),
+                view_record("4", STUB_MODE, "read", **_DESCRIBED_READBACK),
             ],
         },
     }

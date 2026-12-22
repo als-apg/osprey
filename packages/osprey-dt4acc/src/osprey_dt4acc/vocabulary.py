@@ -114,7 +114,7 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
         ValueError: naming the record's address, for a record outside the
             vocabulary; the message lists the words allowed where one is unknown.
     """
-    entry = parse(wiring_record)
+    entry = parse(described_channel(wiring_record))
     return {
         "engine_role": entry.engine_role,
         "plane": entry.plane,
@@ -124,12 +124,16 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
 
 
 def parse(wiring_record: Any) -> WiredRecord:
-    """Read a wiring record's ``engine`` block against the vocabulary.
+    """Read the ``engine`` block of one channel of a wiring record against the vocabulary.
+
+    Args:
+        wiring_record: One entry of
+            :func:`~osprey_facility.wiring_records.one_input_channels`: a
+            channel with the element and engine block of its record.
 
     Raises:
         ValueError: as :func:`describe`.
     """
-    wiring_record = described_channel(wiring_record)
     address = str(field(wiring_record, "address"))
     record_id = field(wiring_record, "id")
     element = field(wiring_record, "element")

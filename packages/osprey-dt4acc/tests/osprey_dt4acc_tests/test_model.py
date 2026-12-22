@@ -16,6 +16,7 @@ import at
 import numpy as np
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_dt4acc import engine
 from osprey_dt4acc.deck import ElementStop, load_deck
 from osprey_dt4acc.model import Dt4accModel, NoClosedOrbit, RequestRefused, channels
@@ -279,7 +280,7 @@ def test_start_values_key_set_equals_the_wired_addresses(deck: Path) -> None:
 
     values = engine.start_values(deck, records, None)
 
-    assert set(values) == {wired["address"] for wired in records}
+    assert set(values) == {wired["address"] for wired in wired_channels(records)}
     assert list(values) == sorted(values)
     assert all(isinstance(value, float) and math.isfinite(value) for value in values.values())
 
