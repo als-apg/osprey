@@ -156,7 +156,8 @@ with no OSPREY, and the status-quo card. On "nothing yet" every value is `?`.
   `osprey validate`, `osprey profile artifacts`, and `osprey scaffold list`
   only once `build/.osprey-manifest.json` exists (else `?`). Era repos run no verb.
 - Framework version: `build/.osprey-manifest.json` `creation.osprey_version`, or `?` when
-  the repo was never built. `requires_osprey_version` is a schema floor, shown as one.
+  the repo was never built. `.osprey/format`'s `osprey_release` is the release CI installs,
+  shown as that, never as the installed version.
 - Agent model pins: every `claude_code.agent_models.<agent>` key in `profile.yml`'s
   `config:` block and in each `tiers/*.yml`, plus the `model:` line of each
   `agent/agents/<name>.md`. `osprey profile card --json` does not carry them. They are the

@@ -20,7 +20,7 @@ repo the same way.
 
 | Fingerprint | Generation | Loads |
 | --- | --- | --- |
-| `profile.yml` carrying `provenance:` or `requires_osprey_version:` | current | nothing extra |
+| `profile.yml` carrying `provenance:` | current | nothing extra |
 | The current fingerprint, plus a retired root entry: `data/`, or a top-level `rules/`, `skills/`, `agents/`, `commands/`, `output-styles/`, `hooks/`, `web-terminal-context/`, `watchdogs/`, `mcp_servers/`, `services/`, `project/`, `scripts/`, `osprey.service` or `ci-extra.yml` | current, retired layout | nothing extra; see § 3 |
 | `<name>-base.yml` plus `overlays/` plus `docker-compose.yml`, and no `profile.yml` | overlay era | § 4 of this file |
 | `config.yml` plus a `registry.py`, or any `langgraph` / `StateGraph` import | early | `references/migration-legacy.md` |
@@ -52,8 +52,8 @@ One evidence order, no substitutes.
    rendered the build zone.
 2. No manifest, no version. The card's version reads `?`.
 
-`requires_osprey_version` in `profile.yml` is a schema floor written as `>=<value>`. Show
-it on the card as the floor it is, in its own field, never as the installed version.
+`osprey_release` in `.osprey/format` names the release CI installs. Show it on the card
+as that, in its own field, never as the installed version.
 Pins in `pyproject.toml`, lock files or compose image tags say what an environment may
 install, not what built this repo, so they are quoted only when the user asks where the
 `?` came from.
