@@ -74,7 +74,6 @@ __all__ = [
     "LIMITS_MODES",
     "LIMITS_MODE_EXCLUSIVE",
     "LIMITS_MODE_OPTIONAL",
-    "LIVE_STANDIN",
     "LimitsPosture",
     "MOCK_ARCHIVER",
     "MONGODB_ARCHIVER",
@@ -87,6 +86,7 @@ __all__ = [
     "SERVING_MODES",
     "SET_CONTROL_SYSTEM_TYPES",
     "SIMULATED_TYPES",
+    "STANDIN",
     "STANDIN_TYPES",
     "TANGO",
     "TARGET_LIVE",
@@ -107,9 +107,9 @@ __all__ = [
     "incomplete_limits_blocks",
     "is_simulated",
     "limits_database_required",
-    "machine_kind",
+    "target_kind_by_name",
     "most_restrictive_limits_posture",
-    "published_machine_kind",
+    "published_target_kind",
     "reset_second_real_block_warnings",
     "resolve_archiver_settings",
     "resolve_archiver_type",
@@ -160,8 +160,8 @@ OPCUA = "opcua"
 #: A connector type of its own — served by the EPICS connector, but keyed apart
 #: from ``epics`` so that the facility's authored ``epics`` block stays the one
 #: thing ``live`` can mean, and the stand-in gets its own
-#: ``control_system.connector.live_standin`` block to be configured from.
-LIVE_STANDIN = "live_standin"
+#: ``control_system.connector.standin`` block to be configured from.
+STANDIN = "standin"
 
 #: Channel Access port the shipped Virtual Accelerator soft-IOC serves on. It is
 #: here rather than only in the VA connector because the deployment layer fills
@@ -197,7 +197,7 @@ _TRANSPORT_OPCUA = "opcua"
 _TRANSPORTS = {
     EPICS: TRANSPORT_CA,
     VIRTUAL_ACCELERATOR: TRANSPORT_CA,
-    LIVE_STANDIN: TRANSPORT_CA,
+    STANDIN: TRANSPORT_CA,
     DOOCS: _TRANSPORT_DOOCS,
     TANGO: _TRANSPORT_TANGO,
     OPCUA: _TRANSPORT_OPCUA,
@@ -207,7 +207,7 @@ _TRANSPORTS = {
 #: Type names no deployment may state any more, each with the type that now
 #: means it. A table rather than a missing registration, so that every site
 #: refusing one says what to write instead.
-RETIRED_CONTROL_SYSTEM_TYPES = {"mock": VIRTUAL_ACCELERATOR}
+RETIRED_CONTROL_SYSTEM_TYPES = {"mock": VIRTUAL_ACCELERATOR, "live_standin": STANDIN}
 
 #: What a factory says when it builds from a section that states no type.
 UNSET_TYPE_WARNING = (
@@ -237,12 +237,12 @@ _CLI_ARCHIVER_TYPES = [
 ]
 
 #: Settable, not initable. A deployment may be pointed at its stand-in once it
-#: has one — ``osprey set connector=live_standin`` is how a session starts on
+#: has one — ``osprey set connector=standin`` is how a session starts on
 #: the soft IOC — but ``osprey init`` never offers it: a fresh project has no
 #: stand-in to point at, so a project that began on one would name a machine
 #: that does not exist. Hence one list for what the ``connector:`` shorthand
 #: accepts and another, narrower one for what ``init`` will materialize.
-SET_CONTROL_SYSTEM_TYPES = [*CLI_CONTROL_SYSTEM_TYPES, LIVE_STANDIN]
+SET_CONTROL_SYSTEM_TYPES = [*CLI_CONTROL_SYSTEM_TYPES, STANDIN]
 
 # -- Control targets --
 # What a *deployment* can be pointed at, as opposed to what a *config* selects.
@@ -319,19 +319,19 @@ def is_simulated(connector_type: str) -> bool:
 #: for a deployment's ``live`` one — not as the baseline the derivation starts
 #: from, and not as a block it falls back to. A deployment running the stand-in
 #: beside its facility's own block still has exactly one real machine.
-STANDIN_TYPES = (LIVE_STANDIN,)
+STANDIN_TYPES = (STANDIN,)
 
 #: Types whose history is invented rather than recorded, so pairing one with a
 #: synthesizing archiver leaves nothing that ever tells a reader the data is
 #: made up. Both are machines a deployment stands up for itself, and neither has
 #: an archive of its own — see :mod:`osprey_connectors.honesty`.
-INVENTED_HISTORY_TYPES = (VIRTUAL_ACCELERATOR, LIVE_STANDIN)
+INVENTED_HISTORY_TYPES = (VIRTUAL_ACCELERATOR, STANDIN)
 
 #: The target each self-standing machine's type is the baseline of. A type
 #: absent from this table describes the facility's own machine, hence ``live``.
 _DEFAULT_TARGETS: dict[str, ControlTarget] = {
     VIRTUAL_ACCELERATOR: TARGET_VA,
-    LIVE_STANDIN: TARGET_STANDIN,
+    STANDIN: TARGET_STANDIN,
 }
 
 
@@ -471,6 +471,14 @@ def talks_to_network(section: object, connector_type: str | None = None) -> bool
 def retired_type_message(value: str) -> str:
     """The one sentence every site refusing a retired type name quotes."""
     replacement = RETIRED_CONTROL_SYSTEM_TYPES.get(value, VIRTUAL_ACCELERATOR)
+    if replacement == STANDIN:
+        return (
+            f"`{value}` is retired: the stand-in's connector type is `{STANDIN}` "
+            f"(`control_system.type: {STANDIN}`, its block "
+            f"`control_system.connector.{STANDIN}`, its service `services.{STANDIN}`). "
+            "Run `osprey init --revalidate` to rename it in the profile, then rebuild "
+            "with `osprey build`."
+        )
     return (
         f"`{value}` is retired: the simulator in process is `control_system.type: "
         f"{replacement}` with `{SERVING_KEY}: {IN_PROCESS}` (`osprey set "
@@ -641,13 +649,22 @@ def resolve_target(section: object, target: object) -> str:
 
     Raises:
         ValueError: If *target* is not a known target (including ``None`` and
-            blank), or if it is ``live`` on a deployment with no single
-            derivable live control system.
+            blank), if it is ``live`` on a deployment with no single
+            derivable live control system, or if the section still carries a
+            connector block under a retired type name.
     """
+    connectors = section.get("connector") if isinstance(section, dict) else None
+    if isinstance(connectors, dict):
+        for retired in RETIRED_CONTROL_SYSTEM_TYPES:
+            if retired in connectors:
+                raise ValueError(
+                    f"The config carries a `control_system.connector.{retired}` block. "
+                    f"{retired_type_message(retired)}"
+                )
     if target == TARGET_VA:
         return VIRTUAL_ACCELERATOR
     if target == TARGET_STANDIN:
-        return LIVE_STANDIN
+        return STANDIN
     if target == TARGET_LIVE:
         return _live_type(section)
     raise ValueError(
@@ -777,7 +794,7 @@ def configured_targets(section: object) -> list[ControlTarget]:
     *vocabulary*: it grows when a new kind of machine exists, and a holder that
     loops it hands every deployment a slot for every machine anybody could run.
     Widening it to three would otherwise grow a ``standin`` row, probe and
-    posture on deployments with no ``control_system.connector.live_standin``
+    posture on deployments with no ``control_system.connector.standin``
     block at all — a machine that is not there, described as if it were.
     Which targets are configured is a property of the rendered config, so it is
     read from the config.
@@ -837,9 +854,9 @@ def tier_allows(section: object) -> bool:
 #: What kind of machine each control target names by its name alone, for the
 #: words a refusal uses about it. ``standin`` is ``real`` here: a name cannot
 #: tell this deployment's stand-in container from a ``standin`` target pointed at
-#: anything else, so only the published report (:func:`published_machine_kind`)
+#: anything else, so only the published report (:func:`published_target_kind`)
 #: may call it the rehearsal machine.
-_MACHINE_KINDS: dict[str, Literal["real", "rehearsal", "virtual"]] = {
+_KINDS_BY_NAME: dict[str, Literal["real", "rehearsal", "virtual"]] = {
     TARGET_LIVE: "real",
     TARGET_STANDIN: "real",
     TARGET_VA: "virtual",
@@ -850,10 +867,12 @@ _MACHINE_KINDS: dict[str, Literal["real", "rehearsal", "virtual"]] = {
 _REHEARSAL: Literal["rehearsal"] = "rehearsal"
 
 #: The report key the controls server publishes each target's kind under.
-_MACHINE_KIND_KEY = "machine_kind"
+_TARGET_KIND_KEY = "target_kind"
 
 
-def machine_kind(section: object, target: object) -> Literal["real", "rehearsal", "virtual"] | None:
+def target_kind_by_name(
+    section: object, target: object
+) -> Literal["real", "rehearsal", "virtual"] | None:
     """The kind *target* names by its name alone: ``real`` or ``virtual``.
 
     ``live`` and ``standin`` are ``real``, ``va`` is ``virtual``. The name
@@ -869,7 +888,7 @@ def machine_kind(section: object, target: object) -> Literal["real", "rehearsal"
     except ValueError:
         return None
     # A target that resolved is one of the three names, so a string.
-    return _MACHINE_KINDS.get(target) if isinstance(target, str) else None
+    return _KINDS_BY_NAME.get(target) if isinstance(target, str) else None
 
 
 def target_kind(config: object, target: object) -> Literal["real", "rehearsal", "virtual"] | None:
@@ -877,11 +896,11 @@ def target_kind(config: object, target: object) -> Literal["real", "rehearsal", 
 
     ``live`` is ``real`` and ``va`` is ``virtual``. ``standin`` is ``rehearsal``
     when the configuration shows its endpoint to be the deployment's own
-    stand-in: every gateway its ``control_system.connector.live_standin`` block
-    names passes :func:`osprey_connectors.standin.live_standin_active`. It is
+    stand-in: every gateway its ``control_system.connector.standin`` block
+    names passes :func:`osprey_connectors.standin.standin_active`. It is
     ``real`` otherwise, including a block with no gateway or a gateway with no
     port written. The controls server publishes this answer for the processes
-    that hold no config (:func:`published_machine_kind`).
+    that hold no config (:func:`published_target_kind`).
 
     Args:
         config: The full rendered config mapping (``config.yml`` as loaded),
@@ -894,19 +913,19 @@ def target_kind(config: object, target: object) -> Literal["real", "rehearsal", 
         target in this deployment. Never raises.
     """
     section = config.get("control_system") if isinstance(config, dict) else None
-    named = machine_kind(section if isinstance(section, dict) else {}, target)
+    named = target_kind_by_name(section if isinstance(section, dict) else {}, target)
     if named is None or target != TARGET_STANDIN or not isinstance(section, dict):
         return named
     try:
         # Imported here: standin is a leaf beside this one.
         from osprey_connectors._config_read import coerce_port
-        from osprey_connectors.standin import live_standin_active
+        from osprey_connectors.standin import standin_active
 
-        block = _mapping_at(section, "connector", LIVE_STANDIN)
+        block = _mapping_at(section, "connector", STANDIN)
         gateways = _mapping_at(block, "gateways")
         rows = [row for row in gateways.values() if isinstance(row, dict) and row]
         if rows and all(
-            live_standin_active(
+            standin_active(
                 config,  # type: ignore[arg-type]
                 endpoint_host=str(row.get("address", "")),
                 endpoint_port=coerce_port(row.get("port")),
@@ -965,7 +984,7 @@ def _published_targets(directory: str) -> dict[str, object]:
     return {}
 
 
-def published_machine_kind(
+def published_target_kind(
     target: object, *, state_dir: str | os.PathLike[str] | None = None
 ) -> Literal["real", "rehearsal", "virtual"]:
     """The kind of *target*, as this deployment's controls server publishes it.
@@ -991,7 +1010,7 @@ def published_machine_kind(
         ``real``, ``rehearsal`` or ``virtual``. Never raises.
     """
     if target != TARGET_STANDIN:
-        return _MACHINE_KINDS.get(target, "real") if isinstance(target, str) else "real"
+        return _KINDS_BY_NAME.get(target, "real") if isinstance(target, str) else "real"
     try:
         if state_dir is None:
             # Imported here: posture_store imports this module.
@@ -1007,7 +1026,7 @@ def published_machine_kind(
         logger.debug("Could not read the published machine kind", exc_info=True)
         meta = None
     if meta is not None:  # the server states the stand-in: its word, or the cautious one
-        if isinstance(meta, dict) and meta.get(_MACHINE_KIND_KEY) == _REHEARSAL:
+        if isinstance(meta, dict) and meta.get(_TARGET_KIND_KEY) == _REHEARSAL:
             return _REHEARSAL
         return "real"
     return _configured_kind(target)

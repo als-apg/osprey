@@ -113,7 +113,7 @@ def view_wiring(model: str) -> dict[str, Wire]:
         LookupError: The simulator does not serve *model*.
     """
     view = SimulatorView.of_render(Path(resolve_config_path()).parent)
-    if model not in view.served():
+    if model not in view.simulated():
         raise LookupError(f"the simulator does not serve {model}")
     wires: dict[str, Wire] = {}
     for binding in view.model(model).bindings:

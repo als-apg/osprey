@@ -25,7 +25,7 @@ CHANNEL = "SIM:A:SP"
 def view(tmp_path: Path) -> Path:
     """A texture-only simulator view of one float setpoint."""
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": [CHANNEL], "status": []},
         "variables.json": {
             "code": "SIM",
@@ -33,7 +33,7 @@ def view(tmp_path: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

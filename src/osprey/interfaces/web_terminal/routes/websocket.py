@@ -68,7 +68,7 @@ from osprey_connectors.identity import acting_identity
 from osprey_connectors.posture_env import is_readonly_run
 from osprey_connectors.refusals import refusal_phrase
 from osprey_connectors.session_hold import has_no_record, is_held, is_safe_session_key
-from osprey_connectors.types import published_machine_kind
+from osprey_connectors.types import published_target_kind
 from osprey_connectors.write_target import KIND_BANNERS
 
 if TYPE_CHECKING:
@@ -2341,15 +2341,15 @@ def _aged(block: Any) -> dict[str, Any] | None:
     return {**block, "age_s": _age_seconds(block.get("at") or block.get("requested_at"))}
 
 
-def _short_label(machine_kind: str) -> str:
-    """The chip's short word for a row of *machine_kind* (C-KIND).
+def _short_label(target_kind: str) -> str:
+    """The chip's short word for a row of *target_kind* (C-KIND).
 
     Read off the published kind and nothing else — never the label's shape nor
     the target name. Only the controls server can vouch that a ``standin`` is
     this deployment's live stand-in; any kind this table does not know reads as
     the real machine, the direction this stack must fail in.
     """
-    return _SHORT_BY_KIND.get(machine_kind, SHORT_LIVE)
+    return _SHORT_BY_KIND.get(target_kind, SHORT_LIVE)
 
 
 def _probe_staleness_threshold_s(config: Any) -> float | None:
@@ -2741,7 +2741,7 @@ def _target_display(
     *,
     config_path: str | None,
 ) -> dict[str, dict[str, Any]]:
-    """Per-target ``label`` / ``endpoint`` / ``real_machine``, published first.
+    """Per-target ``label`` / ``endpoint`` / ``target_kind``, published first.
 
     The controls servers mint these for the targets they are actually running,
     and every reader renders what it was handed. So a published row wins
@@ -2800,7 +2800,7 @@ def _target_display(
     for target, row in published.items():
         if isinstance(row, dict) and row.get("label"):
             # MERGED over the derivation, never substituted for it. A writer
-            # from an older build publishes a label and no ``real_machine``,
+            # from an older build publishes a label and no ``target_kind``,
             # and losing the derived key would render the real machine as a
             # muted virtual accelerator on the one surface whose job is write
             # safety.
@@ -2985,7 +2985,7 @@ def _posture_view(
         allowed = verdict.allowed
         # C-KIND: the verdict's kind, which is the published report's. A target
         # the verdict could not resolve still names a kind from the same reader.
-        kind = verdict.kind or published_machine_kind(target)
+        kind = verdict.kind or published_target_kind(target)
         available_now, reason, reason_detail = _row_availability(
             config,
             target,
@@ -3002,9 +3002,8 @@ def _posture_view(
                 "label": KIND_BANNERS.get(kind, KIND_BANNERS["real"]),
                 "display_name": str(meta.get("display_name") or ""),
                 "short_label": _short_label(kind),
-                "machine_kind": kind,
+                "target_kind": kind,
                 "endpoint": str(meta.get("endpoint") or ""),
-                "real_machine": bool(meta.get("real_machine")),
                 "active": target == control_target,
                 "is_baseline": target == baseline,
                 "available_now": available_now,
@@ -3079,13 +3078,13 @@ async def get_terminal_posture(request: Request, session_id: str | None = None):
     One row per configured control target, each answering the whole of what the
     operator needs about that machine:
 
-    * ``label`` / ``display_name`` / ``short_label`` / ``machine_kind`` /
-      ``endpoint`` / ``real_machine`` — what to call it and what it is. The
+    * ``label`` / ``display_name`` / ``short_label`` / ``target_kind`` /
+      ``endpoint`` — what to call it and what it is. The
       label is the one a running controls server published for the target it
       is on, or the one this render derives where no server has published one;
       ``display_name`` is the operator-facing name minted beside it
       (``control_system.target_display_names`` renames it per deployment).
-      ``machine_kind`` (``real`` | ``rehearsal`` | ``virtual``) is the write
+      ``target_kind`` (``real`` | ``rehearsal`` | ``virtual``) is the write
       verdict's kind, read from the controls server's published report
       (C-KIND) or, where no server runs, from the configuration, and
       ``short_label`` follows it — never the label's shape or the target name.

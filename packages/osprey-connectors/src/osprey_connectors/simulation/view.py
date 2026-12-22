@@ -60,13 +60,13 @@ from typing import TYPE_CHECKING, Final, Literal, overload
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
         AddressesDocument,
+        BehaviourRecord,
+        BehavioursDocument,
         ChannelRecord,
         ModelEntry,
         ScenarioRecord,
         ScenariosDocument,
-        SeedRecord,
-        SeedsDocument,
-        ServedModelsDocument,
+        SimulatedModelsDocument,
         VariablesDocument,
         WiringRecord,
     )
@@ -82,12 +82,10 @@ __all__ = [
     "ENGINEER",
     "ENGINE_ROLES",
     "HEARTBEAT",
-    "IOC_HEALTH_SIGNALS",
     "MARKS",
     "MONITOR",
     "OUTPUT",
     "PERIODIC",
-    "PERIODIC_IOC_HEALTH",
     "PERIODIC_SERVER_HEALTH",
     "PLANES",
     "READBACK",
@@ -98,8 +96,8 @@ __all__ = [
     "SERVED_SIGNAL_PROPERTY",
     "SERVER_HEALTH_SIGNALS",
     "SCHEMAS",
-    "SERVED_MODELS_FILE",
-    "SERVED_MODELS_SCHEMA",
+    "SIMULATED_MODELS_FILE",
+    "SIMULATED_MODELS_SCHEMA",
     "SETPOINT",
     "STATUS_SIGNAL",
     "UPTIME",
@@ -120,8 +118,8 @@ VIEW_RELPATH = PurePosixPath("data/simulator")
 
 #: The file names are ``Final`` so that :meth:`SimulatorView.document` types
 #: each one's document.
-SERVED_MODELS_FILE: Final = "served_models.json"
-SERVED_MODELS_SCHEMA = "osprey.facility.served_models/1"
+SIMULATED_MODELS_FILE: Final = "simulated_models.json"
+SIMULATED_MODELS_SCHEMA = "osprey.facility.simulated_models/1"
 ADDRESSES_FILE: Final = "addresses.json"
 ADDRESSES_SCHEMA = "osprey.facility.addresses/1"
 VARIABLES_FILE: Final = "variables.json"
@@ -130,6 +128,15 @@ BEHAVIOURS_FILE: Final = "behaviours.json"
 BEHAVIOURS_SCHEMA = "osprey.facility.behaviours/1"
 #: The name ``behaviours.json`` had before; a view holding only it is refused.
 _RETIRED_BEHAVIOURS_FILE = "seeds.json"
+#: The name ``simulated_models.json`` had before; a view holding only it is refused.
+_RETIRED_SIMULATED_MODELS_FILE = "served_models.json"
+#: Each view file whose name changed, and the name it had.
+_RETIRED_FILES: Mapping[str, str] = MappingProxyType(
+    {
+        BEHAVIOURS_FILE: _RETIRED_BEHAVIOURS_FILE,
+        SIMULATED_MODELS_FILE: _RETIRED_SIMULATED_MODELS_FILE,
+    }
+)
 SCENARIOS_FILE: Final = "scenarios.json"
 #: Schema 4 states a scenario's errors under ``errors`` by error target; the
 #: ``faults`` of schema 3 is not read. Schema 5 states a channel that gives no
@@ -150,7 +157,7 @@ ARRAYS_DIR = "arrays"
 #: Each view file and the schema it carries.
 SCHEMAS: Mapping[str, str] = MappingProxyType(
     {
-        SERVED_MODELS_FILE: SERVED_MODELS_SCHEMA,
+        SIMULATED_MODELS_FILE: SIMULATED_MODELS_SCHEMA,
         ADDRESSES_FILE: ADDRESSES_SCHEMA,
         VARIABLES_FILE: VARIABLES_SCHEMA,
         BEHAVIOURS_FILE: BEHAVIOURS_SCHEMA,
@@ -200,10 +207,6 @@ ENGINEER = "ENGINEER"
 SERVER_HEALTH_SIGNALS = (HEARTBEAT, UPTIME, ENGINEER)
 #: The server health signals each periodic pass publishes.
 PERIODIC_SERVER_HEALTH = (HEARTBEAT, UPTIME)
-#: The name :data:`SERVER_HEALTH_SIGNALS` was first released under.
-IOC_HEALTH_SIGNALS = SERVER_HEALTH_SIGNALS
-#: The name :data:`PERIODIC_SERVER_HEALTH` was first released under.
-PERIODIC_IOC_HEALTH = PERIODIC_SERVER_HEALTH
 #: The directory property the simulator sets on each status and server health row,
 #: valued with that row's signal; channel rows carry none.
 SERVED_SIGNAL_PROPERTY = "signal"
@@ -463,7 +466,7 @@ class Model:
     Attributes:
         name: The model's name.
         engine: The engine the model names.
-        served: Whether the render serves the model.
+        simulated: Whether the render simulates the model.
         settings: The model's settings, read-only.
         deck: The path of the view's copy of the model's deck, or ``None``.
         bindings: The model's wiring records, in wiring order; empty for a
@@ -476,7 +479,7 @@ class Model:
 
     name: str
     engine: str | None
-    served: bool
+    simulated: bool
     settings: Mapping[str, object]
     deck: Path | None
     bindings: tuple[Binding, ...]
@@ -601,13 +604,13 @@ class SimulatorView:
     # before it writes ``scenarios.json``, and ``ArchiverEvent`` states what
     # that check guarantees.
     @overload
-    def document(self, name: Literal["served_models.json"]) -> ServedModelsDocument: ...
+    def document(self, name: Literal["simulated_models.json"]) -> SimulatedModelsDocument: ...
     @overload
     def document(self, name: Literal["addresses.json"]) -> AddressesDocument: ...
     @overload
     def document(self, name: Literal["variables.json"]) -> VariablesDocument: ...
     @overload
-    def document(self, name: Literal["behaviours.json"]) -> SeedsDocument: ...
+    def document(self, name: Literal["behaviours.json"]) -> BehavioursDocument: ...
     @overload
     def document(self, name: Literal["scenarios.json"]) -> ScenariosDocument: ...
     @overload
@@ -804,14 +807,15 @@ class SimulatorView:
                         f"but {refusal}: rebuild with osprey build"
                     )
 
-    def seed_array(self, address: str) -> Path | None:
-        """The NumPy array file the seed of the channel at ``address`` starts from.
+    def start_array_file(self, address: str) -> Path | None:
+        """The NumPy array file the channel at ``address`` starts from.
 
         Returns:
             The file, under the view's :data:`ARRAYS_DIR`, or ``None`` when
-            the channel has no seed or its seed states no ``start_array``.
+            the channel has no behaviour or its behaviour states no
+            ``start_array``.
         """
-        named = (self.seed(address) or {}).get("start_array")
+        named = (self.behaviour(address) or {}).get("start_array")
         return None if named is None else self.path / named
 
     @classmethod
@@ -875,14 +879,15 @@ class SimulatorView:
             with self._reading:
                 if name not in self._raw:
                     path = self.path / name
+                    retired = _RETIRED_FILES.get(name)
                     if (
-                        name == BEHAVIOURS_FILE
+                        retired is not None
                         and not path.is_file()
-                        and (self.path / _RETIRED_BEHAVIOURS_FILE).is_file()
+                        and (self.path / retired).is_file()
                     ):
                         raise ViewSchemaError(
-                            f"{self.path}: the view holds {_RETIRED_BEHAVIOURS_FILE}, which is "
-                            f"now {BEHAVIOURS_FILE}: rebuild with osprey build"
+                            f"{self.path}: the view holds {retired}, which is "
+                            f"now {name}: rebuild with osprey build"
                         )
                     parsed: object = json.loads(path.read_text(encoding="utf-8"))
                     expected = SCHEMAS[name]
@@ -910,13 +915,18 @@ class SimulatorView:
 
     def _model(self, entry: ModelEntry) -> Model:
         name = str(entry["name"])
+        if "served" in entry:
+            raise ViewSchemaError(
+                f"{self.path / VARIABLES_FILE}: model {name!r} states `served`, which is now "
+                "`simulated`: rebuild with osprey build"
+            )
         engine = entry.get("engine")
         deck = entry.get("deck")
         wiring = entry.get("wiring") or ()
         return Model(
             name=name,
             engine=engine,
-            served=bool(entry.get("served")),
+            simulated=bool(entry.get("simulated")),
             settings=MappingProxyType(_copied(entry.get("settings") or {})),
             deck=self.path / deck if deck else None,
             bindings=()
@@ -936,13 +946,15 @@ class SimulatorView:
                 return model
         raise KeyError(f"the simulator view has no model {name!r}")
 
-    def served(self) -> tuple[str, ...]:
-        """The names of the models the render serves, in ``served_models.json`` order."""
-        return tuple(str(name) for name in self.document(SERVED_MODELS_FILE)["models"])
+    def simulated(self) -> tuple[str, ...]:
+        """The names of the models the render simulates, in ``simulated_models.json`` order."""
+        return tuple(str(name) for name in self.document(SIMULATED_MODELS_FILE)["models"])
 
     def physics_models(self) -> tuple[Model, ...]:
         """The served models whose engine is not ``texture``, sorted by name."""
-        return tuple(model for model in self.models() if model.served and model.engine != _TEXTURE)
+        return tuple(
+            model for model in self.models() if model.simulated and model.engine != _TEXTURE
+        )
 
     def channels(self) -> tuple[str, ...]:
         """Every channel address of the facility file, sorted."""
@@ -964,18 +976,21 @@ class SimulatorView:
 
         An address is ``<code>:SIM:<model>:<signal>`` with ``<signal>`` one of
         :data:`SERVER_HEALTH_SIGNALS`; each model's signals keep the list's order.
-        The list is read from ``server_health``, or from ``ioc_health``, the key
-        it was first written under, when the document has no ``server_health``.
-        Both are optional under :data:`ADDRESSES_SCHEMA`: a view from a build
-        that wrote neither yields an empty mapping. Unlike the status
-        addresses, it lists the ``texture`` model too.
+        The list is ``server_health``, optional under :data:`ADDRESSES_SCHEMA`:
+        a view from a build that wrote none yields an empty mapping. Unlike the
+        status addresses, it lists the ``texture`` model too.
 
         Raises:
-            ViewSchemaError: a listed entry is not such an address.
+            ViewSchemaError: a listed entry is not such an address, or the
+                document lists ``ioc_health``, the key's retired name.
         """
         document = self.document(ADDRESSES_FILE)
-        key = "server_health" if "server_health" in document else "ioc_health"
-        listed = document.get("server_health", document.get("ioc_health", ()))
+        if "ioc_health" in document:
+            raise ViewSchemaError(
+                f"{self.path / ADDRESSES_FILE} lists `ioc_health`, which is now "
+                "`server_health`: rebuild with osprey build"
+            )
+        listed = document.get("server_health", ())
         if not listed:
             return MappingProxyType({})
         prefix = f"{self.code}:SIM:"
@@ -988,7 +1003,7 @@ class SimulatorView:
                 or signal not in SERVER_HEALTH_SIGNALS
             ):
                 raise ViewSchemaError(
-                    f"{self.path / ADDRESSES_FILE} lists {address!r} under {key}, "
+                    f"{self.path / ADDRESSES_FILE} lists {address!r} under server_health, "
                     f"which is not {prefix}<model>:<signal> with <signal> one of "
                     f"{', '.join(SERVER_HEALTH_SIGNALS)}: rebuild with osprey build"
                 )
@@ -996,10 +1011,6 @@ class SimulatorView:
         return MappingProxyType(
             {model: MappingProxyType(signals) for model, signals in by_model.items()}
         )
-
-    def ioc_health_by_model(self) -> Mapping[str, Mapping[str, str]]:
-        """:meth:`server_health_by_model`, under the name it was first released with."""
-        return self.server_health_by_model()
 
     def _channels(self) -> Mapping[str, Channel]:
         if self._channel_records is None:
@@ -1053,7 +1064,7 @@ class SimulatorView:
 
     def _all_bindings(self, served_only: bool) -> Iterator[Binding]:
         for model in self.models():
-            if model.engine == _TEXTURE or (served_only and not model.served):
+            if model.engine == _TEXTURE or (served_only and not model.simulated):
                 continue
             yield from model.bindings
 
@@ -1085,7 +1096,7 @@ class SimulatorView:
             )
         return self._record_addresses.get(address, address)
 
-    def seed(self, address: str) -> SeedRecord | None:
+    def behaviour(self, address: str) -> BehaviourRecord | None:
         """The seed record of the channel at ``address``, or ``None``."""
         return self.document(BEHAVIOURS_FILE)["behaviours"].get(address)
 

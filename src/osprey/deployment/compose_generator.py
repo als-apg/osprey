@@ -2768,7 +2768,7 @@ def _rewrite_staged_config(out_dir, transform):
 #: virtual_accelerator compose template). The rendered config addresses them as
 #: ``localhost``, right on the host and in the host-network web terminals; inside
 #: a container on the compose network that name is the container itself.
-_IN_NETWORK_MACHINES = ("virtual_accelerator", "live_standin")
+_IN_NETWORK_MACHINES = ("virtual_accelerator", "standin")
 
 
 def in_network_gateways(document, deployed_services):
@@ -2890,7 +2890,7 @@ def _ca_name_servers(config):
 
     section = config.get("control_system")
     target = default_target(section)
-    instance = {TARGET_VA: "virtual_accelerator", TARGET_STANDIN: "live_standin"}.get(target)
+    instance = {TARGET_VA: "virtual_accelerator", TARGET_STANDIN: "standin"}.get(target)
     if instance is not None:
         if instance not in (config.get("deployed_services") or []):
             return None
@@ -6052,13 +6052,13 @@ def simulator_log_mount_sources():
     :rtype: dict[str, str]
     """
     from osprey.utils.workspace import SIMULATOR_STANDIN_LOG_SUBDIR
-    from osprey_connectors.types import LIVE_STANDIN, VIRTUAL_ACCELERATOR
+    from osprey_connectors.types import STANDIN, VIRTUAL_ACCELERATOR
     from osprey_connectors.workspace import SIMULATOR_LOG_DIR_RELPATH
 
     base = PurePosixPath(SIMULATOR_LOG_DIR_RELPATH)
     return {
         VIRTUAL_ACCELERATOR: f"./{base}",
-        LIVE_STANDIN: f"./{base / SIMULATOR_STANDIN_LOG_SUBDIR}",
+        STANDIN: f"./{base / SIMULATOR_STANDIN_LOG_SUBDIR}",
     }
 
 
@@ -6083,7 +6083,7 @@ def render_shares_scenario_state(config, repo_root):
     :rtype: bool
     """
     from osprey.simulation.targets import target_state_dir
-    from osprey_connectors.types import LIVE_STANDIN, TARGET_STANDIN, VIRTUAL_ACCELERATOR
+    from osprey_connectors.types import STANDIN, TARGET_STANDIN, VIRTUAL_ACCELERATOR
 
     root = Path(repo_root).expanduser().absolute()
     own = target_state_dir(config, root, TARGET_STANDIN).expanduser().absolute()
@@ -6093,7 +6093,7 @@ def render_shares_scenario_state(config, repo_root):
     declared = config.get("services") if isinstance(config, Mapping) else None
     rendered = [
         name
-        for name in (VIRTUAL_ACCELERATOR, LIVE_STANDIN)
+        for name in (VIRTUAL_ACCELERATOR, STANDIN)
         if isinstance(declared, Mapping)
         and isinstance(declared.get(name), Mapping)
         and isinstance(declared[name].get("path"), str)
@@ -6113,7 +6113,7 @@ def render_shares_scenario_state(config, repo_root):
             environment = service.get("environment")
             if not isinstance(environment, Mapping):
                 continue
-            if environment.get("VA_INSTANCE") != LIVE_STANDIN:
+            if environment.get("VA_INSTANCE") != STANDIN:
                 continue
             for volume in service.get("volumes") or []:
                 parts = str(volume).split(":")
@@ -8077,7 +8077,7 @@ def _dedupe_compose_files(compose_files: list[str]) -> list[str]:
     deployment declares ``services.bluesky`` and ``services.bluesky_va`` with
     the same ``path``, because one template renders both lanes rather than a
     second copy of the directory being kept in step with the first. A live
-    stand-in declares ``services.live_standin`` with the virtual accelerator's
+    stand-in declares ``services.standin`` with the virtual accelerator's
     ``path``, because it is a second instance of that one service. Both
     :func:`find_existing_compose_files` and :func:`prepare_compose_files` walk
     ``deployed_services``, so each reports that file once per service.

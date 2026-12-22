@@ -68,14 +68,13 @@ the dotted form; the reason is under "Configuration overrides" in
      - The scenarios a deployment that has never chosen a set starts in, by
        name from the facility's scenarios. ``osprey up`` activates them
        the way ``osprey sim apply`` would, before it seeds the archive and the
-       logbook, and only while no set has been chosen. Absent, the build
-       derives it from the scenarios marked ``start: true``; with no mark,
-       absent, ``null`` or ``[]`` starts in
+       logbook, and only while no set has been chosen. This key is the one
+       place a start set is stated, also for a deployment that mounts a
+       machine root. Absent, ``null`` or ``[]`` starts in
        ``nominal`` alone, which is the default. A list is the start set of
        every simulator instance. A mapping, ``{va: [...], standin: [...]}``,
        gives the simulator and the live stand-in each its own; an instance
-       it leaves out starts in ``nominal`` alone. The build derives the
-       mapping when a scenario is marked ``start_on``. The demo preset sets
+       it leaves out starts in ``nominal`` alone. The demo preset sets
        ``[rf-thermal, demo-history]`` (an existing deployment gets
        ``demo-history``'s sessions only from a fresh ``osprey init``); the other
        presets leave it out. A value that is neither a list of non-empty

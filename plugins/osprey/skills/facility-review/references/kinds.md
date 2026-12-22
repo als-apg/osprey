@@ -23,7 +23,7 @@ ruling is written. File formats are in `decision-files.md`.
   `fix-computed`, `fix-authored`, `fix-referenced`
 - [A source file is malformed](#a-source-file-is-malformed): `source-invalid`
 - [Vocabulary and values](#vocabulary-and-values): `class-unknown`, `pair-invalid`,
-  `value-invalid`, `limit-invalid`, `seed-invalid`, `seed-missing`
+  `value-invalid`, `limit-invalid`, `behaviour-invalid`, `behaviour-missing`
 - [Models, wiring and views](#models-wiring-and-views): `wiring-conflict`,
   `model-conflict`, `engine-missing`, `engine-invalid`, `view-unsupported`
 - [Profile and machine root](#profile-and-machine-root): `profile-invalid`,
@@ -319,7 +319,7 @@ The remedy names the two ways out: use a vocabulary name, or add the name to
 Ask which, grouped by name: is `Quad` the vocabulary's quadrupole under a local
 spelling, or a facility-specific class worth declaring. Looks-like is not is.
 
-### pair-invalid, value-invalid, limit-invalid, seed-invalid, seed-missing
+### pair-invalid, value-invalid, limit-invalid, behaviour-invalid, behaviour-missing
 
 A stated value, a setpoint and readback pair, a limit or a simulation seed is
 inconsistent or absent. The detail is specific and the remedy names the file.

@@ -254,11 +254,9 @@ derived keys where a stated value is not refused.
      - be a channel of the facility file
    * - ``simulation.default_scenarios``
      - the key
-     - the scenarios marked ``start: true``, as a list; with a ``start_on``
-       mark, the names each simulator instance starts in, as ``{va: [...],
-       standin: [...]}``
+     - nothing; absent, the start set is ``nominal`` alone
      - name only scenarios the facility serves (its own and the built-in
-       ``still``), and be absent beside a mark or a mounted machine
+       ``still``)
    * - ``ariel.vocabulary.enabled``
      - the key
      - ``true`` when the tree ships ``ariel/vocabulary.yml``
@@ -355,7 +353,7 @@ zero-length and thick elements.
 
 **Simulator.** The view lists every channel address of the facility and each
 served model's status address (``addresses.json``), every model with its wiring (``variables.json``), the
-models this render serves (``served_models.json``), the seeds, the scenarios
+models this render serves (``simulated_models.json``), the seeds, the scenarios
 and a byte copy of each deck and of each file a model's settings name
 beside it, such as a pickup's table. A simulator serves exactly the channels of
 ``addresses.json``; an address outside it does not exist.
@@ -447,7 +445,7 @@ model is still a whole machine to a client.
 **A render chooses what it serves.** ``simulation.models`` names the physics
 models a render serves; absent, it serves every model the facility file holds,
 and ``[]`` serves ``texture`` alone. The choice is written into the simulator
-view's ``served_models.json``. Every model's record and deck are in the view
+view's ``simulated_models.json``. Every model's record and deck are in the view
 whether or not it is served, so the set can change without a different view
 shape.
 
@@ -465,7 +463,7 @@ targets) and reports a failed model as an ``error`` row of its ``simulator``
 category, since the container itself keeps serving and stays healthy.
 
 A model that names no deck and wires no channel is not a failure: nothing is
-built for it, its status is ``no deck``, and every channel of that machine is
+built for it, its status is ``no_deck``, and every channel of that machine is
 the texture's.
 
 Every served model, ``texture`` included, also has read-only health channels

@@ -308,7 +308,7 @@ virtual_accelerator:
   # A second copy of the simulator, with no errors of its own, stood up as
   # this deployment's own third control target: `standin`. From
   # this key alone the build derives the target's connector block,
-  # `control_system.connector.live_standin` — seven leaves, nothing else.
+  # `control_system.connector.standin` — seven leaves, nothing else.
   # `control_target_set standin` points a session at it, and what an operator
   # meets there is a real machine's behaviour — the write switch, approval
   # prompts, limit refusals — under the "Rehearsal — nothing moves" banner,
@@ -436,7 +436,7 @@ config:
   # ── Control system ─────────────────────────────────────────────────────────
   # Which machine a session starts on. "virtual_accelerator" is the sandbox
   # simulator, and this deployment's baseline: it is the one machine here where
-  # a write is harmless, while "live_standin", the stand-in declared above, is
+  # a write is harmless, while "standin", the stand-in declared above, is
   # a target the operator switches to on purpose. "epics" is your own control
   # system. "doocs", "tango" and "opcua" reach those control systems in place
   # of Channel Access. Those five are every type `osprey init` will materialize;
@@ -3018,7 +3018,7 @@ refuse, and forcing it risks the whole ring's vacuum.
 #: file the build assembles from them.
 FACILITY_PLACES_YAML = """\
 - id: SR
-  level: machine
+  level: system
   description: Storage ring
 """
 

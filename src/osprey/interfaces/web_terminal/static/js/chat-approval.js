@@ -15,7 +15,7 @@ import { button, elem } from './chat-dom.js';
 import { inputDetail, inputView } from './chat-format.js';
 import { CATEGORY_ICON, summarizeInput, toolCategory } from './chat-tool-vocab.js';
 import { deliver } from './chat-permission.js';
-import { KIND_BANNERS, KIND_WORDS, machineKind } from './control-target-facts.js';
+import { KIND_BANNERS, KIND_WORDS, targetKind } from './control-target-facts.js';
 
 /** @typedef {import('./chat-icons.js').ChatIconName} ChatIconName */
 /** @typedef {import('./chat-dom.js').WireEvent} WireEvent */
@@ -36,8 +36,8 @@ import { KIND_BANNERS, KIND_WORDS, machineKind } from './control-target-facts.js
  */
 function targetLine(target) {
   if (!target || typeof target !== 'object') return null;
-  const kind = machineKind(target);
-  const published = String(target.machine_kind || '')
+  const kind = targetKind(target);
+  const published = String(target.target_kind || '')
     .trim()
     .toLowerCase();
   const sent = typeof target.kind_words === 'string' ? target.kind_words.trim() : '';

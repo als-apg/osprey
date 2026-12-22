@@ -18,7 +18,7 @@ wrote, so each recipe here is the literal sequence an operator types --
   ``imported/mml/mapping.yaml``, ``facility import mml``, which replaces the
   preset's bundled facility, the ``osprey set`` lines, ``validate``, ``build``.
   The seeded ``limits.yaml`` holds each band as the export states it, so the
-  build then stops ``seed-invalid`` while a setpoint starts outside its band;
+  build then stops ``behaviour-invalid`` while a setpoint starts outside its band;
   ``facility validate`` names each one, and the recipe widens exactly the
   records those lines name before it builds. The claims are about what ``osprey
   build`` then published: the simulator view serves the import's channels and
@@ -83,7 +83,7 @@ LIMITS_FILE = "channel_limits.json"
 #: relative to the repo, and the two files of it these recipes read.
 SIMULATOR_VIEW = "build/data/simulator"
 ADDRESSES_FILE = "addresses.json"
-SERVED_MODELS_FILE = "served_models.json"
+SIMULATED_MODELS_FILE = "simulated_models.json"
 
 
 #: The facility description of a deployment, and the limits file an import
@@ -95,7 +95,7 @@ FACILITY_LIMITS = f"{FACILITY_DIR}/limits.yaml"
 #: the address, the nominal it starts at, the side it lies on and the edge of
 #: the limits record it lies beyond.
 SEED_INVALID = re.compile(
-    r"^facility: seed-invalid: channel (?P<address>.+?) — nominal (?P<nominal>\S+) lies "
+    r"^facility: behaviour-invalid: channel (?P<address>.+?) — nominal (?P<nominal>\S+) lies "
     r"(?P<side>above|below) `(?P<edge>min_value|max_value)` \S+; "
     r"fix: .*widen the limits record$"
 )
@@ -152,7 +152,7 @@ def import_facility(runner: CliRunner, repo: Path, exports: Sequence[str], mappi
 
 
 def seed_stops(stderr: str) -> dict[str, tuple[str, float]]:
-    """Every ``seed-invalid`` line of *stderr*: address -> the edge and the stated nominal."""
+    """Every ``behaviour-invalid`` line of *stderr*: address -> the edge and the stated nominal."""
     stops: dict[str, tuple[str, float]] = {}
     for line in stderr.splitlines():
         match = SEED_INVALID.match(line)
@@ -187,7 +187,7 @@ def widen_limits_record(limits: Path, address: str, edge: str, nominal: float) -
 def apply_seed_invalid_remedies(
     runner: CliRunner, repo: Path, *, responses: Sequence[str] | None = None
 ) -> tuple[str, ...]:
-    """Widen the limits record of every ``seed-invalid`` stop the tree prints.
+    """Widen the limits record of every ``behaviour-invalid`` stop the tree prints.
 
     ``osprey facility validate`` runs the build's own stages and writes nothing,
     so its stderr is where the stops are read. Each line names one address, and
@@ -302,7 +302,7 @@ def unnameable_lines(tree: str) -> tuple[str, ...]:
 def build_past_the_seed_stops(
     runner: CliRunner, repo: Path, *, responses: Sequence[str] | None = None
 ) -> tuple[Result, tuple[str, ...], Result]:
-    """Run ``osprey build`` into its ``seed-invalid`` stops, remedy them and build.
+    """Run ``osprey build`` into its ``behaviour-invalid`` stops, remedy them and build.
 
     Returns:
         The stopped build (or the clean one, on a tree with no stop), the
@@ -323,7 +323,7 @@ def simulator_view(repo: Path) -> dict[str, dict]:
     view = repo / SIMULATOR_VIEW
     return {
         name: json.loads((view / name).read_text(encoding="utf-8"))
-        for name in (ADDRESSES_FILE, SERVED_MODELS_FILE)
+        for name in (ADDRESSES_FILE, SIMULATED_MODELS_FILE)
     }
 
 
@@ -402,7 +402,7 @@ def drive_served_recipe(tree: str, workdir: Path) -> dict[str, Any]:
 
     The exports enter the facility description through ``facility import
     mml``, which replaces the preset's bundled facility. The first build runs
-    into the ``seed-invalid`` stops the imported tree carries;
+    into the ``behaviour-invalid`` stops the imported tree carries;
     ``build_past_the_seed_stops`` applies their remedy.
 
     The build then runs twice. The second run is what says the published tree
@@ -534,7 +534,7 @@ class TestServedFromATwoZeroExport:
         view = served_repo["first_view"]
 
         assert view[ADDRESSES_FILE]["channels"]
-        assert [name for name in view[SERVED_MODELS_FILE]["models"] if name != "texture"]
+        assert [name for name in view[SIMULATED_MODELS_FILE]["models"] if name != "texture"]
 
     def test_a_second_build_changes_no_published_byte(self, served_repo: dict) -> None:
         """The served tree is a function of the import, not of the run.
@@ -630,7 +630,7 @@ class TestTheFacilityImportOfATwoZeroExport:
         ]
 
         assert lines == [
-            f"facility: seed-invalid: channel {address} — nominal 1.5 lies above `max_value` 1; "
+            f"facility: behaviour-invalid: channel {address} — nominal 1.5 lies above `max_value` 1; "
             "fix: move the operating point inside [min_value, max_value], or widen the limits "
             "record"
         ]

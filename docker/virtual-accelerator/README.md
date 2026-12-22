@@ -41,12 +41,12 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
 
 - **Bind-mount the render's data root `build/data/`** to `/data` in the
   container. The IOC serves the simulator view at `/data/simulator/`
-  (`VA_DATA_DIR` names a different root): `served_models.json`,
+  (`VA_DATA_DIR` names a different root): `simulated_models.json`,
   `addresses.json`, `variables.json`, `behaviours.json`, `scenarios.json` and the
   decks of the lattice-backed models, re-rendered from the project's
   `facility/` on every build. Read-only; the IOC never writes it, and a
   missing view file refuses the boot by its path.
-- **Set `VA_INSTANCE`** to `virtual_accelerator` or `live_standin`.
+- **Set `VA_INSTANCE`** to `virtual_accelerator` or `standin`.
   **Required** — a missing or unknown value refuses the boot. The value is
   written into the composite's log records and the model RPC's `status`
   reply. The compose blocks `osprey build` renders set it on each instance.
@@ -65,10 +65,10 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
   stand-in. It is the one directory the IOC writes: the composite appends each
   physics model's log records to `<model>.log` there, so a reader tells the
   two machines apart by where a record sits.
-- **`VA_POLL_INTERVAL_S`** is the pause between the runner's periodic
+- **`VA_TICK_S`** is the pause between the runner's periodic
   passes, in seconds, greater than zero (the compose block fills it from
   `simulation.tick_s`); unset, the default tick applies.
-  **`VA_FAST_INTERVAL_S`** is the fast period of the timed passes between
+  **`VA_FAST_TICK_S`** is the fast period of the timed passes between
   ticks, in seconds, greater than zero (filled from `simulation.fast_tick_s`);
   unset, the default `0.1` applies. **`VA_MODEL_WRITE_TOKEN`**
   arms model RPC writes; unset refuses them.
@@ -117,7 +117,7 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
 Every channel of the simulator view's `addresses.json`, and one status channel
 per served physics model, on Channel Access and PVAccess; the container has no
 namespace of its own. Which models are served is the view's
-`served_models.json`, from the profile's `simulation.models`.
+`simulated_models.json`, from the profile's `simulation.models`.
 
 ## Image contents and why they're pinned this way
 
@@ -206,7 +206,7 @@ scripts/va/build_and_boot_check.sh [--tag TAG] [DATA_ROOT]
 
 Stages the build context, builds the image and boots a container serving a
 simulator view. `DATA_ROOT` is a render's data root, `<project>/build/data`;
-the script refuses one without `simulator/served_models.json`. With no
+the script refuses one without `simulator/simulated_models.json`. With no
 `DATA_ROOT` it renders the demo view from the packaged example facility,
 `src/osprey/templates/facilities/example`, the way `osprey build` does. Either
 way it serves a copy of the view under the `still` scenario, so a served

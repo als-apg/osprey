@@ -218,7 +218,7 @@ def _write_view(data_dir: Path) -> Path:
         for index, address in enumerate(sorted(PAIRS))
     ]
     documents = {
-        "served_models.json": {"models": [MODEL, "texture"]},
+        "simulated_models.json": {"models": [MODEL, "texture"]},
         "addresses.json": {
             "channels": [channel["address"] for channel in channels],
             "status": [f"{CODE}:SIM:{MODEL}:STATUS"],
@@ -229,7 +229,7 @@ def _write_view(data_dir: Path) -> Path:
                 {
                     "name": MODEL,
                     "engine": STUB_ENGINE,
-                    "served": True,
+                    "simulated": True,
                     "deck": None,
                     "settings": {},
                     "wiring": wiring,
@@ -237,7 +237,7 @@ def _write_view(data_dir: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "deck": None,
                     "settings": {},
                     "wiring": [],
@@ -442,7 +442,7 @@ def live(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Served]:
             "VA_DATA_DIR": str(root / "data"),
             "VA_STATE_DIR": str(state),
             "VA_INSTANCE": INSTANCE,
-            "VA_POLL_INTERVAL_S": str(TICK_S),
+            "VA_TICK_S": str(TICK_S),
             "EPICS_PVAS_SERVER_PORT": str(pvas_port),
             "EPICS_PVAS_BROADCAST_PORT": str(pvas_broadcast_port),
             "EPICS_PVAS_AUTO_BEACON_ADDR_LIST": "NO",

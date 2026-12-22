@@ -124,7 +124,7 @@ retired = [
 # The framework at HEAD needs what no connectors release carries yet, so it
 # cannot run on its floor; the two ship together in the next release, which
 # raises the floor and ends this (R4 in scripts/ci/compat_matrix.py).
-floor-pending = "the scenario errors, the behaviours names and channel faults: the framework writes scenarios.json schema 5, which the floor reads as schema 3, its engines declare error_variables, its scenarios name the unreachable channel fault, and it reads the simulator view's behaviours.json and start, which the floor names seeds.json and nominal"
+floor-pending = "the scenario errors, the behaviours names and channel faults: the framework writes scenarios.json schema 5, which the floor reads as schema 3, its engines declare error_variables, its scenarios name the unreachable channel fault, and it reads the simulator view's behaviours.json and start, which the floor names seeds.json and nominal; the stand-in's connector type, standin, which the floor names live_standin; the view's BehaviourRecord, BehavioursDocument and SimulatorView.behaviour, which the floor names SeedRecord, SeedsDocument and seed; types.target_kind_by_name and published_target_kind, which the floor names machine_kind and published_machine_kind; the deckless model status no_deck, which the floor spells no deck; and the simulated models of the view (SIMULATED_MODELS_FILE, SIMULATED_MODELS_SCHEMA, SimulatedModelsDocument, Model.simulated, ModelEntry.simulated, SimulatorView.simulated), which the floor names served"
 # Tests of the framework (Lane B) that read the connectors' source tree as
 # text rather than drive the connectors: the tree they read is HEAD's
 # checkout, never the connectors under test, so they prove nothing about the
@@ -164,6 +164,15 @@ source-text-tests = [
 "tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_a_clamped_setpoint_is_a_mismatch_and_checked_raises_failed[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
 "tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_with_the_switch_off_every_entry_point_refuses_and_nothing_is_written[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
 "tests/osprey_connectors_tests/contract_v1/test_connector_factory.py::test_the_builtin_table_names_each_builtin_and_loads_its_class" = "pins the built-in archivers to the five of the tag; the table now also holds no_archiver"
+"tests/osprey_connectors_tests/contract_v1/test_connector_factory.py::test_a_build_stamps_the_wire_it_speaks_without_connecting[live_standin]" = "builds the stand-in with connector type live_standin, which is now refused for standin"
+"tests/osprey_connectors_tests/contract_v1/test_connector_factory.py::test_register_builtin_connectors_registers_every_builtin_and_converges" = "requires live_standin among the registered built-ins, which is now standin"
+"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_channel_confirms_the_value_the_ioc_now_holds[live_standin]" = "builds the stand-in with connector type live_standin, which is now refused for standin"
+"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_multiple_channels_writes_and_confirms_every_channel[live_standin]" = "builds the stand-in with connector type live_standin, which is now refused for standin"
+"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_channel_checked_returns_the_confirmed_result[live_standin]" = "builds the stand-in with connector type live_standin, which is now refused for standin"
+"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_a_value_past_its_limits_is_refused_at_every_entry_point[live_standin]" = "builds the stand-in with connector type live_standin, which is now refused for standin"
+"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_confirmation_holds_the_documented_tolerance_of_one_part_per_million[live_standin]" = "builds the stand-in with connector type live_standin, which is now refused for standin"
+"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_a_clamped_setpoint_is_a_mismatch_and_checked_raises_failed[live_standin]" = "builds the stand-in with connector type live_standin, which is now refused for standin"
+"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_with_the_switch_off_every_entry_point_refuses_and_nothing_is_written[live_standin]" = "builds the stand-in with connector type live_standin, which is now refused for standin"
 
 [tool.hatch.build.hooks.vcs]
 version-file = "src/osprey_connectors/_version.py"

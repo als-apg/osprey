@@ -203,7 +203,7 @@ def _view(
         *(trace if waveform else []),
     ]
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [STATUS],
@@ -214,7 +214,7 @@ def _view(
                 {
                     "name": "M",
                     "engine": engine,
-                    "served": True,
+                    "simulated": True,
                     "settings": dict(settings or {}),
                     "deck": None,
                     "wiring": _wiring(waveform=waveform),
@@ -222,7 +222,7 @@ def _view(
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

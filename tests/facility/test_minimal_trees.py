@@ -49,7 +49,7 @@ SIMULATOR_FILES = (
     "behaviours.json",
     "follows.json",
     "scenarios.json",
-    "served_models.json",
+    "simulated_models.json",
     "variables.json",
 )
 
@@ -350,7 +350,7 @@ def test_two_authored_addresses_simulate_texture_alone(build_project: Build) -> 
 
     assert result.exit_code == 0, result.output
     view = _simulator_view(project)
-    assert view["served_models.json"]["models"] == [TEXTURE]
+    assert view["simulated_models.json"]["models"] == [TEXTURE]
     assert view["addresses.json"] == {
         "schema": "osprey.facility.addresses/1",
         "channels": ["LAB:TEMP:01", "LAB:TEMP:02"],
@@ -365,7 +365,7 @@ def test_zero_sources_write_the_same_view_set_with_no_channel(build_project: Bui
 
     assert result.exit_code == 0, result.output
     view = _simulator_view(project)
-    assert view["served_models.json"]["models"] == [TEXTURE]
+    assert view["simulated_models.json"]["models"] == [TEXTURE]
     assert (view["addresses.json"]["channels"], view["addresses.json"]["status"]) == ([], [])
     assert view["variables.json"]["channels"] == []
     assert view["behaviours.json"]["behaviours"] == {}

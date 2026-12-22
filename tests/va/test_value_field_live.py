@@ -141,7 +141,7 @@ def _write_view(data_dir: Path) -> Path:
         _channel(SPARE),
     ]
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [],
@@ -152,7 +152,7 @@ def _write_view(data_dir: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "deck": None,
                     "settings": {},
                     "wiring": [],
@@ -410,7 +410,7 @@ def served(
             "VA_DATA_DIR": str(root / "data"),
             "VA_STATE_DIR": str(state),
             "VA_INSTANCE": INSTANCE,
-            "VA_POLL_INTERVAL_S": str(TICK_S),
+            "VA_TICK_S": str(TICK_S),
             "VA_PUT_RECORD": str(record),
             "EPICS_PVAS_SERVER_PORT": str(pvas_port),
             "EPICS_PVAS_BROADCAST_PORT": str(pvas_broadcast_port),

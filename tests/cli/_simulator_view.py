@@ -121,7 +121,7 @@ def write_simulator_view(
     """
     channels = [view_channel(_BPM, "SR"), view_channel(_TEXTURE_SP, role="setpoint")]
     documents = {
-        "served_models.json": {"models": ["SR", "texture"]},
+        "simulated_models.json": {"models": ["SR", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": ["erf:SIM:SR:STATUS"],
@@ -132,7 +132,7 @@ def write_simulator_view(
                 {
                     "name": "SR",
                     "engine": "stub",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [
@@ -149,7 +149,7 @@ def write_simulator_view(
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -186,7 +186,7 @@ def add_deck_models(view: Path) -> None:
         {
             "name": "RING2",
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": "decks/RING2.json",
             "wiring": [
@@ -203,7 +203,7 @@ def add_deck_models(view: Path) -> None:
         {
             "name": "BR",
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
@@ -215,6 +215,6 @@ def add_deck_models(view: Path) -> None:
     addresses["channels"] = sorted([*addresses["channels"], RING2_READBACK])
     addresses["status"] = ["erf:SIM:RING2:STATUS", "erf:SIM:BR:STATUS", *addresses["status"]]
     (view / "addresses.json").write_text(json.dumps(addresses), encoding="utf-8")
-    served = json.loads((view / "served_models.json").read_text(encoding="utf-8"))
+    served = json.loads((view / "simulated_models.json").read_text(encoding="utf-8"))
     served["models"] = ["RING2", "BR", *served["models"]]
-    (view / "served_models.json").write_text(json.dumps(served), encoding="utf-8")
+    (view / "simulated_models.json").write_text(json.dumps(served), encoding="utf-8")

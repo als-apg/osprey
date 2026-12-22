@@ -136,7 +136,7 @@ targets: live
 ``machines`` names each target by the words the operator sees for it, keyed by
 the same raw key: ``"Live — writes move hardware"``, ``"Rehearsal —
 nothing moves"`` or ``"Virtual — nothing moves"``. The kind comes from the
-controls server's published report (``osprey_target_state.published_machine_kind``), so the
+controls server's published report (``osprey_target_state.published_target_kind``), so the
 stand-in reads ``Rehearsal — nothing moves`` only while this deployment has it
 stood up; a ``standin`` that is not reads as the real machine.
 
@@ -276,7 +276,7 @@ def _writes_word(verdict):
 def _machine_words(hook_input, target, kind):
     """The owner-facing words for *target*, from its published kind."""
     if kind not in MACHINE_WORDS:
-        kind = _target_state.published_machine_kind(target, hook_input=hook_input)
+        kind = _target_state.published_target_kind(target, hook_input=hook_input)
     return MACHINE_WORDS.get(kind, MACHINE_WORDS["real"])
 
 

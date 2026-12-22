@@ -249,7 +249,7 @@ a database file.
 
 One shorthand stands in for a longer key path: ``connector=`` writes
 ``config.control_system.type``. It takes the built-in types ``epics``,
-``virtual_accelerator``, ``doocs``, ``tango``, ``opcua`` and ``live_standin``; whether the
+``virtual_accelerator``, ``doocs``, ``tango``, ``opcua`` and ``standin``; whether the
 simulator runs in process is set by
 ``config.control_system.connector.virtual_accelerator.serving``. (Control
 systems beyond the bundled ones are reachable through custom connector
@@ -1570,7 +1570,7 @@ the current directory is used.
 
 ``osprey sim status [--target <live|va|standin>] [--repo DIRECTORY]``
    Print one ``<model>: <status>`` line per served physics model, sorted by
-   name, where the status is ``ok``, ``no deck`` for a model that names no deck
+   name, where the status is ``ok``, ``no_deck`` for a model that names no deck
    and wires no channel (it is not built, by design, and its channels are the
    texture's), or ``FAILED:`` followed by the model's error text. The command
    exits 1 when any model failed, after printing every line. A line

@@ -1439,7 +1439,7 @@ def _fresh_standin_kind(state_dir, now):
     if newest is None:
         return "real"
     meta = newest.targets.get("standin")
-    if isinstance(meta, dict) and meta.get("machine_kind") == "rehearsal":
+    if isinstance(meta, dict) and meta.get("target_kind") == "rehearsal":
         return "rehearsal"
     return "real"
 
@@ -1459,13 +1459,13 @@ def _target_cell(target, state_dir, *, now=None):
     """
     from datetime import UTC, datetime
 
-    from osprey_connectors.types import CONTROL_TARGETS, TARGET_STANDIN, published_machine_kind
+    from osprey_connectors.types import CONTROL_TARGETS, TARGET_STANDIN, published_target_kind
     from osprey_connectors.write_target import KIND_BANNERS
 
     if target not in CONTROL_TARGETS:
         return target
     if target != TARGET_STANDIN:
-        kind = published_machine_kind(target)
+        kind = published_target_kind(target)
     elif state_dir is None:
         kind = "real"
     else:

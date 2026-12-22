@@ -20,7 +20,7 @@ Four properties shape every test below.
   reachable" follows the role the connector will actually select.
 * **The write columns are the verdict's (C-GET).** ``switch`` is what the login
   recorded; ``write_allowed`` / ``write_reason`` / ``write_phrase`` are the
-  write verdict a fresh call would get, and ``machine_kind`` is that verdict's
+  write verdict a fresh call would get, and ``target_kind`` is that verdict's
   kind. A recorded position the verdict refuses is shown as both — recorded,
   and inert. ``prompt`` is whether the next write prompts: the effective
   position, so it follows the ceiling where ``switch`` does not.
@@ -96,14 +96,13 @@ SIM_LABEL = "Virtual — nothing moves"
 
 #: Per-target display metadata in the shape a controls server publishes.
 TARGET_META = {
-    "live": {"label": REAL_LABEL, "endpoint": "gw:5064", "real_machine": True},
+    "live": {"label": REAL_LABEL, "endpoint": "gw:5064"},
     "va": {"label": SIM_LABEL, "endpoint": "localhost:5064"},
     "standin": {
         "label": REHEARSAL_LABEL,
         "endpoint": f"localhost:{STANDIN_PORT}",
-        "real_machine": True,
         # C-KIND: the controls server vouches that this stand-in is live.
-        "machine_kind": "rehearsal",
+        "target_kind": "rehearsal",
     },
 }
 
@@ -114,9 +113,8 @@ ROW_FIELDS = {
     "label",
     "display_name",
     "short_label",
-    "machine_kind",
+    "target_kind",
     "endpoint",
-    "real_machine",
     "active",
     "is_baseline",
     "available_now",
@@ -187,7 +185,7 @@ def render(
 ):
     """A render carrying all three control targets.
 
-    ``epics`` is the facility's own machine, ``live_standin`` the co-deployed
+    ``epics`` is the facility's own machine, ``standin`` the co-deployed
     stand-in, ``virtual_accelerator`` the simulator — three connector blocks,
     therefore three targets, which is what makes ``configured_targets`` answer
     with three names and ``session_posture`` with one ceiling each. The
@@ -226,7 +224,7 @@ def render(
         del va["gateways"]["read_only"]["port"]
     config = {
         "control_system": {
-            "type": "live_standin",
+            "type": "standin",
             # The deployment's write tier (PR-3): only ``"allowed"`` arms.
             "writes": "allowed" if global_writes else "never",
             # The keys a switch is judged on besides the gateways: a channel to
@@ -245,7 +243,7 @@ def render(
                         | ({} if live_write_port is None else {"port": live_write_port}),
                     },
                 },
-                "live_standin": {
+                "standin": {
                     "probe_channel": "SR:PROBE",
                     "gateways": {role: dict(standin_gateway) for role in standin_roles},
                 },
@@ -256,8 +254,8 @@ def render(
         # refused as ``invented_history`` and every row would answer with that
         # instead of the roster fact under test.
         "archiver": {"type": "epics_archiver"},
-        "services": {"live_standin": {"port": STANDIN_PORT}},
-        "deployed_services": ["virtual_accelerator", "live_standin"],
+        "services": {"standin": {"port": STANDIN_PORT}},
+        "deployed_services": ["virtual_accelerator", "standin"],
     }
     if display_names is not None:
         config["control_system"]["target_display_names"] = display_names
@@ -518,7 +516,7 @@ class TestTheTarget:
         assert [row["target"] for row in payload["targets"] if row["active"]] == ["va"]
 
     def test_the_baseline_row_is_the_renders_own_target(self, client):
-        """A ``live_standin`` deployment's baseline is the stand-in, not ``live``."""
+        """A ``standin`` deployment's baseline is the stand-in, not ``live``."""
         payload = get_posture(client)
         assert [row["target"] for row in payload["targets"] if row["is_baseline"]] == ["standin"]
 
@@ -877,15 +875,13 @@ class TestStampOrdering:
         write_server_report(
             agent_data_root,
             SERVER_A,
-            targets={"live": {"label": REAL_LABEL, "endpoint": "dated:5064", "real_machine": True}},
+            targets={"live": {"label": REAL_LABEL, "endpoint": "dated:5064"}},
             updated_at=stamp(),
         )
         write_server_report(
             agent_data_root,
             SERVER_B,
-            targets={
-                "live": {"label": REAL_LABEL, "endpoint": "undated:5064", "real_machine": True}
-            },
+            targets={"live": {"label": REAL_LABEL, "endpoint": "undated:5064"}},
         )
         with only_alive(SERVER_A, SERVER_B):
             payload = get_posture(client)
@@ -1061,7 +1057,7 @@ class TestTargetIdentity:
         write_server_report(
             agent_data_root,
             SERVER_A,
-            targets={"live": {"label": "A LABEL AN OLDER WRITER MINTED", "real_machine": True}},
+            targets={"live": {"label": "A LABEL AN OLDER WRITER MINTED"}},
         )
         with only_alive(SERVER_A):
             payload = get_posture(client)
@@ -1071,13 +1067,13 @@ class TestTargetIdentity:
         write_server_report(
             agent_data_root,
             SERVER_A,
-            targets={"live": {"label": REAL_LABEL, "endpoint": "old:5064", "real_machine": True}},
+            targets={"live": {"label": REAL_LABEL, "endpoint": "old:5064"}},
             updated_at=stamp(age_s=600),
         )
         write_server_report(
             agent_data_root,
             SERVER_B,
-            targets={"live": {"label": REAL_LABEL, "endpoint": "new:5064", "real_machine": True}},
+            targets={"live": {"label": REAL_LABEL, "endpoint": "new:5064"}},
             updated_at=stamp(age_s=1),
         )
         with only_alive(SERVER_A, SERVER_B):
@@ -1088,12 +1084,12 @@ class TestTargetIdentity:
         write_server_report(
             agent_data_root,
             SERVER_A,
-            targets={"live": {"label": REAL_LABEL, "real_machine": True}},
+            targets={"live": {"label": REAL_LABEL}},
         )
         with only_alive(SERVER_A):
             payload = get_posture(client)
         assert row_for(payload, "va")["label"] == SIM_LABEL
-        assert row_for(payload, "va")["machine_kind"] == "virtual"
+        assert row_for(payload, "va")["target_kind"] == "virtual"
 
     def test_the_short_word_follows_the_published_kind(self, client, agent_data_root):
         write_server_report(agent_data_root, SERVER_A, targets=TARGET_META)
@@ -1102,25 +1098,25 @@ class TestTargetIdentity:
         assert row_for(payload, "live")["short_label"] == "LIVE"
         assert row_for(payload, "standin")["short_label"] == "REHEARSAL"
         assert row_for(payload, "va")["short_label"] == "VIRTUAL"
-        assert row_for(payload, "standin")["machine_kind"] == "rehearsal"
+        assert row_for(payload, "standin")["target_kind"] == "rehearsal"
 
     def test_a_stand_in_label_no_server_vouched_for_reads_as_the_real_machine(
         self, client, agent_data_root
     ):
         """A label claiming the rehearsal is not C-KIND: only the published kind is."""
-        unvouched = {k: v for k, v in TARGET_META["standin"].items() if k != "machine_kind"}
+        unvouched = {k: v for k, v in TARGET_META["standin"].items() if k != "target_kind"}
         write_server_report(agent_data_root, SERVER_A, targets={"standin": unvouched})
         with only_alive(SERVER_A):
             row = row_for(get_posture(client), "standin")
         assert row["label"] == REAL_LABEL
-        assert row["machine_kind"] == "real"
+        assert row["target_kind"] == "real"
         assert row["short_label"] == "LIVE"
 
     def test_a_dead_servers_rehearsal_claim_is_ignored(self, client, agent_data_root):
         write_server_report(agent_data_root, DEAD_PID, targets=TARGET_META)
         with only_alive(SERVER_A):
             row = row_for(get_posture(client), "standin")
-        assert row["machine_kind"] == "real"
+        assert row["target_kind"] == "real"
 
     def test_the_simulator_is_named_by_the_kind_whatever_its_label_says(
         self, client, agent_data_root
@@ -1128,12 +1124,12 @@ class TestTargetIdentity:
         write_server_report(
             agent_data_root,
             SERVER_A,
-            targets={"va": {"label": "some label nobody minted", "real_machine": False}},
+            targets={"va": {"label": "some label nobody minted"}},
         )
         with only_alive(SERVER_A):
             payload = get_posture(client)
         assert row_for(payload, "va")["short_label"] == "VIRTUAL"
-        assert row_for(payload, "va")["machine_kind"] == "virtual"
+        assert row_for(payload, "va")["target_kind"] == "virtual"
         assert row_for(payload, "va")["label"] == SIM_LABEL
 
     def test_a_deployment_may_rename_the_rows(self, make_client, tmp_path):
@@ -1247,13 +1243,13 @@ class TestTheWriteColumns:
             verdict = expected[row["target"]]
             assert row["write_allowed"] is verdict.allowed, row["target"]
             assert row["write_reason"] == verdict.reason, row["target"]
-            assert row["machine_kind"] == verdict.kind, row["target"]
+            assert row["target_kind"] == verdict.kind, row["target"]
             assert row["write_phrase"] == (
                 None if verdict.reason is None else refusal_phrase(verdict.reason, verdict.kind)
             ), row["target"]
         # The case split this parametrization exists for: only a live report
         # makes the stand-in the rehearsal, and the switch alone decides here.
-        assert row_for(payload, "standin")["machine_kind"] == (
+        assert row_for(payload, "standin")["target_kind"] == (
             "rehearsal" if live_report else "real"
         )
         assert row_for(payload, "va")["write_allowed"] is True
@@ -1297,7 +1293,7 @@ class TestTheWriteColumns:
             assert row["switch"] is None, row["target"]
             assert row["write_allowed"] is False, row["target"]
             assert row["write_reason"] == "record_unavailable", row["target"]
-            assert row["write_phrase"] == refusal_phrase("record_unavailable", row["machine_kind"])
+            assert row["write_phrase"] == refusal_phrase("record_unavailable", row["target_kind"])
         assert payload["any_armed"] is False
         assert payload["switch_epoch"] is None
 

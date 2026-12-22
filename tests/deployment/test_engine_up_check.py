@@ -244,7 +244,7 @@ def test_an_empty_override_is_unset(tmp_path: Path, fake: _FakeRuntime) -> None:
 def test_an_instance_with_its_own_image_is_checked(tmp_path: Path, fake: _FakeRuntime) -> None:
     services = {
         "virtual-accelerator": _va(),
-        "live-standin": _va(build=False, image=f"${{OSPREY_VA_IMAGE:-{STANDIN}}}"),
+        "standin": _va(build=False, image=f"${{OSPREY_VA_IMAGE:-{STANDIN}}}"),
     }
     root = _repo(tmp_path / "repo", services, record=_record())
     fake.inventories[STANDIN] = _BARE

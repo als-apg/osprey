@@ -61,7 +61,7 @@ to 06 already carry 72 frozen channels on 24 frozen devices, and the groups
 emitted, so they keep their text; the table's other rows on the same devices
 (on-statuses, sum signals) are added beside them, and the three groups grow
 by the new devices while keeping their descriptions. Places LTB and BTS are
-machine places spanning their deck from its start marker; BTS keeps its
+system places spanning their deck from its start marker; BTS keeps its
 description and names. Each setpoint pairs with the readback of its field.
 
 Each line is a model: its deck solved single-pass from the launch Twiss, with
@@ -495,7 +495,7 @@ def places() -> list[dict[str, Any]]:
     return [
         {
             "id": "LTB",
-            "level": "machine",
+            "level": "system",
             "description": description,
             "names": list(names),
             "span": _span("LTB"),

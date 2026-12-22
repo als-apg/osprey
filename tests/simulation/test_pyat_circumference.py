@@ -109,7 +109,7 @@ def test_a_scenario_value_outside_its_bounds_stops(tmp_path: Path) -> None:
             extra_checks=FRAMEWORK_CHECKS,
         )
 
-    assert stopped.value.kind == "seed-invalid"
+    assert stopped.value.kind == "behaviour-invalid"
     assert "`errors.places.SR.circumference_error` 1 lies above" in str(stopped.value)
 
 

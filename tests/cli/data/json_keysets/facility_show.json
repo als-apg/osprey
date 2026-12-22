@@ -11,7 +11,7 @@
   "models[].engine",
   "models[].name",
   "models[].periodic",
-  "models[].served",
+  "models[].simulated",
   "models[].solve",
   "views"
 ]

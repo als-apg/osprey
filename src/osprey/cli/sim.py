@@ -233,7 +233,7 @@ def _require_simulator_view(repo_root: Path) -> SimulatorView:
 
 
 def format_model_status(status: str) -> str:
-    """A model's status as one line reads it: ``ok``, ``no deck …`` or ``FAILED: <error>``."""
+    """A model's status as one line reads it: ``ok``, ``no_deck …`` or ``FAILED: <error>``."""
     from osprey.simulation.status import MODEL_NO_DECK, MODEL_OK, model_state
 
     state = model_state(status)
@@ -367,7 +367,7 @@ def list_command(repo: Path | None, target: str | None) -> None:
 def status_command(repo: Path | None, target: str | None) -> None:
     """Show each simulated model's status and the log it writes.
 
-    A model prints ``ok`` while it serves, ``no deck`` when it names no deck
+    A model prints ``ok`` while it serves, ``no_deck`` when it names no deck
     and wires nothing (it is not built, by design), and ``FAILED`` with its
     error otherwise. The models the facility declares and this deployment
     does not run are listed on one line. The command exits 1 when any model
@@ -412,7 +412,7 @@ def status_command(repo: Path | None, target: str | None) -> None:
             failed.append(model)
     # The behaviour model is always run, so every model left out is a model the
     # facility declares and this deployment does not simulate.
-    not_run = sorted(model.name for model in view.models() if not model.served)
+    not_run = sorted(model.name for model in view.models() if not model.simulated)
     if not_run:
         output.report(
             f"not run here: {', '.join(not_run)} (their channels stay at their start values)"

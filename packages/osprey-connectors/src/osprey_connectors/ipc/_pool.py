@@ -52,7 +52,7 @@ Two more refusals come from the resolved section alone, before anything is
 spawned — the pool's share of the eligibility gates the controls MCP server's
 target switch runs:
 
-* a Channel Access type (``epics``, ``virtual_accelerator``, ``live_standin``)
+* a Channel Access type (``epics``, ``virtual_accelerator``, ``standin``)
   whose block has no gateway for the role this run selects. Its child would set
   no ``EPICS_CA_*`` variable at all and search by broadcast, which the real
   machine can answer — and the post-connect check below would pass it, since a
@@ -61,7 +61,7 @@ target switch runs:
   is one the ``live`` target derives — its read-only or write-access gateway:
   the same address string, stripped and case-folded, and the same port as
   verification compares ports — such as a stand-in port variable set to the
-  live gateway's port, or a live block copied into ``live_standin``. That is
+  live gateway's port, or a live block copied into ``standin``. That is
   all it requires: unlike the switch, the pool asks for no loopback host (a
   stand-in may be a compose service such as ``tuning-epics-ioc:5064``) and
   resolves no name.
@@ -248,7 +248,7 @@ from osprey_connectors.ipc._verification import (
 from osprey_connectors.posture_env import is_readonly_run
 from osprey_connectors.process import DEFAULT_TERMINATE_GRACE_S, reap_exit_code, terminate
 from osprey_connectors.recovery import RecoveryAction, RecoveryPolicy, Timing
-from osprey_connectors.types import TRANSPORT_CA, machine_kind, published_machine_kind
+from osprey_connectors.types import TRANSPORT_CA, published_target_kind, target_kind_by_name
 
 __all__ = [
     "DEFAULT_CALL_DEADLINE_S",
@@ -1284,8 +1284,8 @@ class ConnectorHostPool:
                 # has no read gateway for it.
                 return readonly_gateway_refusal(
                     None
-                    if machine_kind(section, target) is None
-                    else published_machine_kind(target)
+                    if target_kind_by_name(section, target) is None
+                    else published_target_kind(target)
                 )
             configured = sorted(derivation.endpoints) or "none"
             return (

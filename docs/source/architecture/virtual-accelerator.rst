@@ -46,7 +46,7 @@ every channel address the facility declares, then one
 ``<code>:SIM:<model>:STATUS`` address for each served physics model, then the
 view's ``server_health`` list: read-only ``<code>:SIM:<model>:HEARTBEAT``,
 ``UPTIME`` and ``ENGINEER`` addresses for every served model, texture
-included. Which models are served is the view's ``served_models.json``, with
+included. Which models are served is the view's ``simulated_models.json``, with
 the texture model always last. A physics model is one child of the composite,
 built from the view's ``variables.json`` and its deck,
 ``decks/<model>.<its suffix>``, through the engine plug-in its record names;
@@ -180,7 +180,7 @@ serves both; any other value refuses the boot.
 Physics is optional
 ===================
 
-Which models are served is the view's ``served_models.json``, written from the
+Which models are served is the view's ``simulated_models.json``, written from the
 profile's ``simulation.models``; the texture model is always served, last. A
 render whose served set is ``texture`` alone boots the same service with no
 physics model built. It serves the same channels, without the status address a

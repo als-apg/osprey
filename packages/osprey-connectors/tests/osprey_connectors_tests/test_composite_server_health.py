@@ -37,9 +37,9 @@ def _view(path: Path, health: tuple[str, ...] | None = (HEARTBEAT, UPTIME, ENGIN
     """A view whose physics model ``M`` has no deck, so it is served unbuilt."""
     addresses: dict[str, Any] = {"channels": [SETPOINT], "status": [STATUS]}
     if health is not None:
-        addresses["ioc_health"] = [*health, *TEXTURE_HEALTH]
+        addresses["server_health"] = [*health, *TEXTURE_HEALTH]
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": addresses,
         "variables.json": {
             "code": "T",
@@ -47,7 +47,7 @@ def _view(path: Path, health: tuple[str, ...] | None = (HEARTBEAT, UPTIME, ENGIN
                 {
                     "name": name,
                     "engine": engine,
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -172,7 +172,7 @@ def test_a_no_deck_model_serves_all_three_without_touching_its_child(
     composite = _composite(tmp_path, clock)
 
     def touched(*_args: Any) -> None:
-        raise AssertionError("an IOC health read reached the child")
+        raise AssertionError("a server health read reached the child")
 
     monkeypatch.setattr(composite, "_plain_get", touched)
     monkeypatch.setattr(composite, "_read", touched)

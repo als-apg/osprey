@@ -28,7 +28,7 @@ What each lane asserts, and why it is not vacuous:
   monitors. Nothing else in this file could distinguish a served model from a
   well-formed echo.
 * **The harvest passed the stops its tree plants.** The imported limits hold
-  each band as the export states it, so the build stops ``seed-invalid`` while
+  each band as the export states it, so the build stops ``behaviour-invalid`` while
   a setpoint starts outside its band. A tree's import plants the stops its
   seed module names, possibly none; the harvest widens exactly the records
   ``facility validate`` names, and the lane holds the first build to exactly
@@ -790,7 +790,9 @@ class TestTheServedTree:
                 line for line in tree.stopped.splitlines() if line.startswith("facility: ")
             ]
             assert len(facility_lines) == 1, facility_lines
-            assert facility_lines[0].startswith(f"facility: seed-invalid: channel {address} — ")
+            assert facility_lines[0].startswith(
+                f"facility: behaviour-invalid: channel {address} — "
+            )
             assert stops[address] == ("max_value", 1.5)
 
     def test_every_wired_channel_is_served(self, served: ServedTree) -> None:

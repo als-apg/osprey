@@ -56,6 +56,10 @@ from tests.e2e.sdk_helpers import (
 
 pytestmark = [pytest.mark.slow, pytest.mark.requires_e2e_provider]
 
+#: The grader's provider. The runs are on the provider under test; the verdicts
+#: are not, so a model never grades itself.
+JUDGE_PROVIDER = "als-apg"
+
 #: A facility timezone that is not UTC, so a clock time read as UTC is caught.
 FACILITY_TIMEZONE = "America/Los_Angeles"
 
@@ -164,7 +168,7 @@ def _workflow_result(query: str, result) -> WorkflowResult:
 
 
 async def _judge(query: str, result, expectations: str) -> None:
-    evaluation = await LLMJudge(provider=e2e_provider()).evaluate(
+    evaluation = await LLMJudge(provider=JUDGE_PROVIDER).evaluate(
         _workflow_result(query, result), expectations=expectations
     )
     assert evaluation.passed, f"Judge: {evaluation.reasoning}"
@@ -599,7 +603,7 @@ async def test_facility_knowledge_graph_helper_answers_from_the_graph(instructio
         ),
         artifacts=[],
     )
-    evaluation = await LLMJudge(provider=e2e_provider()).evaluate(
+    evaluation = await LLMJudge(provider=JUDGE_PROVIDER).evaluate(
         helper_run,
         expectations=(
             "If the graph tool calls in the trace returned device data, the response lists "

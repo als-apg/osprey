@@ -66,8 +66,8 @@ import {
   contextWritable,
   displayName,
   isPosition,
-  machineKind,
   noTargetReading,
+  targetKind,
   programQualifier,
   reasonPhrase,
   resolvePendingSwitch,
@@ -85,15 +85,13 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  *   state key, never display text
  * @property {string} label  what the controls server calls that machine
  * @property {string} short_label  the chip's word: LIVE / REHEARSAL / VIRTUAL,
- *   derived server-side from `machine_kind`
- * @property {'real'|'rehearsal'|'virtual'} machine_kind  the write verdict's
+ *   derived server-side from `target_kind`
+ * @property {'real'|'rehearsal'|'virtual'} target_kind  the write verdict's
  *   kind the controls server publishes (C-KIND), or the configuration's
  *   where no server runs — a stand-in is `rehearsal` only where it is the
  *   deployment's own
  * @property {string} [display_name]  the deployment's configured name, or `''`
  * @property {string} endpoint
- * @property {boolean} real_machine  true when the kind is `real`, false for
- *   this deployment's own stand-in and for va. Nothing here keys on it: the kind is `machine_kind`'s
  * @property {boolean} active  the target the deployment stands on
  * @property {boolean} is_baseline
  * @property {boolean} available_now  whether a Switch is offered
@@ -1001,13 +999,13 @@ function activeRow(state) {
 }
 
 /**
- * The `data-target-kind` value for one row: its `machine_kind`, exactly as GET
+ * The `data-target-kind` value for one row: its `target_kind`, exactly as GET
  * published it.
  *
  * The route already made this decision from the controls server's report
  * (C-KIND), or from the configuration where no server runs — never from the
  * target name or the label's shape — so a `standin` that is not the
- * deployment's own arrives as `real` and renders as the real machine. A row with no recognised `machine_kind` reads as `real` too: the
+ * deployment's own arrives as `real` and renders as the real machine. A row with no recognised `target_kind` reads as `real` too: the
  * loud answer is the direction this stack must fail in.
  *
  * Exported for the popover, which keys each ROW's dot and tints on the same
@@ -1017,7 +1015,7 @@ function activeRow(state) {
  * @returns {string}
  */
 export function kindAttr(row) {
-  return machineKind(row);
+  return targetKind(row);
 }
 
 /**

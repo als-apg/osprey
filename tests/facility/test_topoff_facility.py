@@ -77,7 +77,7 @@ def test_a_limits_band_around_the_held_level_builds(tmp_path):
 
 def test_a_limits_band_excluding_the_held_level_names_the_derived_value(tmp_path):
     result = _run(tmp_path, _limits_tree(0.0, 499.0))
-    assert [(e.kind, e.record_id) for e in result.errors] == [("seed-invalid", "T:DCCT")]
+    assert [(e.kind, e.record_id) for e in result.errors] == [("behaviour-invalid", "T:DCCT")]
     detail = result.errors[0].detail
     assert "held level of `topoff`" in detail
     assert repr(LEVEL).removesuffix(".0") in detail
@@ -87,7 +87,7 @@ def test_a_limits_band_excluding_the_held_level_names_the_derived_value(tmp_path
 def test_a_lifetime_band_judges_the_referenced_lifetime(tmp_path):
     _ok(tmp_path / "in", _limits_tree(1.0, 10.0, address="T:LIFE"))
     result = _run(tmp_path / "out", _limits_tree(10.0, 20.0, address="T:LIFE"))
-    assert [(e.kind, e.record_id) for e in result.errors] == [("seed-invalid", "T:LIFE")]
+    assert [(e.kind, e.record_id) for e in result.errors] == [("behaviour-invalid", "T:LIFE")]
     assert "held lifetime of `topoff_lifetime` 8 lies below `min_value` 10" in (
         result.errors[0].detail
     )

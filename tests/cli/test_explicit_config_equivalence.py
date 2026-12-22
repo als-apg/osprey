@@ -329,7 +329,7 @@ _DEMO_DEPLOYED_SERVICES = (
     "bluesky",
     "bluesky_web",
     "virtual_accelerator",
-    "live_standin",
+    "standin",
     "mongodb",
     "archiver_recorder",
 )

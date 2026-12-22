@@ -69,7 +69,7 @@ describes, which is often two:
      - *Rehearsal*
      - ``rehearsal``
      - The **live stand-in**: a second soft IOC the deployment runs for itself,
-       configured from its own ``control_system.connector.live_standin`` block.
+       configured from its own ``control_system.connector.standin`` block.
        It is a target of its own, not a relabelled ``live``. It is operated
        like the real one, which is what makes it worth rehearsing on.
 
@@ -82,7 +82,7 @@ Three more terms run through this page:
 - **Stand-in.** *Live stand-in*, *stand-in* and *Rehearsal* all name the
   ``standin`` target. The build-profile key
   ``virtual_accelerator.standin: true`` deploys it, and
-  ``control_system.type: live_standin`` makes it the default target.
+  ``control_system.type: standin`` makes it the default target.
 - **Default target.** The target a deployment starts on before anything has ever
   switched it, and the one it comes home to. ``control_system.type`` sets it.
   A login file can start that login elsewhere; see `A login's own start`_.
@@ -166,7 +166,7 @@ about the tools changes; only the machine behind them does.
 Go live
 -------
 
-A deployment whose default target is the stand-in (``control_system.type: live_standin``)
+A deployment whose default target is the stand-in (``control_system.type: standin``)
 starts on ``standin``. There, going to the real machine is one tool call: the
 same call, and the same prompts, as on a deployment that never had a stand-in
 at all. The ``demo`` preset starts on the simulator (``va``) instead, so there
@@ -309,7 +309,7 @@ configures; ``osprey build`` refuses anything else, naming the line. It also
 refuses the key in ``profile.yml``, where ``control_system.type`` is the
 start, and ``control_system.type`` in a login file. ``osprey init
 --revalidate`` moves a login file's ``control_system.type`` of ``epics``,
-``virtual_accelerator`` or ``live_standin`` to the matching start.
+``virtual_accelerator`` or ``standin`` to the matching start.
 
 The start is a switch, not a second default. When the login opens and nobody
 has switched it yet, the start is asked for once, and the same gates answer
@@ -455,7 +455,7 @@ machine nobody deployed is unavailable.
        the simulator's gateway pointed at the Virtual Accelerator the stack
        deploys.
    * - ``standin``
-     - ``control_system.connector.live_standin``: derived, and only when the
+     - ``control_system.connector.standin``: derived, and only when the
        build profile asks for a stand-in. See `Rehearse on a stand-in live
        machine`_.
 
@@ -561,9 +561,10 @@ answered.
      - The background check's last observation of that gateway, and when it made
        it. A row older than three probe intervals is marked ``stale`` rather
        than presented as current.
-   * - ``writes_permitted``, ``real_machine``, ``probe_channel``
-     - Whether writes are permitted on **this target**, whether this target is
-       the real machine, and the channel a switch would prove it with. Two rows
+   * - ``writes_permitted``, ``target_kind``, ``probe_channel``
+     - Whether writes are permitted on **this target**, its target kind
+       (``real``, ``rehearsal`` or ``virtual``), and the channel a switch would
+       prove it with. Two rows
        of the same deployment can disagree about the first one: the switch is
        per machine, so the simulator may be armed beside a real machine that is off.
    * - ``limits_strict``
@@ -816,7 +817,7 @@ runs for itself, deployed as a third control target of its own.
 
 Setting ``virtual_accelerator.standin: true`` in the build profile deploys
 it, and the ``demo`` preset ships that line on. From it, the build derives the
-stand-in's own ``control_system.connector.live_standin`` block and nothing
+stand-in's own ``control_system.connector.standin`` block and nothing
 else: where the stand-in listens, and what proves it reachable. The ``epics``
 block beside it is untouched. So a facility already pointed at its own control
 system can stand a rehearsal up next to it, without losing sight of its
@@ -850,8 +851,8 @@ switch does: the probe, the approval prompt, and the write posture that follows
 the target. From there, ``control_target_set live`` walks the real go-live
 path (`Go live`_) against a machine that cannot move a magnet.
 
-**Start there rather than switch there.** ``osprey set connector=live_standin``
-writes ``control_system.type: live_standin`` into the profile. From the next
+**Start there rather than switch there.** ``osprey set connector=standin``
+writes ``control_system.type: standin`` into the profile. From the next
 ``osprey build``, the deployment *starts* on the stand-in. Use this posture for
 a deployment that is not yet wired to its facility, or whose machine is down.
 
@@ -871,7 +872,7 @@ store and point the archiver at the one that records the facility's machine:
 others and their archivers.
 
 ``osprey init`` does not offer the stand-in. The build refuses
-``control_system.type: live_standin`` on a profile that asks for no
+``control_system.type: standin`` on a profile that asks for no
 ``virtual_accelerator.standin``. Both would name a machine the deployment
 does not run.
 
@@ -889,7 +890,7 @@ ways:
 
 - A write to the sandbox does not show on the stand-in.
 - The model RPC status names its instance (``virtual_accelerator`` or
-  ``live_standin``).
+  ``standin``).
 
 **The archive belongs to the machine.** The stand-in rehearses your real
 machine, so the past it is shown is the real machine's:

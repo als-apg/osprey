@@ -160,7 +160,7 @@ def _camera_view(root: Path, *, stream: bool) -> Path:
         seeds[frame]["stream"] = {"rate_hz": RATE_HZ, "enable": acquire}
         seeds[counter] = {"counts": frame}
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [],

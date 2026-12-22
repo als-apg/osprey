@@ -211,7 +211,7 @@ def test_host_mode_worker_claims_land_on_the_strided_ports() -> None:
     """The ledger multiplies by the stride, the way the compose render does.
 
     Worker 6 of a stride-ten fan-out is fifty ports up, not five — a ledger
-    that walked one port per worker would clear a live_standin against ports
+    that walked one port per worker would clear a standin against ports
     nothing binds and miss the ones something does.
     """
     first = default_port("worker", 1)

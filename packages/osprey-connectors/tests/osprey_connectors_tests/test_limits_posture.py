@@ -30,7 +30,7 @@ from osprey_connectors.types import (
     EPICS,
     LIMITS_CHECKING_LEAF,
     LIMITS_LEAVES,
-    LIVE_STANDIN,
+    STANDIN,
     TARGET_LIVE,
     TARGET_STANDIN,
     TARGET_VA,
@@ -514,7 +514,7 @@ def _va_baseline_deployment() -> dict[str, Any]:
 def _standin_deployment() -> dict[str, Any]:
     """An EPICS deployment running the live stand-in beside its own machine.
 
-    ``live_standin`` is a connector type of its own, so its block is where the
+    ``standin`` is a connector type of its own, so its block is where the
     stand-in's posture is written and it never answers for ``live``.
     """
     return {
@@ -523,7 +523,7 @@ def _standin_deployment() -> dict[str, Any]:
         "connector": {
             EPICS: {"gateway_address": "live.example"},
             VIRTUAL_ACCELERATOR: {"gateway_address": "va.example"},
-            LIVE_STANDIN: {
+            STANDIN: {
                 "gateway_address": "standin.example",
                 LIMITS_CHECKING_LEAF: _block(True, "optional"),
             },
@@ -590,11 +590,11 @@ class TestTargetLimitsPosture:
     # ------------------------------------------------------------------
 
     def test_standin_reads_its_own_connector_block(self) -> None:
-        """``live_standin`` is a type of its own, so it has a posture of its own."""
+        """``standin`` is a type of its own, so it has a posture of its own."""
         posture = target_limits_posture(_standin_deployment(), TARGET_STANDIN)
-        assert posture == LimitsPosture(True, "optional", LIVE_STANDIN)
+        assert posture == LimitsPosture(True, "optional", STANDIN)
         assert posture.key(ENABLED_LEAF) == (
-            "control_system.connector.live_standin.limits_checking.enabled"
+            "control_system.connector.standin.limits_checking.enabled"
         )
 
     @pytest.mark.parametrize("target", [TARGET_LIVE, TARGET_VA])
@@ -739,7 +739,7 @@ class TestMostRestrictive:
         section = _standin_deployment()
         section[LIMITS_CHECKING_LEAF] = _block(True, "optional")
         assert most_restrictive_limits_posture(section) == LimitsPosture(True, "optional", None)
-        section["connector"][LIVE_STANDIN][LIMITS_CHECKING_LEAF] = _block(True, "exclusive")
+        section["connector"][STANDIN][LIMITS_CHECKING_LEAF] = _block(True, "exclusive")
         assert most_restrictive_limits_posture(section) == LimitsPosture(True, "exclusive", None)
 
     # ------------------------------------------------------------------
@@ -1198,12 +1198,12 @@ class TestIncompleteBlocks:
             connector={
                 EPICS: {LIMITS_CHECKING_LEAF: _block(True, "exclusive")},
                 VIRTUAL_ACCELERATOR: {LIMITS_CHECKING_LEAF: _block(enabled=True)},
-                LIVE_STANDIN: {LIMITS_CHECKING_LEAF: _block(mode="optional")},
+                STANDIN: {LIMITS_CHECKING_LEAF: _block(mode="optional")},
             }
         )
         assert incomplete_limits_blocks(section) == [
             _missing(VIRTUAL_ACCELERATOR, MODE_LEAF),
-            _missing(LIVE_STANDIN, ENABLED_LEAF),
+            _missing(STANDIN, ENABLED_LEAF),
         ]
 
     def test_a_dotted_custom_type_is_named_whole(self) -> None:

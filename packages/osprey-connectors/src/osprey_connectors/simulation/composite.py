@@ -68,7 +68,7 @@ that value; a condition :meth:`Composite.output_severity` names stands above it.
 **A model with no deck.** A model whose record names no deck and wires no
 channel is not built: there is nothing for an engine to serve, and the
 facility describes such a machine so that its channels are the texture's. Its
-status is ``no deck`` (:data:`~osprey_connectors.simulation.status.STATUS_NO_DECK`),
+status is ``no_deck`` (:data:`~osprey_connectors.simulation.status.STATUS_NO_DECK`),
 its log records an ``unbuilt`` event, and it is no failure.
 
 **A failed child.** A child whose engine raises while it is built or read is
@@ -213,7 +213,7 @@ __all__ = [
 logger = get_logger("simulation_composite")
 
 #: The serving instances a model log record names.
-_INSTANCES = ("virtual_accelerator", "live_standin", "in_process")
+_INSTANCES = ("virtual_accelerator", "standin", "in_process")
 
 #: The longest status text, in UTF-8 bytes.
 _STATUS_MAX_BYTES = 1023
@@ -669,7 +669,7 @@ class Composite(LUMEModel):
         """Build a child at its active state; a raise leaves it failed with the engine's text.
 
         A child that names no deck and wires no channel is left unbuilt, with
-        the ``no deck`` status.
+        the ``no_deck`` status.
         """
         source = child.source
         self._mark_baseline(child)

@@ -292,7 +292,7 @@ def test_a_seed_on_a_further_address_stops_the_build(tmp_path: Path) -> None:
     tree["simulation/behaviours.yaml"] = {READING_ALSO: {"noise": {"absolute": 0.1}}}
 
     assert _stop(tmp_path, tree) == (
-        "facility: seed-invalid: channel RACK3:UNIT1:X — `simulation` on RACK3:UNIT1:X, which "
+        "facility: behaviour-invalid: channel RACK3:UNIT1:X — `simulation` on RACK3:UNIT1:X, which "
         "wiring record SR/BPM1:X states under `also`; fix: state `simulation` on BPM1:X only; "
         "it holds under each of its addresses"
     )

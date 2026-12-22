@@ -154,9 +154,8 @@ const STANDIN = {
   target: 'standin',
   label: 'Rehearsal — nothing moves',
   short_label: 'REHEARSAL',
-  machine_kind: 'rehearsal',
+  target_kind: 'rehearsal',
   endpoint: 'standin-gw:5064',
-  real_machine: true,
   active: true,
   is_baseline: true,
   available_now: false,
@@ -168,9 +167,8 @@ const LIVE = {
   target: 'live',
   label: 'Live — writes move hardware',
   short_label: 'LIVE',
-  machine_kind: 'real',
+  target_kind: 'real',
   endpoint: 'gw.example.org:5064',
-  real_machine: true,
   ...OFF,
 };
 

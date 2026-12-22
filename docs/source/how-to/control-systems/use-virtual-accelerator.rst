@@ -50,7 +50,7 @@ the deployment **starts** on:
    * - ``epics``
      - Production EPICS, pointed at the facility gateway. Untouched by this
        guide.
-   * - ``live_standin``
+   * - ``standin``
      - The **live stand-in** — a second soft IOC the deployment runs for
        itself, served by the EPICS connector from its own connector block.
        Available only where the build profile stood one up; see `Rehearsing
@@ -206,7 +206,7 @@ The two simulated machines run one image over one simulator view, so both
 serve the same channels and the same models. Each holds an active scenario set
 of its own. The two machines are told apart by a write to
 the sandbox not showing on the stand-in and by the model RPC status naming its
-instance (``virtual_accelerator`` or ``live_standin``). The label stays honest:
+instance (``virtual_accelerator`` or ``standin``). The label stays honest:
 the banner reads ``Rehearsal — nothing moves`` and the Web Terminal's header
 chip reads *Rehearsal*.
 :doc:`switch-control-target` has the ritual itself.
@@ -224,12 +224,10 @@ correct with on one side, the machine that disagrees with it on the other.
   that runs no stand-in is refused, with ``--target va`` as the fix.
 - ``osprey sim list --target standin`` marks the stand-in's active set, and
   ``osprey sim status`` prints the active set of the target it reports on.
-- A scenario file states where it starts: ``start: true`` on every instance,
-  ``start_on: [standin]`` on the stand-in alone
-  (:ref:`reference-scenario-files`).
 - A profile states the start sets with ``simulation.default_scenarios``: a
   list is every instance's start set, and ``{va: [...], standin: [...]}``
-  gives each instance its own (:doc:`/reference/configuration/config`).
+  gives each instance its own, so ``{standin: [<scenario>]}`` starts a
+  scenario on the stand-in alone (:doc:`/reference/configuration/config`).
 - The logbook, the stored archive and the example sessions follow the ``va``
   set. A set applied to the stand-in changes its telemetry and nothing stored.
   On a deployment whose own target is the stand-in, that is what a plain
@@ -360,14 +358,14 @@ standing in for, or of who may alter it, rather than of OSPREY:
 
    * - Variable
      - What it does
-   * - ``VA_POLL_INTERVAL_S``
+   * - ``VA_TICK_S``
      - Seconds the IOC pauses between two periodic passes, in which it
        republishes the values it reads out of the composite. Set by
        ``simulation.tick_s`` (default ``1.0``), which ``osprey build`` renders
        into the compose file; a project ``.env`` value is not read. Lower it
        for a demo that should look live. A write is answered without waiting
        for a periodic pass to finish.
-   * - ``VA_FAST_INTERVAL_S``
+   * - ``VA_FAST_TICK_S``
      - The fast period: seconds between publications of the readings a model
        serves faster than its passes, such as an injection chain's
        fast current (:ref:`va-injection-chain`). Set by
@@ -2158,7 +2156,7 @@ The honesty rule
 There is one configuration this stack refuses: a machine the deployment stands
 up for itself and serves over the network, paired with the **mock archiver**.
 Such a machine is the ``virtual_accelerator`` control system served from its
-container, or the ``live_standin`` one. No archiver set at all resolves to the
+container, or the ``standin`` one. No archiver set at all resolves to the
 same thing as the mock archiver, so it is refused the same way.
 
 The reason is what the two do differently. The Virtual Accelerator serves

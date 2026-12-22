@@ -149,7 +149,7 @@ class TestKinds:
             "class-unknown",
             "pair-invalid",
             "value-invalid",
-            "seed-invalid",
+            "behaviour-invalid",
             "limit-invalid",
             "place-conflict",
             "span-invalid",

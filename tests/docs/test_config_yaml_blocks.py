@@ -427,7 +427,7 @@ def _other_file(document: Any) -> str | None:
     roots = {str(root) for root in document}
     if all(":" in root for root in roots):
         seed_keys = frozenset(
-            yaml.safe_load(_FACILITY_SCHEMA.read_text(encoding="utf-8"))["classes"]["Seed"][
+            yaml.safe_load(_FACILITY_SCHEMA.read_text(encoding="utf-8"))["classes"]["Behaviour"][
                 "attributes"
             ]
         )

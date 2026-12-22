@@ -776,7 +776,7 @@ _GW = {"gateways": {"read_only": {"address": "gw"}}}
             id="va-only",
         ),
         pytest.param(
-            {"type": "live_standin", "connector": {"live_standin": {"port": 5074}}},
+            {"type": "standin", "connector": {"standin": {"port": 5074}}},
             id="standin-only",
         ),
         pytest.param({}, id="no-type"),
@@ -789,18 +789,18 @@ _GW = {"gateways": {"read_only": {"address": "gw"}}}
                 "type": "virtual_accelerator",
                 "connector": {
                     "virtual_accelerator": {"writes_enabled": True},
-                    "live_standin": {"port": 5074},
+                    "standin": {"port": 5074},
                 },
             },
             id="va-and-standin",
         ),
         pytest.param(
             {
-                "type": "live_standin",
+                "type": "standin",
                 "connector": {
                     "epics": _GW,
                     "virtual_accelerator": {"writes_enabled": True},
-                    "live_standin": {"port": 5074},
+                    "standin": {"port": 5074},
                 },
             },
             id="standin-baseline-three-blocks",

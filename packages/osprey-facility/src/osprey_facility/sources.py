@@ -60,6 +60,7 @@ __all__ = [
     "KIND_CLASS",
     "LAYER_OWN_FILES",
     "RECORD_FILES",
+    "REFUSED_KEYS",
     "RELATIONS_MARK",
     "SET_VALUED_SLOTS",
     "LoadResult",
@@ -450,7 +451,14 @@ def group_families(value: Any) -> tuple[str, ...]:
 #: Slots a class kept in ``core.yaml`` under an old name, by class: old name to
 #: the name that replaced it. A source stating one is refused, naming the new one.
 _RETIRED_SLOTS: Mapping[str, Mapping[str, str]] = {
-    "Seed": {"nominal": "start", "nominal_file": "start_file"},
+    "Behaviour": {"nominal": "start", "nominal_file": "start_file"},
+}
+
+#: Keys a class no longer has whose refusal is not a rename: ``validate.py``
+#: refuses each and names what replaced it, so neither the key check nor the
+#: schema check reports them.
+REFUSED_KEYS: Mapping[str, frozenset[str]] = {
+    "Scenario": frozenset({"faults", "stopped_servers", "start", "start_on"}),
 }
 
 
@@ -795,7 +803,7 @@ class _Reader:
         self._check_keys(stated, KIND_CLASS[kind], COMPUTED_SLOTS[kind], kind, rid, rel)
         behaviour = stated.get("simulation")
         if kind == "channel" and isinstance(behaviour, dict):
-            self._check_retired(behaviour, "Seed", kind, rid, rel)
+            self._check_retired(behaviour, "Behaviour", kind, rid, rel)
         if kind == "channel":
             on = row.get("on")
             if isinstance(on, dict) and "device" in on and "place" in on:
@@ -909,7 +917,7 @@ class _Reader:
             if not isinstance(seed, dict):
                 self._path_error(f"{rel}.{address}", "is not a mapping", "write it as a mapping")
                 continue
-            self._check_keys(seed, "Seed", (), "channel", str(address), rel)
+            self._check_keys(seed, "Behaviour", (), "channel", str(address), rel)
             self.sources.seeds[str(address)] = seed
 
     def _read_limits(self) -> None:
@@ -1091,9 +1099,10 @@ class _Reader:
     ) -> None:
         allowed = slot_names(class_name)
         retired = _RETIRED_SLOTS.get(class_name, {})
+        refused = REFUSED_KEYS.get(class_name, frozenset())
         self._check_retired(row, class_name, record_kind, record_id, rel)
         for key in row:
-            if key in retired:
+            if key in retired or key in refused:
                 continue
             if key in computed:
                 self._error(

@@ -45,7 +45,7 @@ from osprey.bluesky_bridge_connection import (
 )
 from osprey.cli.build_injectors import (
     _LIVE_LANE_CA_NAME_SERVERS,
-    _LIVE_STANDIN_COMPOSE_SERVICE,
+    _STANDIN_COMPOSE_SERVICE,
     _inject_bluesky,
     _standin_lane_ca_name_servers,
 )
@@ -383,7 +383,7 @@ def test_authored_env_is_carried_on_both_lanes(tmp_path: Path) -> None:
         pytest.param("doocs", "switchable deployment baseline", id="doocs"),
         # The lane the baseline names has to have a machine behind it.
         pytest.param(
-            "live_standin", r"virtual_accelerator\.standin", id="standin-without-a-stand-in-port"
+            "standin", r"virtual_accelerator\.standin", id="standin-without-a-stand-in-port"
         ),
     ],
 )
@@ -535,7 +535,7 @@ def test_a_lane_two_port_clear_of_every_slot_is_allowed() -> None:
 #: ``standin: true`` and the loader places it on the layout's stand-in
 #: slot, so that is what this reads.
 STANDIN_PORT = default_port("va_standin")
-STANDIN_DIAL = f"live-standin:{STANDIN_PORT}"
+STANDIN_DIAL = f"standin:{STANDIN_PORT}"
 
 
 def test_the_stand_in_dial_names_the_compose_service_not_the_config_key() -> None:
@@ -546,7 +546,7 @@ def test_the_stand_in_dial_names_the_compose_service_not_the_config_key() -> Non
     ``instance_key | replace('_', '-')`` — a test that recomputed it the same
     way would agree with a typo just as happily.
     """
-    assert _LIVE_STANDIN_COMPOSE_SERVICE == "live-standin"
+    assert _STANDIN_COMPOSE_SERVICE == "standin"
     assert _standin_lane_ca_name_servers(VAConfig(standin=STANDIN_PORT)) == STANDIN_DIAL
 
 
@@ -568,9 +568,9 @@ def test_a_standin_lane_with_no_stand_in_to_dial_is_refused(
     ("cs_type", "live_lane_key"),
     [("virtual_accelerator", "bluesky_live"), ("epics", "bluesky")],
 )
-@pytest.mark.parametrize("live_standin", [None, STANDIN_PORT])
+@pytest.mark.parametrize("standin", [None, STANDIN_PORT])
 def test_the_live_lane_always_requires_its_gateway_variable(
-    tmp_path: Path, cs_type: str, live_lane_key: str, live_standin: int | None
+    tmp_path: Path, cs_type: str, live_lane_key: str, standin: int | None
 ) -> None:
     """``live`` means the facility's own machine, stand-in deployed or not.
 
@@ -584,13 +584,13 @@ def test_the_live_lane_always_requires_its_gateway_variable(
     project = tmp_path / "project"
     _write_config(project, cs_type=cs_type)
 
-    _inject_bluesky(BlueskyConfig(second_lane=True), project, VAConfig(standin=live_standin))
+    _inject_bluesky(BlueskyConfig(second_lane=True), project, VAConfig(standin=standin))
 
     services = _read_config(project)["services"]
     addressing = services[live_lane_key]["ca_name_servers"]
     assert addressing == _LIVE_LANE_CA_NAME_SERVERS
     assert addressing.startswith("${EPICS_CA_NAME_SERVERS:?")
-    assert "live-standin" not in addressing
+    assert "standin" not in addressing
 
 
 def test_a_standin_baseline_renders_a_standin_lane_and_a_va_lane(tmp_path: Path) -> None:
@@ -605,7 +605,7 @@ def test_a_standin_baseline_renders_a_standin_lane_and_a_va_lane(tmp_path: Path)
     one.
     """
     project = tmp_path / "project"
-    _write_config(project, cs_type="live_standin")
+    _write_config(project, cs_type="standin")
 
     _inject_bluesky(BlueskyConfig(second_lane=True), project, VAConfig(standin=STANDIN_PORT))
 
@@ -625,7 +625,7 @@ def test_a_standin_baseline_renders_a_standin_lane_and_a_va_lane(tmp_path: Path)
 def test_the_stand_in_moves_nothing_on_a_deployment_that_is_not_baselined_on_it(
     tmp_path: Path,
 ) -> None:
-    """Two VA-baseline renders differing only in `live_standin` are IDENTICAL.
+    """Two VA-baseline renders differing only in `standin` are IDENTICAL.
 
     Byte-level, because the claim is about blast radius, and because it is the
     exact claim that used to be false: the stand-in once rewrote the live
@@ -644,11 +644,11 @@ def test_the_stand_in_moves_nothing_on_a_deployment_that_is_not_baselined_on_it(
 
     rendered = (without / "config.yml").read_text(encoding="utf-8")
     assert rendered == (with_standin / "config.yml").read_text(encoding="utf-8")
-    assert "live-standin" not in rendered
+    assert "standin" not in rendered
 
 
 def test_a_stand_in_dial_survives_a_rebuild_unquoted(tmp_path: Path) -> None:
-    """`live-standin:<port>` is a plain YAML scalar, and stays one on re-injection.
+    """`standin:<port>` is a plain YAML scalar, and stays one on re-injection.
 
     The dial carries a colon, which is the character that decides whether the
     emitter wrote a scalar or something the next build reads back as a mapping.
@@ -656,7 +656,7 @@ def test_a_stand_in_dial_survives_a_rebuild_unquoted(tmp_path: Path) -> None:
     would catch it.
     """
     project = tmp_path / "project"
-    _write_config(project, cs_type="live_standin")
+    _write_config(project, cs_type="standin")
     va = VAConfig(standin=STANDIN_PORT)
 
     _inject_bluesky(BlueskyConfig(second_lane=True), project, va)
@@ -697,7 +697,7 @@ def test_a_single_lane_deploy_on_the_stand_in_dials_the_stand_in(tmp_path: Path)
     still renders no sibling: one lane, pointed at the right machine.
     """
     project = tmp_path / "project"
-    _write_config(project, cs_type="live_standin")
+    _write_config(project, cs_type="standin")
 
     _inject_bluesky(BlueskyConfig(), project, VAConfig(standin=STANDIN_PORT))
 
@@ -716,7 +716,7 @@ def test_a_single_lane_deploy_on_the_stand_in_refuses_without_a_stand_in_port(
     """The refusal the two-lane case gets, for the same reason: the lane the
     baseline names has to have a machine behind it."""
     project = tmp_path / "project"
-    _write_config(project, cs_type="live_standin")
+    _write_config(project, cs_type="standin")
 
     with pytest.raises(BuildProfileError, match=r"virtual_accelerator\.standin"):
         _inject_bluesky(BlueskyConfig(), project, VAConfig())

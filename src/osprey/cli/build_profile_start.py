@@ -43,7 +43,7 @@ TYPE_KEY = "control_system.type"
 TYPE_TO_START: dict[str, str] = {
     "epics": TARGET_LIVE,
     "virtual_accelerator": TARGET_VA,
-    "live_standin": TARGET_STANDIN,
+    "standin": TARGET_STANDIN,
 }
 
 #: What a login file that sets the type is told to do instead.

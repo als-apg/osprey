@@ -55,7 +55,7 @@ FULL_LIST_POINTER = "osprey config --defaults"
 #: The built-in archivers: the names ``archiver.type`` takes without a dotted path.
 BUILTIN_ARCHIVERS = frozenset(c.name for c in BUILTIN_CONNECTORS if c.kind == "archiver")
 
-#: ``live_standin`` is settable but not initable, so prose may name it while the
+#: ``standin`` is settable but not initable, so prose may name it while the
 #: CLI choice list does not carry it.
 SHIPPED = {
     "control_system.type": frozenset(SET_CONTROL_SYSTEM_TYPES),

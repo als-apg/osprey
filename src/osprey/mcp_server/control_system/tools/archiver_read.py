@@ -20,7 +20,7 @@ from osprey_connectors.archiver import PROCESSING_MODES
 from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.refusals import KIND_WORDS
 from osprey_connectors.simulation.values import LABELLED_TYPES, channel_labels
-from osprey_connectors.types import published_machine_kind, resolve_archiver_type
+from osprey_connectors.types import published_target_kind, resolve_archiver_type
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -364,7 +364,7 @@ def _cadence_seconds(timestamps: "pd.Series[pd.Timestamp]") -> int | float | Non
 
 def _machine_words(target: str) -> str:
     """The words a refusal names the machine *target* is by: the published kind's."""
-    return KIND_WORDS[published_machine_kind(target)]
+    return KIND_WORDS[published_target_kind(target)]
 
 
 def _roster_labels(config: dict[str, Any]) -> dict[str, tuple[str, ...]]:

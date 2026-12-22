@@ -99,7 +99,7 @@ def test_the_view_carries_the_numbers_as_the_nominal(tmp_path: Path) -> None:
 
 def test_an_absent_file_stops_the_build(tmp_path: Path) -> None:
     assert _stop(tmp_path, text=None) == (
-        f"facility: seed-invalid: channel {TABLE} — `start_file` names {RELATIVE}, which is "
+        f"facility: behaviour-invalid: channel {TABLE} — `start_file` names {RELATIVE}, which is "
         f"no file of the facility tree; fix: add {RELATIVE} or correct `start_file`"
     )
 
@@ -109,7 +109,7 @@ def test_a_path_out_of_the_tree_stops_the_build(tmp_path: Path, outside: str) ->
     (tmp_path / "table.csv").write_text(TEXT, encoding="utf-8")
 
     assert _stop(tmp_path, simulation={"start_file": outside}) == (
-        f"facility: seed-invalid: channel {TABLE} — `start_file` names {outside}, which is "
+        f"facility: behaviour-invalid: channel {TABLE} — `start_file` names {outside}, which is "
         "not a path inside the facility tree; fix: name a file by its path relative to the "
         "facility tree"
     )
@@ -137,7 +137,7 @@ def test_a_file_beside_an_inline_nominal_stops_the_build(tmp_path: Path) -> None
     seed = {"start_file": RELATIVE, "start": NUMBERS}
 
     assert _stop(tmp_path, simulation=seed) == (
-        f"facility: seed-invalid: channel {TABLE} — `start_file` beside `start`; fix: state "
+        f"facility: behaviour-invalid: channel {TABLE} — `start_file` beside `start`; fix: state "
         "the start value once, inline or in the file"
     )
 
@@ -238,7 +238,7 @@ def test_an_array_file_outside_the_tree_stops_the_build(tmp_path: Path) -> None:
     np.save(tmp_path / "screen.npy", PIXELS)
 
     assert _frame_stop(tmp_path, simulation={"start_file": "../screen.npy"}) == (
-        f"facility: seed-invalid: channel {FRAME} — `start_file` names ../screen.npy, which is "
+        f"facility: behaviour-invalid: channel {FRAME} — `start_file` names ../screen.npy, which is "
         "not a path inside the facility tree; fix: name a file by its path relative to the "
         "facility tree"
     )
@@ -297,6 +297,6 @@ def test_a_pulse_on_an_integer_waveform_stops_the_build(tmp_path: Path) -> None:
     seed = {"pulse": {"driver": TABLE, "enable": TABLE}}
 
     assert _stop(tmp_path, text=None, element_type="uint16", simulation=seed) == (
-        f"facility: seed-invalid: channel {TABLE} — a uint16 waveform carries `pulse`; fix: "
+        f"facility: behaviour-invalid: channel {TABLE} — a uint16 waveform carries `pulse`; fix: "
         "remove it; a pulse traces a float waveform"
     )

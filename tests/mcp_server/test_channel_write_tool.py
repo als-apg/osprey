@@ -1278,11 +1278,10 @@ control_system:
 #: Display metadata as the server's single writer records it — irrelevant to
 #: the posture, written anyway so the fixture record is the shape a reader meets.
 _SPLIT_POSTURE_TARGETS_META = {
-    "live": {"label": "LIVE MACHINE", "endpoint": "gateway.example.com:5064", "real_machine": True},
+    "live": {"label": "LIVE MACHINE", "endpoint": "gateway.example.com:5064"},
     "va": {
         "label": "virtual accelerator (simulation)",
         "endpoint": "localhost:5074",
-        "real_machine": False,
     },
 }
 

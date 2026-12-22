@@ -197,18 +197,18 @@ points it reads.
      - What it does
    * - ``VA_INSTANCE``
      - Which instance the container serves as: ``virtual_accelerator`` or
-       ``live_standin``. Required; a missing or unknown value refuses the
+       ``standin``. Required; a missing or unknown value refuses the
        boot. It is written into the model logs and the model RPC's
        ``status`` reply.
    * - ``VA_DATA_DIR``
      - The data root the simulator view sits under, read as
        ``<VA_DATA_DIR>/simulator/``. Default ``/data``, where the compose file
        mounts the render's ``build/data`` read-only.
-   * - ``VA_POLL_INTERVAL_S``
+   * - ``VA_TICK_S``
      - The pause between the served model's periodic passes, in seconds,
        greater than zero. Set by ``simulation.tick_s``; a project ``.env``
        value is not read.
-   * - ``VA_FAST_INTERVAL_S``
+   * - ``VA_FAST_TICK_S``
      - The fast period, at which the served model publishes its ``fast``
        channels, in seconds, greater than zero. Set by
        ``simulation.fast_tick_s``; a project ``.env`` value is not read.

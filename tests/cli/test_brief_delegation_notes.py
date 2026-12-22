@@ -132,7 +132,7 @@ def test_single_pass_guidance_leaves_the_agent_roster_unchanged():
     ctx = _ctx(enabled)
     ctx["facility_facts"] = {
         "models": [
-            {"name": "LINE", "engine": "pyat", "served": True, "solve": None, "periodic": False}
+            {"name": "LINE", "engine": "pyat", "simulated": True, "solve": None, "periodic": False}
         ]
     }
 

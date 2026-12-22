@@ -88,7 +88,7 @@ def _write(view_dir: Path, *, code: str = "FAC", settled: bool = True) -> Path:
     model = {
         "name": "RING",
         "engine": "pyat",
-        "served": True,
+        "simulated": True,
         "settings": {"harmonics": [1, 2]},
         "wiring": [wiring],
     }
@@ -379,7 +379,7 @@ def test_warm_reads_every_layer_once(
     assert view.code == "FAC"
     assert view.channel("FAC:MAG:01:SP").unit == "A"
     assert view.record_address("FAC:MAG:01:SP") == "FAC:MAG:01:SP"
-    assert view.seed("FAC:MAG:01:SP") == {"value": 1.0}
+    assert view.behaviour("FAC:MAG:01:SP") == {"value": 1.0}
     assert view.scenarios() == ()
     assert dict(view.status_addresses()) == {"RING": "FAC:SIM:RING:STATUS"}
 

@@ -49,7 +49,7 @@ ARMED_TIER = {
     "connector": {
         "epics": {"prefix": "RING:"},
         "virtual_accelerator": {"prefix": "VA:"},
-        "live_standin": {"prefix": "SIM:"},
+        "standin": {"prefix": "SIM:"},
     },
 }
 

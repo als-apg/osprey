@@ -16,8 +16,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from osprey_facility import seed_files
-from osprey_facility.seed_files import ELEMENT_BYTES, ArrayHeader, array_header, is_array_file
+from osprey_facility import behaviour_files
+from osprey_facility.behaviour_files import ELEMENT_BYTES, ArrayHeader, array_header, is_array_file
 
 SWAPPED = ">" if sys.byteorder == "little" else "<"
 
@@ -150,7 +150,7 @@ def test_a_header_that_is_code_is_not_run(tmp_path: Path) -> None:
 
 
 def test_module_imports_only_the_standard_library() -> None:
-    tree = ast.parse(Path(seed_files.__file__).read_text(encoding="utf-8"))
+    tree = ast.parse(Path(behaviour_files.__file__).read_text(encoding="utf-8"))
     imported = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):

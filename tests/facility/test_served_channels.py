@@ -23,7 +23,7 @@ from osprey.facility.settings import (
     fill_facility_settings,
 )
 from osprey_connectors.types import (
-    LIVE_STANDIN,
+    STANDIN,
     TARGET_STANDIN,
     VIRTUAL_ACCELERATOR,
     configured_targets,
@@ -117,9 +117,7 @@ def test_the_probe_is_the_first_readback_the_served_simulator_holds(built: dict)
 
 def test_the_stand_in_proves_the_channel_the_simulator_proves(built: dict) -> None:
     connector = built["config"]["control_system"]["connector"]
-    assert (
-        connector[LIVE_STANDIN]["probe_channel"] == connector[VIRTUAL_ACCELERATOR]["probe_channel"]
-    )
+    assert connector[STANDIN]["probe_channel"] == connector[VIRTUAL_ACCELERATOR]["probe_channel"]
 
 
 def test_the_freshness_check_watches_the_first_readback(built: dict) -> None:
@@ -237,5 +235,5 @@ def test_hello_world_derives_its_simulator_probe_and_declares_no_stand_in(
     readbacks = [str(c["id"]) for c in facility["channels"] if _is_readback(c)]
     assert probe == min(readbacks)
     assert "archiver" not in ((config.get("health") or {}).get("categories") or {})
-    assert LIVE_STANDIN not in config["control_system"]["connector"]
+    assert STANDIN not in config["control_system"]["connector"]
     assert TARGET_STANDIN not in configured_targets(config["control_system"])

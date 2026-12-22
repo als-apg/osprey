@@ -685,67 +685,75 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
         "value-invalid",
         "`responds.value` not of its channel's type",
     ),
-    ("seed_invalid__nominal_out_of_band", "seed-invalid", "nominal out of band"),
-    ("seed_invalid__nominal_wired", "seed-invalid", "nominal on a wired channel"),
-    ("seed_invalid__motion_on_setpoint", "seed-invalid", "noise/drift on a setpoint"),
+    ("seed_invalid__nominal_out_of_band", "behaviour-invalid", "nominal out of band"),
+    ("seed_invalid__nominal_wired", "behaviour-invalid", "nominal on a wired channel"),
+    ("seed_invalid__motion_on_setpoint", "behaviour-invalid", "noise/drift on a setpoint"),
     (
         "seed_invalid__relative_noise_without_nominal",
-        "seed-invalid",
+        "behaviour-invalid",
         "a relative `noise` on a seed without a `start`",
     ),
     (
         "seed_invalid__seed_beyond_tolerance",
-        "seed-invalid",
+        "behaviour-invalid",
         "a readback's motion beyond its setpoint's tolerance",
     ),
-    ("seed_invalid__paired_seed", "seed-invalid", "paired seed disagrees"),
-    ("seed_invalid__int_nominal", "seed-invalid", "non-integral nominal on an int channel"),
-    ("seed_invalid__int_override", "seed-invalid", "non-integral override on an int channel"),
-    ("seed_invalid__override_out_of_band", "seed-invalid", "a scenario override out of band"),
-    ("seed_invalid__override_locked", "seed-invalid", "a scenario override on a locked setpoint"),
+    ("seed_invalid__paired_seed", "behaviour-invalid", "paired seed disagrees"),
+    ("seed_invalid__int_nominal", "behaviour-invalid", "non-integral nominal on an int channel"),
+    ("seed_invalid__int_override", "behaviour-invalid", "non-integral override on an int channel"),
+    ("seed_invalid__override_out_of_band", "behaviour-invalid", "a scenario override out of band"),
+    (
+        "seed_invalid__override_locked",
+        "behaviour-invalid",
+        "a scenario override on a locked setpoint",
+    ),
     (
         "seed_invalid__override_wired_output",
-        "seed-invalid",
+        "behaviour-invalid",
         "a scenario override on a channel any model wires as output",
     ),
-    ("seed_invalid__error_out_of_range", "seed-invalid", "an error out of range"),
-    ("seed_invalid__responds_wired", "seed-invalid", "`responds` on a wired channel"),
+    ("seed_invalid__error_out_of_range", "behaviour-invalid", "an error out of range"),
+    ("seed_invalid__responds_wired", "behaviour-invalid", "`responds` on a wired channel"),
     (
         "seed_invalid__responds_without_idle",
-        "seed-invalid",
+        "behaviour-invalid",
         "`responds` on a status that states no `idle`",
     ),
     (
         "seed_invalid__responds_beside_own_value",
-        "seed-invalid",
+        "behaviour-invalid",
         "`responds` beside `start` or a value of the seed's own",
     ),
     (
         "seed_invalid__responds_to_further_address",
-        "seed-invalid",
+        "behaviour-invalid",
         "`responds.to` naming a further address of a wiring record",
     ),
-    ("seed_invalid__responds_to_no_command", "seed-invalid", "`responds.to` naming no command"),
+    (
+        "seed_invalid__responds_to_no_command",
+        "behaviour-invalid",
+        "`responds.to` naming no command",
+    ),
     (
         "seed_invalid__responds_to_other_status",
-        "seed-invalid",
+        "behaviour-invalid",
         "`responds.to` naming a command paired with another channel",
     ),
     (
         "seed_invalid__responds_value_missing",
-        "seed-invalid",
+        "behaviour-invalid",
         "`responds` without `value` on a status not of two labels",
     ),
-    ("seed_invalid__responds_value_idle", "seed-invalid", "`responds.value` equal to `idle`"),
-    ("seed_invalid__momentary_wired", "seed-invalid", "`momentary` on a wired channel"),
+    ("seed_invalid__responds_value_idle", "behaviour-invalid", "`responds.value` equal to `idle`"),
+    ("seed_invalid__momentary_wired", "behaviour-invalid", "`momentary` on a wired channel"),
     (
         "seed_invalid__momentary_no_command",
-        "seed-invalid",
+        "behaviour-invalid",
         "`momentary` on a channel that is no command",
     ),
     (
         "seed_invalid__momentary_beside_own_value",
-        "seed-invalid",
+        "behaviour-invalid",
         "`momentary` beside `responds` or a value of the seed's own",
     ),
     (
@@ -756,7 +764,7 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     ("value_invalid__momentary_for_s", "value-invalid", "`momentary.for_s` not > 0"),
     (
         "seed_missing__band_excludes_zero",
-        "seed-missing",
+        "behaviour-missing",
         "an unseeded setpoint whose limits band excludes 0",
     ),
     ("limit_invalid__writable", "limit-invalid", "writable on a non-setpoint"),
@@ -2499,28 +2507,28 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             limits({"address": "Q2:SP", "min_value": 0.0, "max_value": 1.0}),
         ),
         (
-            "facility: seed-invalid: channel Q2:SP — nominal 5 lies above `max_value` 1; fix: "
+            "facility: behaviour-invalid: channel Q2:SP — nominal 5 lies above `max_value` 1; fix: "
             "move the operating point inside [min_value, max_value], or widen the limits record"
         ),
     ),
     "seed_invalid__nominal_wired": (
         _plain(put("simulation/models.yaml", [NO_DECK]), seeds(**{"Q1:SP": {"start": 1.0}})),
         (
-            "facility: seed-invalid: channel Q1:SP — a `start` on a channel model optics wires; "
+            "facility: behaviour-invalid: channel Q1:SP — a `start` on a channel model optics wires; "
             "fix: remove `start`; the operating point comes from the deck"
         ),
     ),
     "seed_invalid__motion_on_setpoint": (
         _plain(seeds(**{"Q1:SP": {"noise": {"absolute": 0.1}}})),
         (
-            "facility: seed-invalid: channel Q1:SP — a setpoint carries `noise`; fix: remove "
+            "facility: behaviour-invalid: channel Q1:SP — a setpoint carries `noise`; fix: remove "
             "`noise`; a setpoint holds the value written to it"
         ),
     ),
     "seed_invalid__relative_noise_without_nominal": (
         _plain(seeds(**{"BPM1:X": {"noise": {"relative": 0.01}}})),
         (
-            "facility: seed-invalid: channel BPM1:X — a relative `noise` is taken of the seed's "
+            "facility: behaviour-invalid: channel BPM1:X — a relative `noise` is taken of the seed's "
             "`start`, which this seed does not state; fix: state `absolute`, or give the seed a "
             "`start`"
         ),
@@ -2532,7 +2540,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             seeds(**{"Q1:RB": {"noise": {"absolute": 0.01}}}),
         ),
         (
-            "facility: seed-invalid: channel Q1:SP — the simulated readback Q1:RB moves up to "
+            "facility: behaviour-invalid: channel Q1:SP — the simulated readback Q1:RB moves up to "
             "0.06 A, more than Q1:SP settles within (0.01 A); fix: lower the seed's "
             "`noise`/`drift`, or widen `tolerance`"
         ),
@@ -2540,7 +2548,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "seed_invalid__paired_seed": (
         _plain(seeds(**{"Q1:SP": {"start": 1.0}, "Q1:RB": {"start": 2.0}})),
         (
-            "facility: seed-invalid: channel Q1:RB — `start` 2.0 differs from its setpoint "
+            "facility: behaviour-invalid: channel Q1:RB — `start` 2.0 differs from its setpoint "
             "Q1:SP's 1.0; fix: remove `start` from Q1:RB; a paired readback starts at its "
             "setpoint's value"
         ),
@@ -2551,7 +2559,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             seeds(T={"start": 1.5}),
         ),
         (
-            "facility: seed-invalid: channel T — `start` of int channel T is 1.5, not integral; "
+            "facility: behaviour-invalid: channel T — `start` of int channel T is 1.5, not integral; "
             "fix: write an integral `start`"
         ),
     ),
@@ -2561,7 +2569,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             scenario("warm", {"overrides": {"T": 1.5}}),
         ),
         (
-            "facility: seed-invalid: scenario warm — `overrides.T` of int channel T is 1.5, not "
+            "facility: behaviour-invalid: scenario warm — `overrides.T` of int channel T is 1.5, not "
             "integral; fix: write an integral `overrides.T`"
         ),
     ),
@@ -2571,7 +2579,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             scenario("warm", {"overrides": {"Q1:SP": 5.0}}),
         ),
         (
-            "facility: seed-invalid: scenario warm — `overrides.Q1:SP` 5 lies above `max_value` "
+            "facility: behaviour-invalid: scenario warm — `overrides.Q1:SP` 5 lies above `max_value` "
             "1; fix: write a value inside [min_value, max_value], or widen the limits record"
         ),
     ),
@@ -2581,7 +2589,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             scenario("warm", {"overrides": {"Q1:SP": 0.5}}),
         ),
         (
-            "facility: seed-invalid: scenario warm — `overrides.Q1:SP` writes Q1:SP, which "
+            "facility: behaviour-invalid: scenario warm — `overrides.Q1:SP` writes Q1:SP, which "
             "limits.yaml locks; fix: remove `overrides.Q1:SP`, or make Q1:SP writable in "
             "limits.yaml"
         ),
@@ -2589,7 +2597,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "seed_invalid__override_wired_output": (
         _deck(scenario("warm", {"overrides": {"BPM1:X": 0.5}})),
         (
-            "facility: seed-invalid: scenario warm — `overrides.BPM1:X` names an output of model "
+            "facility: behaviour-invalid: scenario warm — `overrides.BPM1:X` names an output of model "
             "SR; fix: state an error on it under `errors.channels`; model SR simulates it"
         ),
     ),
@@ -2598,7 +2606,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             *monitor_axes(), scenario("warm", {"errors": {"channels": {"BPM1:X": {"gain": 20.0}}}})
         ),
         (
-            "facility: seed-invalid: scenario warm — `errors.channels.BPM1:X.gain` 20 lies above "
+            "facility: behaviour-invalid: scenario warm — `errors.channels.BPM1:X.gain` 20 lies above "
             "its range [0.1, 10]; fix: write a value inside [0.1, 10]"
         ),
     ),
@@ -2613,14 +2621,14 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             ),
         ),
         (
-            "facility: seed-invalid: channel INJ:SHOT:BUSY — `responds` on a channel model CHAIN "
+            "facility: behaviour-invalid: channel INJ:SHOT:BUSY — `responds` on a channel model CHAIN "
             "wires; fix: remove `responds`; model `CHAIN` serves INJ:SHOT:BUSY"
         ),
     ),
     "seed_invalid__responds_without_idle": (
         _plain(commanded(on={"timeout_s": None}, state={"idle": None, **responding()})),
         (
-            "facility: seed-invalid: channel Q1:STATE — `responds` on a status that states no "
+            "facility: behaviour-invalid: channel Q1:STATE — `responds` on a status that states no "
             "`idle`; fix: state `idle` on Q1:STATE"
         ),
     ),
@@ -2631,7 +2639,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             )
         ),
         (
-            "facility: seed-invalid: channel Q1:STATE — `responds` beside `start`; fix: remove "
+            "facility: behaviour-invalid: channel Q1:STATE — `responds` beside `start`; fix: remove "
             "`start`; a responding status reads its `idle` when no act runs"
         ),
     ),
@@ -2651,7 +2659,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             wiring("CHAIN", 0, also=["INJ:RACK:REQ"]),
         ),
         (
-            "facility: seed-invalid: channel INJ:SHOT:STATE — `responds.to` names INJ:RACK:REQ, "
+            "facility: behaviour-invalid: channel INJ:SHOT:STATE — `responds.to` names INJ:RACK:REQ, "
             "which wiring record CHAIN/INJ:SHOT:REQ states under `also`; fix: name INJ:SHOT:REQ; "
             "a command is named by its record's address"
         ),
@@ -2659,7 +2667,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "seed_invalid__responds_to_no_command": (
         _plain(commanded(state=responding(to="Q1:SP"))),
         (
-            "facility: seed-invalid: channel Q1:STATE — `responds.to` names Q1:SP, which is no "
+            "facility: behaviour-invalid: channel Q1:STATE — `responds.to` names Q1:SP, which is no "
             "command; fix: name in `responds.to` a command whose `pair` is Q1:STATE"
         ),
     ),
@@ -2669,7 +2677,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             append("records/channels.yaml", RESET_COMMAND, RESET_STATE),
         ),
         (
-            "facility: seed-invalid: channel Q1:STATE — `responds.to` names command Q1:RESET, "
+            "facility: behaviour-invalid: channel Q1:STATE — `responds.to` names command Q1:RESET, "
             "whose `pair` is Q1:FAULT; fix: name in `responds.to` a command whose `pair` is "
             "Q1:STATE"
         ),
@@ -2687,14 +2695,14 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             )
         ),
         (
-            "facility: seed-invalid: channel Q1:STATE — `responds` states no `value` on a status "
+            "facility: behaviour-invalid: channel Q1:STATE — `responds` states no `value` on a status "
             "without exactly two labels; fix: state `responds.value`"
         ),
     ),
     "seed_invalid__responds_value_idle": (
         _plain(commanded(state=responding(value="OFF"))),
         (
-            "facility: seed-invalid: channel Q1:STATE — `responds.value` 'OFF' is the status's "
+            "facility: behaviour-invalid: channel Q1:STATE — `responds.value` 'OFF' is the status's "
             "`idle`; fix: state as `responds.value` a value other than `idle`"
         ),
     ),
@@ -2703,14 +2711,14 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             update("records/channels.yaml", 0, simulation={"momentary": {"for_s": 0.5}}),
         ),
         (
-            "facility: seed-invalid: channel INJ:SHOT:REQ — `momentary` on a channel model CHAIN "
+            "facility: behaviour-invalid: channel INJ:SHOT:REQ — `momentary` on a channel model CHAIN "
             "wires; fix: remove `momentary`; model `CHAIN` serves INJ:SHOT:REQ"
         ),
     ),
     "seed_invalid__momentary_no_command": (
         _plain(update("records/channels.yaml", 0, simulation=momentary())),
         (
-            "facility: seed-invalid: channel Q1:SP — `momentary` on a channel that is no "
+            "facility: behaviour-invalid: channel Q1:SP — `momentary` on a channel that is no "
             "command; fix: remove `momentary`; only a command falls back from a written value"
         ),
     ),
@@ -2725,7 +2733,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             )
         ),
         (
-            "facility: seed-invalid: channel Q1:ON — `momentary` beside `linear`; fix: remove "
+            "facility: behaviour-invalid: channel Q1:ON — `momentary` beside `linear`; fix: remove "
             "`linear`; a momentary command reads its `start` once its time has run out"
         ),
     ),
@@ -2754,7 +2762,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             limits({"address": "Q2:SP", "min_value": 1.0, "max_value": 2.0}),
         ),
         (
-            "facility: seed-missing: channel Q2:SP — limits band [1, 2] excludes 0 and the "
+            "facility: behaviour-missing: channel Q2:SP — limits band [1, 2] excludes 0 and the "
             "channel has no seed; fix: add a `start` for it in facility/simulation/behaviours.yaml"
         ),
     ),
@@ -3900,7 +3908,7 @@ def test_an_error_polarity_is_one_of_its_options(
     (value,) = (v["polarity"] for v in channels.values())
     assert result.exit_code == 1, result.output
     assert result.stderr == (
-        f"facility: seed-invalid: scenario warm — `{slot}` {float(value):g} is not one of "
+        f"facility: behaviour-invalid: scenario warm — `{slot}` {float(value):g} is not one of "
         "-1, 1; fix: write one of -1, 1\n"
     )
 
@@ -4119,7 +4127,7 @@ def test_an_override_on_a_bool_setpoint_with_a_bare_record_stops(tmp_path: Path)
         )
 
     assert str(stopped.value) == (
-        "facility: seed-invalid: scenario warm — `overrides.GO:SP` writes GO:SP, which "
+        "facility: behaviour-invalid: scenario warm — `overrides.GO:SP` writes GO:SP, which "
         "limits.yaml locks; fix: remove `overrides.GO:SP`, or make GO:SP writable in "
         "limits.yaml"
     )

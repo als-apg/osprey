@@ -432,7 +432,7 @@ What the container keeps the same for every engine:
 
 - **The environment.** ``VA_INSTANCE`` is required; ``VA_DATA_DIR`` (default
   ``/data``) is the data root the simulator view sits under; ``VA_STATE_DIR``,
-  ``VA_POLL_INTERVAL_S``, ``VA_FAST_INTERVAL_S`` and
+  ``VA_TICK_S``, ``VA_FAST_TICK_S`` and
   ``VA_MODEL_WRITE_TOKEN`` are read as the
   entrypoint describes them. Channel Access is served on
   ``EPICS_CAS_SERVER_PORT``, which the image's command exports from
