@@ -78,6 +78,19 @@ def _no_host_record(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _stamp_records_no_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the deployment stamp writer see an unreleased build.
+
+    Without it, the bytes a command's stamp holds would depend on whether the
+    checkout sits on a release tag. Tests of the release resolution patch
+    ``is_release`` back to True themselves.
+    """
+    import osprey.upgrade.stamp as stamp
+
+    monkeypatch.setattr(stamp, "is_release", lambda: False)
+
+
+@pytest.fixture(autouse=True)
 def every_started_service_is_running(monkeypatch: pytest.MonkeyPatch) -> None:
     """Answer "every service is running" for the check a returned start makes.
 

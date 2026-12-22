@@ -11,25 +11,45 @@ framework reaches is the largest numbered entry folder it ships under
 alone: keys of other, newer rows are handed back by the reader for the caller
 to report and never change the row's state.
 
-This module reads files and nothing else; it imports nothing from the build.
+:func:`write_deployment_stamp` sets the row through the shared writer,
+:func:`osprey_facility.format_stamp.write_stamp_file`, and records the OSPREY
+release that wrote it, which a deployment's CI reads to install exactly that
+release.
+
+This module imports nothing from the build.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import Final
 
 from osprey import repo_layout
-from osprey_facility.format_stamp import StampRead, read_stamp_file
+from osprey.version import get_release_version, get_running_version, is_release
+from osprey_facility import format_stamp
+from osprey_facility.format_stamp import (
+    StampRead,
+    StampWriteError,
+    read_stamp_file,
+    write_stamp_file,
+)
 from osprey_facility.ledger import format_reached
 
 __all__ = [
     "DEPLOYMENT_ENTRIES",
     "DEPLOYMENT_STAMP",
+    "OK_STATES",
+    "PACKAGE_OF_ROW",
+    "ReleaseRecorded",
     "RowState",
     "current_deployment_format",
     "evaluate",
+    "ledger_directory",
     "read_deployment_stamp",
+    "write_deployment_stamp",
 ]
 
 _ROW = "deployment"
@@ -66,6 +86,22 @@ class RowState(StrEnum):
     """A stated tree root holds nothing."""
 
 
+OK_STATES: Final = frozenset({RowState.CURRENT, RowState.NO_TREE})
+"""The row states that leave a repository needing nothing, as ``osprey upgrade --check`` judges."""
+
+PACKAGE_OF_ROW: Final = {"deployment": "osprey-framework", "facility": "osprey-facility"}
+"""The package whose code reads each row, named when a remedy is to install or reinstall it."""
+
+
+def ledger_directory(row: str, ledgers: Mapping[str, Path] | None = None) -> Path:
+    """The entry directory of ``row``: ``ledgers[row]`` when given, else the shipped one."""
+    if ledgers is not None and row in ledgers:
+        return ledgers[row]
+    if row == _ROW:
+        return DEPLOYMENT_ENTRIES
+    return format_stamp.FACILITY_ENTRIES
+
+
 def current_deployment_format(entries: Path | None = None) -> int:
     """The deployment format number the entry folders in ``entries`` reach.
 
@@ -96,3 +132,84 @@ def evaluate(read: StampRead, current: int) -> RowState:
     if number > current:
         return RowState.NEWER
     return RowState.CURRENT
+
+
+class _Auto:
+    """The type of :data:`_AUTO`: resolve the release from the running build."""
+
+    def __repr__(self) -> str:
+        return "_AUTO"
+
+
+_AUTO: Final = _Auto()
+
+
+@dataclass(frozen=True)
+class ReleaseRecorded:
+    """The OSPREY release the deployment stamp records, before and after a write."""
+
+    before: str | None
+    """The release the stamp recorded before the write, or None when it recorded none."""
+    after: str | None
+    """The release the stamp records now, or None when it records none."""
+    unreleased_reason: str | None = None
+    """Why the running build recorded nothing, when it is not a released build."""
+
+
+def write_deployment_stamp(
+    repo_root: Path,
+    number: int,
+    *,
+    current: int | None = None,
+    release: str | None | _Auto = _AUTO,
+) -> ReleaseRecorded:
+    """Set the ``deployment`` row of the stamp in the repository at ``repo_root``.
+
+    ``current`` defaults to :func:`current_deployment_format`. The ``.osprey``
+    directory is created when missing and removed again when the write is
+    refused; every refusal is the
+    :class:`~osprey_facility.format_stamp.StampWriteError` of
+    :func:`~osprey_facility.format_stamp.write_stamp_file`.
+
+    ``release`` is the OSPREY release to record. By default it is resolved from
+    the running build: a released build records exactly its own release, newer
+    or older than the one recorded, since the stamp names the release that last
+    wrote it; any other build keeps the recorded release (possibly none) and
+    says why in :attr:`ReleaseRecorded.unreleased_reason`. ``None`` keeps the
+    recorded release and records nothing.
+    """
+    if not repo_root.is_dir():
+        raise StampWriteError(f"{repo_root}: the repository does not exist; nothing to stamp")
+    path = repo_root / DEPLOYMENT_STAMP
+    read = read_stamp_file(path, _ROW)
+    if read.error is not None:
+        raise StampWriteError(read.error)
+    before = read.release
+    reason: str | None = None
+    if isinstance(release, _Auto):
+        if is_release():
+            release = get_release_version()
+        else:
+            release = None
+            reason = (
+                f"OSPREY {get_running_version()} is not a released build, so it records no release"
+            )
+    created = not path.parent.exists()
+    path.parent.mkdir(exist_ok=True)
+    try:
+        write_stamp_file(
+            path,
+            _ROW,
+            number,
+            current=current_deployment_format() if current is None else current,
+            release=release,
+        )
+    except StampWriteError:
+        if created:
+            path.parent.rmdir()
+        raise
+    return ReleaseRecorded(
+        before=before,
+        after=before if release is None else release,
+        unreleased_reason=reason,
+    )

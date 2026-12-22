@@ -1,8 +1,11 @@
 """Stamp files for tests, written as literal text.
 
-OSPREY ships no stamp writer in this release, so a test that needs a stamp on
-disk writes the exact bytes with these helpers. They are not a product writer:
-the text is whatever the test passes, malformed shapes included.
+A test that only needs a valid stamp calls the product writers,
+:func:`osprey.upgrade.stamp.write_deployment_stamp` and
+:func:`osprey_facility.format_stamp.write_facility_stamp`. A test that needs
+exact bytes the writers never produce (a malformed shape, an unknown row, a
+row newer than the code) writes them with these helpers; the text is whatever
+the test passes.
 """
 
 from __future__ import annotations
@@ -23,16 +26,16 @@ def write_stamp_text(path: Path, text: str) -> Path:
     return path
 
 
-def write_deployment_stamp(repo_root: Path, body: str, *, header: bool = True) -> Path:
-    """Write the deployment stamp of the repository at ``repo_root``.
+def write_deployment_stamp_text(repo_root: Path, body: str, *, header: bool = True) -> Path:
+    """Write the literal deployment stamp of the repository at ``repo_root``.
 
     ``body`` is the literal YAML after the header, e.g. ``"deployment: 2\\n"``.
     """
     return write_stamp_text(repo_root / DEPLOYMENT_STAMP, (HEADER if header else "") + body)
 
 
-def write_facility_stamp(root: Path, body: str, *, header: bool = True) -> Path:
-    """Write the facility stamp at the root of the facility tree ``root``.
+def write_facility_stamp_text(root: Path, body: str, *, header: bool = True) -> Path:
+    """Write the literal facility stamp at the root of the facility tree ``root``.
 
     ``body`` is the literal YAML after the header, e.g. ``"facility: 2\\n"``.
     """
