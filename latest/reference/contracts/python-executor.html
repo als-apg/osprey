@@ -418,7 +418,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/errors-logging.html">Errors and Logging</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/configuration.html">Configuration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/write-safety.html">Write Safety</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Machines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Control Targets</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/supervision.html">Supervising Connector Processes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/simulation.html">Simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/services.html">Directory, alarms and put log</a></li>
@@ -767,7 +767,7 @@ view’s response matrix after.</p></td>
 <h3><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code><a class="headerlink" href="#pyaml-apply" title="Link to this heading">#</a></h3>
 <p>Writes a stored correction record to the control target as one batch under the
 target’s run lock, then waits for each readback to settle. It is governed like
-<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>: every call asks for approval at the switch’s <em>asked</em>
+<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>: every call asks for approval at the write switch’s <em>asked</em>
 position, and with writes off it is denied. The prompt shows the present,
 target and predicted values and every setpoint with its value before and after;
 a record writing more than 500 setpoints is refused without asking.</p>

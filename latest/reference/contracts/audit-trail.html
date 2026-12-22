@@ -418,7 +418,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/errors-logging.html">Errors and Logging</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/configuration.html">Configuration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/write-safety.html">Write Safety</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Machines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Control Targets</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/supervision.html">Supervising Connector Processes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/simulation.html">Simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/services.html">Directory, alarms and put log</a></li>
@@ -620,7 +620,7 @@ answer to a flag — see <a class="reference internal" href="watchdog.html#refer
 <li><p><code class="docutils literal notranslate"><span class="pre">approved</span></code>: the harness reported that the call ran.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">denied</span></code>: the turn ended without it — declined or interrupted.</p></li>
 </ul>
-<p>A write the switch’s <em>allowed</em> position let run has no <code class="docutils literal notranslate"><span class="pre">ask</span></code>: its
+<p>A write the write switch’s <em>allowed</em> position let run has no <code class="docutils literal notranslate"><span class="pre">ask</span></code>: its
 <code class="docutils literal notranslate"><span class="pre">approved</span></code> names <code class="docutils literal notranslate"><span class="pre">approver=write_switch</span></code> in <code class="docutils literal notranslate"><span class="pre">detail</span></code>.
 <code class="docutils literal notranslate"><span class="pre">safety_watchdog</span></code> has its own too: <code class="docutils literal notranslate"><span class="pre">flagged</span></code>, <code class="docutils literal notranslate"><span class="pre">clear</span></code>, <code class="docutils literal notranslate"><span class="pre">unavailable</span></code>,
 <code class="docutils literal notranslate"><span class="pre">stop</span></code>, <code class="docutils literal notranslate"><span class="pre">continue</span></code> and <code class="docutils literal notranslate"><span class="pre">stop_unconfirmed</span></code>.</p>
@@ -710,7 +710,7 @@ write was aimed at (<code class="docutils literal notranslate"><span class="pre"
 the same way the refusal message names it; on the web surfaces, the
 login the request came from — see <a class="reference internal" href="#audit-trail-identity-keys"><span class="std std-ref">The login behind the record</span></a>.
 An MCP server’s own record adds <code class="docutils literal notranslate"><span class="pre">approval=approved</span> <span class="pre">approver=&lt;who&gt;</span></code>
-when an approval (a person’s or the switch’s) let the call through, and a control-target
+when an approval (a person’s or the write switch’s) let the call through, and a control-target
 switch adds <code class="docutils literal notranslate"><span class="pre">from_target=</span></code> and <code class="docutils literal notranslate"><span class="pre">to_target=</span></code>. A control-system write
 adds the account and host the control system sees it from, and the
 person behind a dispatched run or a queued plan; see

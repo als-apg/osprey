@@ -428,7 +428,7 @@
                 <article class="bd-article">
                   
   <h1>Source code for osprey_connectors.simulation</h1><div class="highlight"><pre>
-<span></span><span class="sd">&quot;&quot;&quot;The simulated machine behind OSPREY&#39;s simulator connectors.</span>
+<span></span><span class="sd">&quot;&quot;&quot;The simulated facility behind OSPREY&#39;s simulator connectors.</span>
 
 <span class="sd">The package root holds only what every reader needs without loading a model:</span>
 <span class="sd">the tick period and the fast period of timed passes, char-waveform decoding,</span>
@@ -458,7 +458,7 @@
     <span class="s2">&quot;resolve_tick_s&quot;</span><span class="p">,</span>
 <span class="p">]</span>
 
-<span class="c1">#: The config key holding the simulated machine&#39;s tick period, in seconds.</span>
+<span class="c1">#: The config key holding the simulated facility&#39;s tick period, in seconds.</span>
 <span class="n">TICK_KEY</span> <span class="o">=</span> <span class="s2">&quot;simulation.tick_s&quot;</span>
 
 <span class="c1">#: The tick period when the config does not set one, in seconds.</span>
@@ -468,7 +468,7 @@
 <div class="viewcode-block" id="resolve_tick_s">
 <a class="viewcode-back" href="../../reference/connectors-api/simulation.html#osprey_connectors.simulation.resolve_tick_s">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">resolve_tick_s</span><span class="p">(</span><span class="n">config</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The simulated machine&#39;s tick period a config asks for.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The simulated facility&#39;s tick period a config asks for.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        config: The full project config.</span>

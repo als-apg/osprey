@@ -385,7 +385,7 @@
   <div class="bd-toc-item navbar-nav"><p aria-level="2" class="caption" role="heading"><span class="caption-text">Build &amp; deploy</span></p>
 <ul class="nav bd-sidenav">
 <li class="toctree-l1"><a class="reference internal" href="../build-profiles.html">Build Profiles</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Deploy a Facility</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Build a Deployment</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../deploy-project/index.html">Container Deployment</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/sizing.html">Plan the Hardware</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/air-gapped.html">Air-Gapped Deployment</a></li>
@@ -605,8 +605,8 @@ Download Link</em> in the file browser obey the same rule: they serve files from
 trash to bring it back from.</p>
 <p>When the terminal starts the sidecar and <code class="docutils literal notranslate"><span class="pre">notebooks/</span></code> holds no notebook at
 all, it writes <code class="docutils literal notranslate"><span class="pre">getting-started.ipynb</span></code>, a two-cell notebook holding one note
-and one code cell. The note reads <em>Cells read and write through the
-deployment’s current control target and write posture.</em> Any existing <code class="docutils literal notranslate"><span class="pre">.ipynb</span></code>
+and one code cell. The note reads <em>Cells read and write through your
+login’s current control target and write posture.</em> Any existing <code class="docutils literal notranslate"><span class="pre">.ipynb</span></code>
 suppresses it, and it is never rewritten once written, so it is yours to edit
 or delete.</p>
 <p>The code cell reads a channel where the deployment already names one it can
@@ -618,21 +618,21 @@ names neither — the <code class="docutils literal notranslate"><span class="pr
 declares no channel — gets the import line alone, because a cell naming a
 channel nothing serves would fail on its first run.</p>
 </section>
-<section id="which-machine-a-kernel-writes-to">
-<h2>Which machine a kernel writes to<a class="headerlink" href="#which-machine-a-kernel-writes-to" title="Link to this heading">#</a></h2>
+<section id="which-control-target-a-kernel-writes-to">
+<h2>Which control target a kernel writes to<a class="headerlink" href="#which-control-target-a-kernel-writes-to" title="Link to this heading">#</a></h2>
 <p>A kernel has no control-system identity of its own, and it follows no chat
-session. Cells read and write through the deployment’s current control target
+session. Cells read and write through your login’s current control target
 and write posture, the same ones the control-target chip in the sidebar shows
 and the agent uses. The <em>write posture</em> is the position of the write switch on
 that chip, for example writes asked, allowed or off (see
 <a class="reference internal" href="operate.html#web-terminal-session-posture"><span class="std std-ref">The control-target chip</span></a> for every state the chip shows).</p>
-<p>The kernel re-reads that before <strong>every cell</strong>, so a switch made anywhere, by
-anyone, reaches the next cell you run. A cell can read back what it was routed
+<p>The kernel re-reads that before <strong>every cell</strong>, so a target or write switch made anywhere
+under your login reaches the next cell you run. A cell can read back what it was routed
 with:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 
-<span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">&quot;OSPREY_CONTROL_TARGET&quot;</span><span class="p">]</span>             <span class="c1"># the machine this cell writes to</span>
-<span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">&quot;OSPREY_CONTROL_TARGET_GENERATION&quot;</span><span class="p">]</span>  <span class="c1"># which switch it belongs to</span>
+<span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">&quot;OSPREY_CONTROL_TARGET&quot;</span><span class="p">]</span>             <span class="c1"># the control target this cell writes to</span>
+<span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">&quot;OSPREY_CONTROL_TARGET_GENERATION&quot;</span><span class="p">]</span>  <span class="c1"># which target switch it belongs to</span>
 <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">&quot;OSPREY_LAUNCH_POSTURE&quot;</span><span class="p">]</span>             <span class="c1"># what this cell may write</span>
 </pre></div>
 </div>
@@ -641,8 +641,8 @@ write switch, and the next cell you run is routed by the new state.</p>
 <p>Inside the web terminal, the chip in the sidebar is the only place to do that;
 the JUPYTER tab carries no chip of its own. A notebook in a window of its own
 has no sidebar beside it, so that window shows the same chip in its top-right
-corner. It is the same switch either way: a change made from
-either place lands deployment-wide.</p>
+corner. It is the same chip either way: a change made from
+either place reaches every window of your login.</p>
 <p>A cell already running is not re-routed, but taking writes away still reaches
 it:</p>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -674,7 +674,7 @@ it:</p>
 posture on every write, so the running cell’s very next write is refused.</p></li>
 <li><p><strong>Widening waits for the next cell.</strong> A cell can never write more
 than it was allowed when it started, so widening cannot reach it.</p></li>
-<li><p><strong>Switching the machine waits for the next cell</strong> as well, so a switch never
+<li><p><strong>Switching the control target waits for the next cell</strong> as well, so a target switch never
 lands halfway through your work.</p></li>
 </ul>
 <p>Re-run the cell to pick up either of the last two, and the refusal says which
@@ -683,13 +683,13 @@ one you are in:</p>
 Writes are off for this cell. Set the machine to asked or allowed on the chip, then re-run the cell.
 </pre></div>
 </div>
-<p>A switch takes a moment to reach the machines, and a cell run in that window is
+<p>A target switch takes a moment to reach the control-system servers, and a cell run in that window is
 routed nowhere rather than to a guess:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>switch_in_progress:5150. A control-target switch is in progress on pid 5150; re-run the cell when the chip settles.
 </pre></div>
 </div>
 <p>It works the other way too. From a cell’s first control-system call until that
-cell ends, a switch asked for anywhere in the deployment is refused and names
+cell ends, a target switch asked for anywhere under your login is refused and names
 the kernel holding the target. Whoever asked then knows to interrupt the kernel
 rather than wait on nothing. A cell that touches no channel holds nothing.</p>
 <p>In a multi-user deployment, a cell reads the chip settings of the user whose
@@ -944,7 +944,7 @@ the save-time dialog above.</p></li>
     <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#turning-the-panel-on">Turning the panel on</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#where-notebooks-live">Where notebooks live</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#which-machine-a-kernel-writes-to">Which machine a kernel writes to</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#which-control-target-a-kernel-writes-to">Which control target a kernel writes to</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-a-cell-s-environment-holds">What a cell’s environment holds</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#notebooks-the-agent-also-edits">Notebooks the agent also edits</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#notebooks-in-a-multi-user-deployment">Notebooks in a multi-user deployment</a></li>

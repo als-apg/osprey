@@ -55,7 +55,7 @@ bundled-origin line. The exception is the knowledge indexes, which
 The import, in every format, replaces the bundled files and refuses only
 hand-written records of the kinds that format writes, and those only while the
 facility holds no imported layer. A bundled facility
-carries data only: records, decks, models, limits, seeds, scenarios, knowledge
+carries data only: records, decks, models, limits, behaviours, scenarios, knowledge
 pages, benchmark query sources and the ARIEL vocabulary, and never a skill,
 agent or rule.
 
@@ -197,7 +197,7 @@ stages and a stage runs only when every earlier one is clean:
      - Every id a record names exists; device classes and signal roles are
        known.
    * - records
-     - The pair, value, limits and seed rules.
+     - The pair, value, limits and behaviour rules.
    * - wiring
      - Fills each wiring record's direction and value range and each of its
        channels' unit and start value from its model's engine, and marks each command channel; then
@@ -232,10 +232,11 @@ and writes nothing into the repo. Login and image renders are checked by
 Settings the facility decides
 =============================
 
-A few profile settings take their value from the facility: the build derives
-each one from the facility file or tree when the profile leaves it unstated. A
-stated value is an override checked against the facility, the one block of
-derived keys where a stated value is not refused.
+A few profile settings depend on the facility. The build derives each one from
+the facility file or tree when the profile leaves it unstated, except
+``simulation.default_scenarios``, which has no derived value. A stated value is
+an override checked against the facility, the one block of derived keys where a
+stated value is not refused.
 
 .. list-table::
    :header-rows: 1
@@ -355,7 +356,7 @@ zero-length and thick elements.
 
 **Simulator.** The view lists every channel address of the facility and each
 served model's status address (``addresses.json``), every model with its wiring (``variables.json``), the
-models this render serves (``simulated_models.json``), the seeds, the scenarios
+models this render serves (``simulated_models.json``), the behaviours, the scenarios
 and a byte copy of each deck and of each file a model's settings name
 beside it, such as a pickup's table. A simulator serves exactly the channels of
 ``addresses.json``; an address outside it does not exist.
@@ -376,7 +377,7 @@ is one detector, named by its id. A command that a setpoint names under
 ``started_by`` or ``stopped_by``, or a device names under ``acquire``, is no
 device of its own. A settable reads back its pair when the pair is another
 channel, and settles within the setpoint's ``tolerance``, else within the
-motion its readback's seed declares, else within the profile's floor.
+motion its readback's behaviour declares, else within the profile's floor.
 
 **Channel finder.** Three indexes, one per file-backed pipeline; a render
 carries the one its profile's ``channel_finder_mode`` selects. The fourth
@@ -432,17 +433,18 @@ to elements of the deck; a model of the ``injection`` engine names no deck.
 **Engines are plug-ins.** An engine is a module registered in the
 ``osprey_connectors.simulation.engines`` entry-point group under the name a model's
 ``engine`` gives. OSPREY ships ``pyat`` and ``injection``. The build reaches the engine to read
-the deck (where each element sits, each wired channel's operating point, what
+the deck (where each element sits, each wired channel's start value, what
 each wiring record is) without building a model, and stops with
 ``engine-missing`` when no installed package registers the name. The contract
 is under :ref:`extending-lume-model`.
 
-**The texture model serves the rest.** Every channel no served model wires is
-served by ``texture``, from its seed: a setpoint holds the value written to it
-and echoes it into its paired readback, and every channel moves with the noise
-and drift its seed states.
-``texture`` is always served, so a facility with a channel list and no physics
-model is still a whole machine to a client.
+**The behaviour model serves the rest.** Every channel no served model wires is
+served by the behaviour model (stored name ``texture``), from the channel's
+behaviour: a setpoint holds the value written to it and echoes it into its
+paired readback. Motion, the noise and drift a behaviour states, is a stage of
+the simulator, applied to the steady value of every reading, wired or not.
+The behaviour model is always served, so a facility with a channel list and no
+physics model still answers every channel.
 
 **A render chooses what it serves.** ``simulation.models`` names the physics
 models a render serves; absent, it serves every model the facility file holds,
@@ -451,11 +453,11 @@ view's ``simulated_models.json``. Every model's record and deck are in the view
 whether or not it is served, so the set can change without a different view
 shape.
 
-**A failed model does not take the machine down.** Each served physics model
+**A failed model does not take the simulator down.** Each served physics model
 has a status channel, ``<code>:SIM:<model>:STATUS``, which exists in no other
 view. A model whose engine raises while building or reading it (over a deck
 that does not load, say) is left failed: its status channel carries the
-engine's error text, and every other model and every texture channel is still
+engine's error text, and every other model and every channel of the behaviour model is still
 served. ``osprey sim status`` prints one ``<model>: <status>`` line per served
 model, ``ok`` or ``FAILED:`` and that text, then the simulated models the
 facility declares that the deployment does not run, exits 1 when a model
@@ -465,8 +467,8 @@ targets) and reports a failed model as an ``error`` row of its ``simulator``
 category, since the container itself keeps serving and stays healthy.
 
 A model that names no deck and wires no channel is not a failure: nothing is
-built for it, its status is ``no_deck``, and every channel of that machine is
-the texture's.
+built for it, its status is ``no_deck``, and every channel of that model is
+the behaviour model's.
 
 Every served model, ``texture`` included, also has read-only health channels
 for its simulated server, ``<code>:SIM:<model>:HEARTBEAT``, ``UPTIME`` and
@@ -488,7 +490,7 @@ the consuming engine's own words:
 
 A model's input is never wiring, and is not the ``inputs`` of a wiring
 record: the consumer reads its value, and wires nothing.
-A channel no model wires is served by the texture in every render. The view
+A channel no model wires is served by the behaviour model in every render. The view
 carries each model's ``inputs`` only when it declares some. The build stops
 on the consuming model, naming the input, when:
 

@@ -385,7 +385,7 @@
   <div class="bd-toc-item navbar-nav"><p aria-level="2" class="caption" role="heading"><span class="caption-text">Build &amp; deploy</span></p>
 <ul class="nav bd-sidenav">
 <li class="toctree-l1"><a class="reference internal" href="../build-profiles.html">Build Profiles</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Deploy a Facility</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Build a Deployment</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../deploy-project/index.html">Container Deployment</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/sizing.html">Plan the Hardware</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/air-gapped.html">Air-Gapped Deployment</a></li>
@@ -556,8 +556,8 @@
                   
   <section id="switch-the-control-target-at-run-time">
 <span id="how-to-switch-control-target"></span><h1>Switch the Control Target at Run Time<a class="headerlink" href="#switch-the-control-target-at-run-time" title="Link to this heading">#</a></h1>
-<p>This page shows you how to move a running deployment between the machines it
-describes, without rebuilding the project or restarting anything. You can:</p>
+<p>This page shows you how to move your login between the control targets a running
+deployment describes, without rebuilding the project or restarting anything. You can:</p>
 <ul class="simple">
 <li><p>rehearse a piece of work on the <strong>virtual accelerator</strong>;</p></li>
 <li><p>run it on the <strong>live machine</strong>;</p></li>
@@ -567,22 +567,22 @@ describes, without rebuilding the project or restarting anything. You can:</p>
 <summary class="sd-summary-title sd-card-header sd-bg-primary sd-bg-text-primary">
 <span class="sd-summary-icon"><svg version="1.1" width="1.0em" height="1.0em" class="sd-octicon sd-octicon-book" viewBox="0 0 16 16" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"></path></svg></span><span class="sd-summary-text">What You’ll Learn</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
 <ul class="simple">
-<li><p class="sd-card-text">The three control targets, and which machine each one names</p></li>
+<li><p class="sd-card-text">The three control targets, and what each one is</p></li>
 <li><p class="sd-card-text">The rehearse-then-run workflow, and the two tools it uses</p></li>
 <li><p class="sd-card-text">What a deployment needs before a target can be selected</p></li>
 <li><p class="sd-card-text">How to read the target roster, including what its reachability rows can
 and cannot prove</p></li>
-<li><p class="sd-card-text">What the switch refuses, and what each refusal is asking you to do</p></li>
-<li><p class="sd-card-text">How you can tell, at every step, which machine a call is about</p></li>
-<li><p class="sd-card-text">What happens to Bluesky plans while the deployment is switched</p></li>
+<li><p class="sd-card-text">What the target switch refuses, and what each refusal is asking you to do</p></li>
+<li><p class="sd-card-text">How you can tell, at every step, which target a call is about</p></li>
+<li><p class="sd-card-text">What happens to Bluesky plans while you are on another target</p></li>
 </ul>
-<p class="sd-card-text"><strong>Prerequisites:</strong> a deployment that describes more than one machine (see
+<p class="sd-card-text"><strong>Prerequisites:</strong> a deployment that describes more than one control target (see
 <a class="reference internal" href="#what-a-deployment-needs-first">What a deployment needs first</a>), and <a class="reference internal" href="use-virtual-accelerator.html"><span class="doc">Use the Virtual Accelerator</span></a> for the
 simulator itself.</p>
 </div>
 </details><section id="the-workflow">
 <h2>The workflow<a class="headerlink" href="#the-workflow" title="Link to this heading">#</a></h2>
-<p>The point of the switch is a rehearsal. You have a script, a set of writes or a
+<p>The point of the target switch is a rehearsal. You have a script, a set of writes or a
 plan that you would rather not try for the first time on the real machine. So
 you run it against the simulator, look at what it did, and then run it for
 real. You do this in one sitting, with the same tools, the same limits and the
@@ -661,44 +661,44 @@ log names the block that nothing reaches.</p>
 </div>
 <p>Two tools move between them:</p>
 <dl class="simple">
-<dt><code class="docutils literal notranslate"><span class="pre">control_target</span></code></dt><dd><p>Reports where the deployment is pointed and where else it could go, with one
+<dt><code class="docutils literal notranslate"><span class="pre">control_target</span></code></dt><dd><p>Reports which target your login is on and where else it could go, with one
 row per target this deployment configures. It is read-only: it opens no
 connections and changes nothing. You can ask it at any moment, including
 before anything has ever been switched.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">control_target_set(target)</span></code></dt><dd><p>Moves the deployment. <code class="docutils literal notranslate"><span class="pre">target</span></code> is <code class="docutils literal notranslate"><span class="pre">va</span></code>, <code class="docutils literal notranslate"><span class="pre">live</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>, spelled
+<dt><code class="docutils literal notranslate"><span class="pre">control_target_set(target)</span></code></dt><dd><p>Moves your login. <code class="docutils literal notranslate"><span class="pre">target</span></code> is <code class="docutils literal notranslate"><span class="pre">va</span></code>, <code class="docutils literal notranslate"><span class="pre">live</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>, spelled
 exactly. Where the deployment gates it on approval, as the shipped presets
-do, the prompt names the machine you would be moving to.</p>
+do, the prompt names the target you would be moving to.</p>
 </dd>
 </dl>
 <p>Ask the OSPREY agent for these in plain language: <em>“what am I pointed at?”</em>,
 <em>“switch to the virtual accelerator”</em>. Working on the simulator looks like
 working on the machine. Reads, writes, the python executor and notebook cells
-all follow the switch.</p>
+all follow the target switch.</p>
 <p>There is <strong>one control target per login</strong>, not one per conversation. A
 switch made anywhere moves everything: every chat and terminal window, every
 notebook kernel on its next cell, and the agent’s own tools. That is
-deliberate. A machine that one window can write to while another window shows
+deliberate. A target that one window can write to while another window shows
 something else is not a safety control.</p>
-<p>In the Web Terminal you can also move the deployment yourself, without asking
+<p>In the Web Terminal you can also move your login yourself, without asking
 the agent. The <a class="reference internal" href="../web-terminal/operate.html#web-terminal-session-posture"><span class="std std-ref">control-target chip</span></a> in the
-header opens a popover with a <strong>Switch to</strong> button per machine. It asks for the
+header opens a popover with a <strong>Switch to</strong> button per target. It asks for the
 same switch, with the same gate, the same checks and the same refusal reasons.
 For a target the gate would refuse, the popover shows why in place of the
 button. See <a class="reference internal" href="#from-the-web-terminal">From the Web Terminal</a>.</p>
 <p>Whether writes may run follows the target too. Your write switch is per
-machine and starts off on each. So a setpoint the simulator took is refused on
+target and starts off on each. So a setpoint the simulator took is refused on
 the real machine until you arm that machine from the chip
-(<a class="reference internal" href="../../reference/contracts/connectors.html#write-safety-config"><span class="std std-ref">Who May Write</span></a>). Moving the deployment never arms a switch. To
+(<a class="reference internal" href="../../reference/contracts/connectors.html#write-safety-config"><span class="std std-ref">Who May Write</span></a>). A target switch never arms a write switch. To
 check before you move, ask <code class="docutils literal notranslate"><span class="pre">control_target</span></code>: every row carries its own
 <code class="docutils literal notranslate"><span class="pre">writes_permitted</span></code>.</p>
-<p>The archive does not follow the switch. Archive reads:</p>
+<p>The archive does not follow the target switch. Archive reads:</p>
 <ul class="simple">
 <li><p>keep the deployment’s one configured archiver;</p></li>
-<li><p>answer only for the machines whose past it holds (see
-<a class="reference internal" href="#rehearse-on-a-stand-in-live-machine">Rehearse on a stand-in live machine</a>);</p></li>
+<li><p>answer only for the targets whose past it holds (see
+<a class="reference internal" href="#rehearse-on-the-live-stand-in">Rehearse on the live stand-in</a>);</p></li>
 <li><p>are stamped with the control target and the archiver that served them, so
-which machine a set of history is about is never ambiguous.</p></li>
+which target a set of history is about is never ambiguous.</p></li>
 </ul>
 </section>
 <section id="rehearse-on-the-virtual-accelerator">
@@ -708,13 +708,13 @@ which machine a set of history is about is never ambiguous.</p></li>
 &gt; switch to the virtual accelerator
 </pre></div>
 </div>
-<p>The switch starts the new connection <strong>before</strong> it retires the old one. It
+<p>The target switch starts the new connection <strong>before</strong> it retires the old one. It
 proves the new connection by reading one channel through it: the target’s
-<code class="docutils literal notranslate"><span class="pre">probe_channel</span></code>. Only when that read answers does the deployment move. A
+<code class="docutils literal notranslate"><span class="pre">probe_channel</span></code>. Only when that read answers does your login move. A
 switch that cannot prove the destination leaves you exactly where you were,
 still working, with the reason reported.</p>
 <p>Now do the work: run the script, make the writes, look at the results. Nothing
-about the tools changes; only the machine behind them does.</p>
+about the tools changes; only the target behind them does.</p>
 </section>
 <section id="go-live">
 <h3>Go live<a class="headerlink" href="#go-live" title="Link to this heading">#</a></h3>
@@ -722,17 +722,17 @@ about the tools changes; only the machine behind them does.</p>
 starts on <code class="docutils literal notranslate"><span class="pre">standin</span></code>. There, going to the real machine is one tool call: the
 same call, and the same prompts, as on a deployment that never had a stand-in
 at all. The <code class="docutils literal notranslate"><span class="pre">demo</span></code> preset starts on the simulator (<code class="docutils literal notranslate"><span class="pre">va</span></code>) instead, so there
-the stand-in is a switch of its own before the real machine.</p>
+the stand-in is a target switch of its own before the real machine.</p>
 <p>Moving toward the live machine is the direction with the extra gates. Clearing
 them <strong>is</strong> the go-live procedure:</p>
 <ol class="arabic">
-<li><p>Read the roster before you ask for the switch, so you know what will
+<li><p>Read the roster before you ask for the target switch, so you know what will
 happen:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span>&gt; what control target are we on, and where else could we go?
 </pre></div>
 </div>
 <p>Each row carries <code class="docutils literal notranslate"><span class="pre">available_now</span></code>. When that is <code class="docutils literal notranslate"><span class="pre">false</span></code>, the row also
-carries the <code class="docutils literal notranslate"><span class="pre">reason</span></code> the switch itself would refuse with.</p>
+carries the <code class="docutils literal notranslate"><span class="pre">reason</span></code> the target switch itself would refuse with.</p>
 </li>
 <li><p>Put your facility’s gateway addresses in
 <code class="docutils literal notranslate"><span class="pre">control_system.connector.epics.gateways</span></code>. This clears
@@ -742,22 +742,22 @@ facility actually serves. This clears <code class="docutils literal notranslate"
 <li><p>Set <code class="docutils literal notranslate"><span class="pre">control_system.target_switch.live_gateway_acknowledged</span></code> to the
 hostname of the live gateway this deployment is configured against. This
 clears <code class="docutils literal notranslate"><span class="pre">operator_ack_missing</span></code>.</p></li>
-<li><p>Ask for the switch:</p>
+<li><p>Ask for the target switch:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="o">&gt;</span> <span class="n">switch</span> <span class="n">to</span> <span class="n">the</span> <span class="n">live</span> <span class="n">machine</span>
 </pre></div>
 </div>
 </li>
 </ol>
-<p>The switch checks the gates in the order below and reports the first one that
+<p>The target switch checks the gates in the order below and reports the first one that
 fails. The answer names the nearest thing to fix rather than the whole list.</p>
-<p><strong>A control system the switch can dial</strong> (<code class="docutils literal notranslate"><span class="pre">connector_not_switchable</span></code>).
-The switch moves a session by pointing a connector host at a Channel Access
+<p><strong>A control system the target switch can dial</strong> (<code class="docutils literal notranslate"><span class="pre">connector_not_switchable</span></code>).
+The target switch moves a session by pointing a connector host at a Channel Access
 gateway. A deployment whose live block is on another protocol has nothing for
 it to dial. The refusal names the connector type, rather than sending you to
 author a gateways table your control system has no use for. It is not a fault
 in the config, and it does not touch the machine. The deployment still runs on
 that control system, and its own default target is still where a session comes home
-to. What the switch cannot do is move a session onto it.</p>
+to. What the target switch cannot do is move a session onto it.</p>
 <p><strong>The gateways</strong> (<code class="docutils literal notranslate"><span class="pre">gateways_missing</span></code>).
 <code class="docutils literal notranslate"><span class="pre">control_system.connector.epics.gateways</span></code> names where the live machine is
 reached. A facility’s gateways cannot be guessed, so nothing usable ships
@@ -771,8 +771,8 @@ this gate and fail the probe.</p></li>
 <p>Either way, the edit is the same: put your facility’s gateway addresses in the
 block.</p>
 <p><strong>A probe channel</strong> (<code class="docutils literal notranslate"><span class="pre">probe_channel_missing</span></code>).
-<code class="docutils literal notranslate"><span class="pre">control_system.connector.epics.probe_channel</span></code> names the channel the switch
-reads to prove the machine answered, before the deployment moves onto it. It
+<code class="docutils literal notranslate"><span class="pre">control_system.connector.epics.probe_channel</span></code> names the channel the target switch
+reads to prove the machine answered, before your login moves onto it. It
 ships commented out. A facility’s channel names cannot be guessed, and a
 placeholder would make the live target look ready while naming a channel
 nothing answers. Set it to a channel your facility actually serves.</p>
@@ -788,18 +788,18 @@ gateway table, which every login shares, so it is set in <code class="docutils l
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses it in a login file.</p>
 <p>The archive is not a gate. The deployment’s own store is the virtual
 accelerator’s: the recorder samples the simulator and nothing else. The live
-machine and its stand-in share the facility’s archiver appliance. So no switch
-can put one machine’s readings into another machine’s past. See
-<a class="reference internal" href="#rehearse-on-a-stand-in-live-machine">Rehearse on a stand-in live machine</a> for whose history each target is shown.</p>
-<p>There is one exemption. A deployment can always come <strong>home</strong> to its own
+machine and its stand-in share the facility’s archiver appliance. So no target switch
+can put one target’s readings into another target’s past. See
+<a class="reference internal" href="#rehearse-on-the-live-stand-in">Rehearse on the live stand-in</a> for whose history each target is shown.</p>
+<p>There is one exemption. A login can always come <strong>home</strong> to the deployment’s
 default target, whichever of the three that is, with none of the gates above
 applied. That covers the acknowledgment and the gateway and probe-channel
 checks.</p>
-<p>Stranding a deployment away from the machine it was built for is the less
-safe outcome of the two. Without the exemption, a half-authored default target would
-be a machine that a session can leave and never come back to. Half-authored
-means no gateways yet, the probe channel still commented out, or a machine
-reached over something other than Channel Access. Where the default target names a
+<p>Stranding a login away from the target the deployment was built for is the
+less safe outcome of the two. Without the exemption, a half-authored default
+target would be a target that a login can leave and never come back to.
+Half-authored means no gateways yet, the probe channel still commented out, or
+a control system reached over something other than Channel Access. Where the default target names a
 probe channel, the return is proven with it like any other switch. Where it
 does not, the return is made unprobed and the controls server’s log says so.</p>
 <p>Three things still refuse, coming home as much as going out:</p>
@@ -809,21 +809,21 @@ does not, the return is made unprobed and the controls server’s log says so.</
 deployment runs;</p></li>
 <li><p>a default target whose connector block derives no endpoint at all. It publishes no
 reachability row. So while a controls server is live, it is still refused as
-<code class="docutils literal notranslate"><span class="pre">reachability_unknown</span></code>: the switch gate’s reachability rung is
+<code class="docutils literal notranslate"><span class="pre">reachability_unknown</span></code>: the target-switch gate’s reachability rung is
 direction-blind and has nothing to read.</p></li>
 </ul>
-<p>None of the three is a machine the switch can prove it came home to.</p>
+<p>In each of the three, the target switch has nothing to prove the return with.</p>
 </section>
 <section id="coming-home">
 <h3>Coming home<a class="headerlink" href="#coming-home" title="Link to this heading">#</a></h3>
-<p>Ask for the default target and the switch runs like any other, under the exemption
+<p>Ask for the default target and the target switch runs like any other, under the exemption
 above.</p>
-<p>Nothing else brings a deployment home. The control target and each login’s
-write switches are recorded on the deployment’s durable volume. They outlive
+<p>Nothing else brings a login home. Each login’s control target and write
+switches are recorded on the deployment’s durable volume. They outlive
 the conversation that set them, a controls server restarting, and
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">down</span> <span class="pre">&amp;&amp;</span> <span class="pre">osprey</span> <span class="pre">up</span></code>. A fresh server adopts the recorded target rather
-than resetting it. A deployment somebody left on the real machine yesterday is
-still on the real machine today, so read the chip before you start work.</p>
+than resetting it. A login left on the real machine yesterday is still on the
+real machine today, so read the chip before you start work.</p>
 </section>
 <section id="a-login-s-own-start">
 <span id="switch-login-start"></span><h3>A login’s own start<a class="headerlink" href="#a-login-s-own-start" title="Link to this heading">#</a></h3>
@@ -858,9 +858,9 @@ first plan lane stay pinned to it.</p></li>
 <section id="from-the-web-terminal">
 <h3>From the Web Terminal<a class="headerlink" href="#from-the-web-terminal" title="Link to this heading">#</a></h3>
 <p>You can also do everything above by hand, without a prompt. Click the
-control-target chip at the top of the sidebar. The popover lists every machine
-this deployment configures: the one the agent stands on as a card, and every
-other one as a row.</p>
+control-target chip at the top of the sidebar. The popover lists every control
+target this deployment configures: the one your login is on as a card, and
+every other one as a row.</p>
 <div class="sd-container-fluid sd-sphinx-override sd-mb-4 docutils">
 <div class="sd-row sd-row-cols-1 sd-row-cols-xs-1 sd-row-cols-sm-1 sd-row-cols-md-2 sd-row-cols-lg-2 sd-g-2 sd-g-xs-2 sd-g-sm-2 sd-g-md-2 sd-g-lg-2 docutils">
 <div class="sd-col sd-d-flex-column docutils">
@@ -876,32 +876,32 @@ other one as a row.</p>
 <p>The popover on the tutorial deployment, whose default target is the virtual accelerator: the
 <em>Virtual</em> card, <em>Live</em> still <code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">set</span> <span class="pre">up</span></code>, and <em>Rehearsal</em> a <strong>Switch to</strong>
 away. Captured with OSPREY v2026.9.0b3.post6984+ge42fbe736.d20261111.</p>
-<p>Each machine carries:</p>
+<p>Each target carries:</p>
 <ul class="simple">
-<li><p><strong>A writes switch.</strong> One widget shows your login’s switch for that machine
-and changes it: <em>off</em>, <em>asked</em> or <em>allowed</em>. Narrowing applies as you click,
+<li><p><strong>A writes switch.</strong> One widget shows your login’s write switch for that
+target and changes it: <em>off</em>, <em>asked</em> or <em>allowed</em>. Narrowing applies as you click,
 and nothing refuses it. Widening asks first. A position your tier or a lock
 forbids is disabled, with the reason on hover.</p></li>
 <li><p><strong>A small ⓘ after the name.</strong> On hover or keyboard focus it shows what
-writing to this machine means (<em>Writes move hardware</em>, or one of the
+writing to this target means (<em>Writes move hardware</em>, or one of the
 <em>nothing moves</em> lines). It also shows the endpoint and the controls server’s
 own technical label.</p></li>
 <li><p><strong>Switch to.</strong> A confirmation names where every control read and write goes
-next, and the write state the deployment arrives in. The row reads
+next, and the write state your login arrives in. The row reads
 <code class="docutils literal notranslate"><span class="pre">switching…</span></code> until every one of the deployment’s control-system servers
-has moved onto the new machine. Then the outcome lands on the row:
+has moved onto the new target. Then the outcome lands on the row:
 <code class="docutils literal notranslate"><span class="pre">✓</span> <span class="pre">switched</span></code>, or <code class="docutils literal notranslate"><span class="pre">✗</span></code> with an operator phrase for the same refusal code
 the agent is given. The gate’s own sentence is on the tooltip. A server that
 could not make the move is named, so you know which one to look at. The
 outcome line leaves the row after a minute.</p></li>
 </ul>
-<p><strong>Turn all writes off</strong>, at the foot of the popover, turns every switch of your
+<p><strong>Turn all writes off</strong>, at the foot of the popover, turns every write switch of your
 login off in one click. It stops your login’s writes only; other logins keep
-theirs. A switch belongs to one login: two logins on one machine never change
-each other’s writes. <a class="reference internal" href="../web-terminal/operate.html"><span class="doc">Run the Web Terminal</span></a> walks the whole surface,
+theirs. A write switch belongs to one login: two logins on one target never
+change each other’s writes. <a class="reference internal" href="../web-terminal/operate.html"><span class="doc">Run the Web Terminal</span></a> walks the whole surface,
 including what the chip cannot lift and who can.</p>
-<p>One process holds the deployment’s control context at a time, and only that
-process moves the deployment. A second web terminal of the same login moves
+<p>One process holds a login’s control context at a time, and only that process
+moves its target. A second web terminal of the same login moves
 write switches as the first does. In place of its <strong>Switch to</strong> buttons, it
 shows a phrase naming the holder.</p>
 </section>
@@ -911,7 +911,7 @@ shows a phrase naming the holder.</p>
 <p>A deployment can only be moved to a target its config describes. Each target
 reads its settings from a connector block of its own. A target with no block is
 not offered at all. It has no roster row, rather than a row saying that a
-machine nobody deployed is unavailable.</p>
+target nobody deployed is unavailable.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <colgroup>
 <col style="width: 16.0%" />
@@ -934,8 +934,8 @@ deploys.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">standin</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">control_system.connector.standin</span></code>: derived, and only when the
-build profile asks for a stand-in. See <a class="reference internal" href="#rehearse-on-a-stand-in-live-machine">Rehearse on a stand-in live
-machine</a>.</p></td>
+build profile asks for a stand-in. See <a class="reference internal" href="#rehearse-on-the-live-stand-in">Rehearse on the live
+stand-in</a>.</p></td>
 </tr>
 </tbody>
 </table>
@@ -944,7 +944,7 @@ machine</a>.</p></td>
 deployment. With a <code class="docutils literal notranslate"><span class="pre">live</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code> block in its config, it moves
 between the in-process <code class="docutils literal notranslate"><span class="pre">va</span></code> and those targets the same way.</p>
 <p>One key is not filled in for you. Each target names a <code class="docutils literal notranslate"><span class="pre">probe_channel</span></code>: the
-channel the switch reads to prove that target is reachable.</p>
+channel the target switch reads to prove that target is reachable.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <colgroup>
 <col style="width: 20.0%" />
@@ -976,10 +976,10 @@ deployment whose simulator names none gets none here either.</p></td>
 </div>
 <p>A target with no <code class="docutils literal notranslate"><span class="pre">probe_channel</span></code> is never switched to, and the roster says
 so by name. The one exception is the deployment’s own default target: the
-deployment comes home to it unprobed rather than making it unreachable. So
+login comes home to it unprobed rather than making it unreachable. So
 naming the live machine’s probe channel is a deliberate act by whoever knows
 the facility. It is the same posture as the acknowledgment key above.</p>
-<p>Three more keys, all under <code class="docutils literal notranslate"><span class="pre">control_system.target_switch:</span></code>, bound the switch
+<p>Three more keys, all under <code class="docutils literal notranslate"><span class="pre">control_system.target_switch:</span></code>, bound the target switch
 itself:</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <colgroup>
@@ -997,7 +997,7 @@ itself:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">probe_timeout_s</span></code></p></td>
 <td><p>5</p></td>
 <td><p>How long the new connection gets to read the target’s
-<code class="docutils literal notranslate"><span class="pre">probe_channel</span></code>. After that the switch is refused and the deployment
+<code class="docutils literal notranslate"><span class="pre">probe_channel</span></code>. After that the target switch is refused and your login
 stays where it was. Raise it where a first read through your gateway
 takes longer.</p></td>
 </tr>
@@ -1020,14 +1020,13 @@ it is torn down regardless. <code class="docutils literal notranslate"><span cla
 starts on before anything has ever switched it, and the one it comes home
 to. The agent’s own setup guidance carries the same rule in its hot/cold
 settings table. Target changes go through <code class="docutils literal notranslate"><span class="pre">control_target_set</span></code>. Nobody
-should be sent to <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> to change which machine a deployment is
-talking to.</p>
+should be sent to <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> to change which target a login is on.</p>
 </div>
 </section>
 <section id="reading-the-roster">
 <h2>Reading the roster<a class="headerlink" href="#reading-the-roster" title="Link to this heading">#</a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">control_target</span></code> answers with one row per target. The row says what the
-target <em>is</em>, and whether the deployment may move there <strong>right now</strong>. Where
+target <em>is</em>, and whether your login may move there <strong>right now</strong>. Where
 something has actually measured it, the row also says whether its gateway
 answered.</p>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -1042,15 +1041,15 @@ answered.</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">available_now</span></code> and <code class="docutils literal notranslate"><span class="pre">reason</span></code></p></td>
-<td><p>Whether the deployment may switch there at this moment, and if not, why
-not. The reason is the same word the switch itself would refuse with, so
+<td><p>Whether your login may switch there at this moment, and if not, why
+not. The reason is the same word the target switch itself would refuse with, so
 the two can never tell you different stories.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">eligible_from_baseline</span></code></p></td>
-<td><p>The same question, asked as if the deployment sat on its own default target.
-This is the static view, unaffected by where the deployment happens to
-be. Take a deployment whose default target is <code class="docutils literal notranslate"><span class="pre">live</span></code> with no acknowledgment set,
-currently on the simulator. This field reads <code class="docutils literal notranslate"><span class="pre">false</span></code> for <code class="docutils literal notranslate"><span class="pre">live</span></code>
+<td><p>The same question, asked as if your login sat on the deployment’s default
+target. This is the static view, unaffected by where your login happens
+to be. Take a login on the simulator, on a deployment whose default target
+is <code class="docutils literal notranslate"><span class="pre">live</span></code> with no acknowledgment set. This field reads <code class="docutils literal notranslate"><span class="pre">false</span></code> for <code class="docutils literal notranslate"><span class="pre">live</span></code>
 while <code class="docutils literal notranslate"><span class="pre">available_now</span></code> reads <code class="docutils literal notranslate"><span class="pre">true</span></code>. That is the coming-home
 exemption made visible, not a contradiction.</p></td>
 </tr>
@@ -1059,7 +1058,7 @@ exemption made visible, not a contradiction.</p></td>
 and <code class="docutils literal notranslate"><span class="pre">pva</span></code> where it exists), with the host, port and routing mode
 derived from config. Also <code class="docutils literal notranslate"><span class="pre">selected_role</span></code>: the gateway this
 deployment would actually use. It follows the write verdict, so it is
-the read-only gateway while writes are refused, where the machine has
+the read-only gateway while writes are refused, where the target has
 one.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">endpoint_tcp</span></code> and <code class="docutils literal notranslate"><span class="pre">probed_at</span></code></p></td>
@@ -1069,10 +1068,10 @@ than presented as current.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">writes_permitted</span></code>, <code class="docutils literal notranslate"><span class="pre">target_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">probe_channel</span></code></p></td>
 <td><p>Whether writes are permitted on <strong>this target</strong>, its target kind
-(<code class="docutils literal notranslate"><span class="pre">real</span></code>, <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code> or <code class="docutils literal notranslate"><span class="pre">virtual</span></code>), and the channel a switch would
-prove it with. Two rows
-of the same deployment can disagree about the first one: the switch is
-per machine, so the simulator may be armed beside a real machine that is off.</p></td>
+(<code class="docutils literal notranslate"><span class="pre">real</span></code>, <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code> or <code class="docutils literal notranslate"><span class="pre">virtual</span></code>), and the channel a target switch
+would prove it with. Two rows of the same deployment can disagree about the
+first one: the write switch is per target, so the simulator may be armed
+beside a real machine that is off.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">limits_strict</span></code></p></td>
 <td><p>Whether <strong>this target</strong> runs exclusive limits: limits checking on and
@@ -1106,12 +1105,12 @@ Reporting it as “up” would be a guess presented as a measurement.</p>
 <p>On a stock EPICS deployment, that is exactly the live machine’s situation.
 It has no continuous liveness row. Its only real evidence is the probe the
 switch performs: a real read of a real channel, through the connection the
-switch is about to hand you. That probe is why the switch is trustworthy
+switch is about to hand you. That probe is why the target switch is trustworthy
 even where the background check has nothing to say.</p>
 </div>
 </section>
-<section id="what-the-switch-refuses-and-why">
-<h2>What the switch refuses, and why<a class="headerlink" href="#what-the-switch-refuses-and-why" title="Link to this heading">#</a></h2>
+<section id="what-the-target-switch-refuses-and-why">
+<h2>What the target switch refuses, and why<a class="headerlink" href="#what-the-target-switch-refuses-and-why" title="Link to this heading">#</a></h2>
 <p>Every refusal names one thing you can act on. Refusals are reported in a fixed
 order, from “this deployment may never switch” to “this destination is not
 usable right now”.</p>
@@ -1128,8 +1127,8 @@ usable right now”.</p>
 <tbody>
 <tr class="row-even"><td><p><strong>This run is read-only</strong></p></td>
 <td><p>The deployment was started in read-only mode, which is a claim about the
-whole run. A switch changes control-system state, so a read-only
-deployment stays on its default target. Re-run without read-only mode.</p></td>
+whole run. A target switch changes control-system state, so a read-only run
+stays on the deployment’s default target. Re-run without read-only mode.</p></td>
 </tr>
 <tr class="row-odd"><td><p><strong>An execution is in flight</strong></p></td>
 <td><p>A python execution or a notebook cell is running, and it was launched
@@ -1142,8 +1141,8 @@ kernel by the notebook it is running. Asked through the agent’s own
 tool, it names the kernel by its kernel id, which JupyterLab shows
 beside the running kernel.</p></td>
 </tr>
-<tr class="row-even"><td><p><strong>A switch is already in progress</strong></p></td>
-<td><p>An earlier switch has not yet reached every control-system server. The
+<tr class="row-even"><td><p><strong>A target switch is already in progress</strong></p></td>
+<td><p>An earlier target switch has not yet reached every control-system server. The
 refusal names the servers still working. Wait for the chip to settle and
 ask again. The request is refused rather than queued, so nothing lands
 later without you. A server that has not launched a connector yet is
@@ -1151,7 +1150,7 @@ not one of them. It has nothing to move off, so it holds up nobody
 else.</p></td>
 </tr>
 <tr class="row-odd"><td><p><strong>Already there</strong></p></td>
-<td><p>The deployment is on that target already. The active target always
+<td><p>Your login is on that target already. The active target always
 answers this, whatever else would also be true of it.</p></td>
 </tr>
 <tr class="row-even"><td><p><strong>Switching not supported</strong></p></td>
@@ -1163,7 +1162,7 @@ onto it.</p></td>
 <tr class="row-odd"><td><p><strong>The target is not configured</strong></p></td>
 <td><p>No connector block for that target, no gateways table, or no entry for
 the gateway role this deployment would select. This is a build or config
-gap, not something a switch can resolve.</p></td>
+gap, not something a target switch can resolve.</p></td>
 </tr>
 <tr class="row-even"><td><p><strong>No probe channel</strong></p></td>
 <td><p>The target names no <code class="docutils literal notranslate"><span class="pre">probe_channel</span></code>, so nothing could prove it
@@ -1178,9 +1177,9 @@ machine in its own right. It must not sit behind a soft label. Use
 <code class="docutils literal notranslate"><span class="pre">live</span></code> for the machine your facility runs.</p></td>
 </tr>
 <tr class="row-even"><td><p><strong>A simulated present with an invented past</strong></p></td>
-<td><p>The switch refuses to move to a machine that this deployment stands up
+<td><p>The target switch refuses to move to a target that this deployment stands up
 for itself and serves over the network, while the deployment’s archiver
-is the mock one. Those machines are the virtual accelerator from its
+is the mock one. Those targets are the virtual accelerator from its
 container, and the stand-in. The mock archiver makes history up at read
 time. The pairing would put a made-up past next to a modelled present,
 with nothing linking them. See “The honesty rule” in
@@ -1192,37 +1191,37 @@ with nothing linking them. See “The honesty rule” in
 </tbody>
 </table>
 </div>
-<p>Two more refusals arrive <em>after</em> a switch rather than instead of one. Both
-exist for the same reason: something was approved for one machine, and it
+<p>Two more refusals arrive <em>after</em> a target switch rather than instead of one. Both
+exist for the same reason: something was approved for one target, and it
 must not quietly land on another.</p>
 <ul class="simple">
-<li><p><strong>A write approved before the switch.</strong> Every write carries the target and
+<li><p><strong>A write approved before the target switch.</strong> Every write carries the target and
 the generation it was approved under. The generation is a counter that every
 switch advances, so even a round trip back to the same target retires older
 approvals. The write refuses if either one moved before it executed. Nothing
 is written. Ask for the write again on the target you actually mean.</p></li>
-<li><p><strong>A python execution that outlived the switch.</strong> A running script keeps the
-target it was launched with. Once the deployment moves past that point, the
+<li><p><strong>A python execution that outlived the target switch.</strong> A running script keeps the
+target it was launched with. Once your login moves past that point, the
 script’s writes refuse rather than being redirected. A notebook cell refuses
 the same way and says to re-run the cell, because a kernel re-reads the
 target before every cell (<a class="reference internal" href="../web-terminal/notebooks.html"><span class="doc">Notebooks</span></a>).</p></li>
 </ul>
 <p>Finally, two surfaces stay deliberately pinned to the deployment’s default target while
-the deployment is switched. They say so rather than following along:</p>
+a login is on another target. They say so rather than following along:</p>
 <ul class="simple">
 <li><p>Driving a Phoebus widget is refused.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code> keeps reporting against the default target, with an added line
 naming the targets.</p></li>
 </ul>
-<p>Both talk to the deployment’s own configured stack, which a switch does not
+<p>Both talk to the deployment’s own configured stack, which a target switch does not
 move.</p>
 </section>
-<section id="failures-name-the-machine-they-happened-on">
-<h2>Failures name the machine they happened on<a class="headerlink" href="#failures-name-the-machine-they-happened-on" title="Link to this heading">#</a></h2>
+<section id="failures-name-the-target-they-happened-on">
+<h2>Failures name the target they happened on<a class="headerlink" href="#failures-name-the-target-they-happened-on" title="Link to this heading">#</a></h2>
 <p>On a deployment with more than one target, “the read of <code class="docutils literal notranslate"><span class="pre">SR:...:RB</span></code> timed
 out” means something very different on the live machine than on the
 simulator. So every control-system failure envelope names the target the
-deployment was pointed at when it failed. That covers a connect failure, a
+login was on when it failed. That covers a connect failure, a
 timeout, a limits refusal, and a write the control system itself denied. The
 envelope carries:</p>
 <ul class="simple">
@@ -1232,12 +1231,12 @@ envelope carries:</p>
 its label, and the endpoint where the configuration knows one.</p></li>
 </ul>
 <p>The agent narrating a failure, and any script asserting on one, can attribute
-it to the right machine from the payload alone. Neither has to reconstruct the
+it to the right target from the payload alone. Neither has to reconstruct the
 answer from memory.</p>
 </section>
-<section id="knowing-which-machine-you-are-on">
-<h2>Knowing which machine you are on<a class="headerlink" href="#knowing-which-machine-you-are-on" title="Link to this heading">#</a></h2>
-<p>OSPREY tells you which machine you are on at every step:</p>
+<section id="knowing-which-target-you-are-on">
+<h2>Knowing which target you are on<a class="headerlink" href="#knowing-which-target-you-are-on" title="Link to this heading">#</a></h2>
+<p>OSPREY tells you which control target you are on at every step:</p>
 <ul>
 <li><p><strong>Every approval prompt names the target</strong>, not only the write prompts. A
 queue start, a patch or an execution all carry the line too, so you never
@@ -1246,10 +1245,10 @@ learn to read its absence as safe. The prompt names:</p>
 <li><p>the live machine as <code class="docutils literal notranslate"><span class="pre">Live</span> <span class="pre">—</span> <span class="pre">writes</span> <span class="pre">move</span> <span class="pre">hardware</span></code>, with the gateway the
 deployment actually holds;</p></li>
 <li><p>the stand-in as <code class="docutils literal notranslate"><span class="pre">Rehearsal</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves</span></code>;</p></li>
-<li><p>the simulator as <code class="docutils literal notranslate"><span class="pre">virtual</span> <span class="pre">accelerator</span> <span class="pre">(simulation)</span></code>.</p></li>
+<li><p>the virtual accelerator as <code class="docutils literal notranslate"><span class="pre">Virtual</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves</span></code>.</p></li>
 </ul>
 <p>If the target cannot be read at all, the line says so explicitly instead of
-disappearing. The web terminal names the same machines by what they are
+disappearing. The web terminal names the same targets by what they are
 (<em>Live</em>, <em>Rehearsal</em>, <em>Virtual</em>, or the deployment’s own configured names)
 and keeps these technical labels on its tooltips.</p>
 </li>
@@ -1257,19 +1256,19 @@ and keeps these technical labels on its tooltips.</p>
 target and the archiver that served them, so a saved plot still says what it
 is about a week later.</p></li>
 <li><p><strong>The target is visible in the Web Terminal.</strong> It shows in the activity
-stream as work happens. It also shows on the <a class="reference internal" href="../web-terminal/operate.html#web-terminal-session-posture"><span class="std std-ref">control-target chip</span></a> in the header, which names the machine the
-deployment stands on and the write state on <em>that</em> machine:
+stream as work happens. It also shows on the <a class="reference internal" href="../web-terminal/operate.html#web-terminal-session-posture"><span class="std std-ref">control-target chip</span></a> in the header, which names the target your
+login is on and the write state on <em>that</em> target:
 <code class="docutils literal notranslate"><span class="pre">●</span> <span class="pre">Virtual</span> <span class="pre">·</span> <span class="pre">writes</span> <span class="pre">allowed</span></code>, <code class="docutils literal notranslate"><span class="pre">●</span> <span class="pre">Live</span> <span class="pre">·</span> <span class="pre">writes</span> <span class="pre">locked</span></code>. The write
-state is per machine, so a deployment can arm its simulator and leave the
-live machine read-only. The chip is where that shows.</p>
+state is per target, so a login can arm the simulator and leave the live
+machine read-only. The chip is where that shows.</p>
 <p>The terminal tells the chip when the record moves. So the chip repaints as
-soon as a switch lands, whoever made it and in whichever window. It falls
+soon as a target switch lands, whoever made it and in whichever window. It falls
 back to the deployment’s default target when none can be resolved.</p>
 </li>
 <li><p><strong>The choice outlives the conversation, so read it before you work.</strong> The
 target is recorded on the deployment’s durable volume, and a restart adopts
-it rather than resetting it. A deployment can be sitting on the real machine
-when you open it. Check the chip, and remember that coming home is a switch
+it rather than resetting it. Your login can be sitting on the real machine
+when you open it. Check the chip, and remember that coming home is a target switch
 like any other.</p></li>
 </ul>
 </section>
@@ -1289,11 +1288,11 @@ from the host, or an externally-run RE Manager), the target you declare as
 <code class="docutils literal notranslate"><span class="pre">services.bluesky.target</span></code> (<a class="reference internal" href="../../reference/configuration/profile.html#profile-bluesky"><span class="std std-ref">bluesky</span></a>).</p></li>
 </ul>
 <p><code class="docutils literal notranslate"><span class="pre">queue_status</span></code> reports the lane’s target. Queueing or starting a plan is
-<strong>refused</strong> while the deployment is pointed somewhere the lane does not serve,
+<strong>refused</strong> while your login is on a target the lane does not serve,
 and the refusal names the lane’s target. Adding a second lane is a deployment
 change rather than something to retry.</p>
 <p>Setting <code class="docutils literal notranslate"><span class="pre">bluesky.second_lane:</span> <span class="pre">true</span></code> in the build profile renders a second
-complete lane. Which machine each lane serves is <strong>derived</strong>, never authored:</p>
+complete lane. Which target each lane serves is <strong>derived</strong>, never authored:</p>
 <ul class="simple">
 <li><p>The first lane serves the deployment’s default target.</p></li>
 <li><p>The second lane covers the other control target of interest. A <code class="docutils literal notranslate"><span class="pre">live</span></code> or
@@ -1304,12 +1303,12 @@ complete lane. Which machine each lane serves is <strong>derived</strong>, never
 for you to supply. A <code class="docutils literal notranslate"><span class="pre">live</span></code> lane always dials the facility’s own gateway
 through <code class="docutils literal notranslate"><span class="pre">EPICS_CA_NAME_SERVERS</span></code>. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> refuses to start rather than
 let that lane come up searching for channels at nowhere.</p>
-<p>With two lanes, the switch stops being a refusal and becomes an address:</p>
+<p>With two lanes, the target switch stops being a refusal and becomes an address:</p>
 <ul class="simple">
-<li><p>A plan is routed to the lane serving the deployment’s target.</p></li>
+<li><p>A plan is routed to the lane serving your login’s target.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">queue_add</span></code> reports the lane it bound the plan to.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">queue_start</span></code> must name that lane. So a plan composed for the simulator
-cannot be started on the machine because the deployment moved in between.</p></li>
+cannot be started on the real machine because your login moved in between.</p></li>
 </ul>
 <p>On either deployment, the <code class="docutils literal notranslate"><span class="pre">lane</span></code> argument of <code class="docutils literal notranslate"><span class="pre">queue_add</span></code>, <code class="docutils literal notranslate"><span class="pre">queue_start</span></code>
 and <code class="docutils literal notranslate"><span class="pre">queue_remove</span></code> takes only the lane ids the deployment renders, and each
@@ -1319,14 +1318,14 @@ refused with <code class="docutils literal notranslate"><span class="pre">unknow
 containers. See <a class="reference internal" href="../bluesky/index.html"><span class="doc">Bluesky Integration</span></a> for the plan stack itself.</p>
 <p>The <strong>BLUESKY panel</strong> follows the same two-lane deployment with a picker of its
 own. It does not follow the control target: you choose which lane the panel
-shows, in the panel. The lane picker in the panel’s toolbar shows which machine
-it is pointed at, labelled by target. Switching lanes there reloads the panel
+shows, in the panel. The lane picker in the panel’s toolbar shows which target
+it is pointed at. Switching lanes there reloads the panel
 onto the other lane’s bridge. Its plans, shared draft, queue and results all
 move together, and starting the queue uses that lane’s own launch token. A
 single-lane deployment shows no picker, and nothing about its panel changes.</p>
 </section>
-<section id="rehearse-on-a-stand-in-live-machine">
-<h2>Rehearse on a stand-in live machine<a class="headerlink" href="#rehearse-on-a-stand-in-live-machine" title="Link to this heading">#</a></h2>
+<section id="rehearse-on-the-live-stand-in">
+<h2>Rehearse on the live stand-in<a class="headerlink" href="#rehearse-on-the-live-stand-in" title="Link to this heading">#</a></h2>
 <p>A generated project describes a simulator and a facility gateway. But the
 gateway may not exist yet, or not be reachable from this laptop, so you cannot
 try the <code class="docutils literal notranslate"><span class="pre">live</span></code> half of this page at all. A <strong>live stand-in</strong> gives you
@@ -1354,15 +1353,15 @@ limits at all. A <code class="docutils literal notranslate"><span class="pre">co
 replaces the pair above for that type alone. It must state both settings, or
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse it.</p>
 <p><strong>Three rows on the roster.</strong> Ask where the deployment could go and you get one
-row per configured machine:</p>
+row per configured target:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span>&gt; what control target are we on, and where else could we go?
 &gt; switch to the stand-in
 </pre></div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">control_target_set</span> <span class="pre">standin</span></code> moves the deployment the same way every other
+<p><code class="docutils literal notranslate"><span class="pre">control_target_set</span> <span class="pre">standin</span></code> moves your login the same way every other
 switch does: the probe, the approval prompt, and the write posture that follows
 the target. From there, <code class="docutils literal notranslate"><span class="pre">control_target_set</span> <span class="pre">live</span></code> walks the real go-live
-path (<a class="reference internal" href="#go-live">Go live</a>) against a machine that cannot move a magnet.</p>
+path (<a class="reference internal" href="#go-live">Go live</a>) against a target that cannot move a magnet.</p>
 <p><strong>Start there rather than switch there.</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">set</span> <span class="pre">connector=standin</span></code>
 writes <code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">standin</span></code> into the profile. From the next
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>, the deployment <em>starts</em> on the stand-in. Use this posture for
@@ -1381,7 +1380,7 @@ osprey<span class="w"> </span><span class="nb">set</span><span class="w"> </span
 others and their archivers.</p>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> does not offer the stand-in. The build refuses
 <code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">standin</span></code> on a profile that asks for no
-<code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin</span></code>. Both would name a machine the deployment
+<code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin</span></code>. Both would name a target the deployment
 does not run.</p>
 <p><strong>The label stays honest.</strong> Nothing calls the stand-in the live machine. The
 banner reads <code class="docutils literal notranslate"><span class="pre">Rehearsal</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves</span></code>, and the roster says the same. The
@@ -1390,14 +1389,10 @@ what the stand-in is for, with the technical label kept on its ⓘ tooltip. The
 stand-in carries a real machine’s posture (the same limits, the same approval
 prompts) because it is operated as one, not because a write reaches the
 facility. What the stand-in rehearses is the procedure, not the risk.</p>
-<p><strong>Telling the two machines apart.</strong> Both run one image over one simulator view,
-and the stand-in carries no errors of its own. You can tell them apart in two
-ways:</p>
-<ul class="simple">
-<li><p>A write to the sandbox does not show on the stand-in.</p></li>
-<li><p>The model RPC status names its instance (<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> or
-<code class="docutils literal notranslate"><span class="pre">standin</span></code>).</p></li>
-</ul>
+<p><strong>Two simulators, one view.</strong> The virtual accelerator and the stand-in are
+each answered by a simulator of their own, from one image and one simulator
+view. A write on <code class="docutils literal notranslate"><span class="pre">va</span></code> does not show on the stand-in, and each holds its own
+active scenario set (see below).</p>
 <p><strong>The archive belongs to the machine.</strong> The stand-in rehearses your real
 machine, so the past it is shown is the real machine’s:</p>
 <ul class="simple">
@@ -1411,12 +1406,12 @@ accelerator’s: the recorder samples the simulator, and the history seeded on
 the first deploy is the simulator’s own. So a trend read on the stand-in and
 one read on the live machine come from one archive, the way a rehearsal
 should.</p>
-<p><strong>Each machine has its own scenarios.</strong> The simulator and the stand-in each
+<p><strong>Each simulator target has its own scenarios.</strong> The simulator and the stand-in each
 hold an active scenario set, so the stand-in can run a set of errors while the
 simulator runs the clean model. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">--target</span> <span class="pre">standin</span> <span class="pre">&lt;names&gt;</span></code>
 replaces the stand-in’s set and <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">va</span></code> the simulator’s; without
-<code class="docutils literal notranslate"><span class="pre">--target</span></code> it acts on the deployment’s own target when that is <code class="docutils literal notranslate"><span class="pre">va</span></code> or
-<code class="docutils literal notranslate"><span class="pre">standin</span></code>, else on <code class="docutils literal notranslate"><span class="pre">va</span></code>. The logbook and
+<code class="docutils literal notranslate"><span class="pre">--target</span></code> it acts on the deployment’s default target when that is <code class="docutils literal notranslate"><span class="pre">va</span></code>
+or <code class="docutils literal notranslate"><span class="pre">standin</span></code>, else on <code class="docutils literal notranslate"><span class="pre">va</span></code>. The logbook and
 the stored archive follow the simulator’s set, so a set applied to the
 stand-in changes its telemetry and nothing stored.</p>
 <p>On a laptop the second container is a real cost: a second simulator runs for
@@ -1494,11 +1489,11 @@ the target stamp pins them to.</p></li>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-a-deployment-needs-first">What a deployment needs first</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reading-the-roster">Reading the roster</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-switch-refuses-and-why">What the switch refuses, and why</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#failures-name-the-machine-they-happened-on">Failures name the machine they happened on</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#knowing-which-machine-you-are-on">Knowing which machine you are on</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-target-switch-refuses-and-why">What the target switch refuses, and why</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#failures-name-the-target-they-happened-on">Failures name the target they happened on</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#knowing-which-target-you-are-on">Knowing which target you are on</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#bluesky-plans-while-switched">Bluesky plans while switched</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#rehearse-on-a-stand-in-live-machine">Rehearse on a stand-in live machine</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#rehearse-on-the-live-stand-in">Rehearse on the live stand-in</a></li>
 </ul>
   </nav></div>
 

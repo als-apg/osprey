@@ -385,7 +385,7 @@
   <div class="bd-toc-item navbar-nav"><p aria-level="2" class="caption" role="heading"><span class="caption-text">Build &amp; deploy</span></p>
 <ul class="nav bd-sidenav">
 <li class="toctree-l1"><a class="reference internal" href="../build-profiles.html">Build Profiles</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Deploy a Facility</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Build a Deployment</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../deploy-project/index.html">Container Deployment</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/sizing.html">Plan the Hardware</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/air-gapped.html">Air-Gapped Deployment</a></li>
@@ -599,7 +599,7 @@ server stopped) forgets them.</p>
 <ul>
 <li><p><strong>Sidebar</strong> (left) — the list of everything you can open:
 the <a class="reference internal" href="#web-terminal-session-posture"><span class="std std-ref">control-target chip</span></a> (which
-machine this deployment writes to, and whether it may), search, the
+control target your login is on, and whether it may write), search, the
 <strong>Sessions</strong> row, the <strong>Apps</strong> and <strong>System</strong> sections, and a footer with <strong>Docs</strong>,
 <strong>Feedback</strong> (see <a class="reference internal" href="send-feedback.html"><span class="doc">Send and Retrieve Feedback</span></a>), <strong>Sign out</strong> (multi-user
 deployments only) and <strong>☰ More</strong>. See
@@ -962,7 +962,7 @@ build leaves off; such a check reads <em>off in this build</em>. The channel lim
 check has no switch, and other logins have none.</p>
 <p>A live switch is not a proposed change. It acts at once, it adds no line to
 <strong>proposed changes</strong>, and it reaches your login only: every other login keeps
-its checks, and nobody else sees your switches.</p>
+its checks, and nobody else sees your write switches.</p>
 <p><strong>Turn off</strong> opens a dialog that says what goes unwatched meanwhile (with code
 review off, the assistant’s Python and notebook code runs unreviewed; with the
 watchdog off, open holds stay open), and asks two things, both optional:</p>
@@ -1174,7 +1174,7 @@ out when you press <strong>Send</strong>.</p>
 <section id="clearing-a-conversation">
 <h3>Clearing a conversation<a class="headerlink" href="#clearing-a-conversation" title="Link to this heading">#</a></h3>
 <p>Run <code class="docutils literal notranslate"><span class="pre">/clear</span></code> in the terminal to start a new conversation under the same
-session. The write state and the machine you are standing on carry over, and
+session. The write state and the control target you are on carry over, and
 the chat shows the cleared conversation too.</p>
 <p>Beneath the composer, a context meter shows how full the context window is.
 From 80 percent it suggests <code class="docutils literal notranslate"><span class="pre">/compact</span></code> or a new conversation.
@@ -1205,11 +1205,11 @@ that you attach but never send is deleted after 24 hours.</p>
 </section>
 <section id="the-control-target-chip">
 <span id="web-terminal-session-posture"></span><h2>The control-target chip<a class="headerlink" href="#the-control-target-chip" title="Link to this heading">#</a></h2>
-<p>The chip shows which machine the agent writes to and whether it may. It sits
-in the sidebar and answers, at a glance, the question every write depends on:
-<em>if the agent writes now, which machine does it land on, and may it?</em></p>
-<p>It is one row: an icon for the machine, the machine’s name, the write state
-with the machine’s dot before it, and an arrow. It reads like this:</p>
+<p>The chip shows which control target the agent writes to and whether it may.
+It sits in the sidebar and answers, at a glance, the question every write
+depends on: <em>if the agent writes now, which target does it land on, and may it?</em></p>
+<p>It is one row: an icon for the target, the target’s name, the write state
+with the target’s dot before it, and an arrow. It reads like this:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span>⌖ Rehearsal  • asked  ⇕
 </pre></div>
 </div>
@@ -1221,7 +1221,7 @@ shows how many. The row gets a second line, for example <em>2 write requests
 waiting · Review</em>, and an accent outline. The number stays on the icon when
 the sidebar shows icons only. With no request, the row has no number and no
 second line.</p>
-<p>The first part names the machine this deployment stands on, by what it <strong>is</strong>:</p>
+<p>The first part names the control target your login is on, by what it <strong>is</strong>:</p>
 <ul class="simple">
 <li><p><strong>Live</strong> — the facility’s own. Writes move hardware.</p></li>
 <li><p><strong>Rehearsal</strong> — a copy of the real machine’s controls, same channel names,
@@ -1229,63 +1229,62 @@ no hardware behind it. Nothing moves.</p></li>
 <li><p><strong>Virtual</strong> — the virtual accelerator: a physics model with beam in it,
 served from its container or in process. Nothing moves.</p></li>
 </ul>
-<p>A deployment can put its own names on its machines (<em>Example Research
-Facility storage ring</em> rather than <em>Live</em>). What the machine is stays behind
+<p>A deployment can put its own names on its targets (<em>Example Research
+Facility storage ring</em> rather than <em>Live</em>). What the target is stays behind
 the small ⓘ beside its name either way. That tooltip also keeps the controls
 server’s own technical label.</p>
-<p>The second part is <strong>your login’s</strong> write switch for that machine, and what
+<p>The second part is <strong>your login’s</strong> write switch for that target, and what
 the next write would get:</p>
 <ul class="simple">
-<li><p><strong>writes asked</strong> — every machine write asks you first, in the approval card.</p></li>
+<li><p><strong>writes asked</strong> — every control-system write asks you first, in the approval card.</p></li>
 <li><p><strong>writes allowed</strong> — the same writes run without a prompt.</p></li>
 <li><p><strong>writes off</strong> — writes are refused. Reads are untouched: the agent keeps
 its full view of the control system and of the project, and can still run
 analysis, plots and read-only Python.</p></li>
-<li><p><strong>writes locked</strong> — your switch is armed, but something the chip cannot lift
+<li><p><strong>writes locked</strong> — your write switch is armed, but something the chip cannot lift
 refuses the write. The popover shows the phrase for it and who lifts it.</p></li>
 <li><p><strong>· program</strong> after any of these — for example <strong>writes off · program</strong>:
-a program’s write authorization you approved is in force on this machine
+a program’s write authorization you approved is in force on this target
 (see <a class="reference internal" href="#web-terminal-approve-program"><span class="std std-ref">Approve a program’s writes</span></a>). The word before it is still your
 own switch. The program may write the channels you approved, inside their
-ranges, until it ends, whatever your switch says. Its dot is a ring around a
-centre rather than a solid dot. The machine’s <em>off</em> control revokes it, and
+ranges, until it ends, whatever your write switch says. Its dot is a ring around a
+centre rather than a solid dot. The target’s <em>off</em> control revokes it, and
 the program’s next write is refused.</p></li>
 </ul>
-<p>A switch is one login’s. Two logins on the same machine each have their own,
+<p>A write switch is one login’s. Two logins on the same target each have their own,
 and one login’s position never changes the other’s writes.</p>
 <p>Click the chip to open a popover next to the sidebar. It covers <strong>every</strong>
-control target the deployment configures, not only the one you are standing
-on. A click outside the popover, Escape, or a change of the window or sidebar
+control target the deployment configures, not only the one you are on. A click outside the popover, Escape, or a change of the window or sidebar
 width closes it. When a confirm dialog is open over the popover, the first
 Escape closes only the dialog.</p>
-<section id="the-machine-you-are-on-and-the-others">
-<h3>The machine you are on, and the others<a class="headerlink" href="#the-machine-you-are-on-and-the-others" title="Link to this heading">#</a></h3>
-<p>The machine the agent stands on is a card at the top: its name and its write
-switch. Every other machine is a row below the card with the same shape and
+<section id="the-target-you-are-on-and-the-others">
+<h3>The target you are on, and the others<a class="headerlink" href="#the-target-you-are-on-and-the-others" title="Link to this heading">#</a></h3>
+<p>The target your login is on is a card at the top: its name and its write
+switch. Every other target is a row below the card with the same shape and
 the actions.</p>
-<p>What writing to a machine means (<em>Writes move hardware</em>, or one of the
+<p>What writing to a target means (<em>Writes move hardware</em>, or one of the
 <em>nothing moves</em> lines) sits behind the small ⓘ beside each name, on hover or
-keyboard focus. The machine’s endpoint and the server’s own label sit there
+keyboard focus. The target’s endpoint and the server’s own label sit there
 too. The controls are:</p>
 <ul class="simple">
-<li><p><strong>The write switch</strong> — per machine, for every session of this login:
+<li><p><strong>The write switch</strong> — per target, for every session of this login:
 <em>off</em>, <em>asked</em> or <em>allowed</em>. <em>Off</em> is always available. A position your tier
 or a lock forbids is disabled, with the reason on hover.</p></li>
-<li><p><strong>Switch to</strong> — moves the deployment onto that machine. Where a switch is
+<li><p><strong>Switch to</strong> — moves your login onto that target. Where a target switch is
 not available, the button’s place is taken by a short phrase for the reason
 — <code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">set</span> <span class="pre">up</span></code>, <code class="docutils literal notranslate"><span class="pre">needs</span> <span class="pre">gateway</span> <span class="pre">ack</span></code> — with the server’s full
 sentence on the tooltip. On a fresh deployment the real machine reading
 <code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">set</span> <span class="pre">up</span></code> is the normal state, not a fault: authoring its gateways is
 the go-live edit.</p></li>
 </ul>
-<p>A machine that stops answering says so — <code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">answering</span></code>, in red, next to
-its name. A machine that answers says nothing about it. Endpoints, gateway
+<p>A target that stops answering says so — <code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">answering</span></code>, in red, next to
+its name. A target that answers says nothing about it. Endpoints, gateway
 roles and the age of the last probe stay on the tooltips and in the
 confirmation dialogs, where the decision is actually made.</p>
-<p>The foot has <strong>Turn all writes off</strong>. In one click, every switch of your login
-goes off, a machine no longer configured included, and every program
+<p>The foot has <strong>Turn all writes off</strong>. In one click, every write switch of your login
+goes off, a target no longer configured included, and every program
 authorization you approved is revoked. It stops your login’s writes only;
-other logins keep theirs. It is enabled while any of your switches is armed or
+other logins keep theirs. It is enabled while any of your write switches is armed or
 a program authorization of yours is in force.</p>
 </section>
 <section id="approve-a-program-s-writes">
@@ -1306,7 +1305,7 @@ writes, until this time. To approve a request that names your login:</p>
 <li><p>Select the request in the list on the left. Each request shows its label,
 its number of channels and writes, and the time until it expires.</p>
 <p>The right side shows the selected request. While the current values are
-read, it says <em>Reading current values</em>. A machine that does not answer
+read, it says <em>Reading current values</em>. A target that does not answer
 within a few seconds leaves them <em>not read</em>. The request then shows:</p>
 <ul class="simple">
 <li><p>every channel with the range asked for, the limits-database bound it sits
@@ -1323,7 +1322,7 @@ program do.</p>
 <li><p>Click <strong>Approve</strong> to issue the authorization, or <strong>Decline</strong> to refuse it.</p>
 <p>Approving is the confirmation for every write the run makes inside it,
 even when your tier is <em>asked</em>: the program’s writes are not prompted one
-by one. Once approved, the machine’s word reads <strong>· program</strong> after it.
+by one. Once approved, the target’s word reads <strong>· program</strong> after it.
 The authorization is listed under <strong>Programs</strong> with its steps used of its
 total, when it ends (the time left; hover for the exact time) and
 <strong>Revoke</strong>.</p>
@@ -1350,17 +1349,17 @@ holds:</p>
 <li><p>a range is outside the limits database;</p></li>
 <li><p>a channel has no numeric range there, or a current value that is not a
 number;</p></li>
-<li><p>another program already holds one of the channels on this machine.</p></li>
+<li><p>another program already holds one of the channels on this target.</p></li>
 </ul>
 </li>
-<li><p>A program that issued its own authorization while your switch stood at
+<li><p>A program that issued its own authorization while your write switch stood at
 <em>allowed</em> is listed under <strong>Programs</strong> too, marked self-issued, and an
-approval refuses to overlap it. It has no <strong>Revoke</strong>: moving the machine’s
-switch off <em>allowed</em> ends it.</p></li>
+approval refuses to overlap it. It has no <strong>Revoke</strong>: moving the target’s
+write switch off <em>allowed</em> ends it.</p></li>
 <li><p><strong>Revoke</strong> on an authorization that had already ended says
 <em>Already stopped</em>.</p></li>
 <li><p><strong>Decline</strong> is refused only for a request that already has an answer, that
-names another login, or that names a machine that this deployment does not
+names another login, or that names a target that this deployment does not
 configure. Your tier and the locks do not refuse it: a decline allows no
 write.</p></li>
 </ul>
@@ -1368,30 +1367,30 @@ write.</p></li>
 program stops renewing its lease, or at a stop. One whose steps are used or
 whose lease lapsed leaves the chip at once. Nothing renews an ended
 authorization; the program asks again.</p>
-<p>To stop an authorization, use <strong>Revoke</strong>, the machine’s <em>off</em> control, or
+<p>To stop an authorization, use <strong>Revoke</strong>, the target’s <em>off</em> control, or
 <strong>Turn all writes off</strong>. The program’s next write is refused.</p>
 <p>The same approval is available without a web terminal through
 <a class="reference internal" href="../../reference/cli.html#cli-osprey-write-authorization"><span class="std std-ref">osprey write-authorization</span></a>.</p>
 </section>
 <section id="turn-writes-off-or-on">
 <h3>Turn writes off, or on<a class="headerlink" href="#turn-writes-off-or-on" title="Link to this heading">#</a></h3>
-<p>The switch is <strong>per machine</strong>. Turn the real machine off and work on the
-simulator carries on. That is the point: you put the machine you are worried
+<p>The write switch is <strong>per target</strong>. Turn the real machine off and work on the
+simulator carries on. That is the point: you put the target you are worried
 about out of reach without giving up the one you are working on.</p>
 <p><strong>Narrowing</strong> (to <em>asked</em>, or to <em>off</em>) applies as you click, and nothing
 refuses it — no lock, no read-only run, no second terminal. If a stop cannot
 be recorded, you are told plainly that it did not take effect. The chip never
 shows an off that was not recorded.</p>
-<p><strong>Widening</strong> asks first. The confirmation names the machine and says whether
+<p><strong>Widening</strong> asks first. The confirmation names the target and says whether
 writes will still prompt.</p>
 <ul class="simple">
-<li><p>Tick <em>Don’t ask again on any machine</em> to skip the confirmation for every
+<li><p>Tick <em>Don’t ask again on any target</em> to skip the confirmation for every
 move to <em>asked</em> or <em>allowed</em>, the live machine included.</p></li>
 <li><p>Shift-click, or <em>Ask again</em> in the popover, brings it back.</p></li>
 <li><p>If a stop lands while you are confirming, the move does not take effect.
 The chip re-reads and you click again.</p></li>
 </ul>
-<p><strong>Nothing is restarted.</strong> Every gate reads the switch at the moment of the
+<p><strong>Nothing is restarted.</strong> Every gate reads the write switch at the moment of the
 write.</p>
 <ul class="simple">
 <li><p>A narrowing reaches every next write, runs already going included: the
@@ -1402,7 +1401,7 @@ cell or Python run already going keeps the position it started with, and
 the next one follows (<a class="reference internal" href="notebooks.html"><span class="doc">Notebooks</span></a>). The confirmation says so.</p></li>
 </ul>
 <p><strong>What the chip cannot lift.</strong> A write is refused for one reason: the first
-that holds. Locks that no click lifts are checked before the switch. The chip
+that holds. Locks that no click lifts are checked before the write switch. The chip
 shows that reason’s phrase on the row, and the agent is refused in the same
 words.
 Each phrase ends by naming the control target — <em>(Concerns the
@@ -1428,18 +1427,18 @@ is not known</em></p></td>
 <tr class="row-even"><td><p><em>this scheduled or triggered job runs for no login</em></p></td>
 <td><p>The deployment admin. No switch covers it.</p></td>
 </tr>
-<tr class="row-odd"><td><p><em>this machine’s writes belong to another login</em></p></td>
+<tr class="row-odd"><td><p><em>this target’s writes belong to another login</em></p></td>
 <td><p>Only that login.</p></td>
 </tr>
-<tr class="row-even"><td><p><em>the machine this connector writes to is not known</em>, <em>the write switch
-cannot be read</em>, <em>the write gateway has not yet followed the switch</em></p></td>
+<tr class="row-even"><td><p><em>the control target this connector writes to is not known</em>, <em>the write
+switch cannot be read</em>, <em>the write gateway has not yet followed the switch</em></p></td>
 <td><p>Retry, then the deployment admin.</p></td>
 </tr>
 <tr class="row-odd"><td><p><em>this run was started with writes held off</em></p></td>
 <td><p>Run it again without the pin.</p></td>
 </tr>
 <tr class="row-even"><td><p><em>Writes are off</em>, <em>a stop came after the turn-on began</em></p></td>
-<td><p>You: move the switch to asked or allowed.</p></td>
+<td><p>You: move the write switch to asked or allowed.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1447,23 +1446,23 @@ cannot be read</em>, <em>the write gateway has not yet followed the switch</em><
 <p>A position past your login’s tier (<a class="reference internal" href="multi-user/tiers.html"><span class="doc">Privilege Tiers</span></a>) acts as the tier
 until the tier is restored.</p>
 </section>
-<section id="switch-the-deployment-to-another-machine">
-<h3>Switch the deployment to another machine<a class="headerlink" href="#switch-the-deployment-to-another-machine" title="Link to this heading">#</a></h3>
-<p><strong>Switch to</strong> on a row moves the whole deployment onto that machine. To
+<section id="switch-to-another-control-target">
+<h3>Switch to another control target<a class="headerlink" href="#switch-to-another-control-target" title="Link to this heading">#</a></h3>
+<p><strong>Switch to</strong> on a row moves your login onto that target. To
 switch:</p>
 <ol class="arabic">
-<li><p>Click <strong>Switch to</strong> on the machine’s row.</p>
+<li><p>Click <strong>Switch to</strong> on the target’s row.</p>
 <p>A confirmation opens. It says where every control read and write goes
-next, and your switch’s position there: the switch is per machine, and it
-does not travel with you. This dialog too can be skipped with its own
-<em>Don’t ask again on any machine</em>.</p>
+next, and your write switch’s position there: the write switch is per
+target, and it does not travel with you. This dialog too can be skipped
+with its own <em>Don’t ask again on any target</em>.</p>
 </li>
 <li><p>Confirm the move.</p>
 <p>The page that holds the control context runs the same checks the agent’s
 own switch runs. It checks that the move is allowed, and that nothing is
-mid-flight on the machine you are leaving. It records the outcome. The
-deployment’s control-system servers then move themselves onto the machine
-and report when they have arrived.</p>
+mid-flight on the target you are leaving. It records the outcome. Your
+login’s control-system servers then move themselves onto the target and
+report when they have arrived.</p>
 </li>
 <li><p>Watch the row. It reads <code class="docutils literal notranslate"><span class="pre">switching…</span></code> until every server has arrived, and
 then <code class="docutils literal notranslate"><span class="pre">✓</span> <span class="pre">switched</span></code>. A bar under it, and on the chip, counts the steps:
@@ -1478,30 +1477,30 @@ for the same reason, the agent is given.</p></li>
 <li><p>A server that could not make the move says so by name, so you know which
 one to look at.</p></li>
 <li><p>If nothing answers within 30 seconds, the row reads <code class="docutils literal notranslate"><span class="pre">✗</span> <span class="pre">no</span> <span class="pre">answer</span></code>:
-nothing that could carry out the switch was alive to pick it up.</p></li>
-<li><p>Ask for a second switch while one is still landing and it is refused
+nothing that could carry out the target switch was alive to pick it up.</p></li>
+<li><p>Ask for a second target switch while one is still landing and it is refused
 rather than queued, naming the servers still working. Wait for the chip to
 settle and ask again.</p></li>
 </ul>
 <p><strong>Switch to</strong> is the one control a second web terminal of the same login does
-not hold. Only the process holding the control context moves the deployment,
+not hold. Only the process holding the control context moves the login,
 and elsewhere the button’s place names the holder. The write switches work
 from either.</p>
-<p>What the switch itself is gated on — the approval prompt, the limits
+<p>What the target switch itself is gated on — the approval prompt, the limits
 posture, the archive — is <a class="reference internal" href="../control-systems/switch-control-target.html"><span class="doc">Switch the Control Target at Run Time</span></a>.</p>
 </section>
 <section id="where-the-control-target-and-the-write-state-live">
 <h3>Where the control target and the write state live<a class="headerlink" href="#where-the-control-target-and-the-write-state-live" title="Link to this heading">#</a></h3>
 <p>Both belong to <strong>the login the terminal acts as</strong>, not to any one session,
 and nothing is written to <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>. Every session, window and notebook
-kernel of that login sees the same machine and the same switches. Turning
-writes off on a machine takes them away from all of them, and a switch made in
-one window applies in the other. That is the point — a switch you can
-only see from the page you happen to be on is not a safety control.</p>
+kernel of that login sees the same target and the same write switches.
+Turning writes off on a target takes them away from all of them, and a target
+or write switch made in one window applies in the other. That is the point —
+a write switch you can only see from the page you happen to be on is not a safety control.</p>
 <p>Both are recorded together on disk. They are written as soon as you click and
 read back when a server starts. Restarting the container therefore never
-quietly widens a switch or moves the deployment off the machine somebody put
-it on. Coming back to the deployment’s default target is a switch like any other.</p>
+quietly widens a write switch or moves a login off the target somebody put it
+on. Coming back to the deployment’s default target is a target switch like any other.</p>
 <p>That record sits in a directory named for whoever the terminal is acting as:
 <code class="docutils literal notranslate"><span class="pre">var/agent_data/control_target/&lt;name&gt;/control_context.json</span></code>. On a multi-user
 deployment every user has their own container and their own volumes
@@ -1548,25 +1547,25 @@ refuse.</p></td>
 </table>
 </div>
 <p>Every layer speaks the phrase from the table above, so a refusal never sends
-you to the wrong control. A switch you turned off sounds like <em>“Writes are
+you to the wrong control. A write switch you turned off sounds like <em>“Writes are
 off; turn it on from the chip in the web terminal. (Concerns the live
 machine.)”</em> — and the chip is where you move it. A read-only run says the
-chip cannot lift it, and a refusal nobody set — a switch that cannot be read
+chip cannot lift it, and a refusal nobody set — a write switch that cannot be read
 — says to retry, then ask the deployment admin.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p><strong>The other surfaces.</strong> The operator chat and websocket run
 their agent through the Agent SDK rather than a terminal, and notebook
-kernels run no agent at all. All of them read your login’s switches at
-write time, so a switch you set and a move you make reach every one of
+kernels run no agent at all. All of them read your login’s write switches at
+write time, so a write switch you set and a move you make reach every one of
 them — because what the chip changes is your login’s record rather than
 anything belonging to the window you are looking at.</p>
 <p>A notebook kernel is the one surface where <em>when</em> is worth knowing. Off
 refuses the running cell’s next write; a widening, or a move to another
-machine, reaches the next cell you run. See <a class="reference internal" href="notebooks.html"><span class="doc">Notebooks</span></a>.</p>
+target, reaches the next cell you run. See <a class="reference internal" href="notebooks.html"><span class="doc">Notebooks</span></a>.</p>
 <p id="web-terminal-service-door">Where a deployment also serves a panel at an address of its own, that
 address is a <strong>service door, not a terminal</strong>. Log in there directly and the
-deployment has no name to put on what you do, so no switch covers it: a
+deployment has no name to put on what you do, so no write switch covers it: a
 plan queued from that page writes nothing (<code class="docutils literal notranslate"><span class="pre">owner_unknown</span></code>). Reaching the
 same panel from its place in the terminal is the named path, and the one the
 chip governs.</p>
@@ -1578,8 +1577,8 @@ chip governs.</p>
 <p>The sidebar is on the left. From top to bottom, it shows:</p>
 <ul>
 <li><p>The OSPREY mark and the label toggle.</p></li>
-<li><p>The control-target chip. It is one row that shows the machine that this
-deployment writes to, if the agent can write to it, and the health of the
+<li><p>The control-target chip. It is one row that shows the control target your
+login is on, if the agent can write to it, and the health of the
 services. Click the chip to open the
 <a class="reference internal" href="#web-terminal-session-posture"><span class="std std-ref">control-target popover</span></a>.</p></li>
 <li><p><strong>Search</strong>. It opens the command palette. The shortcut is ⌘K on macOS and
@@ -1987,10 +1986,10 @@ verbs that read the results back.</p>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-control-target-chip">The control-target chip</a><ul class="visible nav section-nav flex-column">
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-machine-you-are-on-and-the-others">The machine you are on, and the others</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-target-you-are-on-and-the-others">The target you are on, and the others</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#approve-a-program-s-writes">Approve a program’s writes</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#turn-writes-off-or-on">Turn writes off, or on</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#switch-the-deployment-to-another-machine">Switch the deployment to another machine</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#switch-to-another-control-target">Switch to another control target</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#where-the-control-target-and-the-write-state-live">Where the control target and the write state live</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-refuses-a-write-and-how-firmly">What refuses a write, and how firmly</a></li>
 </ul>

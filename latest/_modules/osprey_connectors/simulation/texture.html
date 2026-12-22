@@ -467,12 +467,12 @@
 <span class="sd">the driver&#39;s held value and switched by the enable channel&#39;s held label, so</span>
 <span class="sd">it moves on every read. Every other waveform channel reads its held array.</span>
 
-<span class="sd">A float channel whose seed states ``topoff: {ceiling, lifetime_h, period_s}``</span>
-<span class="sd">holds the level ``ceiling * m`` of :mod:`~osprey_connectors.simulation.topoff`</span>
-<span class="sd">and carries the tooth ``level * (s(t) / m - 1)`` as motion on that level, so</span>
-<span class="sd">it reads ``ceiling * s(t)`` at the held level and a stilled one serves the</span>
-<span class="sd">level. A channel whose seed states ``topoff_lifetime: {of}`` holds the named</span>
-<span class="sd">``topoff`` seed&#39;s ``lifetime_h``.</span>
+<span class="sd">A float channel whose behaviour states ``topoff: {ceiling, lifetime_h, period_s}``</span>
+<span class="sd">has the steady value ``ceiling * m`` of :mod:`~osprey_connectors.simulation.topoff`</span>
+<span class="sd">and carries the tooth ``steady * (s(t) / m - 1)`` as motion on that steady</span>
+<span class="sd">value, so it reads ``ceiling * s(t)`` and a stilled one serves the steady</span>
+<span class="sd">value. A channel whose behaviour states ``topoff_lifetime: {of}`` holds the</span>
+<span class="sd">named ``topoff`` behaviour&#39;s ``lifetime_h``.</span>
 
 <span class="sd">A channel whose seed states ``gate: {inputs, gated}`` holds its gated value</span>
 <span class="sd">while any input holds its blocking label, and its value by the rules above</span>

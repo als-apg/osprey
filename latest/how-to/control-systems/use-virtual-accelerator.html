@@ -387,7 +387,7 @@
   <div class="bd-toc-item navbar-nav"><p aria-level="2" class="caption" role="heading"><span class="caption-text">Build &amp; deploy</span></p>
 <ul class="nav bd-sidenav">
 <li class="toctree-l1"><a class="reference internal" href="../build-profiles.html">Build Profiles</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Deploy a Facility</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Build a Deployment</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../deploy-project/index.html">Container Deployment</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/sizing.html">Plan the Hardware</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/air-gapped.html">Air-Gapped Deployment</a></li>
@@ -568,10 +568,10 @@ How it is put together is <a class="reference internal" href="../../architecture
 <span class="sd-summary-icon"><svg version="1.1" width="1.0em" height="1.0em" class="sd-octicon sd-octicon-book" viewBox="0 0 16 16" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"></path></svg></span><span class="sd-summary-text">What You’ll Learn</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
 <ul class="simple">
 <li><p class="sd-card-text">What the Virtual Accelerator is (and is not)</p></li>
-<li><p class="sd-card-text">What <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> selects, and which machine each value names</p></li>
+<li><p class="sd-card-text">What <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> selects, and which control target each value names</p></li>
 <li><p class="sd-card-text">Which channels the simulator serves, and what the build will not invent</p></li>
 <li><p class="sd-card-text">Pointing a project at the Virtual Accelerator the stack already deploys</p></li>
-<li><p class="sd-card-text">Moving a running deployment between the machines it describes</p></li>
+<li><p class="sd-card-text">Moving between the control targets a running deployment describes</p></li>
 <li><p class="sd-card-text">The simulator’s two venues, and why plans go browse-only in process</p></li>
 <li><p class="sd-card-text">Applying, stilling and writing simulator scenarios</p></li>
 <li><p class="sd-card-text">Write limits</p></li>
@@ -621,12 +621,12 @@ against a live target</a>.</p></td>
 it is not synced to any real machine. The OSPREY agent reads and writes it
 exactly as it does a real machine; only the backend changes.</p>
 <p>The physics behind the channels comes from the profile’s <code class="docutils literal notranslate"><span class="pre">simulation.models</span></code>.
-The container builds each served physics model through the engine its record
-names. It serves those models together with the texture model as one composite.
+The container builds each simulated model through the engine its record
+names. It runs those models together with the behaviour model as one composite.
 The shipped lattice engine is pyAT, built on the facility-agnostic <code class="docutils literal notranslate"><span class="pre">lume-pyat</span></code>
-package, over the deck your facility tree stages. A render that serves
-<code class="docutils literal notranslate"><span class="pre">texture</span></code> alone serves the same channels with no physics behind them: a
-setpoint holds the value written to it and a readback follows its seed. The
+package, over the deck your facility tree stages. A render that simulates
+no model answers the same channels from the behaviour model (<code class="docutils literal notranslate"><span class="pre">texture</span></code>) alone, with no physics behind them: a
+setpoint holds the value written to it and a readback follows its behaviour. The
 two other shipped engines model an injection chain and a device’s state
 ladder, and any other engine is a plug-in; all are covered in
 <a class="reference internal" href="#va-serving-your-own-model"><span class="std std-ref">Serving your facility’s own model</span></a>.</p>
@@ -638,10 +638,10 @@ under <code class="docutils literal notranslate"><span class="pre">facility/</sp
 which the compose file mounts at <code class="docutils literal notranslate"><span class="pre">/data/simulator/</span></code>.</p>
 <p>The container serves the <code class="docutils literal notranslate"><span class="pre">channels</span></code> of the view’s <code class="docutils literal notranslate"><span class="pre">addresses.json</span></code>, which
 holds every channel address the facility declares. It also serves one
-<code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code> channel for each served physics model, and the
+<code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code> channel for each simulated model, and the
 read-only <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:HEARTBEAT</span></code>, <code class="docutils literal notranslate"><span class="pre">UPTIME</span></code> and <code class="docutils literal notranslate"><span class="pre">ENGINEER</span></code> IOC
-health channels for every served model. Its ready line in <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">logs</span></code>
-prints the count.</p>
+health channels for every model the simulator view lists. Its ready line in
+<code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">logs</span></code> prints the count.</p>
 <p>Nothing is invented, and no other channel list feeds the set:</p>
 <ul class="simple">
 <li><p>A data mount without the view refuses the boot and names the missing file.</p></li>
@@ -653,12 +653,12 @@ prints the count.</p>
 setpoint that names none is paired by the build with the one readback on the
 same device whose signal names the same quantity, else it is its own readback. A
 setpoint’s <code class="docutils literal notranslate"><span class="pre">tolerance</span></code>, next to its <code class="docutils literal notranslate"><span class="pre">pair</span></code>, says how close that readback
-must come before a move counts as done. The build stops when the readback’s
-seeded motion is wider than the tolerance. A channel with no role is a readback.
+must come before a move counts as done. The build stops when the motion the
+readback’s behaviour states is wider than the tolerance. A channel with no role is a readback.
 The address text is the facility’s own and is served as it is written: no token
 inside it means anything to OSPREY.</p>
-<p>A facility whose models wire no channel is served by the texture alone. A
-setpoint holds the value written to it, a readback follows its seed, and no
+<p>A facility whose models wire no channel is served by the behaviour model alone. A
+setpoint holds the value written to it, a readback follows its behaviour, and no
 physics runs behind either.</p>
 </section>
 <section id="quickstart">
@@ -700,7 +700,7 @@ own copy of the rendered config.</p></li>
 restart it. No image rebuild is involved.</p>
 </div>
 <p><strong>The archive has to come first.</strong> On a deployment created from the
-<code class="docutils literal notranslate"><span class="pre">demo</span></code> preset the switch just works. The preset declares where
+<code class="docutils literal notranslate"><span class="pre">demo</span></code> preset the target switch just works. The preset declares where
 the archive lives, so the deployment already reads a real store.</p>
 <p>A deployment with no archive of its own still reads the mock archiver, which
 makes its history up as it is asked for it. On such a deployment the build
@@ -714,22 +714,21 @@ makes its history up as it is asked for it. On such a deployment the build
 </section>
 <section id="switching-a-running-deployment">
 <h2>Switching a running deployment<a class="headerlink" href="#switching-a-running-deployment" title="Link to this heading">#</a></h2>
-<p>Those three commands set which control system the deployment <strong>starts</strong> on. A
-deployment that describes more than one machine can also be moved between them
-while it runs. You can rehearse a script against the simulator, then run it on
+<p>Those three commands set which control target the deployment <strong>starts</strong> on.
+On a deployment that describes more than one control target, a login can also
+move between them while it runs. You can rehearse a script against the simulator, then run it on
 the machine. The move takes one approval-gated tool call, with no rebuild, no
 redeploy and no restart.</p>
-<p>There is one control target per deployment, so a switch applies everywhere at
-once. The switch is recorded: it outlives the conversation that made it, and a
+<p>There is one control target per login, so a target switch applies to every
+session of that login at once. The target switch is recorded: it outlives the conversation that made it, and a
 restart adopts it rather than resetting it. See <a class="reference internal" href="switch-control-target.html"><span class="doc">Switch the Control Target at Run Time</span></a>
 for the whole workflow:</p>
 <ul class="simple">
 <li><p>the two tools;</p></li>
-<li><p>the reachability proof that keeps a failed switch from stranding the
-deployment;</p></li>
+<li><p>the reachability proof that keeps a failed target switch from stranding a login;</p></li>
 <li><p>the posture a move toward the live machine requires;</p></li>
-<li><p>what the switch refuses;</p></li>
-<li><p>how Bluesky plans behave while the deployment is switched.</p></li>
+<li><p>what the target switch refuses;</p></li>
+<li><p>how Bluesky plans behave while a login is on another target.</p></li>
 </ul>
 </section>
 <section id="rehearsing-against-a-live-target">
@@ -737,28 +736,27 @@ deployment;</p></li>
 <p>A deployment usually has nothing to rehearse the real-machine procedure on: the
 <code class="docutils literal notranslate"><span class="pre">epics</span></code> connector points at a facility gateway that may not exist yet, or not
 from this laptop. Setting <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin:</span> <span class="pre">true</span></code> in the build
-profile gives it a machine to rehearse on — a <strong>second</strong> simulator container,
+profile gives it a target to rehearse on — a <strong>second</strong> simulator container,
 deployed as a control target of its own, <code class="docutils literal notranslate"><span class="pre">standin</span></code>. The <code class="docutils literal notranslate"><span class="pre">demo</span></code>
-preset ships it on; delete the line to run one machine again.</p>
-<p>The stand-in is a third machine, not a rewrite of <code class="docutils literal notranslate"><span class="pre">live</span></code>. It has its own
+preset ships it on; delete the line to run without it again.</p>
+<p>The stand-in is a third control target, not a rewrite of <code class="docutils literal notranslate"><span class="pre">live</span></code>. It has its own
 connector block, and <code class="docutils literal notranslate"><span class="pre">control_system.connector.epics</span></code> stays whatever your
 facility wrote there — so <code class="docutils literal notranslate"><span class="pre">live</span></code> still names your machine while the rehearsal
-runs beside it. <code class="docutils literal notranslate"><span class="pre">control_target_set</span> <span class="pre">standin</span></code> moves the deployment onto the stand-in;
+runs beside it. <code class="docutils literal notranslate"><span class="pre">control_target_set</span> <span class="pre">standin</span></code> moves your login onto the stand-in;
 <code class="docutils literal notranslate"><span class="pre">control_target_set</span> <span class="pre">live</span></code> from there walks the real go-live path, gates and
 all.</p>
-<p>The two simulated machines run one image over one simulator view, so both
-serve the same channels and the same models. Each holds an active scenario set
-of its own. The two machines are told apart by a write to
-the sandbox not showing on the stand-in and by the model RPC status naming its
-instance (<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>). The label stays honest:
+<p>The two simulator targets run one image over one simulator view, so both
+serve the same channels and the same models. Each has its own simulator and
+holds an active scenario set of its own, so a write on <code class="docutils literal notranslate"><span class="pre">va</span></code> does not show on
+the stand-in. The label stays honest:
 the banner reads <code class="docutils literal notranslate"><span class="pre">Rehearsal</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves</span></code> and the Web Terminal’s header
 chip reads <em>Rehearsal</em>.
 <a class="reference internal" href="switch-control-target.html"><span class="doc">Switch the Control Target at Run Time</span></a> has the ritual itself.</p>
-<p><strong>Each machine has its own scenarios.</strong> The simulator is the <code class="docutils literal notranslate"><span class="pre">va</span></code> instance
+<p><strong>Each simulator target has its own scenarios.</strong> The simulator is the <code class="docutils literal notranslate"><span class="pre">va</span></code> instance
 and the stand-in the <code class="docutils literal notranslate"><span class="pre">standin</span></code> instance, and each polls a scenario file of
 its own. So the stand-in can run a set of errors while the simulator runs the
 clean model, which is what a commissioning rehearsal needs: the model you
-correct with on one side, the machine that disagrees with it on the other.</p>
+correct with on one side, the target that disagrees with it on the other.</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">--target</span> <span class="pre">standin</span> <span class="pre">&lt;names&gt;</span></code> replaces the stand-in’s set,
 <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">va</span></code> the simulator’s. Without <code class="docutils literal notranslate"><span class="pre">--target</span></code> the command acts on
@@ -790,7 +788,7 @@ Until the build, both instances follow the <code class="docutils literal notrans
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> say so, and <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">standin</span></code> is refused with the
 two commands to run.</p>
 </div>
-<p><strong>The archive belongs to the machine.</strong> The store this deployment seeds and
+<p><strong>The archive belongs to the simulator.</strong> The store this deployment seeds and
 records is the simulator’s, with or without a stand-in. The recorder samples
 the virtual accelerator, and the seeded past is the simulator’s own history.
 The stand-in rehearses the facility’s real machine and is shown that machine’s
@@ -921,10 +919,10 @@ than zero, rather than being clamped. A typo therefore shows up in
 </section>
 <section id="scenarios">
 <span id="how-to-run-scenarios"></span><h2>Scenarios<a class="headerlink" href="#scenarios" title="Link to this heading">#</a></h2>
-<p>A scenario is one way the simulated machine departs from its baseline. It can
-set values in the machine’s models, state its errors, shape
+<p>A scenario is one way the simulated facility departs from the base scenario. It can
+set values in the facility’s models, state its errors, shape
 the history the archive shows, and add logbook entries that narrate it.</p>
-<p>Scenarios give tests, demos and rehearsals a known machine state: an error for
+<p>Scenarios give tests, demos and rehearsals a known facility state: an error for
 the agent to find, with the archive history and logbook entries that go with
 it.</p>
 <p>You write each scenario as one YAML file under <code class="docutils literal notranslate"><span class="pre">facility/simulation/scenarios/</span></code>.
@@ -995,7 +993,7 @@ past sessions earlier scenarios laid down with the ones the applied set states:
 a set without <code class="docutils literal notranslate"><span class="pre">demo-history</span></code> leaves none. Sessions the operators started are
 kept. The Web Terminal lays the new ones down when it next lists sessions; a
 session still open goes at a later listing, once nothing holds it.</p>
-<p>A session’s plots are drawn from the machine’s model, whose engines are
+<p>A session’s plots are drawn from the simulator’s models, whose engines are
 installed in the Virtual Accelerator’s image, so that deploy draws them in a
 one-shot job in that image. The job needs nothing running and no stored archive.
 A deployment that runs no Virtual Accelerator container (the simulator served in
@@ -1004,7 +1002,7 @@ process) has <code class="docutils literal notranslate"><span class="pre">osprey
 <section id="apply-a-scenario">
 <h3>Apply a scenario<a class="headerlink" href="#apply-a-scenario" title="Link to this heading">#</a></h3>
 <p>Applying a scenario makes it part of the <em>active set</em>: the scenarios the
-simulated machine shows now. <code class="docutils literal notranslate"><span class="pre">nominal</span></code> is always in the active set.</p>
+simulated facility shows now. <code class="docutils literal notranslate"><span class="pre">nominal</span></code> is always in the active set.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> deletes every entry in the ARIEL logbook, including
@@ -1012,12 +1010,12 @@ entries you or the agent wrote since the last apply, and reseeds the
 logbook from the active scenarios. A logbook that holds entries ingested
 from a facility logbook is left as it is, and the command says so. It also
 rebuilds the stored archive, deleting every sample recorded from the
-running machine, and replaces the past sessions of earlier scenarios. The
+running simulator, and replaces the past sessions of earlier scenarios. The
 command asks before the purge and before rebuilding a seeded archive,
 unless you pass <code class="docutils literal notranslate"><span class="pre">--yes</span></code>.
 To leave the stores and the past sessions untouched, pass <code class="docutils literal notranslate"><span class="pre">--no-seed</span></code>.</p>
 </div>
-<p>To switch the simulated machine to the <code class="docutils literal notranslate"><span class="pre">vacuum-burst</span></code> scenario, run these
+<p>To put the simulator into the <code class="docutils literal notranslate"><span class="pre">vacuum-burst</span></code> scenario, run these
 commands in order:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>sim<span class="w"> </span>list
 osprey<span class="w"> </span>sim<span class="w"> </span>apply<span class="w"> </span>vacuum-burst
@@ -1040,16 +1038,16 @@ facility declares that this deployment does not run. It names again what
 the active set states that has no effect.</p></li>
 </ol>
 <p>Several scenarios apply together only when no two of them write the same
-target: a channel, or one field of an error on a channel or an element. Two
+channel or the same field of an error on a channel or an element. Two
 scenarios that state different fields of one error compose, such as a
 <code class="docutils literal notranslate"><span class="pre">polarity</span></code> and an <code class="docutils literal notranslate"><span class="pre">offset</span></code> on one reading, and so do an override, a
 <code class="docutils literal notranslate"><span class="pre">noise</span></code> or a <code class="docutils literal notranslate"><span class="pre">couple</span></code> beside an error on one channel. A set that breaks this rule is refused
-before anything is written, and the refusal names the target. Archive events
-are not a target: events of several scenarios on one channel combine, so
+before anything is written, and the refusal names the channel or element. Archive
+events never conflict: events of several scenarios on one channel combine, so
 <code class="docutils literal notranslate"><span class="pre">[vacuum-burst,</span> <span class="pre">rf-thermal]</span></code> composes.</p>
 </section>
-<section id="what-a-switch-does-to-the-running-simulator">
-<h3>What a switch does to the running simulator<a class="headerlink" href="#what-a-switch-does-to-the-running-simulator" title="Link to this heading">#</a></h3>
+<section id="what-an-apply-does-to-the-running-simulator">
+<h3>What an apply does to the running simulator<a class="headerlink" href="#what-an-apply-does-to-the-running-simulator" title="Link to this heading">#</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">&lt;scenario&gt;</span></code> works the same in both venues (<a class="reference internal" href="#two-venues">Two venues</a>).
 It writes the project’s <code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/active_scenarios</span></code> file
 (<code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/standin/active_scenarios</span></code> for the stand-in’s set),
@@ -1060,7 +1058,7 @@ dropped. Applying the set that is already active does the same.</p>
 <p>To return to the start state without changing the set, run
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">reset</span></code> (<code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">standin</span></code> for the stand-in). It keeps the set
 and its apply time and touches nothing stored; see <a class="reference internal" href="../../reference/cli.html#cli-osprey-sim"><span class="std std-ref">osprey sim</span></a>.</p>
-<p>The served simulator’s container mounts two directories:</p>
+<p>In a container, the simulator’s container mounts two directories:</p>
 <ul class="simple">
 <li><p>the render’s data root, <code class="docutils literal notranslate"><span class="pre">build/data</span></code>: read-only, holding the simulator view
 the build writes, rebuilt on every <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>;</p></li>
@@ -1343,10 +1341,10 @@ written and starts no shot, so a shot is never taken twice.</p></li>
 </ul>
 <p>A deployment whose sessions span processes serves the simulator from its
 container.</p>
-<p>A waveform whose seed states <code class="docutils literal notranslate"><span class="pre">stream</span></code> is posted at its rate by the container
+<p>A waveform whose behaviour states <code class="docutils literal notranslate"><span class="pre">stream</span></code> is posted at its rate by the container
 alone. In process, with or without <code class="docutils literal notranslate"><span class="pre">evolve</span></code>, it holds its value, a
 subscription to it fires when the value changes, and a channel that <code class="docutils literal notranslate"><span class="pre">counts</span></code>
-it reads 0. One whose seed states <code class="docutils literal notranslate"><span class="pre">frame</span></code> reads, in process, the picture of
+it reads 0. One whose behaviour states <code class="docutils literal notranslate"><span class="pre">frame</span></code> reads, in process, the picture of
 the grid point of its rate before the read.</p>
 </section>
 <section id="a-device-state-its-commands-set">
@@ -1840,7 +1838,7 @@ client moves it while the ring is served:</p>
 <span class="w">  </span><span class="nt">SIM:RING:INJ:MISMATCH:X</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1.5</span>
 </pre></div>
 </div>
-<p>The engine draws no static error: a seed’s draw is the scenario author’s to
+<p>The engine draws no static error: a random draw is the scenario author’s to
 make and write down, as for magnet errors. A <code class="docutils literal notranslate"><span class="pre">mismatch</span></code> record written
 <code class="docutils literal notranslate"><span class="pre">0</span></code> or below fails the next shots as any failed tracking does, until it is
 written above <code class="docutils literal notranslate"><span class="pre">0</span></code> again. The trajectory response matrix is computed from
@@ -2347,17 +2345,17 @@ wiring as the EPICS connector. The simulator refuses an out-of-range write
 itself too, one made with limits checking off or from a Channel Access client.</p>
 <section id="write-to-the-simulator-without-arming-the-machine">
 <h3>Write to the simulator without arming the machine<a class="headerlink" href="#write-to-the-simulator-without-arming-the-machine" title="Link to this heading">#</a></h3>
-<p>Writes are decided per login and per machine, and this is the page where that
+<p>Writes are decided per login and per control target, and this is the page where that
 matters most. The tier key says how far a login may write:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">control_system</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">writes</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">asked</span><span class="w">         </span><span class="c1"># never | asked | allowed; silence is never</span>
 </pre></div>
 </div>
-<p>The tier is target-blind. Which machine a write reaches is the person’s own
-switch, set per machine from the
-<a class="reference internal" href="../web-terminal/operate.html#web-terminal-session-posture"><span class="std std-ref">control-target chip</span></a>, and every machine
+<p>The tier is target-blind. Which target a write reaches is the person’s own
+write switch, set per target from the
+<a class="reference internal" href="../web-terminal/operate.html#web-terminal-session-posture"><span class="std std-ref">control-target chip</span></a>, and every target
 starts off. Arm the simulator and leave the real machine off. The same write
-tool that moves the simulator is then refused on the machine after a switch
+tool that moves the simulator is then refused on the machine after a target switch
 (<a class="reference internal" href="switch-control-target.html"><span class="doc">Switch the Control Target at Run Time</span></a>). That takes no config edit and no rebuild. The
 rule is on <a class="reference internal" href="../../reference/contracts/connectors.html#write-safety-config"><span class="std std-ref">Who May Write</span></a>.</p>
 <div class="admonition note">
@@ -2389,7 +2387,7 @@ not take a path.</p>
 ranges the records in <code class="docutils literal notranslate"><span class="pre">facility/limits.yaml</span></code> give. What changes is
 that a channel with <em>no</em> record is allowed through on the simulator, and
 refused on the live machine and the stand-in. That strict
-posture is what a switch to either real-machine target requires, and
+posture is what a target switch to <code class="docutils literal notranslate"><span class="pre">live</span></code> or the stand-in requires, and
 rehearsing it is what the stand-in is for. See <a class="reference internal" href="#rehearsing-against-a-live-target">Rehearsing against a live
 target</a>.</p>
 </div>
@@ -2397,7 +2395,7 @@ target</a>.</p>
 </section>
 <section id="the-archive">
 <h2>The archive<a class="headerlink" href="#the-archive" title="Link to this heading">#</a></h2>
-<p>A simulated machine still needs somewhere to keep what its channels did, and the
+<p>A simulated facility still needs somewhere to keep what its channels did, and the
 stack deploys one. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> brings up two more containers beside the
 Virtual Accelerator:</p>
 <ul class="simple">
@@ -2408,7 +2406,7 @@ holds one collection of timestamped samples. Every channel the facility
 declares is recorded under its own address, an EPICS field name (<code class="docutils literal notranslate"><span class="pre">.RBV</span></code>)
 included, and waveform channels are kept in a sibling collection (see
 <a class="reference internal" href="#waveform-channels">Waveform channels</a>);</p></li>
-<li><p><strong>the recorder</strong> — a small service that reads the running machine on a fixed
+<li><p><strong>the recorder</strong> — a small service that reads the running simulator on a fixed
 cadence and writes what answered into that collection.</p></li>
 </ul>
 <p>The project’s archiver connector (<code class="docutils literal notranslate"><span class="pre">archiver.type:</span> <span class="pre">mongodb_archiver</span></code>) reads
@@ -2440,7 +2438,7 @@ deployment recorded.</p>
   <!-- the loop -->
   <rect class="nb" x="20" y="110" width="160" height="56" rx="6"/>
   <text class="tn" x="100" y="134" text-anchor="middle">virtual accelerator</text>
-  <text class="ts" x="100" y="151" text-anchor="middle">the simulated machine</text>
+  <text class="ts" x="100" y="151" text-anchor="middle">the simulated facility</text>
 
   <rect class="nb" x="210" y="110" width="160" height="56" rx="6"/>
   <text class="tn" x="290" y="134" text-anchor="middle">recorder</text>
@@ -2491,7 +2489,7 @@ goes, every 15 seconds or so (“seeding archive: N documents written across N
 channels”). When it finishes, it reports the span and the document count. Later
 deploys check the archive against the knobs now in force and skip the seed when
 it already covers them.</p>
-<p>Every seeded value is read from the machine’s model, and the model’s engines
+<p>Every seeded value is read from the simulator’s models, and their engines
 are installed in the Virtual Accelerator’s image. So <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> writes the
 seed in a one-shot job in that image. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> rebuilds the archive
 through the same job, and needs the store up to do it. The rebuild generates
@@ -2739,10 +2737,10 @@ it has.</p>
 </section>
 <section id="the-honesty-rule">
 <h2>The honesty rule<a class="headerlink" href="#the-honesty-rule" title="Link to this heading">#</a></h2>
-<p>There is one configuration this stack refuses: a machine the deployment stands
-up for itself and serves over the network, paired with the <strong>mock archiver</strong>.
-Such a machine is the <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> control system served from its
-container, or the <code class="docutils literal notranslate"><span class="pre">standin</span></code> one. No archiver set at all resolves to the
+<p>There is one configuration this stack refuses: a control target the deployment
+stands up for itself and serves over the network, paired with the <strong>mock
+archiver</strong>. Such a target is the virtual accelerator served from its
+container, or the stand-in. No archiver set at all resolves to the
 same thing as the mock archiver, so it is refused the same way.</p>
 <p>The reason is what the two do differently. The Virtual Accelerator serves
 channels that move for modelled reasons: you step a corrector, the orbit
@@ -2917,7 +2915,7 @@ reporting the key as merely unset.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#scenarios">Scenarios</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-scenarios-the-demo-ships">The scenarios the demo ships</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#apply-a-scenario">Apply a scenario</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-a-switch-does-to-the-running-simulator">What a switch does to the running simulator</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-an-apply-does-to-the-running-simulator">What an apply does to the running simulator</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#hold-readings-still">Hold readings still</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#write-a-scenario">Write a scenario</a></li>
 </ul>

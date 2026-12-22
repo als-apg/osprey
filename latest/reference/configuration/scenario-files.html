@@ -418,7 +418,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/errors-logging.html">Errors and Logging</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/configuration.html">Configuration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/write-safety.html">Write Safety</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Machines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Control Targets</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/supervision.html">Supervising Connector Processes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/simulation.html">Simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/services.html">Directory, alarms and put log</a></li>
@@ -518,7 +518,7 @@ scenario is active. On an injection chain’s setpoint it is the value
 the chain starts at, and an override of the request starts no shot.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">errors</span></code></p></td>
-<td><p>What is physically wrong in the simulated machine, by where it sits:
+<td><p>What is physically wrong in the simulated facility, by where it sits:
 <code class="docutils literal notranslate"><span class="pre">channels</span></code>, <code class="docutils literal notranslate"><span class="pre">devices</span></code>, <code class="docutils literal notranslate"><span class="pre">elements</span></code> and <code class="docutils literal notranslate"><span class="pre">places</span></code>. <a class="reference internal" href="#errors">Errors</a> says
 what each block takes.</p></td>
 </tr>
@@ -605,7 +605,7 @@ down; sessions the operators started are kept.</p></td>
 <section id="errors">
 <span id="scenario-errors"></span><h2>Errors<a class="headerlink" href="#errors" title="Link to this heading">#</a></h2>
 <p>An error is stated where it physically sits, so a scenario reads like the
-machine and names no model. The build finds the model that simulates each
+facility and names no model. The build finds the model that simulates each
 error and stops on one it cannot place, naming the fix.</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">errors</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">channels</span><span class="p">:</span><span class="w">                      </span><span class="c1"># an error of one channel&#39;s readout or supply</span>
@@ -716,12 +716,12 @@ logbook entry’s <code class="docutils literal notranslate"><span class="pre">w
 <p><code class="docutils literal notranslate"><span class="pre">at_time</span></code> and <code class="docutils literal notranslate"><span class="pre">at_when</span></code> take every shape but <code class="docutils literal notranslate"><span class="pre">ramp</span></code>.</p>
 <p>A <code class="docutils literal notranslate"><span class="pre">step</span></code> on a float channel may end with <code class="docutils literal notranslate"><span class="pre">until</span></code>, <code class="docutils literal notranslate"><span class="pre">until_offset</span></code> or
 <code class="docutils literal notranslate"><span class="pre">until_when</span></code>. The end must match the step’s position and come later than it.
-After the end, the channel returns to its baseline. A daily <code class="docutils literal notranslate"><span class="pre">at_time</span></code> step
+After the end, the channel returns to the value it has without the step. A daily <code class="docutils literal notranslate"><span class="pre">at_time</span></code> step
 does not end.</p>
 </section>
 <section id="channel-faults">
 <span id="scenario-channel-faults"></span><h2>Channel faults<a class="headerlink" href="#channel-faults" title="Link to this heading">#</a></h2>
-<p>A channel fault breaks the channel, not the machine behind it. Each fault word
+<p>A channel fault breaks the channel, not the device behind it. Each fault word
 lists the channels it breaks, as addresses and selections (<a class="reference internal" href="#select-channels">Select channels</a>):</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">channel_faults</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">unreachable</span><span class="p">:</span>
@@ -828,17 +828,18 @@ current ones.</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p>scenario</p></td>
-<td><p>A named set of changes to the simulated machine, one file.</p></td>
+<td><p>A named set of changes to the simulated facility, one file.</p></td>
 <td><p>scenario</p></td>
 </tr>
 <tr class="row-odd"><td><p>model</p></td>
-<td><p>One simulated machine. A variable belongs to its model alone: two
-models may each hold a variable of one name.</p></td>
+<td><p>One unit of simulation: an engine, its settings, a deck if the
+engine reads one, and its wiring. A variable belongs to its model
+alone: two models may each hold a variable of one name.</p></td>
 <td><p>model, served model, physics model</p></td>
 </tr>
 <tr class="row-even"><td><p>errors</p></td>
-<td><p>What is wrong inside a machine, stated where it sits: a misalignment, a
-field error, a wrong polarity.</p></td>
+<td><p>What is physically wrong in the simulated facility, stated where it
+sits: a misalignment, a field error, a wrong polarity.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">errors</span></code>, error target, error seed, engine variable</p></td>
 </tr>
 <tr class="row-odd"><td><p>channel fault</p></td>
@@ -847,16 +848,18 @@ meaning of “fault”.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">channel_faults</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p>active set</p></td>
-<td><p>The scenarios switched on in one simulator.</p></td>
+<td><p>The scenarios last applied to one simulator target.</p></td>
 <td><p>active set, active scenarios, scenario set, scenario state</p></td>
 </tr>
 <tr class="row-odd"><td><p>start set</p></td>
-<td><p>The set a simulator starts with when none was ever applied to it.</p></td>
+<td><p>The set <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> applies to a simulator target that has never had
+one.</p></td>
 <td><p>start set, <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code>, default set</p></td>
 </tr>
-<tr class="row-even"><td><p>base machine</p></td>
-<td><p>The simulated machine with no scenario active.</p></td>
-<td><p>the scenario <code class="docutils literal notranslate"><span class="pre">nominal</span></code>, baseline scenario, clean model</p></td>
+<tr class="row-even"><td><p>base scenario</p></td>
+<td><p>The scenario in every active set (stored name <code class="docutils literal notranslate"><span class="pre">nominal</span></code>). A target
+that has never had a set applied runs it alone.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">nominal</span></code>, baseline scenario, clean model, base machine</p></td>
 </tr>
 <tr class="row-odd"><td><p>conflict</p></td>
 <td><p>Two scenarios of one active set change the same thing: the value or
@@ -866,7 +869,7 @@ channel, or the channel or element and the field.</p></td>
 <td><p>overlap, collision, “does not compose”, “touch”, <code class="docutils literal notranslate"><span class="pre">Overlap</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p>target</p></td>
-<td><p>The control target only, the machine a session talks to: <code class="docutils literal notranslate"><span class="pre">live</span></code>,
+<td><p>The control target only, the one a login is on: <code class="docutils literal notranslate"><span class="pre">live</span></code>,
 <code class="docutils literal notranslate"><span class="pre">va</span></code>, <code class="docutils literal notranslate"><span class="pre">standin</span></code>. A simulator is called by its control target.</p></td>
 <td><p>control target; also “simulator target”, instance,
 the connector type <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code>; also what a scenario writes</p></td>

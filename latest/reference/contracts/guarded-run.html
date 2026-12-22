@@ -418,7 +418,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/errors-logging.html">Errors and Logging</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/configuration.html">Configuration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/write-safety.html">Write Safety</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Machines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Control Targets</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/supervision.html">Supervising Connector Processes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/simulation.html">Simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/services.html">Directory, alarms and put log</a></li>
@@ -494,7 +494,7 @@
 <span id="reference-guarded-run"></span><h1>Guarded Run Contract<a class="headerlink" href="#guarded-run-contract" title="Link to this heading">#</a></h1>
 <p>A guarded run is the lock a read-write <code class="docutils literal notranslate"><span class="pre">execute</span></code> or <code class="docutils literal notranslate"><span class="pre">execute_file</span></code> run, a
 <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> or <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> run and a Bluesky plan that writes hold on their control
-target, so two runs never drive one machine at once. A run, which owns its
+target, so two runs never drive one target at once. A run, which owns its
 target for a stretch of many writes, takes the lock; a single write does not.
 A channel write, a panel write, a notebook cell and an optimizer run take no
 part. The command write fires only under a held lock.

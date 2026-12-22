@@ -471,10 +471,10 @@
 <span id="architecture-testing"></span><h1>Testing<a class="headerlink" href="#testing" title="Link to this heading">#</a></h1>
 <p>OSPREY is a harness around an agent that can reach a machine, so the suite has to
 prove several different things: that the code is correct, that the presets it ships
-build and boot, that the simulated machine behaves like one, that an agent with a
+build and boot, that the simulated facility behaves like the real one, that an agent with a
 real model does the job, and that the whole thing comes up as containers the way a
 facility runs it. This page is the inventory: what tests exist, when each of them
-runs, how a fault is staged for the agent to find, what the markers do, and what
+runs, how a problem is staged for the agent to find, what the markers do, and what
 the benchmarks measure. How to write a test and the fixture house style are in the
 repository’s <code class="docutils literal notranslate"><span class="pre">tests/README.md</span></code>; how to run the agentic suite is in
 <code class="docutils literal notranslate"><span class="pre">tests/e2e/README.md</span></code>.</p>
@@ -743,12 +743,12 @@ are CI’s, so a green <code class="docutils literal notranslate"><span class="p
 <a class="reference internal" href="../contributing/workflow.html"><span class="doc">Git and GitHub Workflow</span></a> and <a class="reference internal" href="../contributing/development-setup.html"><span class="doc">Development Setup</span></a> have
 the commands.</p>
 </section>
-<section id="scenarios-how-a-fault-is-staged">
-<h2>Scenarios: how a fault is staged<a class="headerlink" href="#scenarios-how-a-fault-is-staged" title="Link to this heading">#</a></h2>
+<section id="scenarios-how-a-problem-is-staged">
+<h2>Scenarios: how a problem is staged<a class="headerlink" href="#scenarios-how-a-problem-is-staged" title="Link to this heading">#</a></h2>
 <p>A scenario is what makes an agentic test more than a smoke test. The agent is given
-an operator’s question and a machine with a fault in it, and has to find the fault
-from the instruments, the history and the logbook, the way an operator would. The
-machinery that stages the fault is the same one a facility uses to run demos and
+an operator’s question and a simulated facility with a problem in it, and has to find
+the problem from the instruments, the history and the logbook, the way an operator
+would. The machinery that stages the problem is the same one a facility uses to run demos and
 training sessions on the <a class="reference internal" href="virtual-accelerator.html"><span class="doc">Virtual Accelerator</span></a>.</p>
 <div class="osprey-diagram">
 <svg viewBox="0 0 960 372" role="img" aria-labelledby="testing-scenario-pipeline-title testing-scenario-pipeline-desc">
@@ -848,8 +848,8 @@ training sessions on the <a class="reference internal" href="virtual-accelerator
 </svg>
 </div>
 <p><strong>The scenario file.</strong> A scenario is one YAML file,
-<code class="docutils literal notranslate"><span class="pre">facility/simulation/scenarios/&lt;name&gt;.yaml</span></code>, and says how the machine departs from
-the base machine: <code class="docutils literal notranslate"><span class="pre">overrides</span></code> set live values, <code class="docutils literal notranslate"><span class="pre">errors</span></code> state what is
+<code class="docutils literal notranslate"><span class="pre">facility/simulation/scenarios/&lt;name&gt;.yaml</span></code>, and says how the simulated facility departs from
+the base scenario: <code class="docutils literal notranslate"><span class="pre">overrides</span></code> set live values, <code class="docutils literal notranslate"><span class="pre">errors</span></code> state what is
 physically wrong where it sits, <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> make a channel stuck, frozen, disconnected or unreachable,
 <code class="docutils literal notranslate"><span class="pre">archiver</span></code> events shape a channel’s history, <code class="docutils literal notranslate"><span class="pre">drivers</span></code> and <code class="docutils literal notranslate"><span class="pre">couple</span></code> give
 several channels one slow shared cause, and <code class="docutils literal notranslate"><span class="pre">logbook</span></code> entries narrate it, dated
@@ -893,9 +893,9 @@ do anything weird around then?”</em> No channel names, no time-window shape, n
 which subsystem to look at. The test builds a project from the <code class="docutils literal notranslate"><span class="pre">demo</span></code> preset
 and calls <code class="docutils literal notranslate"><span class="pre">activate_scenarios</span></code>, which applies the scenario and seeds the
 logbook against one clock. Then it closes the cheap route to a right answer. The
-scenario file’s <code class="docutils literal notranslate"><span class="pre">description</span></code> names the fault outright and the agent’s working
+scenario file’s <code class="docutils literal notranslate"><span class="pre">description</span></code> names the problem outright and the agent’s working
 directory is the render, so the agent loses <code class="docutils literal notranslate"><span class="pre">Bash</span></code>, <code class="docutils literal notranslate"><span class="pre">Glob</span></code> and <code class="docutils literal notranslate"><span class="pre">Grep</span></code> for
-the run. A test whose fault already lives in a running container’s own view also
+the run. A test whose problem already lives in a running container’s own view also
 deletes the scenario’s files from the repo (<code class="docutils literal notranslate"><span class="pre">conceal_scenario_ground_truth</span></code>);
 a scenario the in-process simulator serves cannot be deleted, because the
 simulator reads it on every pass. Grading is the two layers every agentic test
@@ -924,7 +924,7 @@ never the prompt.</p>
 </colgroup>
 <thead>
 <tr class="row-odd"><th class="head"><p>Scenario</p></th>
-<th class="head"><p>The fault</p></th>
+<th class="head"><p>The problem</p></th>
 <th class="head"><p>Tested by</p></th>
 </tr>
 </thead>
@@ -1259,7 +1259,7 @@ on every push costs too much to gate on.</p>
     <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-suite-is-made-of">What the suite is made of</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#when-each-part-runs">When each part runs</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#scenarios-how-a-fault-is-staged">Scenarios: how a fault is staged</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#scenarios-how-a-problem-is-staged">Scenarios: how a problem is staged</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#markers">Markers</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#benchmarks">Benchmarks</a></li>
 </ul>

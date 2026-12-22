@@ -418,7 +418,7 @@
 <li class="toctree-l2"><a class="reference internal" href="connectors-api/errors-logging.html">Errors and Logging</a></li>
 <li class="toctree-l2"><a class="reference internal" href="connectors-api/configuration.html">Configuration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="connectors-api/write-safety.html">Write Safety</a></li>
-<li class="toctree-l2"><a class="reference internal" href="connectors-api/deployment.html">A Deployment’s Machines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="connectors-api/deployment.html">A Deployment’s Control Targets</a></li>
 <li class="toctree-l2"><a class="reference internal" href="connectors-api/supervision.html">Supervising Connector Processes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="connectors-api/simulation.html">Simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="connectors-api/services.html">Directory, alarms and put log</a></li>
@@ -1206,7 +1206,7 @@ osprey<span class="w"> </span>users<span class="w"> </span>login-url<span class=
 osprey<span class="w"> </span>users<span class="w"> </span>env<span class="w"> </span>--output<span class="w"> </span>.env.users
 </pre></div>
 </div>
-<p>See <a class="reference internal" href="../how-to/deploy-a-facility.html"><span class="doc">Deploy a Facility</span></a> for the walkthrough that uses these
+<p>See <a class="reference internal" href="../how-to/deploy-a-facility.html"><span class="doc">Build a Deployment</span></a> for the walkthrough that uses these
 verbs end to end.</p>
 </section>
 <section id="osprey-write-authorization">
@@ -1782,7 +1782,7 @@ Otherwise bundled files are replaced, printing
 <code class="docutils literal notranslate"><span class="pre">import</span> <span class="pre">mml:</span> <span class="pre">replaced</span> <span class="pre">the</span> <span class="pre">bundled</span> <span class="pre">&lt;name&gt;</span> <span class="pre">facility</span> <span class="pre">(&lt;n&gt;</span> <span class="pre">files)</span></code>, everything
 else stays, the knowledge indexes are regenerated, and a blank
 <code class="docutils literal notranslate"><span class="pre">knowledge/index.md</span></code> is left when no page remains. The mml format
-writes channel, device, group, model, deck, seed, limit, identity and
+writes channel, device, group, model, deck, behaviour, limit, identity and
 measurement records.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">import</span> <span class="pre">mml</span> <span class="pre">--print-exporter</span></code></dt><dd><p>Print the MATLAB exporter the mml layer ships. Needs neither a repo nor an
@@ -1904,7 +1904,7 @@ exits 1 naming the two commands.</p>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span> <span class="pre">[--target</span> <span class="pre">&lt;live|va|standin&gt;]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Print one <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;:</span> <span class="pre">&lt;status&gt;</span></code> line per served physics model, sorted by
 name, where the status is <code class="docutils literal notranslate"><span class="pre">ok</span></code>, <code class="docutils literal notranslate"><span class="pre">no_deck</span></code> for a model that names no deck
 and wires no channel (it is not built, by design, and its channels are the
-texture’s), or <code class="docutils literal notranslate"><span class="pre">FAILED:</span></code> followed by the model’s error text. The command
+behaviour model’s), or <code class="docutils literal notranslate"><span class="pre">FAILED:</span></code> followed by the model’s error text. The command
 exits 1 when any model failed, after printing every line. A line
 <code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">run</span> <span class="pre">here:</span> <span class="pre">&lt;models&gt;</span> <span class="pre">(their</span> <span class="pre">channels</span> <span class="pre">stay</span> <span class="pre">at</span> <span class="pre">their</span> <span class="pre">start</span> <span class="pre">values)</span></code>
 follows when the facility declares simulated models this deployment does
@@ -2191,7 +2191,7 @@ OSPREY is reinstalled elsewhere. Re-running is safe on the same terms as
 <code class="docutils literal notranslate"><span class="pre">ci</span></code>: a matching file is left untouched, and a file the scaffolder did not
 write needs <code class="docutils literal notranslate"><span class="pre">--force</span></code>. Refuses when no <code class="docutils literal notranslate"><span class="pre">osprey</span></code> program can be found to
 name. Starting at boot also needs <code class="docutils literal notranslate"><span class="pre">loginctl</span> <span class="pre">enable-linger</span> <span class="pre">$USER</span></code> once —
-see <a class="reference internal" href="../how-to/deploy-a-facility.html"><span class="doc">Deploy a Facility</span></a>. When <code class="docutils literal notranslate"><span class="pre">$HOME</span></code> is on an NFS or autofs
+see <a class="reference internal" href="../how-to/deploy-a-facility.html"><span class="doc">Build a Deployment</span></a>. When <code class="docutils literal notranslate"><span class="pre">$HOME</span></code> is on an NFS or autofs
 mount it also warns that linger alone will not survive a reboot there, prints
 the root-only <code class="docutils literal notranslate"><span class="pre">user&#64;&lt;uid&gt;.service</span></code> drop-in that orders the user manager
 after a systemd-managed mount, and shows the two crontab lines that run the

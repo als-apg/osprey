@@ -622,7 +622,7 @@ rejection.</p></li>
 <li><p><strong>Approved-call check</strong> (<code class="docutils literal notranslate"><span class="pre">_check_approved_call</span></code>)—the executor reads an
 approval record before it spawns a <code class="docutils literal notranslate"><span class="pre">readwrite</span></code> run of a governed tool
 (<code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code>). The record is the one
-the approval hook left for this tool call, a person’s or the switch’s. The call’s
+the approval hook left for this tool call, a person’s or the write switch’s. The call’s
 <code class="docutils literal notranslate"><span class="pre">approved_target</span></code> must equal what the prompt recorded and name the
 run’s own control target; for <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> and <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> the call’s <code class="docutils literal notranslate"><span class="pre">approved_view_sha256</span></code>
 must equal the recorded view digest as well. Without a record,
@@ -1137,7 +1137,7 @@ honoured by the connector inside the sandbox at the moment of the write.</p>
 <p>A run is also refused outright while a control-target switch has not yet
 reached every control-system server. The sandbox is stamped with the target and
 the switch generation it was launched for. A run that could be routed to
-either of two machines is not launched at all. The refusal names the servers
+either of two targets is not launched at all. The refusal names the servers
 still working, and the run is worth retrying once the chip settles.</p>
 </section>
 <section id="when-a-write-is-refused">

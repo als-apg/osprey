@@ -474,11 +474,11 @@ real EPICS. One process serves the facility’s entire channel namespace from th
 simulator view <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> writes. Behind the channels a facility wires to
 a deck sits a physics model built through the <a class="reference external" href="https://www.lume.science/">LUME</a> model interface: the shipped pyat engine wraps a
 pyAT lattice as a <code class="docutils literal notranslate"><span class="pre">LUMEModel</span></code> via <code class="docutils literal notranslate"><span class="pre">lume-pyat</span></code>, so that writing a corrector
-moves the orbit that the BPMs report. The texture model serves every channel no
-model wires, so a client sees one machine rather than a physics island
+moves the orbit that the BPMs report. The behaviour model serves every channel no
+model wires, so a client sees one whole facility rather than a physics island
 surrounded by dead addresses. A second shipped engine, <code class="docutils literal notranslate"><span class="pre">injection</span></code>, needs no
 deck: it steps an injection chain through each shot a client requests, so
-software that fills the machine has an injector to ask (<a class="reference internal" href="#time-driven-models">Time-driven models</a>).
+software that runs injection has an injector to ask (<a class="reference internal" href="#time-driven-models">Time-driven models</a>).
 Served in process
 (<code class="docutils literal notranslate"><span class="pre">control_system.connector.virtual_accelerator.serving:</span> <span class="pre">in_process</span></code>), the
 same simulator reads the same view through the same composite, with no
@@ -553,12 +553,12 @@ composite, each physics model is an engine plug-in reached only through its
 every channel address the facility declares, then one
 <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code> address for each served physics model, then the
 view’s <code class="docutils literal notranslate"><span class="pre">server_health</span></code> list: read-only <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:HEARTBEAT</span></code>,
-<code class="docutils literal notranslate"><span class="pre">UPTIME</span></code> and <code class="docutils literal notranslate"><span class="pre">ENGINEER</span></code> addresses for every served model, texture
-included. Which models are served is the view’s <code class="docutils literal notranslate"><span class="pre">simulated_models.json</span></code>, with
-the texture model always last. A physics model is one child of the composite,
+<code class="docutils literal notranslate"><span class="pre">UPTIME</span></code> and <code class="docutils literal notranslate"><span class="pre">ENGINEER</span></code> addresses for every served model, the behaviour
+model included. Which models are served is the view’s <code class="docutils literal notranslate"><span class="pre">simulated_models.json</span></code>, with
+the behaviour model (<code class="docutils literal notranslate"><span class="pre">texture</span></code>) always last. A physics model is one child of the composite,
 built from the view’s <code class="docutils literal notranslate"><span class="pre">variables.json</span></code> and its deck,
 <code class="docutils literal notranslate"><span class="pre">decks/&lt;model&gt;.&lt;its</span> <span class="pre">suffix&gt;</span></code>, through the engine plug-in its record names;
-the texture serves every channel no model wires. The container’s ready line
+the behaviour model serves every channel no model wires. The container’s ready line
 prints how many channels it serves, so the count is read off the running
 service rather than kept in prose that would rot.</p>
 <p>The entrypoint, the runner and the model surface read the view through
@@ -592,7 +592,7 @@ start-up, the periodic passes, and the timed passes of a view holding a
 <li><p><strong>What a write’s pass reads.</strong> It reads what the write can change, and
 never a channel whose binding refreshes <code class="docutils literal notranslate"><span class="pre">periodic</span></code>; the next periodic pass
 publishes those. A physics setting reads itself, its readback and what its
-model computes from its settings. A setting no model binds reads itself,
+model computes from its settings. A setting no model wires reads itself,
 the readback it pairs with and the channels derived from it. A write to any
 other channel reads every served channel.</p></li>
 <li><p><strong>What a write’s pass posts.</strong> Of what it reads, it posts the written
@@ -611,7 +611,7 @@ when the fast period fell due, the <code class="docutils literal notranslate"><s
 Access event even at a repeated value, unless a <code class="docutils literal notranslate"><span class="pre">frozen</span></code> or
 <code class="docutils literal notranslate"><span class="pre">disconnected</span></code> fault holds it. A view with no <code class="docutils literal notranslate"><span class="pre">fast</span></code> or <code class="docutils literal notranslate"><span class="pre">event</span></code>
 channel and no stream runs no timed pass.</p></li>
-<li><p><strong>What a stream is.</strong> A waveform whose seed states <code class="docutils literal notranslate"><span class="pre">stream</span></code> is posted
+<li><p><strong>What a stream is.</strong> A waveform whose behaviour states <code class="docutils literal notranslate"><span class="pre">stream</span></code> is posted
 <code class="docutils literal notranslate"><span class="pre">rate_hz</span></code> times a second at the value it holds. Its next post is one of
 the composite’s deadlines, on a grid of the rate counted from the epoch, so
 the timed pass that falls due there posts it and the channels that count
@@ -624,12 +624,12 @@ returns it to zero. An unchanged frame is the one array the model holds, so
 no pass compares its elements to decide whether to post it. Only the
 served virtual accelerator posts streams: the composite takes them as an
 option (<code class="docutils literal notranslate"><span class="pre">streams</span></code>) that the in-process connector does not set.</p></li>
-<li><p><strong>What a frame is.</strong> A stream whose seed states <code class="docutils literal notranslate"><span class="pre">frame</span></code> shows a picture
+<li><p><strong>What a frame is.</strong> A stream whose behaviour states <code class="docutils literal notranslate"><span class="pre">frame</span></code> shows a picture
 computed for a grid point of its rate: the point of its last post, and
-where nothing posts it the point before the read. The texture computes the
+where nothing posts it the point before the read. The behaviour model computes the
 picture at the first read after the post and holds it until the next post,
 so no pass computes a picture nobody reads and every read of one post is
-one array. It reads the channels the seed names as a client would, its own
+one array. It reads the channels the behaviour names as a client would, its own
 directly and another model’s through the composite, and a channel that
 reads nothing draws no spot. The noise is drawn with the keyed draws of the
 float channels, keyed by channel, grid instant and pixel. The posts, their
@@ -685,11 +685,11 @@ serves both; any other value refuses the boot.</p>
 <section id="physics-is-optional">
 <h2>Physics is optional<a class="headerlink" href="#physics-is-optional" title="Link to this heading">#</a></h2>
 <p>Which models are served is the view’s <code class="docutils literal notranslate"><span class="pre">simulated_models.json</span></code>, written from the
-profile’s <code class="docutils literal notranslate"><span class="pre">simulation.models</span></code>; the texture model is always served, last. A
+profile’s <code class="docutils literal notranslate"><span class="pre">simulation.models</span></code>; the behaviour model is always served, last. A
 render whose served set is <code class="docutils literal notranslate"><span class="pre">texture</span></code> alone boots the same service with no
 physics model built. It serves the same channels, without the status address a
 physics model adds: a setpoint latches its written value and a readback
-follows its seed. That is what makes the service usable for a facility that has
+follows its behaviour. That is what makes the service usable for a facility that has
 a channel list but no model behind it yet.</p>
 </section>
 <section id="time-driven-models">
@@ -874,7 +874,7 @@ copies it byte for byte into the view. How a tree comes to carry one is in
 <p><strong>Any other backend is a plug-in.</strong> A surrogate, Cheetah or Bmad is a different
 <code class="docutils literal notranslate"><span class="pre">LUMEModel</span></code>, so it arrives as an engine module registered under that group,
 whose <code class="docutils literal notranslate"><span class="pre">build(model,</span> <span class="pre">wiring,</span> <span class="pre">deck,</span> <span class="pre">settings,</span> <span class="pre">active=...)</span></code> returns it. The
-machine declares the package that carries it in <code class="docutils literal notranslate"><span class="pre">simulation/engines.yaml</span></code>
+facility declares the package that carries it in <code class="docutils literal notranslate"><span class="pre">simulation/engines.yaml</span></code>
 (<a class="reference internal" href="../how-to/control-systems/machine-repository.html#machine-repository-engine-packages"><span class="std std-ref">Engine packages: the machine’s own code</span></a>), and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> installs it
 into the virtual accelerator’s image; the entrypoint stays the shipped one.</p>
 <p>Either way the serving layer does not change. Each variable is named for a
@@ -968,16 +968,16 @@ monitor element in lattice order. A <code class="docutils literal notranslate"><
 declares neither of the first two. They are computed when one of them is read
 and served from memory until the next solve, so a setpoint write never pays
 for them.</p>
-<p>The imperfections a machine starts from are scenario errors. A scenario under
+<p>The imperfections a model starts from are scenario errors. A scenario under
 <code class="docutils literal notranslate"><span class="pre">facility/simulation/scenarios/</span></code> states them in its <code class="docutils literal notranslate"><span class="pre">errors</span></code> block, where
 each sits: on a channel, a device, an element under a place, or a place
 (<a class="reference internal" href="../reference/configuration/scenario-files.html#scenario-errors"><span class="std std-ref">Errors</span></a>). The build resolves each to its model and the target
-the model keys it by, and the composite seeds them into its models when the
+the model keys it by, and the composite writes them into its models when the
 scenario is active. Channel
 faults, named in the scenario’s <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> block, are faults of the
-composite’s channel layer rather than of a model, and act on wired and
-texture channels alike. A <code class="docutils literal notranslate"><span class="pre">stuck</span></code> setpoint accepts a write, reads the value
-written, and forwards none of it; its readback shows the machine where it
+composite’s channel layer rather than of a model, and act on channels a model wires and
+those the behaviour model answers alike. A <code class="docutils literal notranslate"><span class="pre">stuck</span></code> setpoint accepts a write, reads the value
+written, and forwards none of it; its readback shows the model where it
 was. A <code class="docutils literal notranslate"><span class="pre">frozen</span></code> reading serves the value it served when the scenario became
 active. A <code class="docutils literal notranslate"><span class="pre">disconnected</span></code> channel holds writes as <code class="docutils literal notranslate"><span class="pre">stuck</span></code> does, and its
 reading serves not-a-number, or for a non-float the value it served when the
@@ -987,7 +987,7 @@ keeps answering.</p>
 <p>Element errors are the magnets’ own imperfections. One series supply address
 feeds many magnets, so these are keyed by the served deck element’s name
 rather than by an address: <code class="docutils literal notranslate"><span class="pre">&lt;element&gt;/dx</span></code>, <code class="docutils literal notranslate"><span class="pre">&lt;element&gt;/dy</span></code> and
-<code class="docutils literal notranslate"><span class="pre">&lt;element&gt;/roll</span></code> on every element a setpoint or a non-monitor readback binds,
+<code class="docutils literal notranslate"><span class="pre">&lt;element&gt;/roll</span></code> on every element a setpoint or a non-monitor readback is wired to,
 and <code class="docutils literal notranslate"><span class="pre">&lt;element&gt;/dB&lt;n&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;element&gt;/dA&lt;n&gt;</span></code> (<code class="docutils literal notranslate"><span class="pre">n</span></code> from 0 to 9, the index
 into <code class="docutils literal notranslate"><span class="pre">PolynomB</span></code> or <code class="docutils literal notranslate"><span class="pre">PolynomA</span></code>) on every element bound on a polynomial. A
 scenario states them on the magnet’s device, <code class="docutils literal notranslate"><span class="pre">errors.devices</span></code> as
@@ -997,8 +997,8 @@ device, or on one element, <code class="docutils literal notranslate"><span clas
 Each takes an explicit value; <code class="docutils literal notranslate"><span class="pre">dx</span></code> and <code class="docutils literal notranslate"><span class="pre">dy</span></code> are bounded to 1 cm and
 <code class="docutils literal notranslate"><span class="pre">roll</span></code> to 0.1 rad, and a multipole delta must be finite. The engine draws
 nothing at random: a random realisation of errors is the scenario author’s to
-draw and write down, so the same scenario always boots the same machine.</p>
-<p>A magnet no wiring record binds by <code class="docutils literal notranslate"><span class="pre">element</span></code> carries none of these on its
+draw and write down, so the same scenario always boots the same model.</p>
+<p>A magnet no wiring record names by <code class="docutils literal notranslate"><span class="pre">element</span></code> carries none of these on its
 own: a bend whose only channel is wired to the deck’s <code class="docutils literal notranslate"><span class="pre">energy</span></code>, say, or a
 magnet with no channel at all. The model’s <code class="docutils literal notranslate"><span class="pre">pyat</span></code> settings declare such an
 element under <code class="docutils literal notranslate"><span class="pre">error_elements</span></code>:</p>
@@ -1015,7 +1015,7 @@ element under <code class="docutils literal notranslate"><span class="pre">error
 <span class="pre">true</span></code> also <code class="docutils literal notranslate"><span class="pre">dB&lt;n&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">dA&lt;n&gt;</span></code>, with the bounds and the seeding of a bound
 element. <code class="docutils literal notranslate"><span class="pre">multipoles</span></code> is false when left out, and may be true only on an
 element that has both <code class="docutils literal notranslate"><span class="pre">PolynomB</span></code> and <code class="docutils literal notranslate"><span class="pre">PolynomA</span></code>. Declaring an element the
-wiring already binds is allowed and can only add slots: it carries the union of
+wiring already names is allowed and can only add slots: it carries the union of
 the two. The build stops, naming the element, when a declared element is not in
 the deck or is in it more than once, and when the list names an element twice.
 A monitor’s element takes readout errors instead, so declaring one is refused,

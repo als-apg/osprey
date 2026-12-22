@@ -8,7 +8,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>A Deployment’s Machines &#8212; Osprey Framework dev documentation</title>
+    <title>A Deployment’s Control Targets &#8212; Osprey Framework dev documentation</title>
   
   
   
@@ -418,7 +418,7 @@
 <li class="toctree-l2"><a class="reference internal" href="errors-logging.html">Errors and Logging</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html">Configuration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="write-safety.html">Write Safety</a></li>
-<li class="toctree-l2 current active"><a class="current reference internal" href="#">A Deployment’s Machines</a></li>
+<li class="toctree-l2 current active"><a class="current reference internal" href="#">A Deployment’s Control Targets</a></li>
 <li class="toctree-l2"><a class="reference internal" href="supervision.html">Supervising Connector Processes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="simulation.html">Simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="services.html">Directory, alarms and put log</a></li>
@@ -473,7 +473,7 @@
     
     <li class="breadcrumb-item"><a href="index.html" class="nav-link">osprey-connectors API</a></li>
     
-    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">A Deployment’s Machines</span></li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">A Deployment’s Control Targets</span></li>
   </ul>
 </nav>
 </div>
@@ -490,10 +490,10 @@
 <div id="searchbox"></div>
                 <article class="bd-article">
                   
-  <section id="a-deployment-s-machines">
-<span id="connectors-api-deployment"></span><h1>A Deployment’s Machines<a class="headerlink" href="#a-deployment-s-machines" title="Link to this heading">#</a></h1>
-<p>Which machines a deployment built beside the facility, and which of them its
-archive serves.</p>
+  <section id="a-deployment-s-control-targets">
+<span id="connectors-api-deployment"></span><h1>A Deployment’s Control Targets<a class="headerlink" href="#a-deployment-s-control-targets" title="Link to this heading">#</a></h1>
+<p>Which control targets a deployment built beside the facility, and which of
+them its archive serves.</p>
 <p id="module-osprey_connectors.simulator">The deployment’s own virtual accelerator, decided in one place.</p>
 <p>A deployment that stands a virtual accelerator up writes
 <code class="docutils literal notranslate"><span class="pre">services.virtual_accelerator.port</span></code> into its rendered <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> — the
@@ -727,9 +727,9 @@ saying where its stand-in is.</p>
 </dd></dl>
 
 <p id="module-osprey_connectors.archive_targets">Which control targets the deployment’s archive serves, decided in one place.</p>
-<p>A deployment carries <strong>one</strong> <code class="docutils literal notranslate"><span class="pre">archiver:</span></code> block, and a session can be pointed
-at up to three machines — the facility’s own (<code class="docutils literal notranslate"><span class="pre">live</span></code>), the virtual
-accelerator (<code class="docutils literal notranslate"><span class="pre">va</span></code>) and the stand-in soft IOC (<code class="docutils literal notranslate"><span class="pre">standin</span></code>). The block holds
+<p>A deployment carries <strong>one</strong> <code class="docutils literal notranslate"><span class="pre">archiver:</span></code> block, and a login can be on one
+of up to three control targets — the facility’s own (<code class="docutils literal notranslate"><span class="pre">live</span></code>), the virtual
+accelerator (<code class="docutils literal notranslate"><span class="pre">va</span></code>) and the stand-in (<code class="docutils literal notranslate"><span class="pre">standin</span></code>). The block holds
 the past of some of them and not others. <a class="reference internal" href="#osprey_connectors.archive_targets.archive_targets" title="osprey_connectors.archive_targets.archive_targets"><code class="xref py py-func docutils literal notranslate"><span class="pre">archive_targets()</span></code></a> says which,
 so that a reader offering history on a target can ask whether the store it
 would open is that target’s own, and answer “no archive” when it is not —
@@ -919,7 +919,7 @@ real machine, <code class="docutils literal notranslate"><span class="pre">va</s
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.honesty.ArchiverPairing.is_invented_history">
 <span class="sig-name descname"><span class="pre">is_invented_history</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></span><a class="headerlink" href="#osprey_connectors.honesty.ArchiverPairing.is_invented_history" title="Link to this definition">#</a></dt>
-<dd><p>Whether this config gives a simulated machine an archiver that invents
+<dd><p>Whether this config gives a simulated facility an archiver that invents
 its past — the thing all three sites refuse.</p>
 </dd></dl>
 

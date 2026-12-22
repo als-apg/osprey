@@ -385,7 +385,7 @@
   <div class="bd-toc-item navbar-nav"><p aria-level="2" class="caption" role="heading"><span class="caption-text">Build &amp; deploy</span></p>
 <ul class="nav bd-sidenav">
 <li class="toctree-l1"><a class="reference internal" href="../build-profiles.html">Build Profiles</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Deploy a Facility</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Build a Deployment</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../deploy-project/index.html">Container Deployment</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/sizing.html">Plan the Hardware</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/air-gapped.html">Air-Gapped Deployment</a></li>
@@ -664,7 +664,7 @@ small set of tools:</p>
 BLUESKY’s Plans view.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">queue_add</span></code> — queues the pinned draft; on an armed queue that runs
 it. <code class="docutils literal notranslate"><span class="pre">queue_start</span></code> — arms a stopped queue. Both ask for your
-approval at the switch’s <em>asked</em> position, and both are switched off
+approval at the write switch’s <em>asked</em> position, and both are switched off
 entirely while the project’s control-system writes are disabled.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">queue_stop</span></code> / <code class="docutils literal notranslate"><span class="pre">stop_run</span></code> — the two halts. Never switched off.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">queue_list</span></code> / <code class="docutils literal notranslate"><span class="pre">queue_status</span></code> / <code class="docutils literal notranslate"><span class="pre">list_runs</span></code> / <code class="docutils literal notranslate"><span class="pre">get_run_data</span></code>
@@ -782,7 +782,7 @@ anything, even on an idle queue. Its halts and its read tools are never
 taken away.</p>
 <p class="sd-card-text">On an armed tier, each lane is bound at build time to one machine,
 and the write verdict for that machine is asked on every call
-(<a class="reference internal" href="../../reference/contracts/connectors.html#write-safety-config"><span class="std std-ref">Who May Write</span></a>). With your switch for the lane’s machine off,
+(<a class="reference internal" href="../../reference/contracts/connectors.html#write-safety-config"><span class="std std-ref">Who May Write</span></a>). With your write switch for the lane’s target off,
 <code class="docutils literal notranslate"><span class="pre">queue_start</span></code> is refused with <code class="docutils literal notranslate"><span class="pre">writes_disabled</span></code> and the verdict’s
 reason. <code class="docutils literal notranslate"><span class="pre">queue_add</span></code> still adds to an idle queue — the item is added
 unarmed, with <code class="docutils literal notranslate"><span class="pre">writes_refused</span></code> and the reason in its result — and is
@@ -790,7 +790,7 @@ refused only where adding would mean executing.</p>
 <p class="sd-card-text">In a deployed control room the agent holds the launch token only where the
 deployment grants it, and it is granted <strong>per lane</strong>: to a tier whose
 <code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code> is not <code class="docutils literal notranslate"><span class="pre">never</span></code> and that also runs the bluesky MCP
-server. The token is a ceiling; your switch still decides each write.
+server. The token is a ceiling; your write switch still decides each write.
 Where it is granted, the agent’s
 <code class="docutils literal notranslate"><span class="pre">queue_start</span></code> arms the queue itself, and your approval of that tool call
 (or your <em>allowed</em> switch) is the arming decision. Where it is not, <code class="docutils literal notranslate"><span class="pre">queue_start</span></code> is refused with
@@ -833,7 +833,7 @@ its own is a service door rather than a terminal, and a login there names
 nobody. The queue server, in turn, is the facility’s rather than OSPREY’s,
 so a plan can reach it without passing an OSPREY door at all. Either way the
 plan carries whatever name it claims, or none. A claimed name binds that
-person’s switch; a plan with no name writes nothing, refused
+person’s write switch; a plan with no name writes nothing, refused
 <code class="docutils literal notranslate"><span class="pre">owner_unknown</span></code> — a breaking change from earlier releases, where it ran
 at what the deployment armed for the lane. A lane whose plans run on the
 facility’s own worker sits outside all of

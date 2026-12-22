@@ -418,7 +418,7 @@
 <li class="toctree-l2"><a class="reference internal" href="errors-logging.html">Errors and Logging</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html">Configuration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="write-safety.html">Write Safety</a></li>
-<li class="toctree-l2"><a class="reference internal" href="deployment.html">A Deployment’s Machines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="deployment.html">A Deployment’s Control Targets</a></li>
 <li class="toctree-l2"><a class="reference internal" href="supervision.html">Supervising Connector Processes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="simulation.html">Simulation</a></li>
 <li class="toctree-l2 current active"><a class="current reference internal" href="#">Directory, alarms and put log</a></li>
@@ -1518,11 +1518,11 @@ property. <code class="docutils literal notranslate"><span class="pre">field</sp
 </dd></dl>
 
 <p id="module-osprey_connectors.service_targets">Which source answers each directory section on each control target, in one place.</p>
-<p>A deployment carries <strong>one</strong> <code class="docutils literal notranslate"><span class="pre">channel_directory:</span></code> block and a session can be pointed
-at up to three machines. A section answers only from the machine the session is
+<p>A deployment carries <strong>one</strong> <code class="docutils literal notranslate"><span class="pre">channel_directory:</span></code> block and a login can be on one
+of up to three control targets. A section answers only from the target the login is
 on, so <a class="reference internal" href="#osprey_connectors.service_targets.service_targets" title="osprey_connectors.service_targets.service_targets"><code class="xref py py-func docutils literal notranslate"><span class="pre">service_targets()</span></code></a> says which source that is per target, and a
 reader holding <code class="docutils literal notranslate"><span class="pre">None</span></code> says “not available for this target”: never another
-machine’s data under the selected machine’s name.</p>
+target’s data under the selected target’s name.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>row</p></th>

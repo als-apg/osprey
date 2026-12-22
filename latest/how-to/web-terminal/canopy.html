@@ -385,7 +385,7 @@
   <div class="bd-toc-item navbar-nav"><p aria-level="2" class="caption" role="heading"><span class="caption-text">Build &amp; deploy</span></p>
 <ul class="nav bd-sidenav">
 <li class="toctree-l1"><a class="reference internal" href="../build-profiles.html">Build Profiles</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Deploy a Facility</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Build a Deployment</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../deploy-project/index.html">Container Deployment</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/sizing.html">Plan the Hardware</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/air-gapped.html">Air-Gapped Deployment</a></li>
@@ -572,7 +572,7 @@ opens the screen you ask for, arranges tabs, and builds new screens.</p>
 <li><p class="sd-card-text">How to upgrade CANOPY</p></li>
 </ul>
 <p class="sd-card-text"><strong>Prerequisites:</strong> a deployment built with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> (see
-<a class="reference internal" href="../deploy-a-facility.html"><span class="doc">Deploy a Facility</span></a>). Sharing screens with everyone has its own
+<a class="reference internal" href="../deploy-a-facility.html"><span class="doc">Build a Deployment</span></a>). Sharing screens with everyone has its own
 page, <a class="reference internal" href="canopy-library.html"><span class="doc">Share CANOPY Screens</span></a>.</p>
 </div>
 </details><section id="how-it-fits-together">
@@ -854,16 +854,16 @@ the panel’s <strong>⋯</strong> menu while a screen tab is in front. The choi
 every screen and every later visit; in the demo, try it on a storage-ring
 sector screen, on the name of an insertion device or the symbol of a bend
 magnet.</p>
-<p><strong>Which machine.</strong> A badge names the machine the values come from. Switch the
-control target on the chip and CANOPY follows: the screens go blank for a
-moment and return with the new machine’s values. A click made on a screen
-that still showed the old machine is refused, never sent to the new one. If
+<p><strong>Which target.</strong> A badge names the control target the values come from.
+Switch the control target on the chip and CANOPY follows: the screens go blank
+for a moment and return with the new target’s values. A click made on a screen
+that still showed the old target is refused, never sent to the new one. If
 the terminal has no control target on record, CANOPY shows the deployment’s
-default machine, read-only. If it cannot reach the chosen machine, every
+default target, read-only. If it cannot reach the chosen target, every
 channel shows disconnected and every write is refused.</p>
-<p><strong>History.</strong> Trace and the correlation plot read the archive of the machine
-you are on. If the deployment archives another machine, or none, they say
-<em>No archiver</em>. Live values and history never come from two different machines.</p>
+<p><strong>History.</strong> Trace and the correlation plot read the archive of the target
+you are on. If the deployment archives another target, or none, they say
+<em>No archiver</em>. Live values and history never come from two different targets.</p>
 <p><strong>Saved views</strong> in Trace and the correlation plot are yours: they are kept in
 your agent data.</p>
 </section>

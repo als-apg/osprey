@@ -61,7 +61,7 @@
     <link rel="icon" href="../../_static/logo.svg"/>
     <link rel="index" title="Index" href="../../genindex.html" />
     <link rel="search" title="Search" href="../../search.html" />
-    <link rel="next" title="A Deployment’s Machines" href="deployment.html" />
+    <link rel="next" title="A Deployment’s Control Targets" href="deployment.html" />
     <link rel="prev" title="Configuration" href="configuration.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
@@ -418,7 +418,7 @@
 <li class="toctree-l2"><a class="reference internal" href="errors-logging.html">Errors and Logging</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html">Configuration</a></li>
 <li class="toctree-l2 current active"><a class="current reference internal" href="#">Write Safety</a></li>
-<li class="toctree-l2"><a class="reference internal" href="deployment.html">A Deployment’s Machines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="deployment.html">A Deployment’s Control Targets</a></li>
 <li class="toctree-l2"><a class="reference internal" href="supervision.html">Supervising Connector Processes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="simulation.html">Simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="services.html">Directory, alarms and put log</a></li>
@@ -494,7 +494,7 @@
 <span id="connectors-api-write-safety"></span><h1>Write Safety<a class="headerlink" href="#write-safety" title="Link to this heading">#</a></h1>
 <p>The records and verdicts a write passes before anything is put: the read-only
 run, the write switch, a program’s bounded write authorization, held sessions,
-the refusal words, which machine a write lands on, waiting for a readback
+the refusal words, which control target a write lands on, waiting for a readback
 to settle, and firing a command: writing it once and waiting for its status to
 report that what it started is over. A run, not a single write, also holds
 its target’s run lock, which admits one read-write run per target.
@@ -3634,7 +3634,7 @@ process could compute — or <code class="docutils literal notranslate"><span cl
 <li><p><strong>last_posture_realign</strong> (<em>dict</em><em>[</em><em>str</em><em>, </em><em>object</em><em>] </em><em>| </em><em>None</em>) – Its last posture realignment, or <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
 <li><p><strong>targets</strong> (<em>dict</em><em>[</em><em>str</em><em>, </em><em>object</em><em>]</em>) – Per-target display metadata, <code class="docutils literal notranslate"><span class="pre">{}</span></code> when it has none.</p></li>
 <li><p><strong>updated_at</strong> (<em>str</em><em> | </em><em>None</em>) – When it last wrote, ISO-8601, or <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
-<li><p><strong>statement</strong> (<em>dict</em><em>[</em><em>str</em><em>, </em><em>dict</em><em>[</em><em>str</em><em>, </em><em>object</em><em>] </em><em>| </em><em>None</em><em>] </em><em>| </em><em>None</em>) – The machine statement a process that displays the machine
+<li><p><strong>statement</strong> (<em>dict</em><em>[</em><em>str</em><em>, </em><em>dict</em><em>[</em><em>str</em><em>, </em><em>object</em><em>] </em><em>| </em><em>None</em><em>] </em><em>| </em><em>None</em>) – The target statement a process that displays the target
 (a panel backend) writes in place of controlling it, <code class="docutils literal notranslate"><span class="pre">None</span></code> on a
 controls server’s report. <code class="docutils literal notranslate"><span class="pre">{&quot;reachable&quot;:</span> <span class="pre">...,</span> <span class="pre">&quot;writes&quot;:</span> <span class="pre">...}</span></code>,
 each axis <code class="docutils literal notranslate"><span class="pre">None</span></code> until stated: <code class="docutils literal notranslate"><span class="pre">reachable</span></code> is
@@ -4927,7 +4927,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
        title="next page">
       <div class="prev-next-info">
         <p class="prev-next-subtitle">next</p>
-        <p class="prev-next-title">A Deployment’s Machines</p>
+        <p class="prev-next-title">A Deployment’s Control Targets</p>
       </div>
       <i class="fa-solid fa-angle-right"></i>
     </a>

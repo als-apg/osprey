@@ -536,7 +536,7 @@ per line:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">config</span><span class="p">:</span>
 <span class="w">  </span><span class="c1"># Which control system to talk to. `virtual_accelerator` is the simulator of</span>
 <span class="w">  </span><span class="c1"># the built facility; `serving: in_process` runs it inside this process — the</span>
-<span class="w">  </span><span class="c1"># facility&#39;s channels, its seeds and scenarios, no hardware and no containers</span>
+<span class="w">  </span><span class="c1"># facility&#39;s channels, its behaviours and scenarios, no hardware and no containers</span>
 <span class="w">  </span><span class="c1"># — and refuses any address outside the facility. `served` reaches the same</span>
 <span class="w">  </span><span class="c1"># simulator in its container over Channel Access. The demo</span>
 <span class="w">  </span><span class="c1"># preset shows the EPICS connector configuration,</span>
@@ -688,7 +688,7 @@ osprey<span class="w"> </span>web
 </div>
 <p>Do <strong>not</strong> edit <code class="docutils literal notranslate"><span class="pre">build/config.yml</span></code> instead — that file is generated output,
 and your edit would vanish on the next build.</p>
-<p>The deployment now <em>may</em> write, but your switch is still off. Click the
+<p>The deployment now <em>may</em> write, but your write switch is still off. Click the
 control-target chip in the sidebar (<code class="docutils literal notranslate"><span class="pre">●</span> <span class="pre">Virtual</span> <span class="pre">·</span> <span class="pre">writes</span> <span class="pre">off</span></code>) and move its
 switch to <em>asked</em> (<a class="reference internal" href="../how-to/web-terminal/operate.html#web-terminal-session-posture"><span class="std std-ref">The control-target chip</span></a>). A write asked for
 with the switch off is refused with a line telling you to do exactly that.</p>

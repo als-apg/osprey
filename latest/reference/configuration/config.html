@@ -418,7 +418,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/errors-logging.html">Errors and Logging</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/configuration.html">Configuration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/write-safety.html">Write Safety</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Machines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Control Targets</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/supervision.html">Supervising Connector Processes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/simulation.html">Simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/services.html">Directory, alarms and put log</a></li>
@@ -1213,10 +1213,10 @@ container as <code class="docutils literal notranslate"><span class="pre">OSPREY
 <span class="w">  </span><span class="nt">control_target_picker</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 </pre></div>
 </div>
-<p>The control-target block in the sidebar names the machine this terminal stands on
-and opens the popover that switches it. The default is <code class="docutils literal notranslate"><span class="pre">true</span></code>. Set it to
-<code class="docutils literal notranslate"><span class="pre">false</span></code> only for a terminal that reaches no machine: no control-system tool
-server and no JUPYTER panel. The bundled shared logins <code class="docutils literal notranslate"><span class="pre">logbook</span></code>,
+<p>The control-target block in the sidebar names the control target this
+terminal’s login is on and opens the popover that switches it. The default is
+<code class="docutils literal notranslate"><span class="pre">true</span></code>. Set it to <code class="docutils literal notranslate"><span class="pre">false</span></code> only for a terminal that reaches no control
+system: no control-system tool server and no JUPYTER panel. The bundled shared logins <code class="docutils literal notranslate"><span class="pre">logbook</span></code>,
 <code class="docutils literal notranslate"><span class="pre">knowledge</span></code> and <code class="docutils literal notranslate"><span class="pre">channel-finder</span></code> do.</p>
 <p>The setting changes what the page shows, not what the agent may do. With it
 off, the sidebar has no control-target block. A value that is not a boolean is

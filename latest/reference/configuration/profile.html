@@ -418,7 +418,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/errors-logging.html">Errors and Logging</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/configuration.html">Configuration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/write-safety.html">Write Safety</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Machines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Control Targets</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/supervision.html">Supervising Connector Processes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/simulation.html">Simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../connectors-api/services.html">Directory, alarms and put log</a></li>
@@ -669,19 +669,19 @@ are still parsed and validated, but the build scaffolds no
 it. When the profile configures web terminals, the build also writes
 its image source, and its registry URL when <code class="docutils literal notranslate"><span class="pre">config:</span></code> names none, into
 the rendered config the web-terminal stack reads (see
-<a class="reference internal" href="../../how-to/deploy-a-facility.html"><span class="doc">Deploy a Facility</span></a>).</p></td>
+<a class="reference internal" href="../../how-to/deploy-a-facility.html"><span class="doc">Build a Deployment</span></a>).</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code></p></td>
 <td><p>mapping</p></td>
 <td><p>absent</p></td>
-<td><p>Declares a simulated machine the deployment runs — and, optionally, a
+<td><p>Declares a simulator the deployment runs — and, optionally, a
 second copy of it standing in for the live target
 (see <a class="reference internal" href="#profile-virtual-accelerator"><span class="std std-ref">The virtual_accelerator block</span></a>).</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">va_archiver</span></code></p></td>
 <td><p>mapping</p></td>
 <td><p>absent</p></td>
-<td><p>Declares a stored archive for a simulated machine: a MongoDB store and a
+<td><p>Declares a stored archive for a simulator: a MongoDB store and a
 recorder the deploy stands up, seeds and records into
 (see <a class="reference internal" href="#profile-va-archiver"><span class="std std-ref">The va_archiver block</span></a>).</p></td>
 </tr>
@@ -856,7 +856,7 @@ setting.</p>
 <span class="w">  </span><span class="c1"># Control system: which backend the deployment talks to. Required — see</span>
 <span class="w">  </span><span class="c1"># the posture floor below.</span>
 <span class="w">  </span><span class="nt">control_system.type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">virtual_accelerator</span>
-<span class="w">  </span><span class="c1"># The tier key: how far a login&#39;s switch may go. `never`, `asked` or</span>
+<span class="w">  </span><span class="c1"># The tier key: how far a login&#39;s write switch may go. `never`, `asked` or</span>
 <span class="w">  </span><span class="c1"># `allowed` (silence is `never`); each login still arms a machine from the chip.</span>
 <span class="w">  </span><span class="nt">control_system.writes</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">asked</span>
 <span class="w">  </span><span class="c1"># Limits checking. This pair is the deployment&#39;s, and every type</span>
@@ -1641,7 +1641,7 @@ generated, not authored, and no <code class="docutils literal notranslate"><span
 <code class="docutils literal notranslate"><span class="pre">remove_deny:</span> <span class="pre">[&quot;mcp__controls__channel_write&quot;]</span></code> still renders that deny —
 which is the point. A read-only posture that a later edit could quietly lift
 would not be a posture at all.</p>
-<p>An armed tier renders differently. The login’s switch decides each write
+<p>An armed tier renders differently. The login’s write switch decides each write
 at run time, so nothing is denied up front. A write tool whose rule carries
 both the writes-check hook and an approval hook leaves <code class="docutils literal notranslate"><span class="pre">ask</span></code>: with the switch
 off, writes-check refuses it before any operator is offered an approval for a
@@ -1985,7 +1985,7 @@ resolves every live client’s endpoint the way the client does and knocks on it
 </section>
 <section id="the-virtual-accelerator-block">
 <span id="profile-virtual-accelerator"></span><h2>The <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> block<a class="headerlink" href="#the-virtual-accelerator-block" title="Link to this heading">#</a></h2>
-<p>Declaring <code class="docutils literal notranslate"><span class="pre">virtual_accelerator:</span></code> gives the deployment a simulated machine: a
+<p>Declaring <code class="docutils literal notranslate"><span class="pre">virtual_accelerator:</span></code> gives the deployment a simulator: a
 soft-IOC container that speaks EPICS over a real Channel Access port, brought up
 by <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> and served from the lattice the build renders (see
 <a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html"><span class="doc">Use the Virtual Accelerator</span></a>).</p>
@@ -2084,10 +2084,9 @@ request there takes a shot; see
 port and gives the deployment a third control target, <code class="docutils literal notranslate"><span class="pre">standin</span></code>, dialled
 through its own <code class="docutils literal notranslate"><span class="pre">control_system.connector.standin</span></code> block. Both containers
 run one image over the same simulator view, and each holds an active scenario
-set of its own (<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">--target</span></code>). The
-two machines are told apart by a write to the sandbox not showing on the
-stand-in and by the model RPC status naming its instance.</p>
-<p>The stand-in is a machine of its own, <strong>not</strong> a rewrite of <code class="docutils literal notranslate"><span class="pre">live</span></code>. The build
+set of its own (<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">--target</span></code>). A
+write on <code class="docutils literal notranslate"><span class="pre">va</span></code> does not show on the stand-in.</p>
+<p>The stand-in is a control target of its own, <strong>not</strong> a rewrite of <code class="docutils literal notranslate"><span class="pre">live</span></code>. The build
 never writes a key under <code class="docutils literal notranslate"><span class="pre">control_system.connector.epics</span></code>, so <code class="docutils literal notranslate"><span class="pre">live</span></code> means
 the gateways the facility authored on a stand-in deployment exactly as on one
 without: a facility already pointed at its own control system can stand a
@@ -2150,7 +2149,7 @@ when that is worth it.</p>
 <p>A deployment that serves simulated channels still needs somewhere to keep what
 those channels did. Declaring <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> is what gives it one: the build
 adds a MongoDB store and a recorder to the service stack, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>
-seeds the store with history and then records the running machine into it, and
+seeds the store with history and then records the running simulator into it, and
 the <code class="docutils literal notranslate"><span class="pre">mongodb_archiver</span></code> connector reads it back.</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">va_archiver</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">host</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">localhost</span>
@@ -2334,7 +2333,7 @@ store and then reads something else beside it.</p>
 <p class="admonition-title">Warning</p>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> <strong>refuses</strong> a profile that pairs a <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code>
 control system served from its container with the mock archiver, or with no
-<code class="docutils literal notranslate"><span class="pre">archiver.type</span></code> at all (which resolves to the mock): a simulated machine
+<code class="docutils literal notranslate"><span class="pre">archiver.type</span></code> at all (which resolves to the mock): a simulator
 whose history is synthesized at read time reports a past that never
 happened, and nothing can catch it. The error names the fix — declare this
 block and select <code class="docutils literal notranslate"><span class="pre">mongodb_archiver</span></code>, or point the archiver at a store you
@@ -2655,7 +2654,7 @@ answers <code class="docutils literal notranslate"><span class="pre">409</span><
 (<a class="reference internal" href="../../architecture/mcp-servers.html"><span class="doc">MCP Servers</span></a>), switched on by
 <code class="docutils literal notranslate"><span class="pre">claude_code.servers.optimizer.enabled:</span> <span class="pre">true</span></code> under <code class="docutils literal notranslate"><span class="pre">config:</span></code>.</p>
 <p>A run writes only under one <strong>write authorization</strong> (<a class="reference internal" href="../../how-to/control-systems/use-connectors.html#how-to-write-from-a-program"><span class="std std-ref">Writing from a program</span></a>),
-never under the owner’s switch alone, so the switch can stay off for the whole
+never under the owner’s write switch alone, so the switch can stay off for the whole
 run and turning it on does not widen the run:</p>
 <ul class="simple">
 <li><p><strong>What it asks for.</strong> The setpoint channels the run writes, each with the
@@ -2667,7 +2666,7 @@ each evaluation one write call) plus one for the completion write when
 just under 24 hours) and a lease the run renews every 20 seconds. An
 evaluation whose objective is re-measured only reads it again: it writes
 once and spends one step.</p></li>
-<li><p><strong>How it gets it.</strong> While the owner’s switch for the machine stands at
+<li><p><strong>How it gets it.</strong> While the owner’s write switch for the target stands at
 <em>allowed</em>, the run writes its own. Otherwise it writes a request, its job’s
 <code class="docutils literal notranslate"><span class="pre">write_authorization.state</span></code> reads <code class="docutils literal notranslate"><span class="pre">awaiting</span></code>, and the owner approves it
 from the chip or with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">write-authorization</span> <span class="pre">approve</span></code>. A request that
@@ -2706,7 +2705,7 @@ outside the write authorization, the switch and the put-log. Install only
 plugins you would trust with the machine.</p></li>
 <li><p><strong>The owner header is trusted.</strong> <code class="docutils literal notranslate"><span class="pre">X-Osprey-Owner</span></code> is taken as given from
 any caller holding the launch token: a token holder can start runs, and
-make manual writes while that login’s switch is at <em>allowed</em>, as any login.
+make manual writes while that login’s write switch is at <em>allowed</em>, as any login.
 While the switch is at <em>allowed</em> a run issues its own write authorization,
 so the person who clicks Start is the only reviewer of its plan.</p></li>
 <li><p><strong>Drafts are open to any caller.</strong> Any caller that can reach the service can

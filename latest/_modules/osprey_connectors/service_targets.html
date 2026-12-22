@@ -430,11 +430,11 @@
   <h1>Source code for osprey_connectors.service_targets</h1><div class="highlight"><pre>
 <span></span><span class="sd">&quot;&quot;&quot;Which source answers each directory section on each control target, in one place.</span>
 
-<span class="sd">A deployment carries **one** ``channel_directory:`` block and a session can be pointed</span>
-<span class="sd">at up to three machines. A section answers only from the machine the session is</span>
+<span class="sd">A deployment carries **one** ``channel_directory:`` block and a login can be on one</span>
+<span class="sd">of up to three control targets. A section answers only from the target the login is</span>
 <span class="sd">on, so :func:`service_targets` says which source that is per target, and a</span>
 <span class="sd">reader holding ``None`` says &quot;not available for this target&quot;: never another</span>
-<span class="sd">machine&#39;s data under the selected machine&#39;s name.</span>
+<span class="sd">target&#39;s data under the selected target&#39;s name.</span>
 
 <span class="sd">================ ================================ ==========================</span>
 <span class="sd">row              ``va``                           ``live`` and ``standin``</span>

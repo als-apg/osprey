@@ -5,8 +5,8 @@ Use an Engine Package
 =======================
 
 An engine package is a simulation engine that lives outside the ``osprey``
-distribution. A machine declares it, and the virtual accelerator serves the
-machine's models on it. The OSPREY repository carries two: a PyORBIT engine
+distribution. A facility declares it, and the virtual accelerator serves the
+facility's models on it. The OSPREY repository carries two: a PyORBIT engine
 for a linac tracked once along its path, and a dt4acc engine for a storage
 ring already modelled in the dt4acc digital-twin framework. A ring with no
 such model needs neither: the shipped ``pyat`` engine serves it with no
@@ -105,8 +105,8 @@ are in the package's ``README.md``.
 A write that leaves no beam (every particle lost, or the energy collapsed) is
 refused, and the previous readings stay.
 
-Not supported: a ring (the engine tracks once along a path); faults, so a
-scenario cannot fault one of its models; a response matrix other than the
+Not supported: a ring (the engine tracks once along a path); errors, so a
+scenario cannot state an error on one of its models; a response matrix other than the
 orbit's.
 
 The dt4acc engine
@@ -288,6 +288,6 @@ What stops the build
 - a calibration with no way back to hardware units: a table curve, or a
   linear curve of gain 0, that states no ``inverse``.
 
-Not supported: rolled elements (the faults are horizontal and vertical
+Not supported: rolled elements (the errors are horizontal and vertical
 displacement only), turn-by-turn readings and injection, and a response
 matrix other than the orbit's.

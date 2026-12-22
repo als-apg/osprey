@@ -430,9 +430,9 @@
   <h1>Source code for osprey_connectors.archive_targets</h1><div class="highlight"><pre>
 <span></span><span class="sd">&quot;&quot;&quot;Which control targets the deployment&#39;s archive serves, decided in one place.</span>
 
-<span class="sd">A deployment carries **one** ``archiver:`` block, and a session can be pointed</span>
-<span class="sd">at up to three machines — the facility&#39;s own (``live``), the virtual</span>
-<span class="sd">accelerator (``va``) and the stand-in soft IOC (``standin``). The block holds</span>
+<span class="sd">A deployment carries **one** ``archiver:`` block, and a login can be on one</span>
+<span class="sd">of up to three control targets — the facility&#39;s own (``live``), the virtual</span>
+<span class="sd">accelerator (``va``) and the stand-in (``standin``). The block holds</span>
 <span class="sd">the past of some of them and not others. :func:`archive_targets` says which,</span>
 <span class="sd">so that a reader offering history on a target can ask whether the store it</span>
 <span class="sd">would open is that target&#39;s own, and answer &quot;no archive&quot; when it is not —</span>

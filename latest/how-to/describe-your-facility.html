@@ -385,7 +385,7 @@
   <div class="bd-toc-item navbar-nav"><p aria-level="2" class="caption" role="heading"><span class="caption-text">Build &amp; deploy</span></p>
 <ul class="nav bd-sidenav">
 <li class="toctree-l1"><a class="reference internal" href="build-profiles.html">Build Profiles</a></li>
-<li class="toctree-l1"><a class="reference internal" href="deploy-a-facility.html">Deploy a Facility</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-a-facility.html">Build a Deployment</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="deploy-project/index.html">Container Deployment</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="deploy-project/sizing.html">Plan the Hardware</a></li>
 <li class="toctree-l2"><a class="reference internal" href="deploy-project/air-gapped.html">Air-Gapped Deployment</a></li>
@@ -586,7 +586,7 @@ an importer, and through a fix. What the build writes from the result is in
     decks/                  the decks those models name
     behaviours.yaml         how a channel no model wires behaves when simulated
     measurement/&lt;model&gt;.yaml  the measurements a model allows
-    scenarios/&lt;name&gt;.yaml   ways the simulated machine departs from its baseline
+    scenarios/&lt;name&gt;.yaml   ways the simulated facility departs from the base scenario
   limits.yaml               the write limits
   imported/&lt;layer&gt;/         records an importer wrote
   knowledge/                the facility knowledge pages
@@ -729,13 +729,13 @@ signal states, may differ. Several setpoints may name one readback (a
 set and a reset command read back on one channel). The simulation
 drives a readback from its setpoint only where exactly one setpoint
 names it, the two agree in type and the readback states no <code class="docutils literal notranslate"><span class="pre">idle</span></code>;
-any other readback it drives from no setpoint. The readback’s seed <code class="docutils literal notranslate"><span class="pre">follows</span></code> changes that for one pair
+any other readback it drives from no setpoint. The readback’s behaviour <code class="docutils literal notranslate"><span class="pre">follows</span></code> changes that for one pair
 (see Behaviours).</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tolerance</span></code></p></td>
 <td><p>On a float setpoint, how close its readback must come before a move
 counts as done: <code class="docutils literal notranslate"><span class="pre">{absolute:</span> <span class="pre">&lt;x&gt;}</span></code> in the channel’s unit or
-<code class="docutils literal notranslate"><span class="pre">{relative:</span> <span class="pre">&lt;fraction&gt;}</span></code> of its seed’s <code class="docutils literal notranslate"><span class="pre">start</span></code>. The setpoint and
+<code class="docutils literal notranslate"><span class="pre">{relative:</span> <span class="pre">&lt;fraction&gt;}</span></code> of its behaviour’s <code class="docutils literal notranslate"><span class="pre">start</span></code>. The setpoint and
 its readback must both state a <code class="docutils literal notranslate"><span class="pre">unit</span></code>. An address under the
 <code class="docutils literal notranslate"><span class="pre">also</span></code> of a wired channel settles within the tolerance of that
 channel’s <code class="docutils literal notranslate"><span class="pre">address</span></code> and states none of its own.</p></td>
@@ -746,7 +746,7 @@ act runs, typed by the channel: a label on a bool or enum channel, an
 integer on an int, a number on a float, text on a string; a waveform
 channel is never a status. Several commands may share one status. A status that states <code class="docutils literal notranslate"><span class="pre">idle</span></code>
 is never followed: <code class="docutils literal notranslate"><span class="pre">follows</span></code> naming a setpoint on it stops the build
-with <code class="docutils literal notranslate"><span class="pre">command-invalid</span></code>. In the simulator, the status’s seed
+with <code class="docutils literal notranslate"><span class="pre">command-invalid</span></code>. In the simulator, the status’s behaviour
 <code class="docutils literal notranslate"><span class="pre">responds</span></code> plays the act (see Behaviours).</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">timeout_s</span></code></p></td>
@@ -914,8 +914,8 @@ until they agree or a <code class="docutils literal notranslate"><span class="pr
 <code class="docutils literal notranslate"><span class="pre">scheme_names</span></code> are joined too, so a layer can add a name to a record another
 layer states; one name in one scheme that two layers state with different
 content is still a <code class="docutils literal notranslate"><span class="pre">layer-conflict</span></code>.
-A channel’s seed (<code class="docutils literal notranslate"><span class="pre">simulation</span></code>, which <code class="docutils literal notranslate"><span class="pre">simulation/behaviours.yaml</span></code> states too) is joined
-per key: one layer may state <code class="docutils literal notranslate"><span class="pre">follows</span></code> and another the seed’s values, and
+A channel’s behaviour (<code class="docutils literal notranslate"><span class="pre">simulation</span></code>, which <code class="docutils literal notranslate"><span class="pre">simulation/behaviours.yaml</span></code> states too) is joined
+per key: one layer may state <code class="docutils literal notranslate"><span class="pre">follows</span></code> and another the behaviour’s values, and
 only one key two layers state differently is a <code class="docutils literal notranslate"><span class="pre">layer-conflict</span></code>.</p>
 <p>A place, device, channel or group record may say what the fields it states rest
 on. <code class="docutils literal notranslate"><span class="pre">basis:</span> <span class="pre">inferred</span></code> with a <code class="docutils literal notranslate"><span class="pre">rule</span></code> says a named rule derived them, not a
@@ -1438,8 +1438,8 @@ here):</p>
 <span class="pre">&lt;sigma&gt;}</span></code> in the channel’s unit or <code class="docutils literal notranslate"><span class="pre">{relative:</span> <span class="pre">&lt;fraction&gt;}</span></code>; <code class="docutils literal notranslate"><span class="pre">drift</span></code> is
 <code class="docutils literal notranslate"><span class="pre">{amplitude,</span> <span class="pre">period_s}</span></code>; <code class="docutils literal notranslate"><span class="pre">clamp</span></code> is <code class="docutils literal notranslate"><span class="pre">[low,</span> <span class="pre">high]</span></code>; <code class="docutils literal notranslate"><span class="pre">linear</span></code> makes the
 value a weighted sum of other channels. A wired channel starts from its deck
-and needs no seed. The build stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when a start value, or a
-wired channel’s operating point, lies outside the <code class="docutils literal notranslate"><span class="pre">min_value</span></code> and
+and needs no start value of its own. The build stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when a
+start value, stated or taken from the deck, lies outside the <code class="docutils literal notranslate"><span class="pre">min_value</span></code> and
 <code class="docutils literal notranslate"><span class="pre">max_value</span></code> of the channel’s limits record.</p>
 <p><code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code> gives a float channel its warning and alarm limits, each
 <code class="docutils literal notranslate"><span class="pre">[low,</span> <span class="pre">high]</span></code> in the channel’s unit; either side may be null. Each read then
@@ -1456,7 +1456,7 @@ gauge reads above its warning limit, so it is in MINOR alarm:</p>
 <span class="w">    </span><span class="nt">alarm</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">null</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">1.0e-08</span><span class="p p-Indicator">]</span>
 </pre></div>
 </div>
-<p>A seed states <code class="docutils literal notranslate"><span class="pre">warning</span></code>, <code class="docutils literal notranslate"><span class="pre">alarm</span></code> or both. The build stops with
+<p>A behaviour states <code class="docutils literal notranslate"><span class="pre">warning</span></code>, <code class="docutils literal notranslate"><span class="pre">alarm</span></code> or both. The build stops with
 <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when a band states neither side, when its low is not below
 its high, when an <code class="docutils literal notranslate"><span class="pre">alarm</span></code> side lies inside the <code class="docutils literal notranslate"><span class="pre">warning</span></code> band, or when the
 channel is not a float.</p>
@@ -1488,8 +1488,8 @@ as its channel record:</p>
 <span class="w">  </span><span class="nt">shape</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">1024</span><span class="p p-Indicator">]</span>
 </pre></div>
 </div>
-<p>and its seed, which names an array file:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># the same channel, seeded from an array file</span>
+<p>and its behaviour, which names an array file:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># the same channel, its start value from an array file</span>
 <span class="nt">ES1:DET:MCA:01:SPECTRUM:WAVEFORM</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">start_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">simulation/values/mca_spectrum.npy</span>
 </pre></div>
@@ -1498,13 +1498,13 @@ as its channel record:</p>
 <code class="docutils literal notranslate"><span class="pre">numpy.save</span></code> writes it. The build reads its header only and copies the file
 into the simulator view, so a camera frame of a million pixels is never a list. The
 simulator holds a waveform that states <code class="docutils literal notranslate"><span class="pre">element_type</span></code> as an array of that
-type, at the cost of its bytes, and channels whose seeds name the same array
+type, at the cost of its bytes, and channels whose behaviours name the same array
 file hold one array between them until one of them is written. The
 file’s array has the channel’s <code class="docutils literal notranslate"><span class="pre">shape</span></code>, or one dimension of as many
 elements, and the channel’s <code class="docutils literal notranslate"><span class="pre">element_type</span></code>; the build stops with
 <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when it has another, or when the file is in Fortran order,
 in another byte order than the machine’s, holds Python objects or records, or
-is cut short. A text file or an inline <code class="docutils literal notranslate"><span class="pre">start</span></code> seeds a typed waveform as
+is cut short. A text file or an inline <code class="docutils literal notranslate"><span class="pre">start</span></code> sets a typed waveform as
 well: for an integer type every number is whole and inside the type’s range,
 or the build stops with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code>. <code class="docutils literal notranslate"><span class="pre">pulse</span></code> on a waveform of an
 integer type stops the build with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code>, and <code class="docutils literal notranslate"><span class="pre">noise</span></code> and
@@ -1513,7 +1513,7 @@ waveform is refused whole when one element is no whole number or lies outside
 the type’s range; nothing is wrapped.</p>
 <p><code class="docutils literal notranslate"><span class="pre">pulse</span></code> gives a waveform channel its trace. It names two other channels:
 <code class="docutils literal notranslate"><span class="pre">driver</span></code>, whose reading scales the trace, and <code class="docutils literal notranslate"><span class="pre">enable</span></code>, which switches it
-on. The trace’s shape is fixed in code, not in the seed; with <code class="docutils literal notranslate"><span class="pre">enable</span></code> off
+on. The trace’s shape is fixed in code, not in the behaviour; with <code class="docutils literal notranslate"><span class="pre">enable</span></code> off
 the trace is flat zero. The preset’s septum current waveform:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">SR:MAG:SEPTUM:01:CURRENT:WAVEFORM</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">pulse</span><span class="p">:</span>
@@ -1528,8 +1528,8 @@ a client’s monitor receives every post although the frame never changes.
 acquisition, that switches the posts: while it reads its first label nothing
 is posted and the last frame stays readable, and when it reads its second
 label again the posts resume. A stream that names no <code class="docutils literal notranslate"><span class="pre">enable</span></code> is always
-posted. The enable channel starts at its own seed’s <code class="docutils literal notranslate"><span class="pre">start</span></code>, so a bool
-channel with no seed starts the stream switched off. <code class="docutils literal notranslate"><span class="pre">counts</span></code> on an int
+posted. The enable channel starts at its own behaviour’s <code class="docutils literal notranslate"><span class="pre">start</span></code>, so a bool
+channel with no behaviour starts the stream switched off. <code class="docutils literal notranslate"><span class="pre">counts</span></code> on an int
 channel names such a waveform, and the channel then reads the number of its
 posts since the simulator started or was last reset. The counter is a channel
 of its own:</p>
@@ -1538,7 +1538,7 @@ of its own:</p>
 <span class="w">  </span><span class="nt">value_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">int</span>
 </pre></div>
 </div>
-<p>and the two seeds state the stream and what counts it:</p>
+<p>and the two behaviours state the stream and what counts it:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">ES1:DET:MCA:01:FRAMES:RB</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">counts</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:DET:MCA:01:SPECTRUM:WAVEFORM</span>
 <span class="nt">ES1:DET:MCA:01:SPECTRUM:WAVEFORM</span><span class="p">:</span>
@@ -1566,7 +1566,7 @@ two numbers are <code class="docutils literal notranslate"><span class="pre">STR
 <code class="docutils literal notranslate"><span class="pre">osprey_facility.validate</span></code>. The build stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when
 <code class="docutils literal notranslate"><span class="pre">stream</span></code> sits beside <code class="docutils literal notranslate"><span class="pre">pulse</span></code> or on a channel a model wires, and when
 <code class="docutils literal notranslate"><span class="pre">counts</span></code> sits beside <code class="docutils literal notranslate"><span class="pre">start</span></code>, on a setpoint, on a channel a model
-wires, or names a channel whose seed states no <code class="docutils literal notranslate"><span class="pre">stream</span></code>.</p>
+wires, or names a channel whose behaviour states no <code class="docutils literal notranslate"><span class="pre">stream</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">frame</span></code> makes such a stream post a picture that is computed at each post,
 as a camera on a screen shows the beam that hits it. It sits beside <code class="docutils literal notranslate"><span class="pre">stream</span></code>
 on a waveform channel of two dimensions (<code class="docutils literal notranslate"><span class="pre">shape:</span> <span class="pre">[rows,</span> <span class="pre">columns]</span></code>) and an
@@ -1587,7 +1587,7 @@ channels that state the beam:</p>
 <span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="nv">ES1</span><span class="p p-Indicator">:</span><span class="nv">DIAG</span><span class="p p-Indicator">:</span><span class="nv">BEAM</span><span class="p p-Indicator">:</span><span class="nv">01</span><span class="p p-Indicator">:</span><span class="nv">CHARGE</span><span class="p p-Indicator">:</span><span class="nv">RB</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">&#39;on&#39;</span><span class="p p-Indicator">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">device</span><span class="p">:</span><span class="w"> </span><span class="nv">ES1-MCA01</span><span class="p p-Indicator">},</span><span class="nt"> unit</span><span class="p">:</span><span class="w"> </span><span class="nv">nC</span><span class="p p-Indicator">}</span>
 </pre></div>
 </div>
-<p>and the camera’s seed:</p>
+<p>and the camera’s behaviour:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">ES1:DET:CAM:01:IMAGE:RB</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">stream</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">rate_hz</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2</span>
@@ -1654,12 +1654,12 @@ is not float or int, <code class="docutils literal notranslate"><span class="pre
 above 0, <code class="docutils literal notranslate"><span class="pre">noise</span></code> is below 0, or <code class="docutils literal notranslate"><span class="pre">ceiling</span></code> is not between 1 and the most
 the element type holds. It stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when <code class="docutils literal notranslate"><span class="pre">frame</span></code> sits on
 a setpoint, on a channel a model wires, beside <code class="docutils literal notranslate"><span class="pre">start</span></code> or
-<code class="docutils literal notranslate"><span class="pre">start_file</span></code>, or on a channel whose seed states no <code class="docutils literal notranslate"><span class="pre">stream</span></code>, and when a
+<code class="docutils literal notranslate"><span class="pre">start_file</span></code>, or on a channel whose behaviour states no <code class="docutils literal notranslate"><span class="pre">stream</span></code>, and when a
 background file is no <code class="docutils literal notranslate"><span class="pre">.npy</span></code> file of the facility tree.</p>
 <p><code class="docutils literal notranslate"><span class="pre">gate</span></code> says what a channel does while an interlock-like input blocks it.
 <code class="docutils literal notranslate"><span class="pre">inputs</span></code> maps each input’s address to its <strong>blocking label</strong>; while any input
 reads its blocking label the channel takes <code class="docutils literal notranslate"><span class="pre">gated</span></code>, and otherwise it behaves
-as its other seed keys say. <code class="docutils literal notranslate"><span class="pre">gated</span></code> is typed by the gated channel: a factor
+as its other behaviour keys say. <code class="docutils literal notranslate"><span class="pre">gated</span></code> is typed by the gated channel: a factor
 greater than zero on a float channel (the value is scaled by it), a label on a
 bool or enum channel, an integer on an int channel. In the preset, the
 sum signal of the first beam position monitor in the gun-to-linac line drops
@@ -1688,7 +1688,7 @@ channel of a <code class="docutils literal notranslate"><span class="pre">frame<
 <p><code class="docutils literal notranslate"><span class="pre">topoff</span></code> makes a float channel a stored current under top-off: it starts
 each <code class="docutils literal notranslate"><span class="pre">period_s</span></code> at <code class="docutils literal notranslate"><span class="pre">ceiling</span></code> and decays with the lifetime <code class="docutils literal notranslate"><span class="pre">lifetime_h</span></code>
 until the next refill. <code class="docutils literal notranslate"><span class="pre">topoff_lifetime</span></code> makes a channel read that lifetime,
-named by the channel that carries the <code class="docutils literal notranslate"><span class="pre">topoff</span></code> seed, so current and lifetime
+named by the channel that carries the <code class="docutils literal notranslate"><span class="pre">topoff</span></code> behaviour, so current and lifetime
 always agree.</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">SR:DIAG:DCCT:01:CURRENT:RB</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">topoff</span><span class="p">:</span>
@@ -1705,7 +1705,7 @@ archive’s start state see. The build stops with <code class="docutils literal 
 <code class="docutils literal notranslate"><span class="pre">topoff</span></code> sits on a channel that is not float or <code class="docutils literal notranslate"><span class="pre">lifetime_h</span></code> or
 <code class="docutils literal notranslate"><span class="pre">period_s</span></code> is not above zero, and with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when <code class="docutils literal notranslate"><span class="pre">topoff</span></code> has
 a <code class="docutils literal notranslate"><span class="pre">start</span></code> beside it or <code class="docutils literal notranslate"><span class="pre">topoff_lifetime.of</span></code> names no channel with a
-<code class="docutils literal notranslate"><span class="pre">topoff</span></code> seed. Live reads and the archive show the same sawtooth.</p>
+<code class="docutils literal notranslate"><span class="pre">topoff</span></code> behaviour. Live reads and the archive show the same sawtooth.</p>
 <p><code class="docutils literal notranslate"><span class="pre">follows</span></code> says whether the simulation copies a setpoint’s writes into this
 readback. By default it does when exactly one setpoint names the readback as
 its <code class="docutils literal notranslate"><span class="pre">pair</span></code> and the two agree in <code class="docutils literal notranslate"><span class="pre">value_type</span></code>, <code class="docutils literal notranslate"><span class="pre">options</span></code> and <code class="docutils literal notranslate"><span class="pre">shape</span></code>,
@@ -1720,14 +1720,14 @@ index. From a labelled setpoint of as many labels, <code class="docutils literal
 <code class="docutils literal notranslate"><span class="pre">Off</span> <span class="pre">/</span> <span class="pre">On</span></code> copies <code class="docutils literal notranslate"><span class="pre">Set</span></code> as <code class="docutils literal notranslate"><span class="pre">On</span></code>. From a setpoint that holds a number,
 <code class="docutils literal notranslate"><span class="pre">1</span></code> (or <code class="docutils literal notranslate"><span class="pre">1.0</span></code>) holds the readback’s second label, and a fraction or a number
 past its labels is refused and holds nothing. The default never copies by
-index: only a seed asks for it.</p>
+index: only a behaviour asks for it.</p>
 <p>The build stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when <code class="docutils literal notranslate"><span class="pre">follows</span></code> sits on a channel no
 setpoint names, on a readback several setpoints name, names a setpoint whose
 <code class="docutils literal notranslate"><span class="pre">pair</span></code> is another channel, or names a setpoint it cannot copy: one of another
 type into an unlabelled readback, one with a different number of labels, or one
 that holds neither labels nor a number. It stops when a number setpoint’s start
 value is no index of the readback’s labels. It stops too when a followed
-readback’s seed gives it a value of its own (<code class="docutils literal notranslate"><span class="pre">topoff</span></code>, <code class="docutils literal notranslate"><span class="pre">topoff_lifetime</span></code>,
+readback’s behaviour gives it a value of its own (<code class="docutils literal notranslate"><span class="pre">topoff</span></code>, <code class="docutils literal notranslate"><span class="pre">topoff_lifetime</span></code>,
 <code class="docutils literal notranslate"><span class="pre">linear</span></code> or <code class="docutils literal notranslate"><span class="pre">pulse</span></code>): a write to the setpoint would replace that value, so
 state <code class="docutils literal notranslate"><span class="pre">follows:</span> <span class="pre">none</span></code> on it. The simulator view’s <code class="docutils literal notranslate"><span class="pre">follows.json</span></code> lists every
 pair with whether the simulation follows it (<code class="docutils literal notranslate"><span class="pre">default</span></code>, <code class="docutils literal notranslate"><span class="pre">seed</span></code> or
@@ -1753,7 +1753,7 @@ status reads its gated value while an act runs.</p>
 </pre></div>
 </div>
 <p>The build stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when a model wires the status, the
-status states no <code class="docutils literal notranslate"><span class="pre">idle</span></code>, the seed states <code class="docutils literal notranslate"><span class="pre">start</span></code> or a value of its own
+status states no <code class="docutils literal notranslate"><span class="pre">idle</span></code>, the behaviour states <code class="docutils literal notranslate"><span class="pre">start</span></code> or a value of its own
 beside <code class="docutils literal notranslate"><span class="pre">responds</span></code>, <code class="docutils literal notranslate"><span class="pre">to</span></code> names a further address or no command paired with
 the status, or <code class="docutils literal notranslate"><span class="pre">value</span></code> is left out on a status without exactly two labels
 or equals <code class="docutils literal notranslate"><span class="pre">idle</span></code>. It stops with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when the status is a float
@@ -1763,7 +1763,7 @@ build with <code class="docutils literal notranslate"><span class="pre">referenc
 <p><code class="docutils literal notranslate"><span class="pre">momentary</span></code> makes a command fall back, as a push button does. A command
 normally holds what was written to it; one that states <code class="docutils literal notranslate"><span class="pre">momentary</span></code> reads a
 written value for <code class="docutils literal notranslate"><span class="pre">for_s</span></code> seconds, then its <code class="docutils literal notranslate"><span class="pre">start</span></code> again (the zero of
-its type, or its first label, when the seed states none). A second write while
+its type, or its first label, when the behaviour states none). A second write while
 the time runs starts it again, and the fall-back arrives on the simulator’s
 next tick after <code class="docutils literal notranslate"><span class="pre">for_s</span></code>, up to one tick late. Only a client’s write starts
 the time: a value an active scenario sets is held. The command’s readback
@@ -1775,7 +1775,7 @@ keeps the written value.</p>
 </pre></div>
 </div>
 <p>The build stops with <code class="docutils literal notranslate"><span class="pre">behaviour-invalid</span></code> when a model wires the channel, the
-channel is no command, or the seed states <code class="docutils literal notranslate"><span class="pre">responds</span></code> or a value of its own
+channel is no command, or the behaviour states <code class="docutils literal notranslate"><span class="pre">responds</span></code> or a value of its own
 beside <code class="docutils literal notranslate"><span class="pre">momentary</span></code>. It stops with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when the command is a
 string or waveform channel or <code class="docutils literal notranslate"><span class="pre">for_s</span></code> is not a finite number above zero.</p>
 <p>At run time the <code class="docutils literal notranslate"><span class="pre">gate</span></code> acts on the channel’s held value, after a <code class="docutils literal notranslate"><span class="pre">linear</span></code>
@@ -1822,7 +1822,7 @@ under <code class="docutils literal notranslate"><span class="pre">inputs</span>
 </div>
 <p>The <code class="docutils literal notranslate"><span class="pre">pyat</span></code> settings may also carry <code class="docutils literal notranslate"><span class="pre">error_elements</span></code>, a list of
 <code class="docutils literal notranslate"><span class="pre">{element:</span> <span class="pre">&lt;name&gt;,</span> <span class="pre">multipoles:</span> <span class="pre">true|false}</span></code> naming deck elements no wiring
-record binds that a scenario may still misalign or give a multipole error; see
+record names that a scenario may still misalign or give a multipole error; see
 <em>Element errors</em> in <a class="reference internal" href="../architecture/virtual-accelerator.html"><span class="doc">Virtual Accelerator</span></a>.</p>
 <p>A setpoint and the readback of the same quantity are one record, the setpoint
 under <code class="docutils literal notranslate"><span class="pre">inputs</span></code> and the readback under <code class="docutils literal notranslate"><span class="pre">reads</span></code>:</p>
@@ -1920,7 +1920,7 @@ strength a volt stands for as its curve:</p>
 the physics value; a <code class="docutils literal notranslate"><span class="pre">table</span></code> needs an <code class="docutils literal notranslate"><span class="pre">inverse</span></code>. State the record’s
 <code class="docutils literal notranslate"><span class="pre">energy_scaling</span></code> on it unless its unit does not move with the beam energy
 as the setpoint’s does. Its computed <code class="docutils literal notranslate"><span class="pre">default</span></code> is the value it is served
-with at start, and its seed’s noise and drift act in its own unit.</p>
+with at start, and its behaviour’s noise and drift act in its own unit.</p>
 <p>A record may be a property of the whole deck: one that names no
 element and the engine <code class="docutils literal notranslate"><span class="pre">attribute:</span> <span class="pre">energy</span></code> is the deck’s energy, set through
 the curve from its unit to electron-volts. The deck is at its own energy while
@@ -1969,7 +1969,7 @@ differ from the curve’s by a constant factor. Such a read states
 <code class="docutils literal notranslate"><span class="pre">energy_scaling:</span> <span class="pre">none</span></code>, as the value of the record’s curve does not move
 with the beam rigidity; the build stops on any other with <code class="docutils literal notranslate"><span class="pre">engine-invalid</span></code>.</p>
 <p>The model computes a read from the inputs of its record, so it reads them
-whether or not the channels <code class="docutils literal notranslate"><span class="pre">pair</span></code> the two and where its seed states
+whether or not the channels <code class="docutils literal notranslate"><span class="pre">pair</span></code> the two and where its behaviour states
 <code class="docutils literal notranslate"><span class="pre">follows:</span> <span class="pre">none</span></code>; its <code class="docutils literal notranslate"><span class="pre">default</span></code> is the value it is served with in each
 case.</p>
 <p>A quantity several setpoints add up to lists them all under <code class="docutils literal notranslate"><span class="pre">inputs</span></code>, each
@@ -1979,8 +1979,8 @@ unit. Each written value is served as written, and a channel under <code class="
 reads the sum. Only the <code class="docutils literal notranslate"><span class="pre">pyat</span></code> engine sums: on <code class="docutils literal notranslate"><span class="pre">injection</span></code>, <code class="docutils literal notranslate"><span class="pre">ladder</span></code>,
 <code class="docutils literal notranslate"><span class="pre">pyorbit</span></code> and <code class="docutils literal notranslate"><span class="pre">dt4acc</span></code> a record takes one input of weight 1, and the build
 stops with <code class="docutils literal notranslate"><span class="pre">engine-invalid</span></code> on any other.</p>
-<p>Channels no served model wires are served by the texture model from
-their seeds. Which models a deployment serves, and what a failed one looks like, is
+<p>Channels no served model wires are served by the behaviour model from
+their behaviours. Which models a deployment serves, and what a failed one looks like, is
 in <a class="reference internal" href="../architecture/facility-file.html#architecture-simulation-models"><span class="std std-ref">Simulation models</span></a>.</p>
 <p>A value served under more than one address is still one channel entry. Each
 further address is a channel of its own:</p>
@@ -2116,14 +2116,14 @@ that run these measurements are in <a class="reference internal" href="pyaml/ind
 </section>
 <section id="scenarios">
 <h2>Scenarios<a class="headerlink" href="#scenarios" title="Link to this heading">#</a></h2>
-<p>Each file under <code class="docutils literal notranslate"><span class="pre">simulation/scenarios/</span></code> is one way the simulated machine departs from
-the base machine: value overrides, errors, channel faults, its own motion
+<p>Each file under <code class="docutils literal notranslate"><span class="pre">simulation/scenarios/</span></code> is one way the simulated facility departs from
+the base scenario: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
 simulator activates the scenarios the profile lists under
 <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code> when it first comes up. A scenario file that
 states <code class="docutils literal notranslate"><span class="pre">start</span></code> or <code class="docutils literal notranslate"><span class="pre">start_on</span></code> stops the build, naming the list. A deployment that runs the live stand-in has two
-simulator instances, and <code class="docutils literal notranslate"><span class="pre">{va:</span> <span class="pre">[...],</span> <span class="pre">standin:</span> <span class="pre">[...]}</span></code> gives each its own
-list, so one machine boots clean and the other with a set of errors.
+simulator targets, and <code class="docutils literal notranslate"><span class="pre">{va:</span> <span class="pre">[...],</span> <span class="pre">standin:</span> <span class="pre">[...]}</span></code> gives each its own
+list, so one target starts clean and the other with a set of errors.
 Writing and applying them is in <a class="reference internal" href="control-systems/use-virtual-accelerator.html#how-to-run-scenarios"><span class="std std-ref">Scenarios</span></a>.</p>
 </section>
 <section id="knowledge">
