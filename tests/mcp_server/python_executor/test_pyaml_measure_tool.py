@@ -150,6 +150,55 @@ def test_a_request_runs_its_script_readwrite_with_the_approved_fields(gated, ren
     assert "SETTLE = 0.25\n" in script and "N_AVG_MEAS = 3\n" in script
 
 
+def _one_plane_tree() -> dict[str, Any]:
+    """SR/COR1 steers both planes and is a horizontal corrector only; SR/COR2 is the vertical one."""
+    from osprey.apps.sdk.testing import Deck, calibrated_setting, measured_sr_deck
+
+    tree = _tree()
+    (deck,) = [name for name, held in tree.items() if isinstance(held, Deck) and "sr" in name]
+    tree[deck] = Deck(
+        lambda at: [*measured_sr_deck().elements(at), at.Corrector("VCOR", 0.0, [0.0, 0.0])]
+    )
+    tree["records/devices.yaml"].append({"id": "SR/COR2", "class": "VCorrector"})
+    tree["records/channels.yaml"].append(
+        {"id": "VCOR:V:SP", "role": "setpoint", "unit": "A", "on": {"device": "SR/COR2"}}
+    )
+    (vertical,) = [g for g in tree["records/groups.yaml"] if g["id"] == "SR/VCM"]
+    vertical["members"] = ["SR/COR2"]
+    (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
+    sr["wiring"].append(calibrated_setting("VCOR:V:SP", "KickAngle", 1, element="VCOR"))
+    return tree
+
+
+def test_a_device_of_one_corrector_group_is_stepped_in_that_plane_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The script steps the magnets the approval prompt lists the setpoints of."""
+    from osprey.facility.views.facts import hook_measurement, read_facts
+
+    document, facility = built_document(tmp_path / "tree", _one_plane_tree())
+    render = tmp_path / "render"
+    render.mkdir()
+    render_facility_outputs(render, document, {}, facility)
+    (render / "config.yml").write_text("project_name: demo\n", encoding="utf-8")
+    gate = AsyncMock()
+    gate.side_effect = lambda **_kwargs: (_result(_line(kind="orm", refused="probe")), {})
+    monkeypatch.setattr(tool, "run_gated_execution", gate)
+    monkeypatch.setattr(tool, "enforce_posture_clamp", lambda mode, *, tool: None)
+    monkeypatch.setattr("osprey.utils.config_paths.resolve_config_dir", lambda: render)
+    monkeypatch.setattr(
+        "osprey_connectors.workspace.load_osprey_config",
+        lambda: {"python_executor": {"execution_timeout_seconds": 60}},
+    )
+
+    _error(kind="orm", correctors=["SR/COR1"])
+
+    assert 'CORRECTORS = ["SR_COR1_h"]\n' in gate.await_args.kwargs["code"]
+    listed = hook_measurement(read_facts(render, ""), render)["SR"]["devices"]
+    assert listed["hcor"]["SR/COR1"] == ["SCOR:H:SP"]
+    assert "SR/COR1" not in listed["vcor"]
+
+
 def test_an_argument_the_render_refuses_never_reaches_the_gate(gated):
     envelope = _error(kind="trm", modulation="bipolar", by="group")
 

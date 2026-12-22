@@ -44,6 +44,7 @@ import functools
 import inspect
 import json
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, NoReturn
 
@@ -209,12 +210,17 @@ def _script(args: MeasureArgs, approved_view_sha256: str | None) -> MeasureScrip
     names = None
     if args.correctors is not None:
         mapping = view_names(FacilityRecords(document), args.model)
+        stepped = _array_members(args, mapping.arrays)
         names = []
         for wanted in args.correctors:
-            found = [name for (device, _), name in mapping.magnets.items() if device == wanted]
+            found = [
+                name
+                for (device, _), name in mapping.magnets.items()
+                if device == wanted and name in stepped
+            ]
             if not found:
                 _refuse(
-                    f"{wanted} is no magnet of {args.model}'s pyAML view",
+                    f"{wanted} is no magnet of {args.model}'s corrector arrays",
                     f"Use the corrector devices of {args.model}'s pyAML view.",
                 )
             names.extend(found)
@@ -233,6 +239,25 @@ def _script(args: MeasureArgs, approved_view_sha256: str | None) -> MeasureScrip
         sleep_between_meas=float(waits["sleep_between_meas"]),
         plan=args.plan,
     )
+
+
+def _array_members(args: MeasureArgs, arrays: Mapping[str, str]) -> set[str]:
+    """The magnets of the arrays the kind's corrector roles name, as the view lists them.
+
+    A device that steers both planes has one magnet per plane; a step of it
+    writes the plane of each array it is a member of and no other, which is
+    what the approval prompt lists for it.
+    """
+    from osprey_connectors import yaml_loader
+
+    configuration = yaml_loader.safe_load(args.config_path.read_text(encoding="utf-8")) or {}
+    wanted = {arrays[role] for role in args.corrector_roles if role in arrays}
+    return {
+        str(member)
+        for array in configuration.get("arrays") or []
+        if str(array.get("name")) in wanted
+        for member in array.get("elements") or []
+    }
 
 
 def _description(args: MeasureArgs) -> str:

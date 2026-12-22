@@ -152,7 +152,7 @@ _BODY = (
 import shutil
 
 from pyaml_cs_osprey.measure import StepMeasurement
-from pyaml_cs_osprey.run_tool import run_tool
+from pyaml_cs_osprey.run_tool import run_tool, written_as_one
 
 MAGNET_STEP = DELTA_BASES[2]
 MAX_STEP = DELTA_BASES[3]
@@ -177,51 +177,154 @@ def max_step(reference, owner):
         refuse(f"{owner}: {exc}")
 
 
-def largest_write(model, strength, delta, address):
-    """The hardware move of the largest single write a step of ``delta`` takes.
+def supplies_of(magnet):
+    """(model, references) of a magnet: every power converter a set of its strength writes.
 
-    Every hardware value and the move itself are finite, or the step is refused.
+    A magnet of its own has one. A strength of a combined-function magnet is
+    set through the magnet's model, which writes every one of its devices on
+    each set: the channels of the other strengths, or the shared supplies.
     """
-    def hardware(value):
-        native = float(np.asarray(model.compute_hardware_values(np.array([value])))[0])
-        return finite(native, f"the hardware value of {address}")
+    model = magnet.model
+    devices = list(model.get_device_names())
+    if not devices or any(device is None for device in devices):
+        refuse(f"cannot tell which power converters of {magnet.get_name()} its strength moves")
+    return model, [parse_reference(device) for device in devices]
 
-    if MODULATION == "bipolar":
-        move = abs(hardware(strength + 0.5 * delta) - hardware(strength - 0.5 * delta))
+
+def name_vectors(magnets):
+    """Name the power converters each combined-function magnet's model writes together.
+
+    One strength is set by writing them all, each at the rounding of the
+    largest step among them; the run judges what it put back by that.
+    """
+    for magnet in magnets:
+        _model, references = supplies_of(magnet)
+        if len(references) > 1:
+            written_as_one([reference.address for reference in references])
+
+
+def writes_of(magnet, model, references):
+    """A function of the magnet's strength: the hardware value pyAML writes on each reference.
+
+    For a strength of a combined-function magnet the other strengths are held
+    at their present values, as pyAML holds them when it sets one.
+    """
+    if len(references) == 1:
+        held, index = np.zeros(1), 0
     else:
-        move = abs(hardware(strength + delta) - hardware(strength))
-    return finite(move, f"the largest write of {address}")
+        accessor = magnet.strength
+        bind, index = getattr(accessor, "bind", None), getattr(accessor, "idx", None)
+        if bind is None or not isinstance(index, int):
+            refuse(f"cannot tell which strength of its magnet {magnet.get_name()} is")
+        held = np.asarray(bind.get(), dtype=float).copy()
+        for value in held:
+            finite(value, f"a strength of the magnet of {magnet.get_name()}")
+
+    def at(value):
+        strengths = held.copy()
+        strengths[index] = value
+        natives = np.asarray(model.compute_hardware_values(strengths), dtype=float)
+        if natives.shape != (len(references),):
+            refuse(f"the model of {magnet.get_name()} does not give one value per power converter")
+        return [
+            finite(float(native), f"the hardware value of {reference.address}")
+            for native, reference in zip(natives, references)
+        ]
+
+    return at
+
+
+def present_values(references, owner):
+    """The value each reference's setpoint holds now, in the unit pyAML works in."""
+    readings = osprey.runtime.read_channels([reference.address for reference in references])
+    values = []
+    for reading, reference in zip(readings, references):
+        number = finite(reading, f"the setpoint {reference.address}")
+        try:
+            values.append(units.to_si(number, reference))
+        except units.UnitError as exc:
+            refuse(f"{owner}: {exc}")
+    return values
+
+
+def largest_writes(at, strength, delta, references, present=None):
+    """The hardware move of the largest single write a step of ``delta`` takes, per reference.
+
+    ``present`` is what each setpoint holds now; given, the move from there to
+    either value the step writes counts too, whichever is written first. Every
+    hardware value and every move is finite, or the step is refused.
+    """
+    if MODULATION == "bipolar":
+        first, second = at(strength + 0.5 * delta), at(strength - 0.5 * delta)
+    else:
+        first, second = at(strength + delta), at(strength)
+    moves = [abs(a - b) for a, b in zip(first, second)]
+    if present is not None:
+        moves = [
+            max(move, abs(a - now), abs(b - now))
+            for move, a, b, now in zip(moves, first, second, present)
+        ]
+    return [
+        finite(move, f"the largest write of {reference.address}")
+        for move, reference in zip(moves, references)
+    ]
 
 
 def fit_member(magnet, delta):
     """The step, no larger than ``delta``, whose largest write is within half max_step.
 
+    Every power converter the step writes is held to half its own max_step:
+    the one setpoint of a magnet of its own, each device of a combined-function
+    magnet's model for one of its strengths. For those the first write's move
+    from what each device holds now counts as well.
+
     Returns ``(step, address)``: ``address`` names the setpoint when its
     max_step shrank the step, else ``None``. The strength, the bound and every
     write compared are finite numbers, or the step is refused.
     """
-    model, reference = setpoint_of(magnet)
+    model, references = supplies_of(magnet)
     name = magnet.get_name()
-    address = reference.address
-    limit = max_step(reference, name)
-    if limit is None:
+    what = references[0].address if len(references) == 1 else name
+    bounds = []
+    for at, reference in enumerate(references):
+        limit = max_step(reference, name)
+        if limit is not None:
+            bounds.append((at, reference.address, positive_bound(limit, reference.address)))
+    if not bounds:
         return delta, None
-    bound = positive_bound(limit, address)
-    strength = finite(magnet.strength.get(), f"the strength of {address}")
-    if largest_write(model, strength, delta, address) <= bound:
+    strength = finite(magnet.strength.get(), f"the strength of {what}")
+    writes = writes_of(magnet, model, references)
+    present = present_values(references, name) if len(references) > 1 else None
+
+    def over(step):
+        """The first setpoint a step of ``step`` moves past its bound, or ``None``."""
+        moves = largest_writes(writes, strength, step, references, present)
+        for at, address, bound in bounds:
+            if moves[at] > bound:
+                return address
+        return None
+
+    limited_by = over(delta)
+    if limited_by is None:
         return delta, None
+    if present is not None and over(0.0) is not None:
+        refuse(
+            f"the power converters of {name} do not hold what its magnet's strengths give; "
+            f"setting a strength would move {over(0.0)} by more than half its max_step"
+        )
     low, high = 0.0, abs(delta)
     for _ in range(BISECTIONS):
         middle = 0.5 * (low + high)
         if middle in (low, high):
             break
-        if largest_write(model, strength, math.copysign(middle, delta), address) > bound:
-            high = middle
+        address = over(math.copysign(middle, delta))
+        if address is not None:
+            high, limited_by = middle, address
         else:
             low = middle
     if low <= 0.0:
-        refuse(f"no step of {reference.address} stays within half its max_step")
-    return math.copysign(low, delta), reference.address
+        refuse(f"no step of {limited_by} stays within half its max_step")
+    return math.copysign(low, delta), limited_by
 
 
 def fit_common(delta, magnets):
@@ -463,6 +566,7 @@ def plan(holder, copy_dir):
         if not group:
             refuse(f"{KIND} cannot be stepped by group")
         step, basis, limited_by = group_step(group, delta, list(members.values()), copy_dir)
+        name_vectors(members.values())
         fields.update(deltas={array_name: step}, delta_limited_by=limited_by, delta_basis=basis)
         stepped = {**step_values(step, values), "groups": [array_name]}
         factory = step_factory(group["factory"])
@@ -482,6 +586,7 @@ def plan(holder, copy_dir):
     else:
         step, limited_by = fit_common(delta, [members[name] for name in names])
         deltas = {name: step for name in names}
+    name_vectors(members[name] for name in names)
     fields.update(deltas=deltas, delta_limited_by=limited_by)
     stepped = {**step_values(step, values), "names": names, "deltas": [deltas[n] for n in names]}
     return run(holder, tool, stepping, stepped, names, fields, bpm_array)

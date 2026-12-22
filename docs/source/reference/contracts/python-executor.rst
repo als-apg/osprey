@@ -118,7 +118,7 @@ is refused without asking.
      - every corrector
      - Corrector device ids, for a kind that takes them; of the shipped
        ones, ``orm`` alone. A device that steers both planes is stepped in
-       both.
+       each plane whose corrector group it is a member of.
    * - ``modulation``
      - ``"bipolar"``; ``"unipolar"`` with ``by`` ``"group"``
      - ``"bipolar"`` steps each setting to both sides of its present value,
@@ -143,7 +143,14 @@ Each step comes from the measurement file (``corrector_delta``,
 ``frequency_delta``, ``quad_delta``, ``sextu_delta``) and is shrunk until no
 setpoint's largest single write exceeds half its ``max_step`` in
 ``facility/limits.yaml``; ``delta_limited_by`` and ``rf_limited_by`` name
-the setpoint that bounded it. A strength, ``max_step`` or write that is not a
+the setpoint that bounded it. A strength of a combined-function magnet is set
+by writing every channel of the magnet's pyAML model: the channels of its other
+strengths at the values they hold, or every shared supply at the smallest
+currents that give the strengths. Each of them is listed in the approval
+prompt and held to half its own ``max_step``, the move from the value it holds
+now included; supplies that hold another split of their strengths are moved to
+pyAML's by the first step, and a move past the bound refuses the measurement.
+A strength, ``max_step`` or write that is not a
 finite number, or a ``max_step`` not above zero, refuses the measurement before
 any setpoint moves. A group step is first sized from the view's
 ``trm.json`` or ``crm.json`` so the tune or chromaticity moves no more than
@@ -168,7 +175,8 @@ fixed name; a run that names any other file saves nothing, answers
 ``data_file`` as ``null`` and says why in ``data_file_refused``. Every result
 carries ``moved``, each setpoint the call moved as ``{address, device, before}``
 with its value before the call, ``restored``, the addresses of ``moved`` whose
-last write put that value back (every other one is where the run left it), and
+last write put that value back, to the rounding of the step (every other one
+is where the run left it), and
 ``missing``: ``{}`` for a completed run;
 for a stopped run each step not measured, keyed as the steps are, or the kind
 when none is left, mapped to the first line of what stopped the run, or ``null`` when

@@ -110,6 +110,8 @@ class MeasureArgs:
         timeout: The sandbox run's timeout in seconds, finite and positive.
         plan: The kind's measure plan, as the build rendered it.
         matrix: Whether the kind's completed result is a response matrix.
+        corrector_roles: The group roles whose arrays ``correctors`` names
+            members of; empty for a kind that takes none.
     """
 
     kind: str
@@ -124,6 +126,7 @@ class MeasureArgs:
     timeout: float
     plan: Mapping[str, Any]
     matrix: bool
+    corrector_roles: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -437,6 +440,7 @@ def resolve_measure_args(
         timeout=checked_timeout,
         plan=dict(block.get("measure_plan") or {}),
         matrix=bool(block.get("matrix")),
+        corrector_roles=tuple(str(role) for role in block.get("corrector_roles") or []),
     )
 
 

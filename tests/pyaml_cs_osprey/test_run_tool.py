@@ -327,6 +327,41 @@ class TestOutcomes:
 
         assert run_tool(tool).restored == ("A",)
 
+    def test_a_setpoint_at_zero_written_back_within_rounding_is_restored(
+        self, machine: _Machine
+    ) -> None:
+        """Rounding is of the step's size where the value before the call is zero."""
+        machine.values.update({"A": 0.0, "B": 0.0})
+
+        def tool() -> None:
+            machine.set("A", 5.0e-3)
+            machine.set("A", 1.0e-18)
+            machine.set("B", 5.0e-3)
+            machine.set("B", 5.0e-9)
+
+        assert run_tool(tool).restored == ("A",)
+
+    def test_a_supply_written_at_the_rounding_of_its_vector_is_restored(
+        self, machine: _Machine
+    ) -> None:
+        """A conversion that writes several setpoints leaves one where it was, to rounding."""
+        from pyaml_cs_osprey.run_tool import written_as_one
+
+        machine.values.update({"A": 0.0, "B": 0.0, "C": 0.0})
+
+        def tool() -> None:
+            for step in (5.0e-3, 0.0):
+                machine.set("A", step)
+                machine.set("B", 3.0e-19)
+                machine.set("C", 3.0e-19)
+
+        written_as_one(["A", "B"])
+        run = run_tool(tool)
+        assert run.restored == ("A", "B")
+        # the naming ended with the run
+        machine.values.update({"A": 0.0, "B": 0.0, "C": 0.0})
+        assert run_tool(tool).restored == ("A",)
+
     def test_a_setpoint_moved_again_after_it_was_put_back_is_not_restored(
         self, machine: _Machine
     ) -> None:

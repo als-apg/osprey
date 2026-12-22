@@ -1,1 +1,1 @@
-`pyaml_measure` takes `correctors` as device ids instead of setpoint addresses and keys each corrector's step by its device, so a corrector set from shared supplies can be measured alone.
+`pyaml_measure` takes `correctors` as device ids instead of setpoint addresses, keys each corrector's step by its device, and for a corrector of a combined-function magnet lists and bounds every setpoint pyAML writes to set it.
