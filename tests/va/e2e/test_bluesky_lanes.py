@@ -1396,12 +1396,12 @@ def single_lane_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def test_lanes_off_renders_exactly_one_lane(single_lane_repo: Path) -> None:
-    """LAYER: render. One service block, one deployed service, no lane keys.
+    """LAYER: render. One service block, one deployed service, the wired target.
 
-    The keys a single-lane block must NOT grow are as load-bearing as the block
-    that must not appear: ``target`` and ``ca_name_servers`` are what a lane
-    declares when there is another lane to be told apart from, and a single-lane
-    deployment has never had either.
+    The single lane is addressed at the deployed virtual accelerator, so the
+    build writes ``target: va``, the machine that wiring reaches, and nothing
+    else of a lane's addressing: ``ca_name_servers`` is the stand-in's dial and
+    the live lane's of a pair, and a lane beside a simulator has neither.
     """
     config = yaml.safe_load((single_lane_repo / "build" / "config.yml").read_text(encoding="utf-8"))
     services = config["services"]
@@ -1412,9 +1412,8 @@ def test_lanes_off_renders_exactly_one_lane(single_lane_repo: Path) -> None:
         assert key not in config.get("deployed_services", []), (
             f"a lanes-off build registered {key!r} as a deployed service"
         )
-    assert "target" not in services[LANE_VA], (
-        f"the single lane declared a target it has no sibling to be told apart from: "
-        f"{services[LANE_VA]}"
+    assert services[LANE_VA].get("target") == "va", (
+        f"the single lane does not serve the simulator its wiring reaches: {services[LANE_VA]}"
     )
     assert "ca_name_servers" not in services[LANE_VA], (
         f"the single lane grew live-lane addressing: {services[LANE_VA]}"

@@ -1444,23 +1444,47 @@ def _recording_bridge_hop() -> Iterator[_RecordingBridgeHop]:
 
 
 def _stage_the_queue_tools(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge_url: str, *, token: str | None
+    repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bridge_url: str,
+    *,
+    token: str | None,
 ) -> None:
     """Put this process in the posture the MCP server's queue tools run in.
 
     The armed deployment posture the tools re-read before every start, the
-    bridge they address (the recording hop), the launch token they hold -- the
-    deployment's own, or none at all -- and a control-state directory this test
-    owns, so the approval stamp written into it is the only one they can find.
+    lane block the stack's own render declares (the machine its plans run on),
+    the bridge they address (the recording hop), the launch token they hold --
+    the deployment's own, or none at all -- and a control-state directory this
+    test owns, so the approval stamp written into it is the only one they can
+    find.
     """
     from osprey.audit.posture import POSTURE_SESSION_ENV_VAR
     from osprey.bluesky_bridge_connection import LANE_ONE, lane_env_prefix
     from osprey.mcp_server.bluesky.server_context import initialize_server_context
     from osprey_connectors.posture_store import CONTROL_CONTEXT_DIR_ENV_VAR
     from osprey_connectors.workspace import reset_config_cache
+    from tests.e2e.sdk_helpers import render_dir
+
+    rendered = yaml.safe_load((render_dir(repo) / "config.yml").read_text(encoding="utf-8"))
+    lane_block = (rendered.get("services") or {}).get(LANE_ONE) or {}
+    lane_target = lane_block.get("target")
+    assert isinstance(lane_target, str) and lane_target, (
+        f"the stack's render declares no services.{LANE_ONE}.target, so the build "
+        f"stopped writing the machine its plan lane runs on: {lane_block}"
+    )
 
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "config.yml").write_text("control_system:\n  writes: allowed\n", encoding="utf-8")
+    (tmp_path / "config.yml").write_text(
+        yaml.safe_dump(
+            {
+                "control_system": {"writes": "allowed"},
+                "services": {LANE_ONE: {"target": lane_target}},
+            }
+        ),
+        encoding="utf-8",
+    )
     # The builder caches the config it loaded, and the tools load theirs on the
     # first gate they run -- clear it so the posture they read is the one this
     # line just wrote.
@@ -1602,7 +1626,7 @@ async def test_3_the_queue_tool_names_its_approved_queue_on_the_wire(
     )
 
     with _recording_bridge_hop() as hop:
-        _stage_the_queue_tools(tmp_path, monkeypatch, hop.url, token=stack.token)
+        _stage_the_queue_tools(stack.repo, tmp_path, monkeypatch, hop.url, token=stack.token)
         _write_start_approval_stamp(_UID_NO_MANAGER_MINTED)
         try:
             with (
@@ -1644,8 +1668,9 @@ async def test_3_the_queue_tool_names_its_approved_queue_on_the_wire(
     )
 
 
-@pytest.mark.usefixtures("stack", "queue_tools_context_reset")
+@pytest.mark.usefixtures("queue_tools_context_reset")
 async def test_3_an_unbound_queue_tool_start_names_no_queue_at_all(
+    stack: QueueStack,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1669,7 +1694,7 @@ async def test_3_an_unbound_queue_tool_start_names_no_queue_at_all(
     from tests.mcp_server.conftest import assert_raises_error, get_tool_fn
 
     with _recording_bridge_hop() as hop:
-        _stage_the_queue_tools(tmp_path, monkeypatch, hop.url, token=None)
+        _stage_the_queue_tools(stack.repo, tmp_path, monkeypatch, hop.url, token=None)
         try:
             with (
                 _approved_call("queue_start"),
