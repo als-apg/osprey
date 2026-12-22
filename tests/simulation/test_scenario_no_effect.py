@@ -20,11 +20,8 @@ from osprey.simulation.no_effect import NoEffect, without_effect
 NOT_SIMULATED = "model not simulated"
 
 
-def _fault(word: str, model: str | None = "LTB") -> dict[str, str]:
-    record = {"fault": word, "inactive": NOT_SIMULATED}
-    if model is not None:
-        record["model"] = model
-    return record
+def _fault(word: str, model: str = "LTB") -> dict[str, str]:
+    return {"fault": word, "inactive": NOT_SIMULATED, "model": model}
 
 
 SCENARIOS = {
@@ -130,17 +127,6 @@ def test_many_locations_are_counted_not_listed() -> None:
     ]
 
 
-def test_a_fault_the_view_names_no_model_for_still_says_why() -> None:
-    """A view written before faults named their model still reads: the reason stands alone."""
-    scenarios = {"line-gone": {"inactive_channel_faults": {"LTB:Q1:SP": _fault("stuck", None)}}}
-
-    (item,) = without_effect(scenarios, ["line-gone"])
-
-    assert item.line() == (
-        "line-gone: 1 stuck channel fault has no effect (model not simulated): LTB:Q1:SP"
-    )
-
-
 @pytest.mark.parametrize("frozen", [False, True], ids=["plain", "read-only"])
 def test_the_views_read_only_documents_read_the_same(frozen: bool) -> None:
     """``SimulatorView.scenarios()`` hands back read-only mappings and tuples."""
@@ -163,4 +149,8 @@ def test_the_views_read_only_documents_read_the_same(frozen: bool) -> None:
 
     items = without_effect({"line-gone": scenario}, ["line-gone"])
 
-    assert [item.kind for item in items] == ["errors", "channel_faults"]
+    assert [item.line() for item in items] == [
+        "line-gone: errors at 1 location have no effect (model LTB not simulated): devices.LTB/Q1",
+        "line-gone: 2 unreachable channel faults have no effect (model LTB not simulated): "
+        "LTB:Q1:SP, LTB:Q2:SP",
+    ]

@@ -106,7 +106,6 @@ from pathlib import Path
 from typing import Any
 
 from osprey.facility.views import ViewInputs, view_bytes
-from osprey.simulation.no_effect import INACTIVE_NOT_SIMULATED
 from osprey_connectors.simulation.state import STILL_SCENARIO
 from osprey_connectors.simulation.values import DEFAULT_VALUE_TYPE, is_waveform
 from osprey_connectors.simulation.view import (
@@ -116,6 +115,7 @@ from osprey_connectors.simulation.view import (
     BEHAVIOURS_FILE,
     BEHAVIOURS_SCHEMA,
     DECKS_DIR,
+    INACTIVE_NOT_SIMULATED,
     SCENARIOS_DIR,
     SCENARIOS_FILE,
     SCENARIOS_SCHEMA,
@@ -149,7 +149,6 @@ __all__ = [
     "DECKS_DIR",
     "FOLLOWS_FILE",
     "FOLLOWS_SCHEMA",
-    "INACTIVE_NOT_SIMULATED",
     "SCENARIOS_DIR",
     "SCENARIOS_FILE",
     "SCENARIOS_SCHEMA",
@@ -588,28 +587,24 @@ def _by_record_address(block: Any, record_of: Mapping[str, str]) -> Any:
     return copy.deepcopy(keyed)
 
 
-def _unserved_models(
-    records: FacilityRecords, served: Iterable[str], addresses: Iterable[str]
-) -> dict[str, str]:
-    """The model each of ``addresses``, channels outside the served scope, belongs to.
+def _unserved_models(records: FacilityRecords, served: Iterable[str]) -> dict[str, str]:
+    """The unserved model each channel in an unserved model's selection belongs to.
 
-    A channel is outside the scope only when it is in an unserved model's
-    selection (:func:`~osprey_facility.served.served_scope`); when two unserved
-    models select it, the first by name.
+    A channel is outside the served scope only when it is in such a selection
+    (:func:`~osprey_facility.served.served_scope`); when two unserved models
+    select it, the first by name.
     """
-    wanted = set(addresses)
     model_of: dict[str, str] = {}
     for model in sorted(records.ids("model") - set(served) - {TEXTURE}):
         for channel in records.select_channels(ChannelSelection(model=model)):
-            address = str(channel["id"])
-            if address in wanted:
-                model_of.setdefault(address, model)
+            model_of.setdefault(str(channel["id"]), model)
     return model_of
 
 
 def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
     record_of = _record_addresses(inputs.records, inputs.served)
     in_scope: set[str] | None = None
+    model_of: dict[str, str] | None = None
     scenarios: list[dict[str, Any]] = []
     for scenario in sorted(
         inputs.records.document.get("scenarios", []), key=lambda s: str(s["name"])
@@ -632,7 +627,8 @@ def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
             )
             outside = {a: w for a, w in resolved.items() if a not in in_scope}
             if outside:
-                model_of = _unserved_models(inputs.records, inputs.served, outside)
+                if model_of is None:
+                    model_of = _unserved_models(inputs.records, inputs.served)
                 entry["inactive_channel_faults"] = {
                     address: {
                         "fault": word,

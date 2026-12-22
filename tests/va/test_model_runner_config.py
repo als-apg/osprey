@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import copy
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -22,14 +23,10 @@ from osprey.services.virtual_accelerator.serving import runner_config
 from osprey.services.virtual_accelerator.serving.runner_config import (
     FLOAT_PRECISION,
     apply_safety,
-    event_addresses,
-    fast_addresses,
-    pass_readback,
-    periodic_addresses,
-    setting_records,
-    stream_addresses,
 )
 from osprey_connectors.simulation.engines import record_addresses, wired_channels
+from osprey_connectors.simulation.passes import PassRoster
+from osprey_connectors.simulation.passes import readback as pass_readback
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
     BEHAVIOURS_FILE,
@@ -41,6 +38,27 @@ from tests._builds import BuiltProject
 from tests._simulator_view import view_channel
 
 STATUS = "T:SIM:M:STATUS"
+
+
+def event_addresses(view: SimulatorView) -> frozenset[str]:
+    return PassRoster.of(view).event
+
+
+def fast_addresses(view: SimulatorView) -> frozenset[str]:
+    return PassRoster.of(view).fast
+
+
+def periodic_addresses(view: SimulatorView) -> frozenset[str]:
+    return PassRoster.of(view).periodic
+
+
+def setting_records(view: SimulatorView) -> Mapping[str, frozenset[str]]:
+    return PassRoster.of(view).writes
+
+
+def stream_addresses(view: SimulatorView) -> tuple[frozenset[str], frozenset[str]]:
+    roster = PassRoster.of(view)
+    return roster.streams, roster.counters
 
 
 def _binding(record: dict[str, Any], role: str, plane: str | None, refresh: str) -> dict[str, Any]:
@@ -168,7 +186,7 @@ VIEW: dict[str, Any] = {
 
 
 def _write_view(directory: Path, variables: dict[str, Any]) -> Path:
-    """Write ``variables`` and its ``addresses.json`` as a view under ``directory``."""
+    """Write ``variables``, its ``addresses.json`` and no behaviours as a view under ``directory``."""
     addresses = {
         "schema": SCHEMAS[ADDRESSES_FILE],
         "channels": sorted(channel["address"] for channel in variables["channels"]),
@@ -177,6 +195,9 @@ def _write_view(directory: Path, variables: dict[str, Any]) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     (directory / ADDRESSES_FILE).write_text(json.dumps(addresses), encoding="utf-8")
     (directory / VARIABLES_FILE).write_text(json.dumps(variables), encoding="utf-8")
+    (directory / BEHAVIOURS_FILE).write_text(
+        json.dumps({"schema": SCHEMAS[BEHAVIOURS_FILE], "behaviours": {}}), encoding="utf-8"
+    )
     return directory
 
 
@@ -380,12 +401,6 @@ def test_either_class_alone_needs_timed_passes(tmp_path: Path, refresh: str) -> 
     view = _restamped(tmp_path, {"M:TUNE:X": refresh})
 
     assert fast_addresses(view) | event_addresses(view) == {"M:TUNE:X"}
-
-
-def test_the_refresh_words_are_the_view_vocabulary() -> None:
-    from osprey_connectors.simulation.view import REFRESH
-
-    assert {runner_config._FAST, runner_config._EVENT} == set(REFRESH) - {"pass", "periodic"}
 
 
 def _demo_view(built: BuiltProject) -> tuple[SimulatorView, dict[str, Any], dict[str, Any]]:

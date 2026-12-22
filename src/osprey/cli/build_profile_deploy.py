@@ -93,6 +93,9 @@ _ENV_CHANNEL_KEYS: tuple[str, ...] = ("env", "environment")
 _CONTROL_SYSTEM_KEY = "control_system"
 _CONNECTOR_SEGMENTS: tuple[str, ...] = (_CONTROL_SYSTEM_KEY, "connector")
 _CONNECTOR_PREFIX = ".".join(_CONNECTOR_SEGMENTS)
+#: The simulator settings only the simulator in process reads: one in a
+#: container would be read by nothing.
+IN_PROCESS_ONLY_LEAVES = ("evolve", "response_delay_ms")
 
 #: The rendered-config subtree the multi-user web stack reads at deploy time.
 #: ``deploy.image_source`` is propagated into it at build time, which is what
@@ -984,7 +987,7 @@ def limits_block_errors(config: Mapping[str, Any]) -> list[str]:
 def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
     """Refuse a retired type name, and a ``serving`` value no reader accepts.
 
-    Five refusals, each naming the line to change:
+    Six refusals, each naming the line to change:
 
     * a ``control_system.type`` value in the retired table — the message is the
       one every refusal of it quotes, naming the new spelling;
@@ -995,6 +998,9 @@ def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
       is named with the value that replaces it;
     * a ``serving`` leaf under the stand-in's connector block. The stand-in
       always runs in its container, so the leaf would be read by nothing;
+    * ``evolve`` or ``response_delay_ms``, which the simulator in process
+      alone reads, on a deployment whose stated type runs ``va`` in its
+      container, or under the stand-in's block;
     * ``serving: in_process`` on a deployment whose stated type is another
       type. A host child for ``va`` on such a deployment states its own type,
       and the leaf would otherwise flip the container ``va`` names into the
@@ -1043,6 +1049,24 @@ def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
             f"The profile's config: block writes `{spelling}`. The stand-in always runs "
             f"in its container ({CONTAINER}); remove `{standin_serving}`."
         )
+    in_process = any(value == IN_PROCESS for _spelling, value in servings)
+    for leaf in IN_PROCESS_ONLY_LEAVES:
+        if types_stated and not in_process:
+            path = f"{_CONNECTOR_PREFIX}.{VIRTUAL_ACCELERATOR}.{leaf}"
+            for spelling, _value in spelled_values(config, path):
+                errors.append(
+                    f"The profile's config: block writes `{spelling}`. `{path}` is read by "
+                    f"the simulator in process only, and this deployment runs `va` in its "
+                    f"container ({CONTAINER}); remove it, or write "
+                    f"`{SERVING_KEY}: {IN_PROCESS}`."
+                )
+        path = f"{_CONNECTOR_PREFIX}.{STANDIN}.{leaf}"
+        for spelling, _value in spelled_values(config, path):
+            errors.append(
+                f"The profile's config: block writes `{spelling}`. The stand-in always runs "
+                f"in its container ({CONTAINER}), and `{leaf}` is read by the simulator in "
+                f"process only; remove `{path}`."
+            )
     foreign = sorted(
         {
             str(value)

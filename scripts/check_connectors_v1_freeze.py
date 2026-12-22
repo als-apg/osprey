@@ -68,6 +68,42 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.types.serving_value_error",
         # The one target kind every reader asks of the config.
         "osprey_connectors.types.target_kind",
+        # The pass rules both simulator venues drive, in process and in a
+        # container: what each pass reads and posts, and when each falls due
+        # (one pass scheduler, additive).
+        "osprey_connectors.simulation.passes",
+        "osprey_connectors.simulation.passes.Due",
+        "osprey_connectors.simulation.passes.PassRoster",
+        "osprey_connectors.simulation.passes.PassScheduler",
+        "osprey_connectors.simulation.passes.changed_outputs",
+        "osprey_connectors.simulation.passes.forced_names",
+        "osprey_connectors.simulation.passes.readback",
+        "osprey_connectors.simulation.passes.timed_pass_names",
+        "osprey_connectors.simulation.passes.untimed_outputs",
+        "osprey_connectors.simulation.passes.Due.__init__",
+        "osprey_connectors.simulation.passes.Due.fast",
+        "osprey_connectors.simulation.passes.Due.periodic",
+        "osprey_connectors.simulation.passes.Due.timed",
+        "osprey_connectors.simulation.passes.PassRoster.__init__",
+        "osprey_connectors.simulation.passes.PassRoster.counters",
+        "osprey_connectors.simulation.passes.PassRoster.event",
+        "osprey_connectors.simulation.passes.PassRoster.fast",
+        "osprey_connectors.simulation.passes.PassRoster.of",
+        "osprey_connectors.simulation.passes.PassRoster.periodic",
+        "osprey_connectors.simulation.passes.PassRoster.readback",
+        "osprey_connectors.simulation.passes.PassRoster.streams",
+        "osprey_connectors.simulation.passes.PassRoster.timed",
+        "osprey_connectors.simulation.passes.PassRoster.writes",
+        "osprey_connectors.simulation.passes.PassScheduler.__init__",
+        "osprey_connectors.simulation.passes.PassScheduler.due",
+        "osprey_connectors.simulation.passes.PassScheduler.fast_tick_s",
+        "osprey_connectors.simulation.passes.PassScheduler.periodic_ended",
+        "osprey_connectors.simulation.passes.PassScheduler.periodic_running",
+        "osprey_connectors.simulation.passes.PassScheduler.periodic_started",
+        "osprey_connectors.simulation.passes.PassScheduler.tick_s",
+        "osprey_connectors.simulation.passes.PassScheduler.timed",
+        "osprey_connectors.simulation.passes.PassScheduler.timed_ran",
+        "osprey_connectors.simulation.passes.PassScheduler.wake",
         # Alarm limits on simulated channels: a seed's limits and the alarm of a value (additive).
         "osprey_connectors.simulation.alarms",
         "osprey_connectors.simulation.alarms.LimitAlarm",
@@ -165,6 +201,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         # A scenario's channel faults on channels the deployment does not
         # simulate, listed apart with why they have no effect.
         "osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults",
+        # The reason the view gives for scenario content on a model not simulated.
+        "osprey_connectors.simulation.view.INACTIVE_NOT_SIMULATED",
         # The reset of a simulator target: its readers rebuild, nothing is written.
         "osprey_connectors.simulation.state.signal_reset",
         # Renamed standin: the stand-in's connector type is standin (was live_standin).
