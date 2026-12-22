@@ -150,6 +150,7 @@ def test_the_demo_lists_its_records_models_and_views(shown: Callable[..., Result
         "simulated": True,
         "solve": "periodic",
         "periodic": True,
+        "deck_format": "pyat",
     } in document["models"]
     paths = {view["name"]: view["path"] for view in document["views"]}
     assert paths["simulator"] == "data/simulator"

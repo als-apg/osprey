@@ -330,7 +330,11 @@ What a plug-in is given and asked for:
   - ``prepare`` checks the deck against the model's settings.
   - ``start_values`` derives each wired channel's operating point from the
     deck. A plug-in setting ``deckless_start_values = True`` is called with
-    ``deck`` ``None`` for a model that names no deck.
+    ``deck`` ``None`` for a model that names no deck. A plug-in whose deck is
+    a lattice file ``at.load_lattice`` reads states ``deck_format = "pyat"``:
+    the pyat-specialist agent then loads its decks, and its
+    ``polynomial_kicks`` can hand its lattice to
+    ``osprey_facility.layers.pyaml.kicks.polynomial_kicks``.
   - ``describe(record)`` says what one wiring record is.
 
   A wiring record is one quantity of a device or place: its ``element`` or

@@ -54,7 +54,14 @@ PAGE = f"data/{FACTS_PAGE}"
 NO_CHANNELS = "The facility file holds no channels yet."
 
 ZERO_MODELS = [
-    {"name": TEXTURE, "engine": TEXTURE, "simulated": True, "solve": None, "periodic": None}
+    {
+        "name": TEXTURE,
+        "engine": TEXTURE,
+        "simulated": True,
+        "solve": None,
+        "periodic": None,
+        "deck_format": None,
+    }
 ]
 
 
@@ -102,7 +109,7 @@ def test_every_render_writes_the_facts_and_their_page(
             "unplaced_devices",
             "vocabulary",
         ]
-        assert FACTS_SCHEMA == "osprey.facility.facility_facts/4"
+        assert FACTS_SCHEMA == "osprey.facility.facility_facts/5"
         assert facts["schema"] == FACTS_SCHEMA
         page = outputs.files[PAGE].decode("utf-8")
         assert page == render_facts_page(facts)
@@ -127,24 +134,14 @@ def test_the_facts_are_the_facility_files(built_demo: BuiltProject) -> None:
     for model, record in facts["measurement_models"].items():
         assert record["path"] == f"data/pyaml/{model}/configuration.yaml"
     assert facts["snapshot"] is None
+    ring = {"engine": "pyat", "simulated": True, "solve": "periodic", "periodic": True}
+    line = {"engine": "pyat", "simulated": True, "solve": "single_pass", "periodic": False}
     assert facts["models"] == [
-        {"name": "BR", "engine": "pyat", "simulated": True, "solve": "periodic", "periodic": True},
-        {
-            "name": "BTS",
-            "engine": "pyat",
-            "simulated": True,
-            "solve": "single_pass",
-            "periodic": False,
-        },
-        {
-            "name": "LTB",
-            "engine": "pyat",
-            "simulated": True,
-            "solve": "single_pass",
-            "periodic": False,
-        },
-        {"name": "SR", "engine": "pyat", "simulated": True, "solve": "periodic", "periodic": True},
-        {"name": TEXTURE, "engine": TEXTURE, "simulated": True, "solve": None, "periodic": None},
+        {"name": "BR", **ring, "deck_format": "pyat"},
+        {"name": "BTS", **line, "deck_format": "pyat"},
+        {"name": "LTB", **line, "deck_format": "pyat"},
+        {"name": "SR", **ring, "deck_format": "pyat"},
+        *ZERO_MODELS,
     ]
     assert sorted(facts["served_quantities"]) == ["BTS", "LTB"]
     devices = {device["id"]: device for device in facility["devices"]}
