@@ -584,16 +584,19 @@ three groups:
   ``approval.tools.<tool>: always`` to have a draft tool ask every time, or
   ``skip`` to have it never ask.
 
-When the agent reads a screen it gets what the screen shows as data, not only
-as a picture: the widgets, each channel with its value, units, alarm severity
-and limits, the open tab pages, and the writes sent from the screen since it
-was opened. A screenshot carries the same data beside the image. Ask about
-the screen in front of you ("what is off on this screen?") and the agent
-reads the screen on view in your active CANOPY window, without asking you
-first. Each such read is a row in the activity log, naming the screen, or
-saying why there was none to read, such as no CANOPY window open. Look there
-to see what the agent read and when. A screenshot, or a read of a screen by
-name, renders the screen away from your window and adds no row.
+Ask about the screen in front of you ("what is off on this screen?") and the
+agent reads the screen on view in your active CANOPY window, without asking
+you first. It gets what the screen shows as data, not only as a picture: the
+widgets, each channel with its value (for a waveform or an image, only its
+size), units, alarm severity and limits, the open tab pages, and the writes
+sent from the screen since it was opened. Each such read is a row in the
+activity log, naming the screen, or saying why there was none to read, such
+as no CANOPY window open. Look there to see which screen the agent read and
+when.
+
+A screenshot carries this data beside the image, but not your writes: like a
+read of a screen by name, it renders the screen afresh, away from your
+window. Neither adds a row.
 
 The agent never writes a channel through CANOPY: its writes stay on OSPREY's
 own write tools and their approval. Your own actions win: if you change the
