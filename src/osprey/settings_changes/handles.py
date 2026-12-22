@@ -44,7 +44,6 @@ __all__ = [
     "BaseSource",
     "FileKind",
     "Handle",
-    "Reach",
     "base_source_of",
     "handle_of",
 ]
@@ -62,15 +61,6 @@ class FileKind(StrEnum):
     #: The deployment's agent text: the file an authored instruction piece's
     #: body is taken from (under ``agent/``, or a helper's or skill's own file).
     AGENT = "agent"
-
-
-class Reach(StrEnum):
-    """Whom an accepted change reaches."""
-
-    #: Every login of the deployment.
-    EVERY_LOGIN = "every-login"
-    #: The requesting login only.
-    THIS_LOGIN = "this-login"
 
 
 class BaseSource(StrEnum):
@@ -128,7 +118,6 @@ class Handle:
         kind: The handle's name, e.g. ``limits``.
         spelling: The handle as written, ``<name>`` standing for its argument.
         file: The file an accepted change lands in.
-        reach: Whom an accepted change reaches.
         base_source: Where the value a line is checked against comes from.
         admin_only: Whether only the admin may propose it.
         direction: For an on/off handle, the safe value; else ``None``.
@@ -146,7 +135,6 @@ class Handle:
     kind: str
     spelling: str
     file: FileKind
-    reach: Reach
     base_source: BaseSource
     admin_only: bool = False
     direction: Direction | None = None
@@ -168,7 +156,6 @@ SKILLS = Handle(
     kind="skills",
     spelling="skills:<name>",
     file=FileKind.PROFILE,
-    reach=Reach.EVERY_LOGIN,
     base_source=BaseSource.FORGE,
     admin_only=True,
     loosening_on=LOOSENING_SKILLS,
@@ -178,7 +165,6 @@ PERSON_SKILL = Handle(
     kind="person-skill",
     spelling="person-skill:<name>",
     file=FileKind.PERSON,
-    reach=Reach.THIS_LOGIN,
     base_source=BaseSource.PERSON_FILE,
     loosening_on=LOOSENING_SKILLS,
 )
@@ -187,7 +173,6 @@ LIMITS = Handle(
     kind="limits",
     spelling="limits:<name>",
     file=FileKind.LIMITS,
-    reach=Reach.EVERY_LOGIN,
     base_source=BaseSource.LIMITS_ENTRY,
     field_directions=_frozen(
         {
@@ -211,7 +196,6 @@ WATCHDOG = Handle(
     kind="watchdogs",
     spelling="watchdogs.<name>.enabled",
     file=FileKind.PROFILE,
-    reach=Reach.EVERY_LOGIN,
     base_source=BaseSource.WATCHDOGS,
     direction=Direction(DirectionKind.SAFE, True),
 )
@@ -222,7 +206,6 @@ TEXT = Handle(
     kind="text",
     spelling="text:<name>",
     file=FileKind.AGENT,
-    reach=Reach.EVERY_LOGIN,
     base_source=BaseSource.TEXT,
     accept_all_skips=True,
 )
@@ -231,7 +214,6 @@ PERSON_TEXT = Handle(
     kind="person-text",
     spelling="person-text:<name>",
     file=FileKind.AGENT,
-    reach=Reach.THIS_LOGIN,
     base_source=BaseSource.TEXT,
     accept_all_skips=True,
 )
