@@ -78,6 +78,15 @@ def _with_channels(*channels: dict[str, Any], **extra: Any) -> dict[str, Any]:
     return _tree(**{"records/channels.yaml": [SP, RB, X, *channels]}, **extra)
 
 
+def _placed(files: dict[str, Any], address: str) -> dict[str, Any]:
+    """``files`` with channel ``address`` on the quadrupole: a wired channel is on a node."""
+    files["records/channels.yaml"] = [
+        {**channel, "on": {"device": "SR/Q1"}} if channel["id"] == address else channel
+        for channel in files["records/channels.yaml"]
+    ]
+    return files
+
+
 def _run(tmp_path: Path, files: dict[str, Any]) -> StageReport:
     return run_stages(
         _write(tmp_path / "facility", files), project_name="my proj", extra_checks=FRAMEWORK_CHECKS
@@ -112,8 +121,12 @@ def _one(tmp_path: Path, files: dict[str, Any], stage: str) -> FacilityBuildErro
     return result.errors[0]
 
 
-def _wired(address: str, model: str = "optics", **wiring: Any) -> dict[str, Any]:
-    entry = {"address": address, **(wiring or {"element": "Q1"})}
+def _wired(
+    address: str, model: str = "optics", side: str | None = None, **wiring: Any
+) -> dict[str, Any]:
+    """A model of one wiring record; a ``:SP`` address is an input and any other a read."""
+    side = side or ("inputs" if address.endswith(":SP") else "reads")
+    entry = {side: [{"address": address}], **(wiring or {"element": "Q1"})}
     return {"name": model, "engine": "pyat", "wiring": [entry]}
 
 
@@ -490,13 +503,15 @@ class TestReferences:
     def test_wiring_address(self, tmp_path: Path) -> None:
         files = _tree(**{"simulation/models.yaml": [_wired("GONE")]})
         error = _one(tmp_path, files, "references")
-        _missing(error, "wiring", "optics/GONE", "models.yaml `address` names channel GONE")
+        _missing(
+            error, "wiring", "optics/GONE/Q1", "models.yaml `reads.address` names channel GONE"
+        )
 
     def test_slice_device(self, tmp_path: Path) -> None:
         slices = [{"element": "Q1"}, {"element": "Q2", "device": "SR/GONE"}]
         files = _tree(**{"simulation/models.yaml": [_wired("Q1:SP", slices=slices)]})
         error = _one(tmp_path, files, "references")
-        _missing(error, "wiring", "optics/Q1:SP", "`slices.device` names device SR/GONE")
+        _missing(error, "wiring", "optics/SR/Q1/Q1+1", "`slices.device` names device SR/GONE")
 
     def test_a_filled_slice_device_is_reported_once_on_the_channel(self, tmp_path: Path) -> None:
         channel = {"id": "T", "on": {"device": "SR/GONE"}}
@@ -831,7 +846,7 @@ class TestPairRules:
             }
         )
         error = _rule(tmp_path, files, "pair-invalid")
-        assert (error.record_kind, error.record_id) == ("wiring", "optics/Q1:SP")
+        assert (error.record_kind, error.record_id) == ("wiring", "optics/SR/Q1/Q1")
 
     @pytest.mark.parametrize("weight", [0, float("inf"), float("nan")], ids=["zero", "inf", "nan"])
     def test_slice_weight(self, tmp_path: Path, weight: float) -> None:
@@ -860,9 +875,10 @@ class TestPairRules:
         assert _run(tmp_path, files).ok
 
     def test_a_wired_endpoint_device_is_named_by_a_slice(self, tmp_path: Path) -> None:
-        channel = {"id": "PS", "endpoint_of": ["SR/Q1", "SR/BPM1"]}
+        channel = {"id": "PS", "endpoint_of": ["SR/Q1", "SR/BPM1"], "on": {"device": "SR/Q1"}}
         slices = [{"element": "Q1", "device": "SR/Q1"}]
-        files = _with_channels(channel, **{"simulation/models.yaml": [_wired("PS", slices=slices)]})
+        models = [_wired("PS", slices=slices)]
+        files = _with_channels(channel, **{"simulation/models.yaml": models})
         error = _rule(tmp_path, files, "pair-invalid")
         assert error.detail == "`endpoint_of` device SR/BPM1 is named by no slice"
 
@@ -871,12 +887,13 @@ class TestPairRules:
         assert _run(tmp_path, files).ok
 
     def test_a_split_magnet_covers_every_endpoint(self, tmp_path: Path) -> None:
-        channel = {"id": "PS", "endpoint_of": ["SR/Q1", "SR/BPM1"]}
+        channel = {"id": "PS", "endpoint_of": ["SR/Q1", "SR/BPM1"], "on": {"device": "SR/Q1"}}
         slices = [
             {"element": "Q1", "device": "SR/Q1", "weight": 2.0},
             {"element": "B1", "device": "SR/BPM1"},
         ]
-        files = _with_channels(channel, **{"simulation/models.yaml": [_wired("PS", slices=slices)]})
+        models = [_wired("PS", slices=slices)]
+        files = _with_channels(channel, **{"simulation/models.yaml": models})
         assert _run(tmp_path, files).ok
 
 
@@ -1285,7 +1302,9 @@ class TestValueRules:
 
     def _monitor_map(self, errors: dict[str, Any]) -> dict[str, Any]:
         model = _wired("Q1:SP")
-        model["wiring"].append({"address": "BPM1:X", "element": "BPM1", "engine": {"axis": "x"}})
+        model["wiring"].append(
+            {"reads": [{"address": "BPM1:X"}], "element": "BPM1", "engine": {"axis": "x"}}
+        )
         return _tree(
             **{
                 "simulation/models.yaml": [model],
@@ -1850,8 +1869,8 @@ class TestPulseRules:
         assert error.sources == ("simulation/behaviours.yaml",)
 
     def test_a_wired_driver(self, tmp_path: Path) -> None:
-        files = _pulse_tree(**{"simulation/models.yaml": [_wired("SEK:SP")]})
-        error = _rule(tmp_path, files, "value-invalid")
+        files = _pulse_tree(**{"simulation/models.yaml": [_wired("SEK:SP", element="Q1")]})
+        error = _rule(tmp_path, _placed(files, "SEK:SP"), "value-invalid")
         assert error.record_id == "SEK:TRACE"
         assert error.detail == "`pulse.driver` SEK:SP is wired"
 
@@ -1877,8 +1896,8 @@ class TestPulseRules:
         assert error.detail == detail
 
     def test_a_wired_enable(self, tmp_path: Path) -> None:
-        files = _pulse_tree(**{"simulation/models.yaml": [_wired("SEK:STATUS:ON")]})
-        error = _rule(tmp_path, files, "value-invalid")
+        files = _pulse_tree(**{"simulation/models.yaml": [_wired("SEK:STATUS:ON", element="Q1")]})
+        error = _rule(tmp_path, _placed(files, "SEK:STATUS:ON"), "value-invalid")
         assert error.detail == "`pulse.enable` SEK:STATUS:ON is wired"
 
     @pytest.mark.parametrize("slot", ["driver", "enable"])
@@ -1907,8 +1926,9 @@ class TestGateRules:
 
     def test_a_wired_input(self, tmp_path: Path) -> None:
         seeds = {"BPM1:SUM": _gate({"TV1:PADDLE:RB": "ON"}, 0.02)}
-        files = _pulse_tree(seeds=seeds, **{"simulation/models.yaml": [_wired("TV1:PADDLE:RB")]})
-        error = _rule(tmp_path, files, "value-invalid")
+        models = [_wired("TV1:PADDLE:RB", element="Q1")]
+        files = _pulse_tree(seeds=seeds, **{"simulation/models.yaml": models})
+        error = _rule(tmp_path, _placed(files, "TV1:PADDLE:RB"), "value-invalid")
         assert error.detail == "`gate` input TV1:PADDLE:RB is wired"
 
     def test_a_blocking_label_the_input_lacks(self, tmp_path: Path) -> None:
@@ -2112,8 +2132,9 @@ class TestStreamRules:
         assert (error.record_id, error.detail) == (FRAME["id"], detail)
 
     def test_a_wired_enable(self, tmp_path: Path) -> None:
-        files = _stream_tree(**{"simulation/models.yaml": [_wired(ACQUIRE["id"])]})
-        error = _rule(tmp_path, files, "value-invalid")
+        models = [_wired(ACQUIRE["id"], side="inputs", element="Q1")]
+        files = _stream_tree(**{"simulation/models.yaml": models})
+        error = _rule(tmp_path, _placed(files, ACQUIRE["id"]), "value-invalid")
         assert error.detail == f"`stream.enable` {ACQUIRE['id']} is wired"
 
     def test_a_missing_enable(self, tmp_path: Path) -> None:

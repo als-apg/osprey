@@ -15,6 +15,7 @@ import pytest
 
 from osprey.simulation.engines import pyat
 from osprey_facility.errors import FacilityBuildError
+from osprey_facility.wiring_records import described_channel
 from tests.facility._pyaml_trees import built_document, measured_tree
 
 #: An unwired setpoint whose signal is a command word.
@@ -40,7 +41,7 @@ def _marking(monkeypatch: pytest.MonkeyPatch, address: str) -> None:
 
     def marked(record: Any) -> dict[str, Any]:
         description = dict(describe(record))
-        if pyat.field(record, "address") == address:
+        if described_channel(record)["address"] == address:
             description["marks"] = ["command"]
         return description
 
@@ -99,7 +100,7 @@ def test_a_command_mark_on_a_readback_stops_the_build(
         built_document(tmp_path, _tree())
 
     assert stopped.value.format_message() == (
-        "facility: engine-invalid: model SR — the engine marks BPM1:X command; its direction "
+        "facility: engine-invalid: model SR — the engine marks SR/SR/BPM1/BPM1.x command; its direction "
         "is read; fix: make the engine's describe() mark write records alone command"
     )
 

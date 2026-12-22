@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.build import LATER_STAGES, build_facility
 from osprey_facility.errors import FacilityBuildError, ImportStop
 from osprey_facility.layers import HEADER
@@ -93,7 +94,7 @@ def _wired(facility: Path) -> set[str]:
     return {
         record["address"]
         for model in _load(facility / LAYER_DIR / "models.yaml")
-        for record in model.get("wiring", [])
+        for record in wired_channels(model.get("wiring", []))
     }
 
 
@@ -794,7 +795,7 @@ def _engine_errors(
     element_of = {
         device_of.get(record["address"]): record["element"]
         for model in document["models"]
-        for record in model.get("wiring") or ()
+        for record in wired_channels(model.get("wiring") or ())
         if record.get("element")
     }
     keyed = {
@@ -859,7 +860,7 @@ def _served_and_model_readings(
     deck = facility / model["deck"]
     monitors = {
         record["address"]
-        for record in wiring
+        for record in wired_channels(wiring)
         if "axis" in record["engine"] and "attribute" not in record["engine"]
     }
 
@@ -871,7 +872,7 @@ def _served_and_model_readings(
     position = read(
         [
             {key: value for key, value in record.items() if key != "calibration"}
-            if record["address"] in monitors
+            if monitors.intersection(record_addresses(record))
             else record
             for record in wiring
         ]
@@ -901,7 +902,7 @@ def test_the_middle_layer_correction_of_a_served_spear3_reading_is_the_model_pos
     facility, document, wiring = built.facility, built.document, built.wiring
     monitors = {
         record["address"]: record
-        for record in wiring
+        for record in wired_channels(wiring)
         if "axis" in record["engine"] and "attribute" not in record["engine"]
     }
     assert set(stated) <= set(monitors)
@@ -1018,7 +1019,7 @@ def test_the_readout_roster_calls_the_plugins_error_variables_on_the_raw_wiring(
     plugin = types.ModuleType("plugin")
     plugin.error_variables = error_variables  # type: ignore[attr-defined]
     _engines_registered(monkeypatch, {"pyat": plugin})
-    wiring = [{"address": "BPM:1:X", "element": "BPM1"}]
+    wiring = [{"reads": [{"address": "BPM:1:X"}], "element": "BPM1"}]
     settings = {"pyat": {"solve": "ring"}}
 
     roster = seed_module._roster(
@@ -1211,7 +1212,7 @@ def test_a_transport_quadrupole_the_deck_holds_the_other_way_carries_its_polarit
     records = {
         record["address"]: record
         for model in _load(facility / LAYER_DIR / "models.yaml")
-        for record in model.get("wiring", [])
+        for record in wired_channels(model.get("wiring", []))
     }
     assert [line for line in printed.splitlines() if "polarity" in line] == [
         f"import mml: polarity: LTB: family Q device {addresses.index(address) + 1}; "
@@ -1234,7 +1235,7 @@ def test_a_transport_quadrupole_the_deck_holds_the_other_way_carries_its_polarit
     defaults = {
         record["address"]: record["default"]
         for model in document["models"]
-        for record in model.get("wiring", [])
+        for record in wired_channels(model.get("wiring", []))
     }
     for address in POLARITY:
         assert defaults[address] == pytest.approx(stated[address], rel=1e-9), address

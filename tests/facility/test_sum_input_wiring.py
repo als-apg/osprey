@@ -1,10 +1,12 @@
-"""The sum input as the facility states it: ``sum`` on a wiring record, through fixes.yaml.
+"""The summing setpoint as the facility states it: several ``inputs`` on a wiring record.
 
-A facility states a sum input as ``kind: wiring`` fixes: a ``set`` of ``sum``
-on the setpoint whose element takes the sum, and an ``add`` of each input that
-no layer wires. The build holds every address the sum names to a written
-record of the same model, and the simulator view hands ``sum`` to the engine.
-The rules hold a sum stated by hand in ``simulation/models.yaml`` alike.
+A facility states a setpoint whose element takes the sum of several written
+channels as one wiring record naming each under ``inputs``, a further one with
+its ``weight``: a number, or the address of the channel that holds it. Through
+``fixes.yaml`` that is one ``set`` of ``inputs`` on the record. The build makes
+every channel the record names a written channel of the model, and the
+simulator view hands the inputs to the engine. The rules hold inputs stated by
+hand in ``simulation/models.yaml`` alike.
 """
 
 from __future__ import annotations
@@ -20,6 +22,12 @@ from tests.facility.test_wiring_slots import _files, _lines, _records, _run
 
 FIXES = "provenance/fixes.yaml"
 
+#: The id of the SR model's setpoint record, on its device.
+RECORD = "SR/SR/Q1/A+1.PolynomB[1]"
+
+#: The further inputs the fixture adds to the setpoint.
+FURTHER = [{"address": "TRIM:SP"}, {"address": "FF:SP", "weight": "FF:GAIN"}]
+
 
 def _input_channels(files: dict[str, Any], *ids: str, role: str = "setpoint") -> None:
     files["records/channels.yaml"].extend(
@@ -31,23 +39,14 @@ def _fixes(*fixes: dict[str, Any]) -> dict[str, Any]:
     return {"schema": "osprey.facility.fixes/1", "fixes": list(fixes)}
 
 
-def _set_sum(terms: list[dict[str, Any]]) -> dict[str, Any]:
+def _set_inputs(inputs: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "op": "set",
         "kind": "wiring",
-        "id": "SR/Q1:SP",
-        "fields": {"sum": terms},
+        "id": RECORD,
+        "fields": {"inputs": inputs},
+        "was": {"inputs": {"mml": [{"address": "Q1:SP"}]}},
         "why": "The supply sums its setpoint and its trim.",
-    }
-
-
-def _add_input(address: str) -> dict[str, Any]:
-    return {
-        "op": "add",
-        "kind": "wiring",
-        "id": f"SR/{address}",
-        "record": {},
-        "why": "A written input of the sum.",
     }
 
 
@@ -59,35 +58,49 @@ def _imported(files: dict[str, Any]) -> dict[str, Any]:
     return files
 
 
-def _stated(files: dict[str, Any], terms: list[dict[str, Any]]) -> dict[str, Any]:
-    """The SR model's setpoint stating ``terms`` as its sum, by hand."""
+def _stated(files: dict[str, Any], further: list[dict[str, Any]]) -> dict[str, Any]:
+    """The SR model's setpoint naming ``further`` after its own input, by hand."""
     setpoint = files["simulation/models.yaml"][0]["wiring"][0]
-    setpoint["sum"] = terms
+    setpoint["inputs"] = [*setpoint["inputs"], *further]
     return files
+
+
+def _named(inputs: list[dict[str, Any]]) -> list[tuple[str, Any]]:
+    return [(entry["address"], entry.get("weight")) for entry in inputs]
+
+
+def _record(result: Any, record_id: str = RECORD) -> dict[str, Any]:
+    document = result.validated.document
+    (found,) = [
+        record
+        for model in document["models"]
+        for record in model["wiring"]
+        if record["id"] == record_id
+    ]
+    return found
 
 
 @pytest.fixture
 def summed(tmp_path: Path) -> Any:
     files = _imported(_files())
     _input_channels(files, "TRIM:SP", "FF:SP", "FF:GAIN")
-    terms = [{"address": "TRIM:SP"}, {"address": "FF:SP", "weight": "FF:GAIN"}]
-    files[FIXES] = _fixes(
-        _set_sum(terms), _add_input("TRIM:SP"), _add_input("FF:SP"), _add_input("FF:GAIN")
-    )
+    files[FIXES] = _fixes(_set_inputs([{"address": "Q1:SP"}, *FURTHER]))
     result = _run(tmp_path, files)
     assert result.ok, _lines(result)
     return result
 
 
 class TestFixes:
-    def test_a_set_states_the_sum_on_the_record(self, summed):
-        assert _records(summed)["SR/Q1:SP"]["sum"] == [
-            {"address": "TRIM:SP"},
-            {"address": "FF:SP", "weight": "FF:GAIN"},
+    def test_a_set_states_the_inputs_on_the_record(self, summed):
+        assert _named(_record(summed)["inputs"]) == [
+            ("Q1:SP", None),
+            ("TRIM:SP", None),
+            ("FF:SP", "FF:GAIN"),
         ]
 
-    def test_an_added_input_is_a_setpoint_starting_at_zero(self, summed):
-        record = _records(summed)["SR/TRIM:SP"]
+    @pytest.mark.parametrize("address", ["TRIM:SP", "FF:SP"])
+    def test_a_further_input_is_a_setpoint_starting_at_zero(self, summed, address):
+        record = _records(summed)[f"SR/{address}"]
         assert record["direction"] == "write"
         assert record["engine_role"] == "setpoint"
         assert record["default"] == 0.0
@@ -100,46 +113,49 @@ class TestFixes:
         before = _records(plain)["SR/Q1:SP"]
         assert {k: own.get(k) for k in keys} == {k: before.get(k) for k in keys}
 
-    def test_the_simulator_view_hands_the_sum_to_the_engine(self, summed):
+    def test_the_simulator_view_hands_the_inputs_to_the_engine(self, summed):
         records = FacilityRecords(summed.validated.document)
-        (entry,) = [e for e in simulator_wiring(records, "SR") if e["address"] == "Q1:SP"]
-        assert entry["sum"] == [
-            {"address": "TRIM:SP"},
-            {"address": "FF:SP", "weight": "FF:GAIN"},
+        (entry,) = [e for e in simulator_wiring(records, "SR") if e["id"] == RECORD]
+        assert _named(entry["inputs"]) == [
+            ("Q1:SP", None),
+            ("TRIM:SP", None),
+            ("FF:SP", "FF:GAIN"),
         ]
 
-    def test_a_model_without_a_sum_carries_no_sum_key(self, tmp_path):
+    def test_a_model_without_a_sum_names_one_input_a_record(self, tmp_path):
         result = _run(tmp_path, _files())
         assert result.ok, _lines(result)
-        assert all("sum" not in record for record in _records(result).values())
+        document = result.validated.document
+        wiring = [record for model in document["models"] for record in model["wiring"]]
+        assert wiring
+        assert all(len(record.get("inputs", ())) <= 1 for record in wiring)
 
 
 class TestRules:
-    def test_a_sum_address_that_is_no_channel_is_a_missing_reference(self, tmp_path):
+    def test_an_input_that_is_no_channel_is_a_missing_reference(self, tmp_path):
         files = _files()
         _stated(files, [{"address": "NOPE:SP"}])
         result = _run(tmp_path, files)
         assert not result.ok
         assert any("reference-missing" in line and "NOPE:SP" in line for line in _lines(result))
 
-    def test_a_sum_address_the_model_does_not_wire_is_refused(self, tmp_path):
+    def test_an_input_named_under_the_record_is_a_written_channel_of_the_model(self, tmp_path):
+        """Naming a channel under ``inputs`` wires it; it needs no record of its own."""
         files = _files()
         _input_channels(files, "TRIM:SP")
         _stated(files, [{"address": "TRIM:SP"}])
         result = _run(tmp_path, files)
-        assert not result.ok
-        assert any(
-            "pair-invalid" in line and "TRIM:SP" in line and "written record" in line
-            for line in _lines(result)
-        ), _lines(result)
+        assert result.ok, _lines(result)
+        assert _records(result)["SR/TRIM:SP"]["direction"] == "write"
 
-    def test_a_sum_address_that_is_read_is_refused(self, tmp_path):
+    def test_an_input_that_is_read_is_refused(self, tmp_path):
         files = _files()
+        files["simulation/models.yaml"][0]["wiring"][1:2] = []
         _stated(files, [{"address": "Q1:RB"}])
         result = _run(tmp_path, files)
         assert not result.ok
         assert any(
-            "pair-invalid" in line and "Q1:RB" in line and "written record" in line
+            "pair-invalid" in line and "Q1:RB" in line and "`inputs`" in line
             for line in _lines(result)
         ), _lines(result)
 
@@ -147,18 +163,17 @@ class TestRules:
         files = _files()
         _input_channels(files, "TRIM:SP")
         _stated(files, [{"address": "TRIM:SP", "weight": True}])
-        files["simulation/models.yaml"][0]["wiring"].append({"address": "TRIM:SP"})
         result = _run(tmp_path, files)
         assert not result.ok
         assert any("pair-invalid" in line and "weight" in line for line in _lines(result)), _lines(
             result
         )
 
-    def test_a_record_summing_itself_is_refused(self, tmp_path):
+    def test_a_record_naming_an_input_twice_is_refused(self, tmp_path):
         files = _files()
-        _stated(files, [{"address": "Q1:SP"}])
+        _stated(files, [{"address": "Q1:SP", "weight": 2.0}])
         result = _run(tmp_path, files)
         assert not result.ok
-        assert any("pair-invalid" in line and "itself" in line for line in _lines(result)), _lines(
-            result
+        assert any("pair-invalid" in line and "Q1:SP twice" in line for line in _lines(result)), (
+            _lines(result)
         )

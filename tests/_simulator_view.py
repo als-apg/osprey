@@ -111,6 +111,19 @@ def view_channel(address: str, owner: str = "texture", **fields: Any) -> dict[st
     }
 
 
+def view_record(record_id: str, address: str, direction: str, **keys: Any) -> dict[str, Any]:
+    """One wiring record of one channel, as ``variables.json`` states it.
+
+    A written channel is the record's one input, a read channel its one read;
+    ``default`` goes on the channel's entry, every other key on the record.
+    """
+    entry = {"address": address}
+    if "default" in keys:
+        entry["default"] = keys.pop("default")
+    side = "inputs" if direction == "write" else "reads"
+    return {"id": record_id, side: [entry], **keys}
+
+
 #: The fields of a :func:`write_texture_view` channel that go to ``behaviours.json``.
 _SEED_FIELDS = ("start", "noise", "drift", "clamp")
 

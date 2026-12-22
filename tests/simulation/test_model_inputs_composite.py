@@ -32,7 +32,7 @@ from osprey.facility.views.outputs import render_facility_outputs
 from osprey.simulation.engines import pyat as pyat_engine
 from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation.composite import Composite
-from osprey_connectors.simulation.engines import ENGINE_GROUP
+from osprey_connectors.simulation.engines import ENGINE_GROUP, wired_channels
 from osprey_facility.build import LATER_STAGES
 from osprey_facility.validate import run_stages
 from tests._builds import FRAMEWORK_CHECKS
@@ -58,7 +58,7 @@ class StubModel(LUMEModel):
         self.name = name
         self._variables: dict[str, Variable] = {
             str(entry["address"]): ScalarVariable(name=str(entry["address"]), read_only=True)
-            for entry in wiring
+            for entry in wired_channels(wiring)
         }
         self.value = 0.0
 
@@ -169,7 +169,7 @@ def _model(name: str, engine: str, address: str, inputs: list[Any] | None) -> di
         "name": name,
         "engine": engine,
         "deck": f"simulation/decks/{name}.json",
-        "wiring": [{"address": address, "element": "BPM1", "engine": {"axis": "x"}}],
+        "wiring": [{"reads": [{"address": address}], "element": "BPM1", "engine": {"axis": "x"}}],
     }
     if inputs is not None:
         model["inputs"] = inputs
@@ -181,7 +181,12 @@ def _simulator_view(tmp_path: Path, *, with_inputs: bool) -> Path:
     inputs = [{"address": PRODUCED, "engine": SHOT}] if with_inputs else None
     files: dict[str, Any] = {
         "records/channels.yaml": [
-            {"id": address, "unit": "mm"} for address in (PRODUCED, CONSUMED)
+            {"id": address, "unit": "mm", "on": {"device": f"{model}/BPM1"}}
+            for model, address in ((PRODUCER, PRODUCED), (CONSUMER, CONSUMED))
+        ],
+        "records/devices.yaml": [
+            {"id": f"{model}/BPM1", "class": "BeamPositionMonitor"}
+            for model in (PRODUCER, CONSUMER)
         ],
         "simulation/models.yaml": [
             _model(PRODUCER, "producer", PRODUCED, None),

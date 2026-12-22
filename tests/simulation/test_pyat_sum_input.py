@@ -14,6 +14,7 @@ import pytest
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.records import FacilityRecords
 
 MODEL = "SR"
@@ -39,15 +40,33 @@ def demo(built_demo: Any) -> dict[str, Any]:
 
 def _input(address: str) -> dict[str, Any]:
     """An input record: written, naming no element, starting at 0."""
-    return {"address": address, "direction": "write", "default": 0.0}
+    return {"id": f"{MODEL}/{address}", "inputs": [{"address": address, "default": 0.0}]}
+
+
+def _record(wiring: list[dict[str, Any]], address: str) -> dict[str, Any]:
+    """The record whose own setpoint ``address`` is: the one naming it first."""
+    (found,) = [item for item in wiring if record_addresses(item)[0] == address]
+    return found
+
+
+def _adding(wiring: list[dict], address: str, terms: list[dict[str, Any]]) -> list[dict]:
+    """``wiring`` with the record of ``address`` taking ``terms`` as further inputs."""
+    record = _record(wiring, address)
+    more = [{"default": 0.0, **term} for term in terms]
+    changed = {**record, "inputs": [*record["inputs"], *more]}
+    return [changed if item["id"] == record["id"] else item for item in wiring]
 
 
 def _summed(demo: dict[str, Any], terms: list[dict[str, Any]], *inputs: str) -> list[dict]:
-    """The demo's wiring with the corrector summing ``terms`` and each input wired."""
-    wiring = [
-        {**item, "sum": terms} if item["address"] == CORRECTOR else item for item in demo["wiring"]
-    ]
-    return [*wiring, *(_input(address) for address in inputs)]
+    """The demo's wiring with the corrector summing ``terms``.
+
+    ``inputs`` names the channels the terms bring into the model, as inputs or
+    as address weights. Each is wired by the entry naming it; none takes a
+    record of its own.
+    """
+    named = [value for term in terms for value in (term["address"], term.get("weight"))]
+    assert all(address in named for address in inputs)
+    return _adding(demo["wiring"], CORRECTOR, terms)
 
 
 def _build(demo: dict[str, Any], wiring: list[dict[str, Any]], active=None) -> Any:
@@ -97,7 +116,7 @@ class TestTwoInputsAdd:
         plain.set({CORRECTOR: 1.0})
         monitors = [
             item["address"]
-            for item in demo["wiring"]
+            for item in wired_channels(demo["wiring"])
             if "axis" in (item.get("engine") or {}) and "attribute" not in item["engine"]
         ]
         assert summed.get(monitors) == pytest.approx(plain.get(monitors), rel=1e-9, abs=1e-12)
@@ -111,7 +130,9 @@ class TestTwoInputsAdd:
         assert _kick(summed) == pytest.approx(start, rel=1e-12, abs=1e-15)
 
     def test_an_active_input_is_in_the_start_state(self, demo):
-        default = next(i for i in demo["wiring"] if i["address"] == CORRECTOR)["default"]
+        default = next(i for i in wired_channels(demo["wiring"]) if i["address"] == CORRECTOR)[
+            "default"
+        ]
         summed = _build(demo, _summed(demo, [{"address": TRIM}], TRIM), {TRIM: 0.5})
         assert summed.get([CORRECTOR_READBACK])[CORRECTOR_READBACK] == pytest.approx(
             default + 0.5, rel=1e-12
@@ -153,23 +174,25 @@ class TestWithoutTheKind:
         assert _kick(after) == pytest.approx(_kick(before), rel=1e-15)
 
     def test_a_setpoint_without_the_kind_ignores_the_inputs(self, demo):
-        wiring = [*demo["wiring"], _input(TRIM)]
-        wiring = [
-            {**item, "sum": [{"address": TRIM}]} if item["address"] == QUADRUPOLE else item
-            for item in wiring
-        ]
-        model = _build(demo, wiring)
+        model = _build(demo, _adding(demo["wiring"], QUADRUPOLE, [{"address": TRIM}]))
         model.set({CORRECTOR: 1.0, TRIM: 0.5})
         assert model.get([CORRECTOR_READBACK])[CORRECTOR_READBACK] == pytest.approx(1.0)
 
     def test_the_description_of_a_summing_record_is_its_own(self, demo):
-        corrector = next(i for i in demo["wiring"] if i["address"] == CORRECTOR)
-        assert engine.describe({**corrector, "sum": [{"address": TRIM}]}) == engine.describe(
-            corrector
-        )
+        corrector = _record(demo["wiring"], CORRECTOR)
+        (summing,) = [
+            item
+            for item in _adding(demo["wiring"], CORRECTOR, [{"address": TRIM}])
+            if item["id"] == corrector["id"]
+        ]
+        assert engine.describe(summing) == engine.describe(corrector)
 
     def test_an_input_is_a_setpoint_of_no_plane(self):
-        description = engine.describe(_input(TRIM))
+        wiring = wired_channels(
+            [_input(FEED), {**_input(TRIM), "inputs": [{"address": FEED}, {"address": TRIM}]}]
+        )
+        (held,) = [entry for entry in wiring if entry["address"] == TRIM]
+        description = engine.describe(held)
         assert description["engine_role"] == "setpoint"
         assert description["plane"] is None
         assert description["kind"] == "input"
@@ -178,7 +201,9 @@ class TestWithoutTheKind:
 class TestStartValues:
     def test_an_input_starts_at_zero_and_a_lone_elementless_record_has_none(self, demo):
         wiring = _summed(demo, [{"address": TRIM}], TRIM)
-        readbacks = {i["address"]: None for i in wiring if i.get("direction") == "read"}
+        readbacks = {
+            i["address"]: None for i in wired_channels(wiring) if i.get("direction") == "read"
+        }
         values = engine.start_values(
             demo["deck"], [*wiring, _input(FEED)], demo["settings"], readbacks=readbacks
         )
@@ -187,24 +212,32 @@ class TestStartValues:
 
 
 class TestRefusals:
-    def test_a_sum_naming_an_address_not_wired_is_refused(self, demo):
-        with pytest.raises(ValueError, match=f"{CORRECTOR}.*{TRIM}"):
-            _build(demo, _summed(demo, [{"address": TRIM}]))
+    def test_an_input_named_under_the_record_is_a_written_channel(self, demo):
+        """The entry under ``inputs`` wires the channel; no record of its own is needed."""
+        model = _build(demo, _summed(demo, [{"address": TRIM}]))
+        assert not model.supported_variables[TRIM].read_only
+        model.set({CORRECTOR: 1.0, TRIM: 0.5})
+        assert model.get([CORRECTOR_READBACK])[CORRECTOR_READBACK] == pytest.approx(1.5, rel=1e-12)
 
-    def test_a_weight_address_not_wired_is_refused(self, demo):
-        with pytest.raises(ValueError, match=f"{CORRECTOR}.*{GAIN}"):
-            _build(demo, _summed(demo, [{"address": TRIM, "weight": GAIN}], TRIM))
+    def test_a_weight_address_is_a_written_channel(self, demo):
+        """The weight's name wires the channel; no record of its own is needed."""
+        model = _build(demo, _summed(demo, [{"address": TRIM, "weight": GAIN}], TRIM))
+        assert not model.supported_variables[GAIN].read_only
+        model.set({CORRECTOR: 1.0, TRIM: 0.5, GAIN: 2.0})
+        assert model.get([CORRECTOR_READBACK])[CORRECTOR_READBACK] == pytest.approx(2.0, rel=1e-12)
+
+    def test_a_weight_naming_a_setpoint_that_sums_is_refused(self, demo):
+        with pytest.raises(ValueError, match=f"{CORRECTOR}.*{QUADRUPOLE}"):
+            wiring = _summed(demo, [{"address": TRIM, "weight": QUADRUPOLE}], TRIM)
+            _build(demo, _adding(wiring, QUADRUPOLE, [{"address": FEED}]))
 
     def test_a_record_summing_itself_is_refused(self, demo):
-        with pytest.raises(ValueError, match="itself"):
+        with pytest.raises(ValueError, match=f"{CORRECTOR} is named twice"):
             _build(demo, _summed(demo, [{"address": CORRECTOR}]))
 
     def test_an_input_that_sums_is_refused(self, demo):
-        wiring = _summed(demo, [{"address": QUADRUPOLE}])
-        wiring = [
-            {**item, "sum": [{"address": TRIM}]} if item["address"] == QUADRUPOLE else item
-            for item in [*wiring, _input(TRIM)]
-        ]
+        wiring = _summed(demo, [{"address": QUADRUPOLE, "default": None}])
+        wiring = _adding(wiring, QUADRUPOLE, [{"address": TRIM}])
         with pytest.raises(ValueError, match="sums"):
             _build(demo, wiring)
 
@@ -214,9 +247,12 @@ class TestRefusals:
             _build(demo, _summed(demo, [{"address": TRIM, "weight": weight}], TRIM))
 
     def test_a_sum_on_a_record_that_is_no_calibrated_setpoint_is_refused(self, demo):
-        readback = [
-            {**item, "sum": [{"address": TRIM}]} if item["address"] == CORRECTOR_READBACK else item
-            for item in [*demo["wiring"], _input(TRIM)]
-        ]
+        (monitor,) = [
+            item
+            for item in demo["wiring"]
+            if "axis" in (item.get("engine") or {}) and "attribute" not in item["engine"]
+        ][:1]
+        several = {**monitor, "inputs": [{"address": TRIM}, {"address": FEED}]}
+        wiring = [several if item["id"] == monitor["id"] else item for item in demo["wiring"]]
         with pytest.raises(ValueError, match="sum"):
-            _build(demo, readback)
+            _build(demo, wiring)

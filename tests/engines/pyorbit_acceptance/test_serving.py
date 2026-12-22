@@ -199,7 +199,7 @@ def test_the_served_bpm_phase_advance_meets_the_acceptance_rows(
 def _record(address: str, element: str | None, *, write: bool = False, **engine: Any) -> dict:
     return {
         "id": address,
-        "address": address,
+        "inputs" if write else "reads": [{"address": address}],
         "element": element,
         "direction": "write" if write else "read",
         "engine": engine,

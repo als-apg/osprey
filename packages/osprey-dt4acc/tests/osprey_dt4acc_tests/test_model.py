@@ -63,7 +63,7 @@ def record(
     """One wiring record as the facility build hands it over."""
     wired: dict[str, Any] = {
         "id": f"wire-{address}",
-        "address": address,
+        "inputs" if write else "reads": [{"address": address}],
         "element": element,
         "direction": "write" if write else "read",
         "engine": engine_block,

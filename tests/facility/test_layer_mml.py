@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.combine import CombineResult, combine
 from osprey_facility.errors import ImportStop, MappingProblems
 from osprey_facility.layers.mml.importer import (
@@ -287,7 +288,7 @@ def test_a_wired_shared_endpoint_names_each_device_in_a_slice(
     wired = [
         record
         for model in _rows(facility, "models.yaml")
-        for record in model["wiring"]
+        for record in wired_channels(model["wiring"])
         if record["address"] in shared and ("element" in record or "slices" in record)
     ]
     assert wired
@@ -301,12 +302,14 @@ def test_a_wired_shared_endpoint_names_each_device_in_a_slice(
 def test_a_record_wiring_one_element_is_an_address_one_device_binds(spear3: Path) -> None:
     owned = {row["id"] for row in _rows(spear3, "channels.yaml") if "on" in row}
     (model,) = _rows(spear3, "models.yaml")
-    single = [record["address"] for record in model["wiring"] if "element" in record]
+    single = [
+        record["address"] for record in wired_channels(model["wiring"]) if "element" in record
+    ]
     assert single
     assert [address for address in single if address not in owned] == []
     assert [
         record["address"]
-        for record in model["wiring"]
+        for record in wired_channels(model["wiring"])
         if "slices" in record and "element" in record
     ] == []
 
@@ -326,7 +329,7 @@ def test_the_storage_model_gives_disjoint_corrector_candidates_per_plane(nsls2: 
     setpoints = {row["id"] for row in document["channels"] if row.get("role") == "setpoint"}
     model = _by(document["models"], "name")["StorageRing"]
     candidates: dict[str, set[str]] = {"x": set(), "y": set()}
-    for record in model["wiring"]:
+    for record in wired_channels(model["wiring"]):
         found = describe(record)["plane"]
         if found is not None and record["address"] in setpoints:
             candidates[found].add(record["address"])
@@ -361,9 +364,12 @@ def test_an_imported_model_merges_per_field_with_an_authored_one(
     assert model["engine"] == imported["engine"] == "pyat"
     assert model["deck"] == imported["deck"]
     assert model["settings"] == settings
-    assert [record["address"] for record in model["wiring"]] == [
-        record["address"] for record in imported["wiring"]
-    ]
+    assert sorted(record["address"] for record in wired_channels(model["wiring"])) == sorted(
+        record["address"] for record in wired_channels(imported["wiring"])
+    )
+    assert sorted(record_addresses(record) for record in model["wiring"]) == sorted(
+        record_addresses(record) for record in imported["wiring"]
+    )
 
 
 def test_a_field_both_layers_state_alike_merges(spear3: Path, tmp_path: Path) -> None:

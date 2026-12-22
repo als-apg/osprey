@@ -59,6 +59,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors_tests._harness._ports import hold_ports, reserved_ports
 
 pytest.importorskip(
@@ -276,7 +277,7 @@ def _stub_model_class() -> type:
         def __init__(self, wiring: list[Mapping[str, Any]]) -> None:
             self._variables: dict[str, Any] = {}
             self._defaults: dict[str, float] = {"delay": 0.0}
-            for entry in wiring:
+            for entry in wired_channels(wiring):
                 address = str(entry["address"])
                 writes = entry.get("direction") == "write"
                 self._variables[address] = ScalarVariable(name=address, read_only=not writes)

@@ -21,9 +21,10 @@ from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation import series
 from osprey_connectors.simulation.archive import build
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import SCHEMAS, SimulatorView, ViewSchemaError
 from tests._archive_composites import archives_closed, held_state_directories
-from tests._simulator_view import view_channel
+from tests._simulator_view import view_channel, view_record
 from tests.connectors._view_records import activate
 
 if TYPE_CHECKING:
@@ -49,7 +50,7 @@ class CountingModel(LUMEModel):
     def __init__(self, wiring: list[Mapping[str, Any]], active: Mapping[str, Any]) -> None:
         self._variables: dict[str, Variable] = {}
         self._defaults: dict[str, float] = {}
-        for entry in wiring:
+        for entry in wired_channels(wiring):
             address = str(entry["address"])
             writable = entry.get("direction") == "write"
             self._variables[address] = ScalarVariable(name=address, read_only=not writable)
@@ -127,13 +128,13 @@ def _view(
                     "settings": {},
                     "deck": None,
                     "wiring": [
-                        {"id": "1", "address": "M:SP", "direction": "write", "default": 2.0}
+                        view_record("1", "M:SP", "write", default=2.0)
                         | {
                             "engine_role": "setpoint",
                             "plane": None,
                             "refresh": "pass",
                         },
-                        {"id": "2", "address": "M:RB", "direction": "read", "default": 4.0}
+                        view_record("2", "M:RB", "read", default=4.0)
                         | {
                             "engine_role": "readback",
                             "plane": None,

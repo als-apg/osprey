@@ -49,7 +49,10 @@ def _document() -> dict[str, Any]:
             {"id": ALONE, "role": "setpoint", "pair": "QF:RB", "unit": "A"},
         ],
         "models": [
-            {"name": "SR", "wiring": [{"id": RECORD, "address": RECORD, "also": [FURTHER]}]},
+            {
+                "name": "SR",
+                "wiring": [{"id": RECORD, "inputs": [{"address": RECORD, "also": [FURTHER]}]}],
+            },
         ],
     }
 

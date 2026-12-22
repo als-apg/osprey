@@ -63,6 +63,7 @@ import pytest
 import yaml
 
 from osprey.services.virtual_accelerator.entrypoint import READY_MARKER
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import VIEW_RELPATH, SimulatorView
 from osprey_connectors_tests._harness._ports import hold_ports, reserved_port
 from osprey_facility.records import FacilityRecords
@@ -356,7 +357,7 @@ def _monitor_addresses(facility: Path) -> list[str]:
         if model.get("engine") == TEXTURE or not model.get("wiring"):
             continue
         describe = metadata.entry_points(group=ENGINE_GROUP)[str(model["engine"])].load()
-        for record in model["wiring"]:
+        for record in wired_channels(model["wiring"]):
             described = describe.describe({**record, "direction": "read"})
             if described["engine_role"] == "monitor" or (
                 described["engine_role"] == "output" and described["plane"] is not None

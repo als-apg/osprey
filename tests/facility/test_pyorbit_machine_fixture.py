@@ -25,7 +25,12 @@ import osprey_connectors.simulation.composite as composite_module
 from osprey import repo_layout
 from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.engine_runtime import lookup_engine
-from osprey_connectors.simulation.engines import EnginePlugin, PreparedFacts, prepared_facts
+from osprey_connectors.simulation.engines import (
+    EnginePlugin,
+    PreparedFacts,
+    prepared_facts,
+    wired_channels,
+)
 from osprey_facility.engine_packages import read_declaration
 from osprey_facility.errors import FacilityBuildError
 from osprey_pyorbit import engine as plugin
@@ -64,7 +69,7 @@ def _channels() -> dict[str, dict]:
 
 def _wiring() -> list[dict]:
     return [
-        {**record, "direction": "write" if record["address"].endswith(":SP") else "read"}
+        {**record, "direction": "write" if record.get("inputs") else "read"}
         for record in _model()["wiring"]
     ]
 
@@ -125,7 +130,7 @@ def test_the_engine_states_the_contract_for_the_line() -> None:
 
 
 def test_every_wired_record_is_one_the_engine_describes() -> None:
-    described = {record["address"]: plugin.describe(record) for record in _wiring()}
+    described = {record["address"]: plugin.describe(record) for record in wired_channels(_wiring())}
     roles = {address: about["engine_role"] for address, about in described.items()}
 
     assert {address for address, role in roles.items() if role == "output"} == set(OUTPUTS)
@@ -139,11 +144,10 @@ def test_every_wired_record_is_one_the_engine_describes() -> None:
 def test_the_waveforms_start_on_the_s_grid_of_the_line() -> None:
     channels = _channels()
     wiring = _wiring()
-    value_types = {r["address"]: channels[r["address"]].get("value_type", "float") for r in wiring}
+    wired = [entry["address"] for entry in wired_channels(wiring)]
+    value_types = {address: channels[address].get("value_type", "float") for address in wired}
     shapes = {
-        r["address"]: channels[r["address"]]["shape"]
-        for r in wiring
-        if "shape" in channels[r["address"]]
+        address: channels[address]["shape"] for address in wired if "shape" in channels[address]
     }
 
     values = plugin.start_values(
@@ -159,11 +163,18 @@ def test_the_waveforms_start_on_the_s_grid_of_the_line() -> None:
 
 def test_every_monitor_channel_sits_on_its_bpm_device() -> None:
     devices = yaml.safe_load((FIXTURE / "records" / "devices.yaml").read_text(encoding="utf-8"))
-    assert [device["id"] for device in devices] == [f"LN/{bpm}" for bpm in BPMS]
+    ids = [device["id"] for device in devices]
+    monitors = [f"LN/{bpm}" for bpm in BPMS]
+    assert [id_ for id_ in ids if id_ in monitors] == monitors
+    wired = {entry["address"] for entry in wired_channels(_wiring())}
     for address, record in _channels().items():
         bpm = address.split(":")[1]
         if bpm in BPMS:
             assert record["on"] == {"device": f"LN/{bpm}"}, address
+        elif address in wired:
+            # A wired channel sits on a device, and no other kind sits on a monitor.
+            assert record["on"]["device"] in ids, address
+            assert record["on"]["device"] not in monitors, address
         else:
             assert "on" not in record, address
 

@@ -111,12 +111,12 @@ def _tree() -> dict[str, Any]:
                 "deck": "simulation/decks/sr.json",
                 "wiring": [
                     {
-                        "address": "QF:SP",
+                        "inputs": [{"address": "QF:SP"}],
                         "slices": [{"element": "QFA"}, {"element": "QFB"}],
                         "engine": SETTING,
                     },
-                    {"address": "QD:SP", "element": "QD", "engine": SETTING},
-                    {"address": "BPM1:X", "element": "BPM1", "engine": READING},
+                    {"inputs": [{"address": "QD:SP"}], "element": "QD", "engine": SETTING},
+                    {"reads": [{"address": "BPM1:X"}], "element": "BPM1", "engine": READING},
                 ],
             },
             {
@@ -129,7 +129,7 @@ def _tree() -> dict[str, Any]:
                         "twiss_in": {"beta": [5.0, 3.0], "alpha": [0.0, 0.0]},
                     }
                 },
-                "wiring": [{"address": "LQ:SP", "element": "Q1", "engine": SETTING}],
+                "wiring": [{"inputs": [{"address": "LQ:SP"}], "element": "Q1", "engine": SETTING}],
             },
         ],
     }
@@ -207,7 +207,7 @@ class TestPositions:
         files["records/channels.yaml"].append(_setpoint("LP:SP", "LINE/PAIR"))
         _model(files, "LINE")["wiring"].append(
             {
-                "address": "LP:SP",
+                "inputs": [{"address": "LP:SP"}],
                 "slices": [{"element": "Q1"}, {"element": "M0"}],
                 "engine": SETTING,
             }
@@ -553,7 +553,7 @@ class TestWiringConflicts:
     def test_an_address_wired_by_two_models(self, tmp_path):
         files = _tree()
         _model(files, "LINE")["wiring"].append(
-            {"address": "QD:SP", "element": "Q1", "engine": SETTING}
+            {"inputs": [{"address": "QD:SP"}], "element": "Q1", "engine": SETTING}
         )
         assert ("wiring-conflict", "channel", "QD:SP") in _stops(tmp_path, files)
 
@@ -561,30 +561,35 @@ class TestWiringConflicts:
         files = _tree()
         files["records/channels.yaml"].append(_setpoint("QD2:SP", "SR/QD"))
         _model(files, "LINE")["wiring"].append(
-            {"address": "QD2:SP", "element": "Q1", "engine": SETTING}
+            {"inputs": [{"address": "QD2:SP"}], "element": "Q1", "engine": SETTING}
         )
         assert _stops(tmp_path, files) == [("wiring-conflict", "device", "SR/QD")]
 
     def test_a_wired_element_repeated_in_its_deck(self, tmp_path):
         files = _tree()
         _model(files, "SR")["wiring"][0]["slices"].append({"element": "D"})
-        assert _stops(tmp_path, files) == [("wiring-conflict", "wiring", "SR/QF:SP")]
+        assert _stops(tmp_path, files) == [
+            ("wiring-conflict", "wiring", "SR/SR/QF/QFA+2.PolynomB[1]")
+        ]
 
 
 def _wire_element(files: dict[str, Any], where: str, element: str) -> str:
-    """Point one wiring record's element at ``element``; return the record's id."""
+    """Point one wiring record's element at ``element``; return the record's id.
+
+    The id names the record's first element and how many more it sets.
+    """
     wiring = _model(files, "SR")["wiring"]
     if where == "element":
         wiring[1]["element"] = element
-        return "SR/QD:SP"
+        return f"SR/SR/QD/{element}.PolynomB[1]"
     if where == "first slice":
         wiring[0]["slices"][0]["element"] = element
-        return "SR/QF:SP"
+        return f"SR/SR/QF/{element}+1.PolynomB[1]"
     if where == "later slice":
         wiring[0]["slices"].append({"element": element})
-        return "SR/QF:SP"
+        return "SR/SR/QF/QFA+2.PolynomB[1]"
     wiring[2]["element"] = element
-    return "SR/BPM1:X"
+    return f"SR/SR/BPM1/{element}.PolynomB[0]"
 
 
 _PLACES = ("element", "first slice", "later slice", "readback")
@@ -624,7 +629,8 @@ class TestEngineStops:
             root, project_name="p", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS
         )
         assert _lines(result) == [
-            "facility: engine-invalid: wiring SR/QF:SP — element GHOST is not in the deck "
+            "facility: engine-invalid: wiring SR/SR/QF/QFA+2.PolynomB[1] — element GHOST is not "
+            "in the deck "
             "of model SR; fix: name an element the deck holds"
         ]
 
@@ -775,7 +781,7 @@ def _ab_tree(root: Path, **extra: Any) -> Path:
                 "settings": {"pyat": {"solve": "single_pass", "twiss_in": TWISS_IN}},
                 "wiring": [
                     {
-                        "address": "Q1:SP",
+                        "inputs": [{"address": "Q1:SP"}],
                         "slices": [{"element": "A", "weight": 2}, {"element": "B"}],
                         "engine": SETTING,
                         "calibration": {"curve": {"linear": {"gain": GAIN, "offset": OFFSET}}},
@@ -817,7 +823,7 @@ class TestBuildFacility:
             _ab_tree(tmp_path / "facility"), project_name="p", extra_checks=FRAMEWORK_CHECKS
         )
         record = document["models"][0]["wiring"][0]
-        assert record["default"] == pytest.approx(INVERTED, abs=1e-12)
+        assert record["inputs"][0]["default"] == pytest.approx(INVERTED, abs=1e-12)
         device = document["devices"][0]
         assert (device["s"], device["length"]) == pytest.approx((1.0, 2.2), abs=1e-12)
 

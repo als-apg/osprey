@@ -44,7 +44,7 @@ def record(
     """A wiring record as the facility build hands it to the engine."""
     built: dict[str, Any] = {
         "id": record_id,
-        "address": address,
+        "inputs" if direction == "write" else "reads": [{"address": address}],
         "direction": direction,
         "engine": engine,
         **extra,
@@ -182,9 +182,12 @@ def test_a_record_outside_the_vocabulary_is_refused_naming_its_address(
     assert says in str(caught.value)
 
 
-def test_a_record_that_states_a_sum_is_refused() -> None:
-    with pytest.raises(ValueError, match="sum"):
-        vocabulary.describe(record({"property": "main_strength"}, sum=["SR:A", "SR:B"]))
+def test_a_record_of_several_inputs_is_refused() -> None:
+    summing = record({"property": "main_strength"}, direction="write")
+    summing["inputs"].append({"address": "SR:B"})
+
+    with pytest.raises(ValueError, match="SR:TEST:1: states several inputs; the dt4acc engine"):
+        vocabulary.describe(summing)
 
 
 # --- parse ---------------------------------------------------------------------

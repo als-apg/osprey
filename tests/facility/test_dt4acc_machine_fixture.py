@@ -36,7 +36,12 @@ import osprey_connectors.simulation.composite as composite_module
 from osprey import repo_layout
 from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.engine_runtime import lookup_engine
-from osprey_connectors.simulation.engines import EnginePlugin, PreparedFacts, prepared_facts
+from osprey_connectors.simulation.engines import (
+    EnginePlugin,
+    PreparedFacts,
+    prepared_facts,
+    wired_channels,
+)
 from osprey_dt4acc import deck as deck_module
 from osprey_dt4acc import engine as plugin
 from osprey_dt4acc_tests._harness.ring import ring_variant, save_deck, synthetic_ring
@@ -93,7 +98,7 @@ def _channels() -> dict[str, dict[str, Any]]:
 
 def _wiring() -> list[dict[str, Any]]:
     return [
-        {**record, "direction": "write" if record["address"].endswith(":SP") else "read"}
+        {**record, "direction": "write" if record.get("inputs") else "read"}
         for record in _model()["wiring"]
     ]
 
@@ -162,11 +167,11 @@ def test_the_engine_states_the_contract_for_the_ring() -> None:
 def test_every_wired_record_is_a_channel_the_engine_describes() -> None:
     channels = _channels()
     roles: dict[str, set[str]] = {}
-    for record in _wiring():
+    for record in wired_channels(_wiring()):
         assert record["address"] in channels, record["address"]
         roles.setdefault(plugin.describe(record)["engine_role"], set()).add(record["address"])
 
-    assert set(channels) == {record["address"] for record in _wiring()}
+    assert set(channels) == {record["address"] for record in wired_channels(_wiring())}
     assert roles["monitor"] == {*BPMS_X, *BPMS_Y}
     assert roles["output"] == set(TUNES)
     # Every kick, quadrupole and cavity setpoint is paired with its readback.

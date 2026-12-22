@@ -16,7 +16,13 @@ from typing import Any
 import pytest
 
 from osprey.simulation.engines import injection as engine
-from osprey_connectors.simulation.engines import ENGINE_GROUP, TIME_CONTRACT, EnginePlugin
+from osprey_connectors.simulation.engines import (
+    ENGINE_GROUP,
+    TIME_CONTRACT,
+    EnginePlugin,
+    record_addresses,
+    wired_channels,
+)
 from osprey_facility.errors import FacilityBuildError
 
 MODEL = "CHAIN"
@@ -37,7 +43,7 @@ SETTINGS = {
 def _record(address: str, direction: str = "read", **block: Any) -> dict[str, Any]:
     return {
         "id": f"{MODEL}/{address}",
-        "address": address,
+        "inputs" if direction == "write" else "reads": [{"address": address}],
         "direction": direction,
         "engine": block,
     }
@@ -61,7 +67,7 @@ def _wiring() -> list[dict[str, Any]]:
 
 
 def _without(*addresses: str) -> list[dict[str, Any]]:
-    return [r for r in _wiring() if r["address"] not in addresses]
+    return [r for r in _wiring() if record_addresses(r)[0] not in addresses]
 
 
 def _settings(**block: Any) -> dict[str, Any]:
@@ -126,7 +132,7 @@ class TestEntryPoint:
     ],
 )
 def test_describe(address: str, role: str, refresh: str):
-    record = next(r for r in _wiring() if r["address"] == address)
+    record = next(r for r in wired_channels(_wiring()) if r["address"] == address)
     description = engine.describe(record)
     assert description["engine_role"] == role
     assert description["refresh"] == refresh
@@ -134,7 +140,11 @@ def test_describe(address: str, role: str, refresh: str):
 
 
 def test_the_request_alone_carries_the_command_mark():
-    marked = {r["address"] for r in _wiring() if "command" in engine.describe(r).get("marks", ())}
+    marked = {
+        r["address"]
+        for r in wired_channels(_wiring())
+        if "command" in engine.describe(r).get("marks", ())
+    }
     assert marked == {"req"}
 
 
@@ -172,7 +182,7 @@ def test_describe_reads_attributes_too():
     ],
 )
 def test_describe_refuses_a_record(block: Any, words: str):
-    record = {"id": f"{MODEL}/bad", "address": "bad", "engine": block}
+    record = {"id": f"{MODEL}/bad", "reads": [{"address": "bad"}], "engine": block}
     with pytest.raises(ValueError, match=re.escape(words)) as caught:
         engine.describe(record)
     assert "bad" in str(caught.value)
@@ -327,7 +337,7 @@ def test_a_scaled_current_reads_the_stored_current_times_its_scale():
 
 def test_build_serves_every_record():
     model = _build()
-    assert set(model.supported_variables) == {r["address"] for r in _wiring()}
+    assert set(model.supported_variables) == {r["address"] for r in wired_channels(_wiring())}
     writable = {n for n, v in model.supported_variables.items() if not v.read_only}
     assert writable == {"req", "src", "eff0", "eff1", "stored"}
 
@@ -345,7 +355,7 @@ def test_build_starts_setpoints_at_their_engine_start():
 def test_build_prefers_the_default_then_the_active_value():
     wiring = _wiring()
     for record in wiring:
-        if record["address"] in ("src", "stored", "count"):
+        if record_addresses(record)[0] in ("src", "stored", "count"):
             record["default"] = 8.0
     model = _build(wiring, stored=20.0)
     assert model.get(["src", "stored", "count"]) == {"src": 8.0, "stored": 20.0, "count": 8.0}
@@ -433,7 +443,7 @@ def test_an_input_states_the_stage_it_blocks_and_the_label_it_blocks_under(label
 )
 def test_an_input_with_any_other_engine_block_is_refused(block: Any):
     with pytest.raises(ValueError, match="blocked_while"):
-        engine.describe_input({"address": "screen", "engine": block})
+        engine.describe_input({"reads": [{"address": "screen"}], "engine": block})
 
 
 def _shot_charges(model: Any, t_s: float) -> dict[str, Any]:

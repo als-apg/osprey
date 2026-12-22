@@ -483,7 +483,12 @@ def _declared_kinds(mapping: Path, view: SimulatorView) -> frozenset[str]:
             if not engine:
                 continue
             direction = directions[f"{name}.{family['element_field']}"]["direction"]
-            record = {"address": name, "direction": direction, "element": name, "engine": engine}
+            record = {
+                "inputs" if direction == "write" else "reads": [{"address": name}],
+                "direction": direction,
+                "element": name,
+                "engine": engine,
+            }
             kind = describe(record)["kind"]
             if kind is not None:
                 kinds.add(kind)

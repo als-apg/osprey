@@ -11,6 +11,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.build import build_facility
 from osprey_facility.sources import read_yaml
 from tests._builds import FRAMEWORK_CHECKS
@@ -45,7 +46,9 @@ def test_paired_readbacks_start_at_their_setpoint_value() -> None:
     setpoint_of = {c["pair"]: c["id"] for c in channels.values() if "pair" in c}
     models = [model for model in document["models"] if "deck" in model]
     assert [model["name"] for model in models] == ["BR", "BTS", "LTB", "SR"]
-    wiring = {record["address"]: record for model in models for record in model["wiring"]}
+    wiring = {
+        record["address"]: record for model in models for record in wired_channels(model["wiring"])
+    }
     paired = [address for address in wiring if address in setpoint_of]
     for address in paired:
         assert wiring[address]["default"] == wiring[setpoint_of[address]]["default"], address

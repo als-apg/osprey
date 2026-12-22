@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.build import LATER_STAGES, build_facility
 from osprey_facility.validate import StageReport, run_stages
 from tests._builds import FRAMEWORK_CHECKS
@@ -36,13 +37,16 @@ SETTINGS = {
 #: The setpoints and their start values; the request starts at zero.
 STARTS = {"REQ": 0.0, "SRC": 4.0, "EFF0": 0.5, "EFF1": 0.25, "STORED": 10.0}
 SETPOINTS = tuple(STARTS)
+#: The device every wired channel is on.
+DEVICE = "INJ/CHAIN"
 READINGS = ("COUNT", "CHARGE0", "EFF0:RD", "CHARGE1", "STORED:RD", "STORED:FAST", "BUSY")
 
 TOPOFF = {"topoff": {"ceiling": 500.0, "lifetime_h": 10.0, "period_s": 30.0}}
 
 
 def _record(address: str, **block: Any) -> dict[str, Any]:
-    return {"address": address, "engine": block}
+    side = "inputs" if address in SETPOINTS else "reads"
+    return {side: [{"address": address}], "engine": block}
 
 
 def _wiring() -> list[dict[str, Any]]:
@@ -64,9 +68,11 @@ def _wiring() -> list[dict[str, Any]]:
 
 def _tree() -> dict[str, Any]:
     """One deckless injection model wiring five setpoints and seven readings."""
-    channels = [{"id": address, "role": "setpoint"} for address in SETPOINTS]
-    channels += [{"id": address} for address in READINGS]
+    on = {"on": {"device": DEVICE}}
+    channels = [{"id": address, "role": "setpoint", **on} for address in SETPOINTS]
+    channels += [{"id": address, **on} for address in READINGS]
     return {
+        "records/devices.yaml": [{"id": DEVICE}],
         "records/channels.yaml": channels,
         "simulation/models.yaml": [
             {
@@ -107,11 +113,19 @@ def _lines(report: StageReport) -> list[str]:
 
 
 def _wired(tree: dict[str, Any], address: str) -> dict[str, Any]:
-    return next(r for r in tree["simulation/models.yaml"][0]["wiring"] if r["address"] == address)
+    return next(
+        r for r in tree["simulation/models.yaml"][0]["wiring"] if address in record_addresses(r)
+    )
 
 
 def _records(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {r["address"]: r for m in document["models"] for r in m.get("wiring", [])}
+    """Each wired channel's entry, with the provenance of the record that names it."""
+    return {
+        entry["address"]: {**entry, "provenance": record["provenance"]}
+        for m in document["models"]
+        for record in m.get("wiring", [])
+        for entry in wired_channels([record])
+    }
 
 
 # -- the deckless engine's start values ------------------------------------------------
@@ -124,12 +138,12 @@ def test_deckless_engine_model_builds_with_each_setpoint_started(tmp_path: Path)
     records = _records(document)
     for address, start in STARTS.items():
         assert records[address]["default"] == start, address
-        assert "default" in records[address]["provenance"]["defaults"], address
+        assert "inputs.default" in records[address]["provenance"]["defaults"], address
         assert records[address]["direction"] == "write"
         assert records[address]["engine_role"] == "setpoint"
     for address in READINGS:
         assert "default" not in records[address], address
-        assert "default" not in records[address]["provenance"]["defaults"], address
+        assert "reads.default" not in records[address]["provenance"]["defaults"], address
         assert records[address]["direction"] == "read"
         assert records[address]["engine_role"] == "output"
     assert records["SRC"]["value_range"] == [0.0, 10.0]
@@ -192,7 +206,9 @@ def test_engine_record_stop_names_the_wiring_record(tmp_path: Path) -> None:
     _wired(tree, "SRC")["engine"]["quantity"] = "voltage"
     lines = _lines(_run(tmp_path, tree))
     assert lines and all(line.startswith("facility: engine-invalid: wiring ") for line in lines)
-    assert any(f"wiring {MODEL}/SRC — " in line for line in lines)
+    assert any(
+        f"wiring {MODEL}/{DEVICE}/parameter" in line and " — SRC: " in line for line in lines
+    )
 
 
 # -- the top-off stop ------------------------------------------------------------------
@@ -242,9 +258,10 @@ def test_wiring_rules_do_not_load_the_lattice_engine(
 #: sha256 of the lattice-only tree's facility file, compact sorted-key JSON,
 #: frozen from the build before deckless start values existed (that build's
 #: file plus the ``length`` and ``periodic`` each deck model now carries, and the
-#: ``/5`` header with its ``signals`` and ``relation_types`` vocabulary tables), its
-#: provenance naming the models and decks by their ``simulation/`` source paths.
-LATTICE_ONLY_DIGEST = "ba1b46975ce97981491c37a951c278293fafb0dea96a7f8466ff8788aed45032"
+#: ``/6`` header with its ``signals`` and ``relation_types`` vocabulary tables), its
+#: provenance naming the models and decks by their ``simulation/`` source paths, and
+#: its wiring one record per quantity, the channels under ``inputs`` and ``reads``.
+LATTICE_ONLY_DIGEST = "47b0dc78366212cff3f2ffe4a0a8879b941ad46c2418fb0d2d7e410024cc042a"
 
 
 def _lattice_tree() -> dict[str, Any]:
@@ -263,7 +280,7 @@ def _lattice_tree() -> dict[str, Any]:
         {
             "name": "optics",
             "engine": "pyat",
-            "wiring": [{"address": "QP:SP", "element": "QP", "engine": setting}],
+            "wiring": [{"inputs": [{"address": "QP:SP"}], "element": "QP", "engine": setting}],
         }
     )
     tree["limits.yaml"] = {"records": [{"address": "QP:SP", "min_value": -1, "max_value": 1}]}
@@ -279,6 +296,6 @@ def test_lattice_only_facility_builds_byte_identical(tmp_path: Path) -> None:
     document = build_facility(root, project_name="p", extra_checks=FRAMEWORK_CHECKS)
     optics = _records(document)["QP:SP"]
     assert "default" not in optics
-    assert "default" not in optics["provenance"]["defaults"]
+    assert "inputs.default" not in optics["provenance"]["defaults"]
     built = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(built).hexdigest() == LATTICE_ONLY_DIGEST

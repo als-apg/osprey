@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.measurement_groups import measurement_groups
 from osprey_facility.records import FacilityRecords
@@ -27,6 +28,7 @@ from tests.facility._pyaml_trees import (
     with_rf,
     with_written_input,
 )
+from tests.facility._synthetic_trees import unwired
 
 if TYPE_CHECKING:
     from tests.facility._mml_built import BuiltModel
@@ -55,7 +57,7 @@ def _setpoints_on(document: dict[str, Any], model: str, group: str) -> set[str]:
     }
     return {
         entry["address"]
-        for entry in _model(document, model)["wiring"]
+        for entry in wired_channels(_model(document, model)["wiring"])
         if entry["address"] in on and entry.get("direction") == "write"
     }
 
@@ -134,11 +136,18 @@ def test_a_line_builds_orm(tmp_path: Path) -> None:
 def test_a_setpoint_shared_by_two_members_is_listed_once(tmp_path: Path) -> None:
     tree = measured_tree()
     channels = tree["records/channels.yaml"]
-    channels.append({"id": "Q:FAMILY:SP", "role": "setpoint", "endpoint_of": ["SR/QF", "SR/QD"]})
+    channels.append(
+        {
+            "id": "Q:FAMILY:SP",
+            "role": "setpoint",
+            "endpoint_of": ["SR/QF", "SR/QD"],
+            "on": {"place": "SR"},
+        }
+    )
     (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
     sr["wiring"].append(
         {
-            "address": "Q:FAMILY:SP",
+            "inputs": [{"address": "Q:FAMILY:SP"}],
             "slices": [
                 {"element": "QFA", "device": "SR/QF"},
                 {"element": "QD", "device": "SR/QD"},
@@ -157,7 +166,7 @@ def test_a_setpoint_shared_by_two_members_is_listed_once(tmp_path: Path) -> None
 def test_a_magnet_role_holds_the_setpoints_that_set_a_magnet(tmp_path: Path) -> None:
     """A written input on a member device that names no element is no member of the role."""
     document, _ = built_document(tmp_path, with_written_input(measured_tree()))
-    wired = {entry["address"]: entry for entry in _model(document, "SR")["wiring"]}
+    wired = {entry["address"]: entry for entry in wired_channels(_model(document, "SR")["wiring"])}
     assert wired["QD:TRIM"]["engine_role"] == "setpoint"
     assert "element" not in wired["QD:TRIM"] and "slices" not in wired["QD:TRIM"]
     assert measurement_groups(FacilityRecords(document), "SR")["quad"] == ["QD:SP", "QF:SP"]
@@ -254,7 +263,7 @@ def test_a_group_the_model_does_not_wire_stops(tmp_path: Path) -> None:
     tree = measured_tree()
     tree["simulation/measurement/LINE.yaml"]["groups"]["vcor"] = "LINE/HCM"
     (line,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "LINE"]
-    line["wiring"] = [w for w in line["wiring"] if w["address"] != "LCOR:V:SP"]
+    line["wiring"] = unwired(line["wiring"], "LCOR:V:SP")
     stop = _stop(tmp_path, tree)
     assert str(stop.format_message()) == (
         "facility: reference-missing: measurement LINE — kind orm needs `groups.vcor`; group "
@@ -278,7 +287,7 @@ def test_an_instrument_the_model_does_not_wire_stops(tmp_path: Path) -> None:
 def test_a_tune_reading_no_other_plane_reading_pairs_with_stops(tmp_path: Path) -> None:
     tree = measured_tree()
     (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
-    sr["wiring"] = [entry for entry in sr["wiring"] if entry["address"] != "SR:TUNE:Y"]
+    sr["wiring"] = unwired(sr["wiring"], "SR:TUNE:Y")
     stop = _stop(tmp_path, tree)
     assert str(stop.format_message()) == (
         "facility: reference-missing: measurement SR — kind trm needs `instruments.tune`; "
@@ -297,7 +306,11 @@ def _with_sextupole_group(tree: dict[str, Any]) -> dict[str, Any]:
     tree["records/groups.yaml"].append({"id": "SR/S", "members": ["SR/SX"]})
     (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
     sr["wiring"].append(
-        {"address": "SX:SP", "element": "SX", "engine": {"attribute": "PolynomB", "index": 2}}
+        {
+            "inputs": [{"address": "SX:SP"}],
+            "element": "SX",
+            "engine": {"attribute": "PolynomB", "index": 2},
+        }
     )
     tree["simulation/measurement/SR.yaml"] |= {"kinds": ["crm"], "sextu_delta": 0.01}
     tree["simulation/measurement/SR.yaml"]["groups"]["sext"] = "SR/S"

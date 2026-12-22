@@ -1,0 +1,161 @@
+"""``osprey init --revalidate`` rewrites a facility tree that states wiring one record per address.
+
+A deployment written before facility file ``/6`` states each wired address as a
+record of its own, and the build refuses it. The command is the one step that
+brings such a deployment forward: it joins the records of one quantity, reports
+each device it had to add, and leaves a tree the build takes. Where it cannot
+decide a record it changes no file and names every such record at once.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+from typing import Any
+
+import pytest
+from click.testing import CliRunner
+
+from osprey.cli.init_cmd import init
+from osprey_connectors.simulation.engines import wired_channels
+from osprey_facility import source_tree
+from osprey_facility.build import build_facility
+from osprey_facility.errors import RetiredWiringRefused
+from osprey_facility.records import FacilityRecords
+from osprey_facility.wiring_rewrite import old_form_files
+from tests._builds import FRAMEWORK_CHECKS, init_project
+from tests.facility._synthetic_trees import READING, SETTING, deck_tree, model, write_tree
+
+pytestmark = [pytest.mark.slow]
+
+MODELS = source_tree.path("models")
+CHANNELS = "records/channels.yaml"
+
+#: The synthetic ring's wiring as it was stated before ``/6``, one record per address.
+EARLIER: tuple[dict[str, Any], ...] = (
+    {
+        "address": "QF:SP",
+        "slices": [{"element": "QFA"}, {"element": "QFB"}],
+        "engine": dict(SETTING),
+    },
+    {"address": "QD:SP", "element": "QD", "engine": dict(SETTING)},
+    {"address": "QD:RB", "element": "QD", "engine": dict(SETTING)},
+    {"address": "BPM1:X", "element": "BPM1", "engine": dict(READING)},
+    {"address": "LOOSE:SP", "element": "QD", "engine": dict(READING)},
+)
+LINE: tuple[dict[str, Any], ...] = ({"address": "LQ:SP", "element": "Q1", "engine": dict(SETTING)},)
+WRITTEN = {"QF:SP", "QD:SP", "LOOSE:SP", "LQ:SP"}
+
+
+def _earlier_tree() -> dict[str, Any]:
+    tree = deck_tree()
+    model(tree, "SR")["wiring"] = [dict(record) for record in EARLIER]
+    model(tree, "LINE")["wiring"] = [dict(record) for record in LINE]
+    tree[CHANNELS] += [
+        {"id": "QD:RB", "on": {"device": "SR/QD"}},
+        # On no device and no place: the rewrite has to add one for it.
+        {"id": "LOOSE:SP", "role": "setpoint"},
+    ]
+    return tree
+
+
+def _plant(tmp_path: Path, tree: dict[str, Any]) -> Path:
+    """A hello-world deployment whose facility tree is ``tree``."""
+    pytest.importorskip("at")
+    repo = init_project(tmp_path, "hello-world", "plant")
+    shutil.rmtree(repo / "facility")
+    write_tree(repo / "facility", tree)
+    return repo
+
+
+def _revalidate(repo: Path) -> Any:
+    return CliRunner().invoke(init, [str(repo), "--revalidate"], catch_exceptions=False)
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def _served(document: dict[str, Any], name: str) -> dict[str, dict[str, Any]]:
+    """Each address the simulator serves for a model, read from the simulator view's wiring."""
+    from osprey.facility.views.simulator import simulator_wiring
+
+    return {
+        str(entry["address"]): entry
+        for entry in wired_channels(simulator_wiring(FacilityRecords(document), name))
+    }
+
+
+def _slices(record: dict[str, Any]) -> list[tuple[Any, Any]] | None:
+    if "slices" not in record:
+        return None
+    return [(part["element"], part.get("weight", 1)) for part in record["slices"]]
+
+
+def test_revalidate_brings_a_tree_of_the_earlier_form_to_one_the_build_takes(
+    tmp_path: Path,
+) -> None:
+    repo = _plant(tmp_path, _earlier_tree())
+    facility = repo / "facility"
+    with pytest.raises(RetiredWiringRefused) as refused:
+        build_facility(facility, project_name="plant", extra_checks=FRAMEWORK_CHECKS)
+    assert "osprey init --revalidate" in str(refused.value)
+
+    result = _revalidate(repo)
+
+    assert result.exit_code == 0, result.output
+    assert old_form_files(facility) == []
+    # The device added for the channel no layer placed is named, with what it holds.
+    assert "SR/LOOSE:SP holds LOOSE:SP" in result.output
+    document = build_facility(facility, project_name="plant", extra_checks=FRAMEWORK_CHECKS)
+    assert "SR/LOOSE:SP" in {device["id"] for device in document["devices"]}
+    for name, earlier in (("SR", EARLIER), ("LINE", LINE)):
+        served = _served(document, name)
+        assert sorted(served) == sorted(record["address"] for record in earlier)
+        for record in earlier:
+            entry = served[record["address"]]
+            assert entry["direction"] == ("write" if record["address"] in WRITTEN else "read")
+            for key in ("element", "engine", "calibration"):
+                assert entry.get(key) == record.get(key), (record["address"], key)
+            assert _slices(entry) == _slices(record), record["address"]
+    (joined,) = [
+        record
+        for record in next(m for m in document["models"] if m["name"] == "SR")["wiring"]
+        if [entry["address"] for entry in record.get("inputs", ())] == ["QD:SP"]
+    ]
+    assert [entry["address"] for entry in joined["reads"]] == ["QD:RB"]
+
+    again = _revalidate(repo)
+
+    assert again.exit_code == 0, again.output
+    assert "SR/LOOSE:SP holds" not in again.output
+
+
+def test_revalidate_changes_nothing_where_one_record_cannot_be_decided(tmp_path: Path) -> None:
+    tree = _earlier_tree()
+    # Two setpoints of one quantity: which one the others add to is the author's call.
+    model(tree, "SR")["wiring"].append(
+        {"address": "QD2:SP", "element": "QD", "engine": dict(SETTING)}
+    )
+    tree[CHANNELS].append({"id": "QD2:SP", "role": "setpoint", "on": {"device": "SR/QD"}})
+    # One list in both forms.
+    model(tree, "LINE")["wiring"].append(
+        {"inputs": [{"address": "LQ2:SP"}], "element": "Q1", "engine": {"attribute": "Length"}}
+    )
+    tree[CHANNELS].append({"id": "LQ2:SP", "role": "setpoint", "on": {"device": "LINE/Q1"}})
+    repo = _plant(tmp_path, tree)
+    before = _files(repo)
+
+    result = _revalidate(repo)
+
+    assert result.exit_code != 0, result.output
+    assert _files(repo) == before
+    assert "nothing was changed" in result.output
+    # Both problems are named in the one refusal.
+    assert "QD:SP, QD2:SP" in result.output, result.output
+    assert "model LINE states wiring records in both forms" in result.output, result.output
+    assert old_form_files(repo / "facility") == [MODELS]
