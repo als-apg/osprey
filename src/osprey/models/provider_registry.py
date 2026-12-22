@@ -153,7 +153,11 @@ RETIRED_PROVIDERS: Mapping[str, str] = MappingProxyType(
             "`provider: amsc-mag` in profile.yml (or run `osprey set provider=amsc-mag`), "
             "set AMSC_MAG_API_KEY in .env in place of AMSC_I2_API_KEY, and replace any "
             "`amsc-i2` entry in your providers.yml with the packaged `amsc-mag` one "
-            "(`osprey init --revalidate` adds it)."
+            "(`osprey init --revalidate` adds it). Also replace the old model ids "
+            "`claude-haiku`, `claude-sonnet` and `claude-opus` wherever you set a "
+            "model: MAG does not list them, and Osprey sends an unlisted id as is. "
+            "Use `claude-haiku-5-5`, `claude-sonnet-5-5` or `claude-opus-5-5`, or "
+            "another id from the `amsc-mag` models list in providers.yml."
         ),
     }
 )

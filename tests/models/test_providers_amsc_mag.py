@@ -56,6 +56,7 @@ class TestTheRetiredName:
         assert notice is not None
         assert "amsc-mag" in notice
         assert "AMSC_MAG_API_KEY" in notice
+        assert "claude-sonnet-5-5" in notice
 
     def test_a_chat_call_naming_it_is_refused_with_the_notice(self):
         from osprey.models.completion import get_chat_completion
