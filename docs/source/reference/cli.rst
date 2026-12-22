@@ -1570,19 +1570,19 @@ the current directory is used.
    scenario in the active set and a space otherwise, and ``logbook`` says
    whether the scenario narrates logbook entries. The scenario's description
    follows on its own indented line when it has one. ``nominal`` is always in
-   the active set. Each simulator instance has an active set of its own:
-   ``--target`` names whose is marked, ``va`` or ``standin`` (the live
+   the active set. Each simulator target has an active set of its own:
+   ``--target`` names whose is marked, ``va`` or ``standin`` (the
    stand-in), and defaults to the default target when that is one of the two,
    else ``va``. When ``--target`` is given, or the deployment runs both
-   instances, a first line ``active set of <target>:`` names it. The stand-in
+   targets, a first line ``active set of <target>:`` names it. The stand-in
    on a deployment that runs none exits 1, whether named with ``--target`` or
-   reached as the default target. On a render made before instances had sets
+   reached as the default target. On a render made before the targets had sets
    of their own, both follow the ``va`` set until ``osprey build`` and ``osprey up`` are run: the first line
-   is ``active set of both simulator instances:``, and ``--target standin``
+   is ``active set of both simulator targets:``, and ``--target standin``
    exits 1 naming the two commands.
 
 ``osprey sim status [--target <live|va|standin>] [--repo DIRECTORY]``
-   Print one ``<model>: <status>`` line per served physics model, sorted by
+   Print one ``<model>: <status>`` line per simulated model, sorted by
    name, where the status is ``ok``, ``no_deck`` for a model that names no deck
    and wires no channel (it is not built, by design, and its channels are the
    behaviour model's), or ``FAILED:`` followed by the model's error text. The command
@@ -1591,19 +1591,19 @@ the current directory is used.
    follows when the facility declares simulated models this deployment does
    not run. One ``log: <absolute path>`` line per model comes last, naming
    the log the simulator appends to under ``var/simulator/``, each followed by
-   any scenario-overlap records from that log. ``--target`` selects the control
+   any scenario-conflict records from that log. ``--target`` selects the control
    target to report on and defaults to the deployment's own; a target the
    deployment does not configure exits 1. With the simulator served in process
    the status comes from the composite this process holds; on any other target it
    is read from the model's status channel, ``<code>:SIM:<model>:STATUS``,
    through that target's connector. On a deployment that runs both simulator
-   instances, a line ``active scenarios on <target>: <names>`` comes first
-   when the target is one of them (``on both simulator instances`` while the
+   targets, a line ``active scenarios on <target>: <names>`` comes first
+   when the target is one of them (``on both simulator targets`` while the
    render still shares one set between them).
 
 ``osprey sim apply NAMES... [--target <va|standin>] [--no-seed] [--no-seed-logbook] [--no-seed-archiver] [--yes] [--now ISO8601] [--repo DIRECTORY]``
    Make ``NAMES`` the active scenario set, with ``nominal`` always included,
-   put the instance into its start state as ``osprey sim reset`` does, also
+   put the simulator into its start state as ``osprey sim reset`` does, also
    when the set is already active, and seed their stored data: the ARIEL logbook is purged and reseeded from
    the set's logbook entries, and the stored archive is rebuilt: its generated
    history is recomputed under the set up to the apply time, and its recorded
@@ -1611,36 +1611,37 @@ the current directory is used.
    prompt, and the command says so. The past sessions earlier scenarios laid down in the Web
    Terminal are replaced with the set's, none when it states none; sessions
    the operators started are kept. The set is judged on the simulator view
-   before anything is written: two scenarios that write one
-   target are refused, naming that target, and the command exits 1. A step
+   before anything is written: two scenarios that conflict
+   are refused, naming what both change, and the command exits 1. A step
    that fails after the set is active exits 1 naming what changed and the
    command that finishes the apply.
    ``--no-seed-logbook`` leaves the logbook untouched, ``--no-seed-archiver``
    the stored archive, and ``--no-seed`` both and the past sessions.
    ``--yes`` (``-y``) skips the confirmation prompts before the purge and the
-   archive rebuild. ``--now`` freezes the apply-time anchor to an ISO-8601 instant so seeded logbook
+   archive rebuild. ``--now`` sets the apply time to an ISO-8601 instant, so the logbook
    dates are reproducible; a naive value takes the facility timezone, and the
    ``OSPREY_SIM_NOW`` environment variable is read when the option is absent.
    The archive rebuild runs as a one-shot job in the virtual accelerator's
    image and writes to the running store, so the deployment has to be up
    (``osprey up``).
-   ``--target`` names the simulator instance whose set is replaced, with the
-   default ``osprey sim list`` has; the other instance keeps its set. The
+   ``--target`` names the simulator target whose set is replaced, with the
+   default ``osprey sim list`` has; the other target keeps its set. The
    stored data follows the ``va`` set: on ``standin`` the command changes
    telemetry only, seeds nothing and replaces no session whatever the flags,
    and says so. That is also what the command does without ``--target`` on a
    deployment whose own target is the stand-in; ``--target va`` changes the
    set the stored data follows. While the render still shares one set between
-   both instances, the command changes that set, says both follow it, and refuses
+   both targets, the command changes that set, says both follow it, and refuses
    ``--target standin``.
 
 ``osprey sim reset [--target <va|standin>] [--repo DIRECTORY]``
-   Put a simulator instance into its start state: every model is rebuilt at
+   Put a simulator target into its start state: every model is rebuilt at
    the active scenarios and every client write is dropped, in the container
    and in process alike. The active set and its apply time stay, and nothing
    stored is touched. The command prints ``✓ Reset: <names>``, or
    ``✓ Reset on <target>: <names>`` when ``--target`` is given or the
-   deployment runs both instances, and a note saying so. ``--target`` resolves as for ``osprey sim apply``. An instance
+   deployment runs both targets, and a note saying so. ``--target`` resolves
+   as for ``osprey sim apply``. A target
    no set was ever applied to exits 1 naming the ``osprey sim apply`` command
    that gives it one.
 

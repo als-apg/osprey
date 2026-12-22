@@ -43,10 +43,10 @@ What gets served
 
 The served list is the simulator view's ``addresses.json``: its ``channels``,
 every channel address the facility declares, then one
-``<code>:SIM:<model>:STATUS`` address for each served physics model, then the
+``<code>:SIM:<model>:STATUS`` address for each simulated model, then the
 view's ``server_health`` list: read-only ``<code>:SIM:<model>:HEARTBEAT``,
-``UPTIME`` and ``ENGINEER`` addresses for every served model, the behaviour
-model included. Which models are served is the view's ``simulated_models.json``, with
+``UPTIME`` and ``ENGINEER`` addresses for every simulated model, the behaviour
+model included. Which models are simulated is the view's ``simulated_models.json``, with
 the behaviour model (``texture``) always last. A physics model is one child of the composite,
 built from the view's ``variables.json`` and its deck,
 ``decks/<model>.<its suffix>``, through the engine plug-in its record names;
@@ -83,7 +83,7 @@ Each channel also names the node it is ``on``.
 The simulator publishes channel values in *passes*: one after each write, one at
 start-up, the periodic passes, and the timed passes of a view holding a
 ``fast`` or ``event`` channel or a waveform posted at a rate. Both venues
-follow the same rules (``osprey_connectors.simulation.passes``), read the same
+follow the same rules, read the same
 ``simulation.tick_s`` and ``simulation.fast_tick_s``, and differ only in where
 the passes go: in a container they post to Channel Access and PVAccess, in
 process they tell the connector's subscriptions. A read differs too: in a
@@ -370,7 +370,7 @@ Bringing your own model
 =======================
 
 The runner serves one composite, and the composite builds one child per
-served physics model from the view's ``variables.json`` and the model's deck,
+simulated model from the view's ``variables.json`` and the model's deck,
 ``decks/<model>.<its suffix>``, through the engine plug-in the model's record names:
 its ``engine``, looked up in the ``osprey_connectors.simulation.engines``
 entry-point group. Nothing in the entrypoint, a profile or ``.env`` names an engine.
@@ -547,19 +547,19 @@ A monitor's element takes readout errors instead, so declaring one is refused,
 with the same words by the scenario check of ``osprey build`` and when the
 model is built.
 
-The errors are seeded once, when the model is built. A misalignment becomes
+The errors are applied once, when the model is built. A misalignment becomes
 the element's entrance and exit transforms. A multipole delta is added to its
 coefficient and held there: a setpoint write on the same coefficient moves the
 nominal strength and keeps the delta, and the setpoint reads back what was
 written. Systematic multipoles are facts of the deck, written into the lattice
 file, not scenario errors. A scenario whose errors leave no closed orbit does
 not boot quietly wrong: its model fails with the solve error, which names the
-elements seeded, and the model's status names the scenario.
+elements that carry an error, and the model's status names the scenario.
 
 One error is the lattice's own: ``lattice/circumference_error``, the length
 by which the ring as built differs from its design, in metres and bounded to
 10 cm. A scenario states it on the place that holds the ring, as
-``errors.places`` ``{SR: {circumference_error: 2.0e-4}}``. It is seeded once, when the
+``errors.places`` ``{SR: {circumference_error: 2.0e-4}}``. It is applied once, when the
 model is built, by scaling every drift of the model's copy of the deck by one
 factor; the magnets keep their lengths. The beam still makes its harmonic
 number of RF periods per turn, so a ring longer by ``dC`` is the design ring
@@ -570,7 +570,7 @@ declares no such error.
 
 Radiation is not an error but a statement about the deck: ``pyat.radiation:
 true`` in a model's settings gives the magnets of the model's copy their
-radiating pass methods before any error is seeded, for the build and for the
+radiating pass methods before any error is applied, for the build and for the
 response matrix alike (:ref:`va-radiation`).
 
 A readout error never moves the orbit; it changes what a monitor reports.

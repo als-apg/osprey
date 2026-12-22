@@ -168,6 +168,9 @@ moved reading. The ``noise`` block and the error field ``noise`` are two
 quantities. A channel fault holds its channel whole, so a set with a channel
 fault and an error on that channel is refused.
 
+A driver belongs to the scenario that defines it: two scenarios that each
+define a driver of one name conflict.
+
 Select channels
 ===============
 
@@ -216,7 +219,7 @@ The position is one of these:
 
 - ``at``: a fraction from 0 to 1 of the time window read, the same relative
   place in every window. A ramp ends at ``until``, also a fraction.
-- ``at_offset``: seconds from the apply-time anchor. A ramp ends at
+- ``at_offset``: seconds from the apply time. A ramp ends at
   ``until_offset``.
 - ``at_time``: a daily ``HH:MM:SS`` in the facility time zone.
 - ``at_when``: ``{days_ago, time}``. It places the event at the instant a
@@ -317,59 +320,42 @@ abandons the shot: the chain restarts at the new scenario's start state.
 Vocabulary
 ==========
 
-The words of the scenario feature, one meaning each. The middle column is the
-name the next version of the scenario engine (``v2`` of ``osprey-connectors``,
-with the scenario file keys and the ``osprey sim`` command) uses; the right
-column is what the current version calls the same thing. Until that version,
-the keys and names on this page and in :ref:`how-to-run-scenarios` are the
-current ones.
+The words of the scenario feature, one meaning each.
 
 .. list-table::
    :header-rows: 1
-   :widths: 18 46 36
+   :widths: 20 80
 
    * - Term
      - Meaning
-     - Current names
    * - scenario
      - A named set of changes to the simulated facility, one file.
-     - scenario
    * - model
      - One unit of simulation: an engine, its settings, a deck if the
        engine reads one, and its wiring. A variable belongs to its model
        alone: two models may each hold a variable of one name.
-     - model, served model, physics model
    * - errors
      - What is physically wrong in the simulated facility, stated where it
        sits: a misalignment, a field error, a wrong polarity.
-     - ``errors``, error target, error seed, engine variable
    * - channel fault
      - A channel that is stuck, frozen, disconnected or unreachable. The only
        meaning of "fault".
-     - ``channel_faults``
    * - active set
      - The scenarios last applied to one simulator target.
-     - active set, active scenarios, scenario set, scenario state
    * - start set
      - The set ``osprey up`` applies to a simulator target that has never had
        one.
-     - start set, ``simulation.default_scenarios``, default set
    * - base scenario
      - The scenario in every active set (stored name ``nominal``). A target
        that has never had a set applied runs it alone.
-     - ``nominal``, baseline scenario, clean model, base machine
    * - conflict
      - Two scenarios of one active set change the same thing: the value or
-       the behaviour of one channel, or one error field of one channel or
-       element of one model. Such a set is refused. A conflict names the
-       channel, or the channel or element and the field.
-     - overlap, collision, "does not compose", "touch", ``Overlap``
+       the behaviour of one channel, one error field of one channel or
+       element of one model, or one driver. Such a set is refused, and the
+       refusal names what both change.
    * - target
      - The control target only, the one a login is on: ``live``,
        ``va``, ``standin``. A simulator is called by its control target.
-     - control target; also "simulator target", instance,
-       the connector type ``virtual_accelerator``; also what a scenario writes
    * - apply time
      - The instant an active set was applied; stored history is placed
        against it.
-     - anchor, T0, activation anchor, ``--now``

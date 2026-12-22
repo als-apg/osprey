@@ -340,7 +340,7 @@ Four more tools are registered only when the render's facility facts record a py
   record. Read-only.
 - ``pyaml_apply`` -- Write a stored correction to the control target. A write, gated
   like ``pyaml_measure``.
-- ``model_response_matrix`` -- Solve a served model's orbit response to its correctors on
+- ``model_response_matrix`` -- Solve a simulated model's orbit response to its correctors on
   the model alone. Read-only.
 
 

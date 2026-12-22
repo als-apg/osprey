@@ -92,7 +92,7 @@ and ``description``:
    name: Example Research Facility
    description: A research facility with two instrument halls.
 
-The ``code`` names the facility in the knowledge graph and in each served
+The ``code`` names the facility in the knowledge graph and in each simulated
 model's status channel, ``<code>:SIM:<model>:STATUS``. Without the file the
 code is the project name, folded to letters, digits and underscores. The ``name`` is what agents and panels
 call the facility; a facility that states none is called by the project name.
@@ -224,7 +224,7 @@ its fields:
        and its GO: the command's address. The command states ``timeout_s``,
        its status states ``idle``, and no other setpoint names it. In the
        simulation the setpoint's readback moves when the command is written;
-       the build stops when a served model wires the setpoint.
+       the build stops when a simulated model wires the setpoint.
    * - ``stopped_by``
      - On a setpoint that states ``started_by``: the command that stops its
        move. A run that stops while the move is unfinished writes it 1, as the
@@ -401,7 +401,7 @@ A MATLAB Middle Layer export
 ----------------------------
 
 ``osprey facility import mml`` reads a MATLAB Middle Layer export into
-``facility/imported/mml/``. From the export to a served model it is five
+``facility/imported/mml/``. From the export to a simulated model it is five
 steps; each is described in :doc:`/how-to/import-mml-export`.
 
 1. **Export.** ``osprey facility import mml --print-exporter > mml_export.m``
@@ -671,11 +671,13 @@ here):
        absolute: 0.01
 
 ``start`` is the value the channel starts at; ``noise`` is Gaussian, ``{absolute:
-<sigma>}`` in the channel's unit or ``{relative: <fraction>}``; ``drift`` is
+<sigma>}`` in the channel's unit or ``{relative: <fraction>}``, a fraction of
+the reading, which the build checks against ``tolerance`` at the start value;
+``drift`` is
 ``{amplitude, period_s}``; ``clamp`` is ``[low, high]``; ``linear`` makes the
-value a weighted sum of other channels. A wired channel starts from its deck
-and needs no start value of its own. The build stops with ``behaviour-invalid`` when a
-start value, stated or taken from the deck, lies outside the ``min_value`` and
+value a weighted sum of other channels. A wired channel takes its start value
+from its engine and states none of its own. The build stops with
+``behaviour-invalid`` when a start value, stated or taken from the deck, lies outside the ``min_value`` and
 ``max_value`` of the channel's limits record.
 
 ``alarm_limits`` gives a float channel its warning and alarm limits, each
@@ -808,7 +810,7 @@ grid of the rate counted from the epoch, so a stream switched on between two
 grid points first posts at the next one. The simulator in a container posts
 streams, and in process only with ``evolve: true``; without it the waveform
 holds its value and the counter reads 0. A channel that ``counts`` is left out of the
-seeded archive history, which records no posts; the archive recorder samples
+generated archive history, which records no posts; the archive recorder samples
 it like any other int channel.
 
 The build stops with ``value-invalid`` when ``stream`` sits on a channel that
@@ -1000,7 +1002,7 @@ value is no index of the readback's labels. It stops too when a followed
 readback's behaviour gives it a value of its own (``topoff``, ``topoff_lifetime``,
 ``linear`` or ``pulse``): a write to the setpoint would replace that value, so
 state ``follows: none`` on it. The simulator view's ``follows.json`` lists every
-pair with whether the simulation follows it (``default``, ``seed`` or
+pair with whether the simulation follows it (``default``, ``behaviour`` or
 ``not followed``), why, and for a followed pair how it copies (``value`` or
 ``index``, with the label of each index), and counts each.
 
@@ -1014,8 +1016,8 @@ the command ``to``, the status reads ``value`` for ``for_s`` seconds, then its
 ``idle`` again; a second write while the act runs starts its time again.
 ``value`` may be left out on a status of two labels, where it is the label
 that is not ``idle``; the build writes it into the facility file and marks it
-filled by the build. The return to ``idle`` arrives on the simulator's next
-tick after ``for_s``, up to one tick late. A ``gate`` still wins: a gated
+filled by the build. The simulator in a container shows the return to ``idle``
+up to one tick late; in process a read shows it at once. A ``gate`` still wins: a gated
 status reads its gated value while an act runs.
 
 .. code-block:: yaml
@@ -1039,8 +1041,8 @@ build with ``reference-missing``.
 normally holds what was written to it; one that states ``momentary`` reads a
 written value for ``for_s`` seconds, then its ``start`` again (the zero of
 its type, or its first label, when the behaviour states none). A second write while
-the time runs starts it again, and the fall-back arrives on the simulator's
-next tick after ``for_s``, up to one tick late. Only a client's write starts
+the time runs starts it again, and in a container the fall-back shows up to one
+tick late, as for ``responds``. Only a client's write starts
 the time: a value an active scenario sets is held. The command's readback
 keeps the written value.
 
@@ -1064,7 +1066,7 @@ or enum reads the label ``gated``; a gated int reads the integer ``gated``.
 Each input is read as its own current value, its own gate included, so gates
 chain: an input that is itself gated blocks whenever its gate holds it at the
 blocking label. An input the simulator does not serve never
-blocks. Live reads, change notifications and the archive's seeded history all
+blocks. Live reads, change notifications and the archive's generated history all
 see the same gated value.
 
 .. _facility-models-and-decks:
@@ -1282,7 +1284,7 @@ reads the sum. Only the ``pyat`` engine sums: on ``injection``, ``ladder``,
 ``pyorbit`` and ``dt4acc`` a record takes one input of weight 1, and the build
 stops with ``engine-invalid`` on any other.
 
-Channels no served model wires are served by the behaviour model from
+Channels no simulated model wires are served by the behaviour model from
 their behaviours. Which models a deployment serves, and what a failed one looks like, is
 in :ref:`architecture-simulation-models`.
 
@@ -1397,7 +1399,7 @@ the base scenario: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
 simulator activates the scenarios the profile lists under
 ``simulation.default_scenarios`` when it first comes up. A scenario file that
-states ``start`` or ``start_on`` stops the build, naming the list. A deployment that runs the live stand-in has two
+states ``start`` or ``start_on`` stops the build, naming the list. A deployment that runs the stand-in has two
 simulator targets, and ``{va: [...], standin: [...]}`` gives each its own
 list, so one target starts clean and the other with a set of errors.
 Writing and applying them is in :ref:`how-to-run-scenarios`.

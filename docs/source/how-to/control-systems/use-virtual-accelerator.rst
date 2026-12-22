@@ -51,7 +51,7 @@ the deployment **starts** on:
      - Production EPICS, pointed at the facility gateway. Untouched by this
        guide.
    * - ``standin``
-     - The **live stand-in** — a second soft IOC the deployment runs for
+     - The **stand-in** — a second soft IOC the deployment runs for
        itself, served by the EPICS connector from its own connector block.
        Available only where the build profile stood one up; see `Rehearsing
        against a live target`_.
@@ -242,13 +242,13 @@ Switching targets changes neither set.
    ``osprey build``, then ``osprey up``. That ``osprey up`` gives a stand-in
    that was already running its own start set, copies nothing, and prints one
    line that names the set it followed and the command that puts it back.
-   Until the build, both instances follow the ``va`` set: ``osprey up`` and
+   Until the build, both targets follow the ``va`` set: ``osprey up`` and
    ``osprey sim apply`` say so, and ``--target standin`` is refused with the
    two commands to run.
 
 **The archive belongs to the simulator.** The store this deployment seeds and
 records is the simulator's, with or without a stand-in. The recorder samples
-the virtual accelerator, and the seeded past is the simulator's own history.
+the virtual accelerator, and the generated history is the simulator's own.
 The stand-in rehearses the facility's real machine and is shown that machine's
 past instead --- the ``epics_archiver`` appliance when the deployment names one,
 and no archive otherwise. Nothing the stand-in reads is ever written into the
@@ -477,7 +477,7 @@ simulated facility shows now. ``nominal`` is always in the active set.
    from a facility logbook is left as it is, and the command says so. It also
    rebuilds the stored archive, deleting every sample recorded from the
    running simulator, and replaces the past sessions of earlier scenarios. The
-   command asks before the purge and before rebuilding a seeded archive,
+   command asks before the purge and before rebuilding an archive that holds data,
    unless you pass ``--yes``.
    To leave the stores and the past sessions untouched, pass ``--no-seed``.
 
@@ -1853,50 +1853,49 @@ What history is there
 Two halves of one timeline, and the deploy makes both true before you ask
 anything of them.
 
-**The seeded past.** The first deploy writes a base series for every channel the
-machine serves, covering the whole retention window. At the shipped defaults
+**Generated history.** The first deploy writes a series for every channel the
+simulator serves, covering the whole retention window. At the shipped defaults
 that window is **30 days back**. The most recent **48 hours** are sampled every
 10 seconds and the rest every 60.
 
-The values are generated, but they are generated the way the live machine
-generates its own. Each channel's history is built around the same baseline the
-Virtual Accelerator boots it at, with excursions scaled to that channel's own
-noise. Nothing invents an event nobody would find in the
-live machine.
+The values come from the same models the running simulator reads. Each
+channel's history is built around its start value, with excursions scaled to
+that channel's own noise. It holds no event the running simulator would not
+show.
 
 Writing it takes a minute or two on a first deploy. The deploy says so as it
-goes, every 15 seconds or so ("seeding archive: N documents written across N
+goes, every 15 seconds or so ("generating history: N documents written across N
 channels"). When it finishes, it reports the span and the document count. Later
-deploys check the archive against the knobs now in force and skip the seed when
+deploys check the archive against the knobs now in force and skip the writing when
 it already covers them.
 
-Every seeded value is read from the simulator's models, and their engines
+Every generated value is read from the simulator's models, and their engines
 are installed in the Virtual Accelerator's image. So ``osprey up`` writes the
-seed in a one-shot job in that image. ``osprey sim apply`` rebuilds the archive
+history in a one-shot job in that image. ``osprey sim apply`` rebuilds the archive
 through the same job, and needs the store up to do it. The rebuild generates
 the history again under the applied set, up to the apply time, and deletes the
 recorded history: after an apply, everything in the archive is the set's.
 
-**The recorded present.** From then on the recorder samples the machine every
+**Recorded history.** From then on the recorder samples the simulator every
 10 seconds and stores what answered. A setpoint you write is readable out of the
 archive within about half a minute. A channel that did not answer contributes
 nothing — a gap in the archive is the honest record of a channel that was not
 answering, never a value carried forward.
 
-The join between the two is meant to be invisible. Seeded samples and recorded
-samples land on the same timestamps and around the same baselines. Where the
-seed ends and recording begins there is noise, not a step an operator would
+The join between the two is meant to be invisible. Generated samples and recorded
+samples land on the same timestamps and around the same start values. Where the
+generated history ends and recording begins there is noise, not a step an operator would
 rightly chase.
 
-**With a stand-in deployed, this is still the simulator's archive.** The seeded
-past is the composite's history over the shared active set, and the recorder
+**With a stand-in deployed, this is still the simulator's archive.** The generated
+history is the simulator's over its active set, and the recorder
 samples the virtual accelerator. The stand-in is shown the facility's own
 archive instead, and never this store. See `Rehearsing against a live target`_.
 
 Retention is enforced by the store itself. Dense samples expire after the hot
 span and the coarse ones after the retention window, so a long-running
 deployment stays bounded rather than growing forever. The collection is
-zstd-compressed; the project's end-to-end test budgets the seeded store at under
+zstd-compressed; the project's end-to-end test budgets the store at under
 2 GiB on disk at these defaults.
 
 .. note::
@@ -2218,7 +2217,7 @@ store. It says so in its profile, and drops the ``va_archiver:`` block:
      archiver.type: no_archiver
 
 Nothing is invented and nothing is stored, so the build accepts the type beside
-a served simulator and beside a live stand-in. The build renders no archive
+a served simulator and beside a stand-in. The build renders no archive
 store, no recorder and no seed job. What reads the archive answers that there
 is none:
 

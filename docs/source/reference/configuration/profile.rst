@@ -1510,7 +1510,7 @@ block (see :ref:`va-two-venues`):
        request there takes a shot; see
        :ref:`Shots in process <va-in-process-evolve>`. Read in process only.
 
-The live stand-in
+The stand-in
 -----------------
 
 ``standin`` deploys a second simulator container on its own Channel Access
@@ -1708,7 +1708,7 @@ presence is the decision, not its contents.
      - Memory limit of the store's container, as compose's ``mem_limit`` takes
        it (``2g``, ``512m`` or a byte count). The store sizes its cache from
        this limit; without one it would grow toward half the host's memory
-       during a base seed.
+       while the base history is written.
    * - ``username`` / ``auth_database``
      - ``osprey`` / ``admin``
      - The database user the deployment creates and the agent connects as, and
@@ -1992,7 +1992,7 @@ build** and prints the valid set:
        in the facility file applies on every lane whenever it is wider. A
        setpoint without one settles, on a lane that serves the simulator,
        within its readback's motion band, ``|drift.amplitude|`` + 6 × the
-       noise sigma (a ``relative`` sigma taken at the behaviour's ``start``), and
+       noise sigma (a ``relative`` sigma taken at the start value), and
        on a live or stand-in lane within this floor; the build warns once per
        such lane with the count. The default is a float-noise bound, right for
        a readback that a controller echoes back exactly.
@@ -2019,7 +2019,7 @@ Whether a deployment can execute plans at all is not set here: it follows from
 the control system the deployment runs. See :doc:`/how-to/bluesky/queue` for
 what the stack looks like when it is up.
 
-**The machine a plan lane runs on.** The build writes it as
+**The control target a plan lane runs on.** The build writes it as
 ``services.bluesky.target`` from the lane's wiring: ``va`` beside a deployed
 virtual accelerator, ``standin`` on a stand-in deployment. Two shapes are
 wired outside the build:

@@ -101,11 +101,11 @@ works. The duration at the end of each step is how long that slice took:
 .. code-block:: text
 
    → Starting osprey-demo
-     · seeding the archive base: 2,908 channels over 30 days (minutes on a first deploy)
-     · seeding archive: 8,960 documents written across 2,908 channels (17.4s)
-     · seeding archive: 17,920 documents written across 2,908 channels (15.0s)
+     · generating the archive history: 2,908 channels over 30 days (minutes on a first deploy)
+     · generating history: 8,960 documents written across 2,908 channels (17.4s)
+     · generating history: 17,920 documents written across 2,908 channels (15.0s)
      ...
-     · archive base: seeded 57,600 documents x 2,908 channels (2026-07-12 09:14 to 2026-08-11 09:14 UTC) in 96.3s (14.2s)
+     · archive history: wrote 57,600 documents x 2,908 channels (2026-07-12 09:14 to 2026-08-11 09:14 UTC) in 96.3s (14.2s)
 
 The counts and durations above are an example from an earlier run. Yours
 depend on how many channels your facility serves and on the retention
@@ -142,8 +142,8 @@ same safety hooks, then adds production capabilities. The most visible additions
      - ``logbook-search`` and ``logbook-deep-research`` query a seeded operations
        logbook for past events.
    * - **Archive + visualization**
-     - A store this project deploys serves historical data — seeded on the first
-       deploy, then recorded from the running machine; the ``data-visualizer``
+     - A store this project deploys serves historical data — generated on the first
+       deploy, then recorded from the running simulator; the ``data-visualizer``
        sub-agent turns it into interactive and publication-quality plots.
    * - **Operator skills**
      - ``/diagnose``, ``/session-report``, ``demo-gallery``, and ``demo-ui``
