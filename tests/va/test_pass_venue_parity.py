@@ -18,7 +18,6 @@ are compared step by step, and the runner's against :data:`EXPECTED` too.
 from __future__ import annotations
 
 import asyncio
-import queue
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -29,13 +28,13 @@ from typing import Any
 import numpy as np
 import pytest
 
+import osprey_connectors.control_system._va_in_process_connector as connector_module
 import osprey_connectors.simulation.composite as composite_module
 from osprey_connectors.control_system._base import ChannelValue, WriteOutcome
 from osprey_connectors.control_system._va_in_process_connector import (
     VAInProcessConnector,
     simulator_view_dir,
 )
-from osprey_connectors.simulation.passes import PassRoster, PassScheduler
 from osprey_connectors.simulation.view import SimulatorView
 from osprey_connectors_tests._write_fakes import arm_switch, writes_enabled_config
 from tests.facility._injection_fixture import (
@@ -170,6 +169,7 @@ def in_process(
         return real(*args, **kwargs)
 
     monkeypatch.setattr(composite_module, "Composite", built)
+    monkeypatch.setattr(connector_module, "time", SimpleNamespace(monotonic=clock), raising=False)
 
     async def run(view: Path) -> list[list[tuple[str, Any]]]:
         clock.t_s = T0
@@ -218,58 +218,39 @@ def _serving() -> tuple[Any, Any]:
     return Runner, module
 
 
-class _Surface:
-    def record_pass(self, _error: str | None) -> dict[str, Any]:
-        return {}
+class _QuietCaServer:
+    """A Channel Access server that serves nothing: no socket, and a thread that rests."""
+
+    def createPV(self, _prefix: str, _pvdb: dict[str, Any]) -> None:
+        pass
+
+    def process(self, _timeout: float) -> None:
+        # The base class's server thread never ends; here it waits for good.
+        threading.Event().wait()
+
+
+class _QuietDriver:
+    def __init__(self, _runner: Any) -> None:
+        pass
 
 
 def _runner(module: Any, composite: Any, view: SimulatorView, clock: _Clock) -> Any:
-    """A runner over ``composite`` with the state ``__init__`` sets, and no server."""
+    """A runner over ``composite``, built by its constructor as the entrypoint builds it.
+
+    Channel Access only, so no PVAccess server is created, and the Channel
+    Access server is a quiet one (the ``container`` fixture puts it in place).
+    """
     from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 
-    roster = PassRoster.of(view, composite.texture_reach())
-    runner = object.__new__(module.ModelRunner)
-    runner.model = composite
-    runner.queue = queue.Queue()
-    runner.update_rate = 0.0
-    runner.pv_handlers = {}
-    runner._udf = frozenset()
-    runner._cached_state = {}
-    runner._tick_lock = threading.Lock()
-    runner._tick_pending = False
-    runner._pass_is_tick = False
-    runner._tick_interval_s = TICK_S
-    runner._fast_interval_s = FAST_S
-    runner._step_clock = StepClock(wall=clock)
-    runner._put_recorder = None
-    runner._view = view
-    runner._health_file = None
-    runner._surface = _Surface()
-    runner._periodic = roster.periodic
-    runner._setting_records = roster.writes
-    runner._fast = roster.fast
-    runner._streams = roster.streams
-    runner._timed_names = roster.timed
-    runner._needs_timed = bool(roster.timed)
-    runner._written = frozenset()
-    runner._write_pass = False
-    runner._served = {}
-    runner._set_landed = False
-    runner._pass_started = False
-    runner._passes_run = 0
-    runner._first_pass_error = None
-    runner._forced = frozenset()
-    runner._last_ok = None
-    runner._deadline = None
-    runner._timed_lock = threading.Lock()
-    runner._timed_pending = False
-    runner._rearm = threading.Event()
-    runner._periodic_under_way = False
-    runner._periodic_idle = threading.Event()
-    runner._periodic_idle.set()
-    runner._stopped = frozenset()
-    runner._cycle_requested_names = ()
-    return runner
+    return module.ModelRunner(
+        composite,
+        view,
+        model_write_token=None,
+        tick_interval_s=TICK_S,
+        fast_interval_s=FAST_S,
+        step_clock=StepClock(wall=clock),
+        pvaccess=False,
+    )
 
 
 @pytest.fixture
@@ -283,11 +264,15 @@ def container(
     the passes the pass thread queues then. The runner's clock is the fake.
     """
     Runner, module = _serving()
+    import lume_pva_apg.runner as base_module
+
+    monkeypatch.setattr(base_module.pcaspy, "SimpleServer", _QuietCaServer)
+    monkeypatch.setattr(module.ModelRunner, "ca_driver_cls", _QuietDriver)
     posted: Published = []
     monkeypatch.setattr(
         Runner, "_post_outputs", lambda _self, values, _ts: posted.extend(values.items())
     )
-    monkeypatch.setattr(module, "time", SimpleNamespace(time=clock))
+    monkeypatch.setattr(module, "time", SimpleNamespace(time=clock, monotonic=clock))
 
     def run(path: Path) -> list[list[tuple[str, Any]]]:
         clock.t_s = T0
@@ -301,12 +286,9 @@ def container(
             clock=clock,
             model_log=False,
         )
+        # The constructor queues the start-up item; the entrypoint serves it first.
         runner = _runner(module, composite, view, clock)
-        # The start-up item the base class queues as it starts serving.
-        runner._enqueue({})
         assert runner.first_pass() is None
-        passes = PassScheduler(TICK_S, FAST_S, timed=runner._needs_timed, now=clock())
-        runner._passes = passes
 
         def serve() -> None:
             while not runner.queue.empty():
@@ -324,7 +306,7 @@ def container(
                 assert verdicts == [None]
             else:
                 clock.t_s = T0 + step.offset_s
-                runner._queue_due_passes(passes, clock())
+                runner._queue_due_passes(clock())
                 serve()
             steps.append(_step(posted))
         return steps
