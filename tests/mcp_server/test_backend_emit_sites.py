@@ -306,7 +306,12 @@ def _bluesky_context(tmp_path, monkeypatch) -> ApprovalStamps:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("OSPREY_CONFIG", raising=False)
     (tmp_path / "config.yml").write_text(
-        yaml.dump({"control_system": {"type": "epics", "writes": "allowed"}})
+        yaml.dump(
+            {
+                "control_system": {"type": "epics", "writes": "allowed"},
+                "services": {"bluesky": {"target": "live"}},
+            }
+        )
     )
     stamps = _arm(tmp_path, monkeypatch, "live")
     monkeypatch.setenv("BLUESKY_LAUNCH_TOKEN", "valid-token")

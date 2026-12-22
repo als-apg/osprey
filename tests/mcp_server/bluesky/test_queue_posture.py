@@ -44,6 +44,7 @@ from osprey.mcp_server.bluesky.tools import queue
 from osprey.utils.owner_header import OWNER_HEADER
 from osprey_connectors import control_context, posture_store
 from osprey_connectors.refusals import refusal_phrase
+from osprey_connectors.types import default_target
 from osprey_connectors_tests._harness import (
     isolate_verdict_environment,
     reset_verdict_state,
@@ -91,7 +92,11 @@ def _configure(
     section: dict | None = None,
     token: str | None = _TOKEN,
 ) -> None:
-    """Render a project whose single plan lane declares *lane_target*."""
+    """Render a project whose single plan lane declares *lane_target*.
+
+    With none given, the lane is wired to the baseline's machine, as the build
+    declares a lane it addresses there.
+    """
     project = tmp_path / "project"
     project.mkdir(exist_ok=True)
     # No approval hook runs in front of these direct calls, so approval is off
@@ -100,8 +105,8 @@ def _configure(
         "control_system": _ALLOWED_SECTION if section is None else section,
         "approval": {"enabled": False},
     }
-    if lane_target is not None:
-        config["services"] = {"bluesky": {"target": lane_target}}
+    lane = lane_target or default_target(config["control_system"])
+    config["services"] = {"bluesky": {"target": lane}}
     (project / "config.yml").write_text(yaml.dump(config))
     monkeypatch.chdir(project)
     if token is None:
@@ -112,9 +117,16 @@ def _configure(
 
 
 def _switch(tmp_path, *on: str) -> Path:
-    """Write the host record, pointed at the baseline, with *on* switched on."""
+    """Write the host record, on the machine the lane serves, with *on* switched on.
+
+    A plan queues only while the session is on the lane's machine, so the
+    verdict these tests ask about is the one for that machine.
+    """
+    lane = yaml.safe_load((tmp_path / "project" / "config.yml").read_text())["services"]
     path = write_control_context(
-        tmp_path / "agent_data", target="live", switch=dict.fromkeys(on, "on")
+        tmp_path / "agent_data",
+        target=lane["bluesky"]["target"],
+        switch=dict.fromkeys(on, "on"),
     )
     reset_verdict_state()
     return path
@@ -322,7 +334,7 @@ async def test_a_degraded_live_lane_refuses_target_unknown(tmp_path, monkeypatch
         lane_target="live",
         section={"type": "virtual_accelerator", "writes": "allowed"},
     )
-    write_control_context(tmp_path / "agent_data", target="va", switch={"va": "on", "live": "on"})
+    write_control_context(tmp_path / "agent_data", target="live", switch={"va": "on", "live": "on"})
     reset_verdict_state()
 
     await _start_refused("target_unknown", None)

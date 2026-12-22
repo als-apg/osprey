@@ -167,13 +167,24 @@ async def test_phoebus_drive_is_refused(stamps):
 # -- the Bluesky queue -------------------------------------------------------
 
 
-@pytest.fixture
-def lane(deployment) -> Iterator[None]:
-    """A queue server over the deployment, approval off: no prompt runs in front of these calls."""
+def _serve_lane(deployment: Path, target: str | None) -> None:
+    """Approval off, and the lane block as the build writes it: *target*, or none."""
     config = yaml.safe_load(deployment.read_text(encoding="utf-8"))
     config["approval"] = {"enabled": False}
+    if target is not None:
+        config["services"] = {"bluesky": {"target": target}}
     deployment.write_text(yaml.dump(config), encoding="utf-8")
     initialize_server_context()
+
+
+@pytest.fixture
+def lane(deployment) -> Iterator[None]:
+    """A queue server over the deployment, approval off: no prompt runs in front of these calls.
+
+    The lane reaches the live machine through the host's gateway, so the build
+    wrote the target the profile declared for it: ``live``.
+    """
+    _serve_lane(deployment, "live")
     with (
         patch(f"{QUEUE}.notify_agent_activity_async"),
         patch(f"{STOP}.notify_agent_activity_async"),
@@ -199,6 +210,48 @@ async def test_withdrawing_a_halt_is_refused():
             await get_tool_fn(queue.queue_stop)(cancel=True)
     post.assert_not_called()
     _assert_held(ctx["envelope"])
+
+
+@pytest.fixture
+def targetless_lane(deployment) -> Iterator[None]:
+    """A lane rendered before the build wrote targets: the machine it reaches is not known."""
+    _serve_lane(deployment, None)
+    with (
+        patch(f"{QUEUE}.notify_agent_activity_async"),
+        patch(f"{STOP}.notify_agent_activity_async"),
+    ):
+        yield
+
+
+@pytest.mark.usefixtures("hold_root", "targetless_lane")
+async def test_a_held_session_is_refused_as_held_before_an_unknown_lane_target():
+    """The hold is the stronger and cheaper refusal; an unknown target must not mask it."""
+    _flag()
+    with patch(f"{QUEUE}._http_post_json") as post:
+        with assert_raises_error(error_type="writes_disabled") as ctx:
+            await get_tool_fn(queue.queue_start)()
+    post.assert_not_called()
+    _assert_held(ctx["envelope"])
+
+
+@pytest.mark.usefixtures("hold_root", "targetless_lane")
+async def test_withdrawing_a_halt_on_an_unknown_lane_target_stays_governed_by_the_hold():
+    _flag()
+    with patch(f"{QUEUE}._http_post_json") as post:
+        with assert_raises_error(error_type="writes_disabled") as ctx:
+            await get_tool_fn(queue.queue_stop)(cancel=True)
+    post.assert_not_called()
+    _assert_held(ctx["envelope"])
+
+
+@pytest.mark.usefixtures("hold_root", "targetless_lane")
+async def test_an_unknown_lane_target_is_still_refused_once_the_hold_is_released():
+    _flag()
+    _release()
+    with patch(f"{QUEUE}._http_post_json") as post:
+        with pytest.raises(ToolError, match="no Channel Access address"):
+            await get_tool_fn(queue.queue_start)()
+    post.assert_not_called()
 
 
 @pytest.mark.usefixtures("hold_root", "lane")

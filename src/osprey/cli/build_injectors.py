@@ -29,7 +29,7 @@ import yaml
 from osprey.agent_record.config import HISTORY_SERVICE, history_page_deployed
 from osprey.apps.errors import AppManifestError, Violation
 from osprey.apps.projection import APP_CONFIG_FILE, project_deployment, project_login
-from osprey.bluesky_bridge_connection import LANE_KEYS, SECOND_LANE_KEYS
+from osprey.bluesky_bridge_connection import LANE_KEYS, LANE_ONE, SECOND_LANE_KEYS
 from osprey.cli.build_profile_presets import bundled_services_dir, resolve_service_template
 from osprey.cli.build_profile_schema import (
     AppEntry,
@@ -1268,12 +1268,9 @@ _LANE_SERVICE_KEYS = LANE_KEYS
 def _refuse_unknown_lane_targets(config: Any) -> None:
     """Refuse a lane whose ``target`` names no control target at all.
 
-    The one lane-target mistake no runtime signal can repair. A target that
-    does not RESOLVE is a deployment that has not described its machine yet,
-    and the bridge handles it by falling back to the deployment baseline — but
-    a target that is not one of :data:`~osprey_connectors.types.CONTROL_TARGETS`
-    is a typo, and a typo resolves to the baseline forever while the author goes
-    on believing the lane serves what they wrote.
+    A target that is not one of :data:`~osprey_connectors.types.CONTROL_TARGETS`
+    is a typo: no lane could serve it, and the author would go on believing the
+    lane serves what they wrote.
 
     Raises:
         BuildProfileError: A lane block declares a target outside
@@ -1290,9 +1287,138 @@ def _refuse_unknown_lane_targets(config: Any) -> None:
             continue
         raise BuildProfileError(
             f"services.{lane_key}.target is {declared!r}, which is not a control "
-            f"target. A bluesky plan lane serves one of {valid}, spelled exactly. "
-            f"The build derives this key from the deployment baseline, so drop it "
-            f"or spell the target you meant."
+            f"target. A bluesky plan lane serves one of {valid}, spelled exactly."
+        )
+
+
+def _single_lane_wired_target(config: Any, virtual_accelerator: VAConfig | None) -> str | None:
+    """The machine the compose file points a single lane at, or ``None`` when the build cannot see it.
+
+    The lane's ``target`` is written from this, so every reader that names the
+    lane's machine names the one its worker actually reaches. The compose
+    template addresses the single lane at the co-deployed virtual accelerator
+    when one is deployed, whatever ``control_system.type`` says, so that lane
+    serves ``va``. A lane whose connector does not speak Channel Access reaches
+    what the deployment's own connector reaches, the baseline. A Channel Access
+    lane with no simulator gets no address from the template; its caller
+    requires a host address and a declared target, or refuses. (The stand-in
+    baseline is decided by its caller.)
+
+    Args:
+        config: The loaded config.yml mapping.
+        virtual_accelerator: The profile's ``virtual_accelerator:`` block, or
+            ``None`` when the profile deploys no VA service.
+    """
+    if not _speaks_channel_access(config):
+        return connector_types.default_target(config.get("control_system"))
+    if virtual_accelerator is not None:
+        return connector_types.TARGET_VA
+    return None
+
+
+#: Host variables that, passed through ``services.bluesky.env``, give a lane
+#: its Channel Access address from outside the build.
+_HOST_CA_ADDRESSING = ("EPICS_CA_NAME_SERVERS", "EPICS_CA_ADDR_LIST")
+
+
+def _declared_lane_targets(config: Any) -> dict[str, str]:
+    """``{lane key: target}`` the deployer wrote, read before the lane blocks are rebuilt.
+
+    A deployer declares a lane's machine as ``services.<lane>.target`` in the
+    profile's ``config:``; the build renders ``config.yml`` anew and merges
+    that in before any injector runs, so what stands on a lane block here is
+    the declaration and nothing else.
+    """
+    services = config.get("services") or {}
+    if not hasattr(services, "get"):
+        return {}
+    declared: dict[str, str] = {}
+    for lane_key in _LANE_SERVICE_KEYS:
+        block = services.get(lane_key)
+        target = block.get("target") if isinstance(block, Mapping) else None
+        if target is not None:
+            declared[lane_key] = str(target)
+    return declared
+
+
+def _host_ca_addressing(config: Any) -> list[str]:
+    """The Channel Access variables the single lane takes from the host."""
+    block = (config.get("services") or {}).get("bluesky")
+    names = block.get("env") if isinstance(block, Mapping) else None
+    if not isinstance(names, list):
+        return []
+    return [name for name in names if name in _HOST_CA_ADDRESSING]
+
+
+def _required_lane_target(declared: str | None, reason: str) -> str:
+    """The target a lane the build cannot see the machine of declares, or a refusal."""
+    if declared is not None:
+        return declared
+    valid = ", ".join(repr(target) for target in connector_types.CONTROL_TARGETS)
+    raise BuildProfileError(
+        f"The bluesky plan lane {reason}, so the build cannot know which machine it "
+        f"runs plans on. Declare it: set services.bluesky.target to one of {valid} "
+        f"in the profile's config:."
+    )
+
+
+def _unaddressed_lane_refusal() -> BuildProfileError:
+    valid = ", ".join(repr(target) for target in connector_types.CONTROL_TARGETS)
+    return BuildProfileError(
+        "The bluesky plan lane has no Channel Access address: this deployment runs "
+        "no virtual accelerator or stand-in for it to reach. Deploy one, or pass the "
+        "facility gateway through with services.bluesky.env: [EPICS_CA_NAME_SERVERS] "
+        f"and declare the machine it reaches as services.bluesky.target (one of {valid})."
+    )
+
+
+def _refuse_doubled_ca_addressing(
+    config: Any,
+    lanes: list[tuple[str, dict[str, Any]]],
+    virtual_accelerator: VAConfig | None,
+) -> None:
+    """Refuse a host Channel Access address on a lane the build addresses itself.
+
+    The compose template writes ``EPICS_CA_NAME_SERVERS`` on a lane with a
+    ``ca_name_servers`` dial (the stand-in, both lanes of a pair) and on every
+    lane beside a deployed virtual accelerator. A passthrough of the same
+    variable, or of ``EPICS_CA_ADDR_LIST``, gives that lane a second address,
+    and which machine it reaches would depend on which one the container reads.
+    """
+    services = config.get("services") or {}
+    for lane_key, block in lanes:
+        address = block.get("ca_name_servers")
+        if address is None and virtual_accelerator is not None:
+            address = f"virtual-accelerator:{virtual_accelerator.port}"
+        if address is None:
+            continue
+        authored = services.get(lane_key) if hasattr(services, "get") else None
+        names = authored.get("env") if isinstance(authored, Mapping) else None
+        doubled = [n for n in names or [] if n in _HOST_CA_ADDRESSING]
+        if not doubled:
+            continue
+        raise BuildProfileError(
+            f"services.{lane_key}.env passes {', '.join(doubled)} through from the host, "
+            f"and this build addresses the lane itself (EPICS_CA_NAME_SERVERS={address}). "
+            f"Two sources for one lane's Channel Access address leave its machine to "
+            f"whichever the container reads. Drop {', '.join(doubled)} from "
+            f"services.{lane_key}.env."
+        )
+
+
+def _refuse_contradicted_lane_targets(
+    declared: Mapping[str, str], lanes: list[tuple[str, dict[str, Any]]]
+) -> None:
+    """Refuse a declared lane target the build's own wiring contradicts, naming both."""
+    for lane_key, block in lanes:
+        wanted = declared.get(lane_key)
+        wired = block.get("target")
+        if wanted is None or wanted == wired:
+            continue
+        raise BuildProfileError(
+            f"services.{lane_key}.target declares {wanted!r}, but this build wires the "
+            f"lane to {wired!r}: that is the machine its Channel Access address "
+            f"reaches. Drop the key, or change the wiring."
         )
 
 
@@ -1472,6 +1598,7 @@ def _inject_bluesky(
     config = load_config_document(config_path)
 
     _refuse_unknown_lane_targets(config)
+    declared = _declared_lane_targets(config)
 
     # No ``image`` key: the service builds the local bluesky-bridge image on
     # first ``osprey up``. Override with OSPREY_BLUESKY_BRIDGE_IMAGE, or
@@ -1537,10 +1664,8 @@ def _inject_bluesky(
         # `_SECOND_LANE_TARGET` pairs it with. Both carry `target` — a lane's
         # identity is fixed here, at render time, and the bridge reads it rather
         # than inferring a control target it is never told about. `target` and
-        # the addressing keys are the LANE-SCOPED ones: a single-lane block on
-        # any other baseline still carries neither (the stand-in case below is
-        # the one exception, and the comment there says why). The facility
-        # plan keys are NOT lane-scoped.
+        # the addressing keys are the LANE-SCOPED ones. The facility plan keys
+        # are NOT lane-scoped.
         baseline = _baseline_lane_target(config, virtual_accelerator)
         second = _SECOND_LANE_TARGET[baseline]
         second_config: dict[str, Any] = {
@@ -1557,19 +1682,41 @@ def _inject_bluesky(
             if addressing is not None:
                 lane_config["ca_name_servers"] = addressing()
         lanes.append((_SECOND_LANE_SERVICE_KEY[second], second_config))
+    elif bluesky.external is not None:
+        # The worker is a facility-run RE Manager outside this compose file,
+        # so no address written here says which machine it runs plans on,
+        # whatever the deployment's own wiring (a stand-in included) names.
+        svc_config["target"] = _required_lane_target(
+            declared.get(LANE_ONE), "is bluesky.external, a worker outside this deployment"
+        )
     elif _rendered_control_system_type(config) == connector_types.STANDIN:
-        # The one single-lane deploy that DOES declare its target. A lane with no
-        # `target` is addressed by the compose template's fallback, and that
-        # fallback is the co-deployed virtual accelerator — the right machine on
-        # every baseline that has served a single lane so far, and the wrong one
-        # here: a stand-in deployment runs TWO soft IOCs, and its single lane
+        # The one single lane that needs a dial as well as a target. Without a
+        # dial the compose template addresses a lane at the co-deployed virtual
+        # accelerator, which is the wrong machine here: a stand-in deployment
+        # runs TWO soft IOCs, and its single lane
         # would quietly queue plans against the simulator while the bridge
         # reported the stand-in. Writing the target and the dial is what points
-        # the lane at the machine the baseline names; every other baseline's
-        # single lane still renders byte-for-byte what it always has.
+        # the lane at the machine the baseline names.
         svc_config["target"] = connector_types.TARGET_STANDIN
         svc_config["ca_name_servers"] = lane_addressing[connector_types.TARGET_STANDIN]()
+    else:
+        # Every other single lane serves the machine its compose wiring
+        # reaches: the co-deployed simulator whatever the baseline names, the
+        # baseline when the connector is not Channel Access, or, when the host
+        # supplies the address, the machine the deployer declares.
+        wired = _single_lane_wired_target(config, virtual_accelerator)
+        if wired is None:
+            from_host = _host_ca_addressing(config)
+            if not from_host:
+                raise _unaddressed_lane_refusal()
+            wired = _required_lane_target(
+                declared.get(LANE_ONE),
+                f"takes its Channel Access address from the host ({', '.join(from_host)})",
+            )
+        svc_config["target"] = wired
 
+    _refuse_doubled_ca_addressing(config, lanes, virtual_accelerator)
+    _refuse_contradicted_lane_targets(declared, lanes)
     _warn_underivable_lane_targets(config, lanes)
 
     deployed = config.get("deployed_services", []) or []

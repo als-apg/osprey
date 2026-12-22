@@ -1237,9 +1237,17 @@ class TestTheSingleBlueskyLaneRefusesWhileTheSessionIsSwitched:
 
     @pytest.fixture
     def lane_deployment(self, monkeypatch, endpoints):
-        """Arm the Bluesky tools against this module's deployment."""
+        """Arm the Bluesky tools against this module's deployment.
+
+        The lane reaches the facility gateway from the host (this deployment
+        runs no simulator container for it), so its block carries the target
+        the profile declares for it, as the build writes it: the baseline,
+        ``live``.
+        """
         config = raw_config(va_port=endpoints.va, live_port=endpoints.live)
+        config["services"] = {"bluesky": {"target": "live"}}
         monkeypatch.setattr(target_banner, "load_osprey_config", lambda: config)
+        monkeypatch.setattr("osprey_connectors.workspace.load_osprey_config", lambda: config)
         monkeypatch.setattr(
             "osprey_connectors.config.get_config_value",
             lambda key, default=None, config_path=None: default,

@@ -1132,15 +1132,18 @@ keys:
   services.bluesky.tiled_enabled: {evidence: 'svc\.tiled_enabled \| default\(false\)', default: false}
   services.bluesky.tiled_port: {evidence: '"tiled": "services\.bluesky\.tiled_port"', default: derived, default_note: the layout's tiled slot at this deployment's port base}
   services.bluesky.target:
-    rendered: false
     evidence: 'ProjectedKey\("services\.bluesky\.target"'
     note: >-
-      The control target a lane queues plans against. Written by the bluesky
-      injector on every lane of a two-lane deploy, and on the single lane of a
-      live-stand-in baseline; absent, the compose template addresses the
-      co-deployed virtual accelerator.
+      The control target a lane queues plans against, the machine its compose
+      wiring reaches. Written by the bluesky injector on every lane whose wiring
+      it knows: the stand-in, the co-deployed virtual accelerator, the default
+      target of a lane that does not speak Channel Access, both lanes of a
+      two-lane deploy; a declaration that contradicts it fails the build.
+      Declared by the deployer under config: for a lane addressed from the host
+      (services.bluesky.env) or fronting bluesky.external, where the build
+      refuses without it.
     default: derived
-    default_note: the co-deployed virtual accelerator, the compose template's fallback
+    default_note: the machine the lane's compose wiring reaches; declared where the build cannot see it
   services.bluesky.ca_name_servers:
     path: {exempt: 'not-a-path (Channel Access name servers)'}
     rendered: false
@@ -5650,7 +5653,7 @@ render_contexts:
       claude_code.servers: <server>
       apps: <app>
       apps.<app>.approval: <tool>
-  expected_union_size: 446
+  expected_union_size: 447
   note_union_size: >-
     An assertion: the guard derives the union on every run and fails when this
     figure disagrees with it, or when it is missing. It moves whenever the

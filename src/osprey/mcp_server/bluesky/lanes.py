@@ -76,14 +76,14 @@ class Lane:
     Attributes:
         key: The lane's ``services.<lane>`` key — ``bluesky``, ``bluesky_va`` or
             ``bluesky_live``. This is the lane id every surface names it by.
-        target: One of :data:`~osprey_connectors.types.CONTROL_TARGETS`. Declared by
-            the lane's own config block on a two-lane deployment; the deployment
-            baseline on a single-lane one, whose block has never had a reason to
-            name a target.
+        target: One of :data:`~osprey_connectors.types.CONTROL_TARGETS`, the
+            machine the lane's compose wiring reaches, as the build declares it
+            in the lane's own config block; ``None`` when the block declares
+            none, so the machine its worker would reach is not known.
     """
 
     key: str
-    target: str
+    target: str | None
 
 
 @dataclass(frozen=True)
@@ -136,20 +136,17 @@ class LaneSituation:
         return None
 
 
-def discover_lanes(default_target: str) -> tuple[Lane, ...]:
+def discover_lanes() -> tuple[Lane, ...]:
     """Every plan lane this deployment renders, with the target each serves.
 
-    A lane's target comes from its own ``services.<lane>.target`` key, which is
-    written only on a two-lane deploy. A lane without one gets *default_target*
-    — the same fallback the bridge applies to its own record
-    (``queue_backend.resolve_lane_identity``), so host and bridge answer "which
-    target does this lane serve" identically.
+    A lane's target comes from its own ``services.<lane>.target`` key, which the
+    build writes from the machine the lane's compose wiring reaches. A lane
+    without one is given no target: the session's default target is not the
+    machine its worker reaches, and naming it would tell the agent a plan runs
+    where it does not.
 
     Never raises: an unreadable config yields the single-lane answer rather than
     a half-built lane set.
-
-    :param default_target: The deployment baseline, one of
-        :data:`~osprey_connectors.types.CONTROL_TARGETS`.
     """
     try:
         from osprey_connectors.workspace import load_osprey_config
@@ -164,7 +161,7 @@ def discover_lanes(default_target: str) -> tuple[Lane, ...]:
     lanes: list[Lane] = []
     for key in discover_lane_keys(config):
         target = lane_declared_target(key, config)
-        lanes.append(Lane(key=key, target=target or default_target))
+        lanes.append(Lane(key=key, target=target))
     return tuple(lanes)
 
 
@@ -184,7 +181,7 @@ def resolve_lane_situation() -> LaneSituation:
     plan would run on.
     """
     situation = target_banner.resolve_target_situation()
-    lanes = discover_lanes(situation.default_target)
+    lanes = discover_lanes()
     matches = [lane for lane in lanes if lane.target == situation.control_target]
     if len(matches) != 1:
         if matches:
