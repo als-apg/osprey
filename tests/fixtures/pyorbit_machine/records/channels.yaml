@@ -2,19 +2,19 @@
 # readback, then its monitors on their devices, then the waveforms along the
 # line: the deck s they are sampled at, the kinetic energy and the rms sizes;
 # last a vacuum gauge no model wires.
-- {id: LN:HC1:FIELD:SP, role: setpoint, pair: LN:HC1:FIELD:RB, 'on': {device: 
+- {id: LN:HC1:FIELD:SP, role: setpoint, pair: LN:HC1:FIELD:RB, 'on': {device:
       LN/HC1}}
 - {id: LN:HC1:FIELD:RB, 'on': {device: LN/HC1}}
-- {id: LN:VC1:FIELD:SP, role: setpoint, pair: LN:VC1:FIELD:RB, 'on': {device: 
+- {id: LN:VC1:FIELD:SP, role: setpoint, pair: LN:VC1:FIELD:RB, 'on': {device:
       LN/VC1}}
 - {id: LN:VC1:FIELD:RB, 'on': {device: LN/VC1}}
-- {id: LN:QF1:FIELD:SP, role: setpoint, pair: LN:QF1:FIELD:RB, 'on': {device: 
+- {id: LN:QF1:FIELD:SP, role: setpoint, pair: LN:QF1:FIELD:RB, 'on': {device:
       LN/QF1}}
 - {id: LN:QF1:FIELD:RB, 'on': {device: LN/QF1}}
-- {id: LN:CAV1:AMP:SP, role: setpoint, pair: LN:CAV1:AMP:RB, 'on': {device: 
+- {id: LN:CAV1:AMP:SP, role: setpoint, pair: LN:CAV1:AMP:RB, 'on': {device:
       LN/CAV1}}
 - {id: LN:CAV1:AMP:RB, 'on': {device: LN/CAV1}}
-- {id: LN:CAV1:PHASE:SP, role: setpoint, pair: LN:CAV1:PHASE:RB, 'on': {device: 
+- {id: LN:CAV1:PHASE:SP, role: setpoint, pair: LN:CAV1:PHASE:RB, 'on': {device:
       LN/CAV1}}
 - {id: LN:CAV1:PHASE:RB, 'on': {device: LN/CAV1}}
 - {id: LN:BPM1:POSITION:X, 'on': {device: LN/BPM1}}

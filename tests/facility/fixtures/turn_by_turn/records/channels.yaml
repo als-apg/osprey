@@ -18,9 +18,9 @@
 # array holds trigger_sample + turns = 260 samples.
 - {id: SR:RF:SWITCH, role: setpoint, 'on': {device: SR/RF}}
 - {id: SR:DIAG:TBT:PILOT, role: setpoint, 'on': {device: SR/DIAG:TBT}}
-- {id: SR:DIAG:TBT:STORED:01, role: setpoint, 'on': {device: 
+- {id: SR:DIAG:TBT:STORED:01, role: setpoint, 'on': {device:
       SR/DIAG:TBT:STORED:01}}
-- {id: SR:DIAG:TBT:STORED:02, role: setpoint, 'on': {device: 
+- {id: SR:DIAG:TBT:STORED:02, role: setpoint, 'on': {device:
       SR/DIAG:TBT:STORED:02}}
 - {id: SR:DIAG:BPM:01:ARM, role: setpoint, 'on': {device: SR/DIAG:BPM:01}}
 - {id: SR:DIAG:BPM:02:ARM, role: setpoint, 'on': {device: SR/DIAG:BPM:02}}
@@ -99,508 +99,508 @@
 - {id: SR:DIAG:TBT:REACHED, 'on': {device: SR/DIAG:TBT}}
 - {id: SR:DIAG:TBT:STATUS, 'on': {device: SR/DIAG:TBT}}
 - {id: SR:DIAG:BPM:01:ARMED, 'on': {device: SR/DIAG:BPM:01}}
-- {id: SR:DIAG:BPM:01:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:01:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:01}}
-- {id: SR:DIAG:BPM:01:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:01:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:01}}
-- {id: SR:DIAG:BPM:01:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:01:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:01}}
 - {id: SR:DIAG:BPM:02:ARMED, 'on': {device: SR/DIAG:BPM:02}}
-- {id: SR:DIAG:BPM:02:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:02:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:02}}
-- {id: SR:DIAG:BPM:02:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:02:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:02}}
-- {id: SR:DIAG:BPM:02:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:02:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:02}}
 - {id: SR:DIAG:BPM:03:ARMED, 'on': {device: SR/DIAG:BPM:03}}
-- {id: SR:DIAG:BPM:03:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:03:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:03}}
-- {id: SR:DIAG:BPM:03:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:03:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:03}}
-- {id: SR:DIAG:BPM:03:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:03:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:03}}
 - {id: SR:DIAG:BPM:04:ARMED, 'on': {device: SR/DIAG:BPM:04}}
-- {id: SR:DIAG:BPM:04:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:04:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:04}}
-- {id: SR:DIAG:BPM:04:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:04:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:04}}
-- {id: SR:DIAG:BPM:04:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:04:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:04}}
 - {id: SR:DIAG:BPM:05:ARMED, 'on': {device: SR/DIAG:BPM:05}}
-- {id: SR:DIAG:BPM:05:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:05:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:05}}
-- {id: SR:DIAG:BPM:05:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:05:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:05}}
-- {id: SR:DIAG:BPM:05:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:05:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:05}}
 - {id: SR:DIAG:BPM:06:ARMED, 'on': {device: SR/DIAG:BPM:06}}
-- {id: SR:DIAG:BPM:06:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:06:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:06}}
-- {id: SR:DIAG:BPM:06:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:06:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:06}}
-- {id: SR:DIAG:BPM:06:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:06:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:06}}
 - {id: SR:DIAG:BPM:07:ARMED, 'on': {device: SR/DIAG:BPM:07}}
-- {id: SR:DIAG:BPM:07:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:07:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:07}}
-- {id: SR:DIAG:BPM:07:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:07:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:07}}
-- {id: SR:DIAG:BPM:07:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:07:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:07}}
 - {id: SR:DIAG:BPM:08:ARMED, 'on': {device: SR/DIAG:BPM:08}}
-- {id: SR:DIAG:BPM:08:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:08:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:08}}
-- {id: SR:DIAG:BPM:08:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:08:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:08}}
-- {id: SR:DIAG:BPM:08:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:08:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:08}}
 - {id: SR:DIAG:BPM:09:ARMED, 'on': {device: SR/DIAG:BPM:09}}
-- {id: SR:DIAG:BPM:09:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:09:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:09}}
-- {id: SR:DIAG:BPM:09:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:09:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:09}}
-- {id: SR:DIAG:BPM:09:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:09:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:09}}
 - {id: SR:DIAG:BPM:10:ARMED, 'on': {device: SR/DIAG:BPM:10}}
-- {id: SR:DIAG:BPM:10:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:10:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:10}}
-- {id: SR:DIAG:BPM:10:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:10:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:10}}
-- {id: SR:DIAG:BPM:10:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:10:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:10}}
 - {id: SR:DIAG:BPM:11:ARMED, 'on': {device: SR/DIAG:BPM:11}}
-- {id: SR:DIAG:BPM:11:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:11:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:11}}
-- {id: SR:DIAG:BPM:11:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:11:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:11}}
-- {id: SR:DIAG:BPM:11:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:11:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:11}}
 - {id: SR:DIAG:BPM:12:ARMED, 'on': {device: SR/DIAG:BPM:12}}
-- {id: SR:DIAG:BPM:12:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:12:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:12}}
-- {id: SR:DIAG:BPM:12:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:12:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:12}}
-- {id: SR:DIAG:BPM:12:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:12:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:12}}
 - {id: SR:DIAG:BPM:13:ARMED, 'on': {device: SR/DIAG:BPM:13}}
-- {id: SR:DIAG:BPM:13:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:13:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:13}}
-- {id: SR:DIAG:BPM:13:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:13:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:13}}
-- {id: SR:DIAG:BPM:13:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:13:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:13}}
 - {id: SR:DIAG:BPM:14:ARMED, 'on': {device: SR/DIAG:BPM:14}}
-- {id: SR:DIAG:BPM:14:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:14:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:14}}
-- {id: SR:DIAG:BPM:14:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:14:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:14}}
-- {id: SR:DIAG:BPM:14:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:14:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:14}}
 - {id: SR:DIAG:BPM:15:ARMED, 'on': {device: SR/DIAG:BPM:15}}
-- {id: SR:DIAG:BPM:15:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:15:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:15}}
-- {id: SR:DIAG:BPM:15:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:15:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:15}}
-- {id: SR:DIAG:BPM:15:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:15:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:15}}
 - {id: SR:DIAG:BPM:16:ARMED, 'on': {device: SR/DIAG:BPM:16}}
-- {id: SR:DIAG:BPM:16:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:16:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:16}}
-- {id: SR:DIAG:BPM:16:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:16:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:16}}
-- {id: SR:DIAG:BPM:16:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:16:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:16}}
 - {id: SR:DIAG:BPM:17:ARMED, 'on': {device: SR/DIAG:BPM:17}}
-- {id: SR:DIAG:BPM:17:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:17:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:17}}
-- {id: SR:DIAG:BPM:17:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:17:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:17}}
-- {id: SR:DIAG:BPM:17:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:17:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:17}}
 - {id: SR:DIAG:BPM:18:ARMED, 'on': {device: SR/DIAG:BPM:18}}
-- {id: SR:DIAG:BPM:18:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:18:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:18}}
-- {id: SR:DIAG:BPM:18:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:18:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:18}}
-- {id: SR:DIAG:BPM:18:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:18:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:18}}
 - {id: SR:DIAG:BPM:19:ARMED, 'on': {device: SR/DIAG:BPM:19}}
-- {id: SR:DIAG:BPM:19:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:19:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:19}}
-- {id: SR:DIAG:BPM:19:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:19:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:19}}
-- {id: SR:DIAG:BPM:19:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:19:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:19}}
 - {id: SR:DIAG:BPM:20:ARMED, 'on': {device: SR/DIAG:BPM:20}}
-- {id: SR:DIAG:BPM:20:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:20:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:20}}
-- {id: SR:DIAG:BPM:20:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:20:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:20}}
-- {id: SR:DIAG:BPM:20:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:20:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:20}}
 - {id: SR:DIAG:BPM:21:ARMED, 'on': {device: SR/DIAG:BPM:21}}
-- {id: SR:DIAG:BPM:21:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:21:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:21}}
-- {id: SR:DIAG:BPM:21:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:21:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:21}}
-- {id: SR:DIAG:BPM:21:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:21:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:21}}
 - {id: SR:DIAG:BPM:22:ARMED, 'on': {device: SR/DIAG:BPM:22}}
-- {id: SR:DIAG:BPM:22:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:22:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:22}}
-- {id: SR:DIAG:BPM:22:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:22:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:22}}
-- {id: SR:DIAG:BPM:22:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:22:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:22}}
 - {id: SR:DIAG:BPM:23:ARMED, 'on': {device: SR/DIAG:BPM:23}}
-- {id: SR:DIAG:BPM:23:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:23:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:23}}
-- {id: SR:DIAG:BPM:23:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:23:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:23}}
-- {id: SR:DIAG:BPM:23:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:23:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:23}}
 - {id: SR:DIAG:BPM:24:ARMED, 'on': {device: SR/DIAG:BPM:24}}
-- {id: SR:DIAG:BPM:24:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:24:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:24}}
-- {id: SR:DIAG:BPM:24:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:24:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:24}}
-- {id: SR:DIAG:BPM:24:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:24:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:24}}
 - {id: SR:DIAG:BPM:25:ARMED, 'on': {device: SR/DIAG:BPM:25}}
-- {id: SR:DIAG:BPM:25:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:25:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:25}}
-- {id: SR:DIAG:BPM:25:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:25:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:25}}
-- {id: SR:DIAG:BPM:25:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:25:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:25}}
 - {id: SR:DIAG:BPM:26:ARMED, 'on': {device: SR/DIAG:BPM:26}}
-- {id: SR:DIAG:BPM:26:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:26:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:26}}
-- {id: SR:DIAG:BPM:26:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:26:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:26}}
-- {id: SR:DIAG:BPM:26:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:26:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:26}}
 - {id: SR:DIAG:BPM:27:ARMED, 'on': {device: SR/DIAG:BPM:27}}
-- {id: SR:DIAG:BPM:27:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:27:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:27}}
-- {id: SR:DIAG:BPM:27:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:27:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:27}}
-- {id: SR:DIAG:BPM:27:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:27:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:27}}
 - {id: SR:DIAG:BPM:28:ARMED, 'on': {device: SR/DIAG:BPM:28}}
-- {id: SR:DIAG:BPM:28:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:28:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:28}}
-- {id: SR:DIAG:BPM:28:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:28:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:28}}
-- {id: SR:DIAG:BPM:28:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:28:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:28}}
 - {id: SR:DIAG:BPM:29:ARMED, 'on': {device: SR/DIAG:BPM:29}}
-- {id: SR:DIAG:BPM:29:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:29:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:29}}
-- {id: SR:DIAG:BPM:29:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:29:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:29}}
-- {id: SR:DIAG:BPM:29:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:29:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:29}}
 - {id: SR:DIAG:BPM:30:ARMED, 'on': {device: SR/DIAG:BPM:30}}
-- {id: SR:DIAG:BPM:30:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:30:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:30}}
-- {id: SR:DIAG:BPM:30:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:30:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:30}}
-- {id: SR:DIAG:BPM:30:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:30:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:30}}
 - {id: SR:DIAG:BPM:31:ARMED, 'on': {device: SR/DIAG:BPM:31}}
-- {id: SR:DIAG:BPM:31:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:31:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:31}}
-- {id: SR:DIAG:BPM:31:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:31:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:31}}
-- {id: SR:DIAG:BPM:31:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:31:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:31}}
 - {id: SR:DIAG:BPM:32:ARMED, 'on': {device: SR/DIAG:BPM:32}}
-- {id: SR:DIAG:BPM:32:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:32:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:32}}
-- {id: SR:DIAG:BPM:32:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:32:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:32}}
-- {id: SR:DIAG:BPM:32:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:32:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:32}}
 - {id: SR:DIAG:BPM:33:ARMED, 'on': {device: SR/DIAG:BPM:33}}
-- {id: SR:DIAG:BPM:33:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:33:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:33}}
-- {id: SR:DIAG:BPM:33:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:33:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:33}}
-- {id: SR:DIAG:BPM:33:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:33:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:33}}
 - {id: SR:DIAG:BPM:34:ARMED, 'on': {device: SR/DIAG:BPM:34}}
-- {id: SR:DIAG:BPM:34:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:34:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:34}}
-- {id: SR:DIAG:BPM:34:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:34:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:34}}
-- {id: SR:DIAG:BPM:34:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:34:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:34}}
 - {id: SR:DIAG:BPM:35:ARMED, 'on': {device: SR/DIAG:BPM:35}}
-- {id: SR:DIAG:BPM:35:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:35:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:35}}
-- {id: SR:DIAG:BPM:35:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:35:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:35}}
-- {id: SR:DIAG:BPM:35:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:35:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:35}}
 - {id: SR:DIAG:BPM:36:ARMED, 'on': {device: SR/DIAG:BPM:36}}
-- {id: SR:DIAG:BPM:36:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:36:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:36}}
-- {id: SR:DIAG:BPM:36:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:36:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:36}}
-- {id: SR:DIAG:BPM:36:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:36:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:36}}
 - {id: SR:DIAG:BPM:37:ARMED, 'on': {device: SR/DIAG:BPM:37}}
-- {id: SR:DIAG:BPM:37:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:37:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:37}}
-- {id: SR:DIAG:BPM:37:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:37:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:37}}
-- {id: SR:DIAG:BPM:37:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:37:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:37}}
 - {id: SR:DIAG:BPM:38:ARMED, 'on': {device: SR/DIAG:BPM:38}}
-- {id: SR:DIAG:BPM:38:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:38:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:38}}
-- {id: SR:DIAG:BPM:38:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:38:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:38}}
-- {id: SR:DIAG:BPM:38:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:38:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:38}}
 - {id: SR:DIAG:BPM:39:ARMED, 'on': {device: SR/DIAG:BPM:39}}
-- {id: SR:DIAG:BPM:39:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:39:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:39}}
-- {id: SR:DIAG:BPM:39:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:39:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:39}}
-- {id: SR:DIAG:BPM:39:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:39:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:39}}
 - {id: SR:DIAG:BPM:40:ARMED, 'on': {device: SR/DIAG:BPM:40}}
-- {id: SR:DIAG:BPM:40:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:40:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:40}}
-- {id: SR:DIAG:BPM:40:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:40:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:40}}
-- {id: SR:DIAG:BPM:40:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:40:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:40}}
 - {id: SR:DIAG:BPM:41:ARMED, 'on': {device: SR/DIAG:BPM:41}}
-- {id: SR:DIAG:BPM:41:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:41:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:41}}
-- {id: SR:DIAG:BPM:41:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:41:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:41}}
-- {id: SR:DIAG:BPM:41:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:41:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:41}}
 - {id: SR:DIAG:BPM:42:ARMED, 'on': {device: SR/DIAG:BPM:42}}
-- {id: SR:DIAG:BPM:42:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:42:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:42}}
-- {id: SR:DIAG:BPM:42:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:42:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:42}}
-- {id: SR:DIAG:BPM:42:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:42:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:42}}
 - {id: SR:DIAG:BPM:43:ARMED, 'on': {device: SR/DIAG:BPM:43}}
-- {id: SR:DIAG:BPM:43:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:43:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:43}}
-- {id: SR:DIAG:BPM:43:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:43:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:43}}
-- {id: SR:DIAG:BPM:43:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:43:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:43}}
 - {id: SR:DIAG:BPM:44:ARMED, 'on': {device: SR/DIAG:BPM:44}}
-- {id: SR:DIAG:BPM:44:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:44:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:44}}
-- {id: SR:DIAG:BPM:44:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:44:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:44}}
-- {id: SR:DIAG:BPM:44:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:44:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:44}}
 - {id: SR:DIAG:BPM:45:ARMED, 'on': {device: SR/DIAG:BPM:45}}
-- {id: SR:DIAG:BPM:45:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:45:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:45}}
-- {id: SR:DIAG:BPM:45:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:45:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:45}}
-- {id: SR:DIAG:BPM:45:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:45:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:45}}
 - {id: SR:DIAG:BPM:46:ARMED, 'on': {device: SR/DIAG:BPM:46}}
-- {id: SR:DIAG:BPM:46:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:46:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:46}}
-- {id: SR:DIAG:BPM:46:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:46:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:46}}
-- {id: SR:DIAG:BPM:46:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:46:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:46}}
 - {id: SR:DIAG:BPM:47:ARMED, 'on': {device: SR/DIAG:BPM:47}}
-- {id: SR:DIAG:BPM:47:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:47:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:47}}
-- {id: SR:DIAG:BPM:47:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:47:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:47}}
-- {id: SR:DIAG:BPM:47:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:47:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:47}}
 - {id: SR:DIAG:BPM:48:ARMED, 'on': {device: SR/DIAG:BPM:48}}
-- {id: SR:DIAG:BPM:48:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:48:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:48}}
-- {id: SR:DIAG:BPM:48:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:48:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:48}}
-- {id: SR:DIAG:BPM:48:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:48:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:48}}
 - {id: SR:DIAG:BPM:49:ARMED, 'on': {device: SR/DIAG:BPM:49}}
-- {id: SR:DIAG:BPM:49:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:49:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:49}}
-- {id: SR:DIAG:BPM:49:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:49:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:49}}
-- {id: SR:DIAG:BPM:49:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:49:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:49}}
 - {id: SR:DIAG:BPM:50:ARMED, 'on': {device: SR/DIAG:BPM:50}}
-- {id: SR:DIAG:BPM:50:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:50:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:50}}
-- {id: SR:DIAG:BPM:50:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:50:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:50}}
-- {id: SR:DIAG:BPM:50:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:50:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:50}}
 - {id: SR:DIAG:BPM:51:ARMED, 'on': {device: SR/DIAG:BPM:51}}
-- {id: SR:DIAG:BPM:51:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:51:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:51}}
-- {id: SR:DIAG:BPM:51:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:51:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:51}}
-- {id: SR:DIAG:BPM:51:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:51:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:51}}
 - {id: SR:DIAG:BPM:52:ARMED, 'on': {device: SR/DIAG:BPM:52}}
-- {id: SR:DIAG:BPM:52:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:52:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:52}}
-- {id: SR:DIAG:BPM:52:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:52:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:52}}
-- {id: SR:DIAG:BPM:52:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:52:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:52}}
 - {id: SR:DIAG:BPM:53:ARMED, 'on': {device: SR/DIAG:BPM:53}}
-- {id: SR:DIAG:BPM:53:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:53:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:53}}
-- {id: SR:DIAG:BPM:53:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:53:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:53}}
-- {id: SR:DIAG:BPM:53:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:53:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:53}}
 - {id: SR:DIAG:BPM:54:ARMED, 'on': {device: SR/DIAG:BPM:54}}
-- {id: SR:DIAG:BPM:54:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:54:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:54}}
-- {id: SR:DIAG:BPM:54:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:54:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:54}}
-- {id: SR:DIAG:BPM:54:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:54:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:54}}
 - {id: SR:DIAG:BPM:55:ARMED, 'on': {device: SR/DIAG:BPM:55}}
-- {id: SR:DIAG:BPM:55:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:55:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:55}}
-- {id: SR:DIAG:BPM:55:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:55:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:55}}
-- {id: SR:DIAG:BPM:55:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:55:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:55}}
 - {id: SR:DIAG:BPM:56:ARMED, 'on': {device: SR/DIAG:BPM:56}}
-- {id: SR:DIAG:BPM:56:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:56:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:56}}
-- {id: SR:DIAG:BPM:56:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:56:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:56}}
-- {id: SR:DIAG:BPM:56:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:56:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:56}}
 - {id: SR:DIAG:BPM:57:ARMED, 'on': {device: SR/DIAG:BPM:57}}
-- {id: SR:DIAG:BPM:57:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:57:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:57}}
-- {id: SR:DIAG:BPM:57:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:57:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:57}}
-- {id: SR:DIAG:BPM:57:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:57:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:57}}
 - {id: SR:DIAG:BPM:58:ARMED, 'on': {device: SR/DIAG:BPM:58}}
-- {id: SR:DIAG:BPM:58:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:58:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:58}}
-- {id: SR:DIAG:BPM:58:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:58:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:58}}
-- {id: SR:DIAG:BPM:58:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:58:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:58}}
 - {id: SR:DIAG:BPM:59:ARMED, 'on': {device: SR/DIAG:BPM:59}}
-- {id: SR:DIAG:BPM:59:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:59:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:59}}
-- {id: SR:DIAG:BPM:59:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:59:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:59}}
-- {id: SR:DIAG:BPM:59:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:59:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:59}}
 - {id: SR:DIAG:BPM:60:ARMED, 'on': {device: SR/DIAG:BPM:60}}
-- {id: SR:DIAG:BPM:60:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:60:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:60}}
-- {id: SR:DIAG:BPM:60:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:60:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:60}}
-- {id: SR:DIAG:BPM:60:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:60:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:60}}
 - {id: SR:DIAG:BPM:61:ARMED, 'on': {device: SR/DIAG:BPM:61}}
-- {id: SR:DIAG:BPM:61:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:61:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:61}}
-- {id: SR:DIAG:BPM:61:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:61:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:61}}
-- {id: SR:DIAG:BPM:61:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:61:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:61}}
 - {id: SR:DIAG:BPM:62:ARMED, 'on': {device: SR/DIAG:BPM:62}}
-- {id: SR:DIAG:BPM:62:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:62:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:62}}
-- {id: SR:DIAG:BPM:62:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:62:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:62}}
-- {id: SR:DIAG:BPM:62:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:62:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:62}}
 - {id: SR:DIAG:BPM:63:ARMED, 'on': {device: SR/DIAG:BPM:63}}
-- {id: SR:DIAG:BPM:63:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:63:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:63}}
-- {id: SR:DIAG:BPM:63:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:63:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:63}}
-- {id: SR:DIAG:BPM:63:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:63:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:63}}
 - {id: SR:DIAG:BPM:64:ARMED, 'on': {device: SR/DIAG:BPM:64}}
-- {id: SR:DIAG:BPM:64:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:64:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:64}}
-- {id: SR:DIAG:BPM:64:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:64:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:64}}
-- {id: SR:DIAG:BPM:64:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:64:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:64}}
 - {id: SR:DIAG:BPM:65:ARMED, 'on': {device: SR/DIAG:BPM:65}}
-- {id: SR:DIAG:BPM:65:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:65:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:65}}
-- {id: SR:DIAG:BPM:65:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:65:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:65}}
-- {id: SR:DIAG:BPM:65:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:65:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:65}}
 - {id: SR:DIAG:BPM:66:ARMED, 'on': {device: SR/DIAG:BPM:66}}
-- {id: SR:DIAG:BPM:66:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:66:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:66}}
-- {id: SR:DIAG:BPM:66:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:66:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:66}}
-- {id: SR:DIAG:BPM:66:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:66:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:66}}
 - {id: SR:DIAG:BPM:67:ARMED, 'on': {device: SR/DIAG:BPM:67}}
-- {id: SR:DIAG:BPM:67:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:67:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:67}}
-- {id: SR:DIAG:BPM:67:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:67:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:67}}
-- {id: SR:DIAG:BPM:67:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:67:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:67}}
 - {id: SR:DIAG:BPM:68:ARMED, 'on': {device: SR/DIAG:BPM:68}}
-- {id: SR:DIAG:BPM:68:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:68:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:68}}
-- {id: SR:DIAG:BPM:68:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:68:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:68}}
-- {id: SR:DIAG:BPM:68:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:68:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:68}}
 - {id: SR:DIAG:BPM:69:ARMED, 'on': {device: SR/DIAG:BPM:69}}
-- {id: SR:DIAG:BPM:69:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:69:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:69}}
-- {id: SR:DIAG:BPM:69:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:69:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:69}}
-- {id: SR:DIAG:BPM:69:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:69:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:69}}
 - {id: SR:DIAG:BPM:70:ARMED, 'on': {device: SR/DIAG:BPM:70}}
-- {id: SR:DIAG:BPM:70:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:70:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:70}}
-- {id: SR:DIAG:BPM:70:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:70:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:70}}
-- {id: SR:DIAG:BPM:70:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:70:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:70}}
 - {id: SR:DIAG:BPM:71:ARMED, 'on': {device: SR/DIAG:BPM:71}}
-- {id: SR:DIAG:BPM:71:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:71:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:71}}
-- {id: SR:DIAG:BPM:71:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:71:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:71}}
-- {id: SR:DIAG:BPM:71:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:71:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:71}}
 - {id: SR:DIAG:BPM:72:ARMED, 'on': {device: SR/DIAG:BPM:72}}
-- {id: SR:DIAG:BPM:72:TBT:X, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:72:TBT:X, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:72}}
-- {id: SR:DIAG:BPM:72:TBT:Y, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:72:TBT:Y, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:72}}
-- {id: SR:DIAG:BPM:72:TBT:SUM, value_type: waveform, shape: [260], 'on': {device: 
+- {id: SR:DIAG:BPM:72:TBT:SUM, value_type: waveform, shape: [260], 'on': {device:
       SR/DIAG:BPM:72}}
 # The ring's orbit monitors and correctors, as in the example facility.
 - {id: SR:DIAG:BPM:01:POSITION:X, 'on': {device: SR/DIAG:BPM:01}}
