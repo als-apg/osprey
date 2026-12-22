@@ -269,9 +269,9 @@ def _view_scenarios(view: SimulatorView) -> dict[str, Any]:
     return {str(scenario["name"]): scenario for scenario in view.scenarios()}
 
 
-def _overlap_records(log: Path) -> list[dict[str, Any]]:
-    """The overlap records a model log holds, in file order; none when it is absent."""
-    from osprey_connectors.simulation.state import OVERLAP_EVENT
+def _conflict_records(log: Path) -> list[dict[str, Any]]:
+    """The conflict records a model log holds, in file order; none when it is absent."""
+    from osprey_connectors.simulation.state import CONFLICT_EVENT
 
     try:
         text = log.read_text(encoding="utf-8")
@@ -283,7 +283,7 @@ def _overlap_records(log: Path) -> list[dict[str, Any]]:
             record = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(record, dict) and record.get("event") == OVERLAP_EVENT:
+        if isinstance(record, dict) and record.get("event") == CONFLICT_EVENT:
             records.append(record)
     return records
 
@@ -471,9 +471,9 @@ def _report_active_set(config: dict, repo_root: Path, connector_type: str) -> li
 
 
 def _report_logs(logs: Path, models: list[str], standin: bool) -> None:
-    """Print each model's log path and the overlap records it holds."""
+    """Print each model's log path and the conflict records it holds."""
     from osprey.utils.workspace import SIMULATOR_STANDIN_LOG_SUBDIR
-    from osprey_connectors.simulation.state import format_overlap_record
+    from osprey_connectors.simulation.state import format_conflict_record
 
     # The stand-in appends its model logs in its own subdirectory of the simulator
     # log directory, so the line and the records name the file its server writes.
@@ -482,8 +482,8 @@ def _report_logs(logs: Path, models: list[str], standin: bool) -> None:
     for model in models:
         log = logs / f"{model}.log"
         output.report(f"log: {log}")
-        for record in _overlap_records(log):
-            output.report(format_overlap_record(model, record))
+        for record in _conflict_records(log):
+            output.report(format_conflict_record(model, record))
 
 
 @sim_group.command("reset")
@@ -609,15 +609,15 @@ def apply_command(
     # would refuse to serve.
     try:
         scenarios = require_view_scenarios(repo_root)
-        overlaps = validate_composition(
+        conflicts = validate_composition(
             {name: scenario_targets(scenario) for name, scenario in scenarios.items()},
             resolve_active_scenarios(names),
         )
     except ValueError as exc:
         output.fail("Cannot activate these scenarios", str(exc))
         raise SystemExit(1) from None
-    if overlaps:
-        output.fail("Cannot activate these scenarios", "; ".join(map(str, overlaps)))
+    if conflicts:
+        output.fail("Cannot activate these scenarios", "; ".join(map(str, conflicts)))
         raise SystemExit(1)
 
     # The archive rewrite's own refusals belong here too, not inside it: a

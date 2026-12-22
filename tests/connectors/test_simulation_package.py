@@ -8,13 +8,13 @@ import pytest
 from osprey_connectors.simulation import state, status
 
 
-def test_two_scenarios_writing_one_address_give_one_overlap_naming_it():
+def test_two_scenarios_writing_one_address_give_one_conflict_naming_it():
     view = {"a": {"SR:BPM1:X", "SR:Q1:I"}, "b": {"SR:BPM1:X", "SR:Q2:I"}}
 
-    overlaps = state.validate_composition(view, ["nominal", "a", "b"])
+    conflicts = state.validate_composition(view, ["nominal", "a", "b"])
 
-    assert overlaps == [state.Overlap(target="SR:BPM1:X", first="a", second="b")]
-    assert "SR:BPM1:X" in str(overlaps[0])
+    assert conflicts == [state.Conflict(target="SR:BPM1:X", first="a", second="b")]
+    assert "SR:BPM1:X" in str(conflicts[0])
 
 
 def test_disjoint_scenarios_compose():
@@ -93,16 +93,16 @@ def test_the_composite_reads_the_state_file_through_the_state_parser():
     assert not hasattr(composite, "_active_state_names")
 
 
-def test_overlap_record_prints_its_log_origin():
-    overlap = state.Overlap(target="SR:BPM1:X", first="a", second="b")
+def test_conflict_record_prints_its_log_origin():
+    conflict = state.Conflict(target="SR:BPM1:X", first="a", second="b")
 
-    record = state.overlap_record(overlap, instance="standin", pid=4242)
-    line = state.format_overlap_record("SR", record)
+    record = state.conflict_record(conflict, instance="standin", pid=4242)
+    line = state.format_conflict_record("SR", record)
 
     assert record == {
         "instance": "standin",
         "pid": 4242,
-        "event": state.OVERLAP_EVENT,
+        "event": state.CONFLICT_EVENT,
         "target": "SR:BPM1:X",
     }
     assert line.startswith("SR (log, instance standin, pid 4242): ")

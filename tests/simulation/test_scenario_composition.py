@@ -165,7 +165,7 @@ def test_sim_apply_refuses_one_field_of_one_reading_stated_twice(
 ) -> None:
     before = _active(project_with_field_scenarios)
 
-    with pytest.raises(ValueError, match=f"'{BPM_X}/polarity' is touched by both"):
+    with pytest.raises(ValueError, match=f"both change '{BPM_X}/polarity'"):
         apply_scenarios(
             project_with_field_scenarios,
             ["flipped", "bpm-polarity"],
@@ -179,7 +179,7 @@ def test_sim_apply_refuses_one_field_of_one_reading_stated_twice(
 def test_the_shipped_scenarios_that_both_flip_one_monitor_are_refused(project: Path) -> None:
     before = _active(project)
 
-    with pytest.raises(ValueError, match="polarity' is touched by both"):
+    with pytest.raises(ValueError, match="both change '.*polarity'"):
         apply_scenarios(
             project, ["bpm-polarity", "orm-dual-error"], seed_logbook=False, seed_archive=False
         )

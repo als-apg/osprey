@@ -323,9 +323,9 @@ def apply_scenarios(
     rendered: _RenderedSessions | None = None
     if seed_sessions:
         resolved = resolve_active_scenarios(names)
-        overlaps = validate_composition(targets_view, resolved)
-        if overlaps:
-            raise ValueError("Cannot activate scenarios: " + "; ".join(map(str, overlaps)))
+        conflicts = validate_composition(targets_view, resolved)
+        if conflicts:
+            raise ValueError("Cannot activate scenarios: " + "; ".join(map(str, conflicts)))
         rendered = _render_scenario_sessions(
             config, project_dir, resolved, t0, archive_job=archive_job
         )

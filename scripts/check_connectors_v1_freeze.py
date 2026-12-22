@@ -165,6 +165,17 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.view.Model.wiring",
         # Renamed apply time: an instant placed on the apply time (was anchored_instant).
         "osprey_connectors.simulation.series.placed_instant",
+        # Renamed conflict: two scenarios that change one thing conflict (was Overlap).
+        "osprey_connectors.simulation.state.CONFLICT_EVENT",
+        "osprey_connectors.simulation.state.Conflict",
+        "osprey_connectors.simulation.state.Conflict.__init__",
+        "osprey_connectors.simulation.state.Conflict.__str__",
+        "osprey_connectors.simulation.state.Conflict.first",
+        "osprey_connectors.simulation.state.Conflict.motion",
+        "osprey_connectors.simulation.state.Conflict.second",
+        "osprey_connectors.simulation.state.Conflict.target",
+        "osprey_connectors.simulation.state.conflict_record",
+        "osprey_connectors.simulation.state.format_conflict_record",
     }
 )
 
@@ -218,6 +229,11 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.simulation.view.SimulatorView.ioc_health_by_model",
         # Renamed placed_instant: a scenario's instants sit on its apply time.
         "osprey_connectors.simulation.series.anchored_instant",
+        # Renamed conflict: Conflict, conflict_record, format_conflict_record and CONFLICT_EVENT.
+        "osprey_connectors.simulation.state.OVERLAP_EVENT",
+        "osprey_connectors.simulation.state.Overlap",
+        "osprey_connectors.simulation.state.format_overlap_record",
+        "osprey_connectors.simulation.state.overlap_record",
     }
 )
 

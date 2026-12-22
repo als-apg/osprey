@@ -5,11 +5,11 @@
 ``sim status`` connects the deployment's in-process simulator to the simulator view
 the build wrote, prints ``<model>: <status>`` per served physics model, then
 ``log: <absolute path>`` per model, the path being the file the composite
-appends to. Overlap records from a model's log follow its ``log:`` line,
+appends to. Conflict records from a model's log follow its ``log:`` line,
 prefixed ``(log, …)`` so they never read as the model's status; every other
 log record stays out. On a target served by any other connector, each model's
 status is read from its status channel through that target's connector.
-On the stand-in target the ``log:`` line and the overlap records are read from
+On the stand-in target the ``log:`` line and the conflict records are read from
 the stand-in's own subdirectory, ``var/simulator/standin/<model>.log``.
 """
 
@@ -30,7 +30,7 @@ from osprey_connectors.control_system._va_in_process_connector import (
     JOURNAL_REJECTED_EVENT,
     simulation_state_dir,
 )
-from osprey_connectors.simulation.state import OVERLAP_EVENT
+from osprey_connectors.simulation.state import CONFLICT_EVENT
 from osprey_facility.records import FacilityRecords
 from tests._facility_file import demo_facility_document
 from tests.cli._lifecycle_build import stub_build
@@ -45,7 +45,7 @@ from tests.cli._simulator_view import (
 )
 
 OVERLAP_LINE = (
-    "SR (log, instance in_process, pid 123): scenario-overlap on SR:MAG:HCM:01:CURRENT:SP"
+    "SR (log, instance in_process, pid 123): scenario-conflict on SR:MAG:HCM:01:CURRENT:SP"
 )
 
 
@@ -177,7 +177,7 @@ def test_the_printed_log_is_the_file_the_composite_appended_to(deployment: Path)
     assert (last["instance"], last["pid"], last["model"]) == ("in_process", os.getpid(), "SR")
 
 
-def test_an_overlap_record_prints_on_its_own_line_and_nothing_else_from_the_log(
+def test_an_conflict_record_prints_on_its_own_line_and_nothing_else_from_the_log(
     deployment: Path,
 ) -> None:
     log = deployment / "var" / "simulator" / "SR.log"
@@ -197,7 +197,7 @@ def test_an_overlap_record_prints_on_its_own_line_and_nothing_else_from_the_log(
             "instance": "in_process",
             "pid": 123,
             "model": "SR",
-            "event": OVERLAP_EVENT,
+            "event": CONFLICT_EVENT,
             "target": "SR:MAG:HCM:01:CURRENT:SP",
         },
     ]
@@ -310,7 +310,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
                 "instance": "standin",
                 "pid": 321,
                 "model": "SR",
-                "event": OVERLAP_EVENT,
+                "event": CONFLICT_EVENT,
                 "target": "SR:MAG:HCM:01:CURRENT:SP",
             }
         )
@@ -323,7 +323,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
                 "instance": "in_process",
                 "pid": 999,
                 "model": "SR",
-                "event": OVERLAP_EVENT,
+                "event": CONFLICT_EVENT,
                 "target": "SR:MAG:HCM:01:CURRENT:SP",
             }
         )
@@ -340,7 +340,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
     assert printed.is_absolute()
     assert printed.samefile(standin_log)
     assert (
-        "SR (log, instance standin, pid 321): scenario-overlap on SR:MAG:HCM:01:CURRENT:SP"
+        "SR (log, instance standin, pid 321): scenario-conflict on SR:MAG:HCM:01:CURRENT:SP"
         in result.output.splitlines()
     )
     assert "pid 999" not in result.output

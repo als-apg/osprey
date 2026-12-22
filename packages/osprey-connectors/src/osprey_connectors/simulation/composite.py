@@ -166,7 +166,7 @@ from osprey_connectors.simulation.engines import ENGINE_GROUP, wired_channels
 from osprey_connectors.simulation.state import (
     ACTIVE_SCENARIOS_FILENAME,
     composed_set,
-    overlap_record,
+    conflict_record,
     parse_active_state,
     resolve_active_scenarios,
     scenario_targets,
@@ -1002,11 +1002,11 @@ class Composite(LUMEModel):
     def _rebuild(self, active: Sequence[str]) -> None:
         """Start every child at the composed state of the ``active`` scenarios."""
         view = {name: scenario_targets(scenario) for name, scenario in self._scenarios.items()}
-        active, overlaps = composed_set(view, list(active))
-        for overlap in overlaps:
-            logger.error(str(overlap))
+        active, conflicts = composed_set(view, list(active))
+        for conflict in conflicts:
+            logger.error(str(conflict))
             for name in self._children:
-                self._log(name, overlap_record(overlap, instance=self._instance, pid=os.getpid()))
+                self._log(name, conflict_record(conflict, instance=self._instance, pid=os.getpid()))
         self._active = list(active)
 
         overrides: dict[str, object] = {}
@@ -1163,7 +1163,7 @@ class Composite(LUMEModel):
 
     @property
     def active(self) -> list[str]:
-        """The scenarios served: the active set, or ``nominal`` alone when its scenarios overlap."""
+        """The scenarios served: the active set, or ``nominal`` alone when its scenarios conflict."""
         self._refresh()
         return list(self._active)
 
