@@ -254,7 +254,7 @@ def test_nothing_is_handed_over_on_a_render_that_shares_the_state(
     assert steps == [
         "standin follows the va scenario set: this render mounts one scenario state into "
         "both simulator targets. Run `osprey build`, then `osprey up`, to give each "
-        "instance a set of its own"
+        "a set of its own"
     ]
 
     # Built again: the hand-over happens at the next deploy, and says so once.

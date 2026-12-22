@@ -377,7 +377,7 @@ class TestDestructiveActionsAreReported:
             {"deployed_services": ["archiver_store"]}, ["compose.yml"], {}, tmp_path
         )
 
-        assert_promoted(default_altitude, printed, "Rebuilding the base series")
+        assert_promoted(default_altitude, printed, "Rebuilding the generated history")
         assert "--keep-archiver-base" in printed.flowed
 
     def test_a_label_sweep_says_how_many_containers_it_will_stop(
