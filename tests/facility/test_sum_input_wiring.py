@@ -28,7 +28,7 @@ def _input_channels(files: dict[str, Any], *ids: str, role: str = "setpoint") ->
 
 
 def _fixes(*fixes: dict[str, Any]) -> dict[str, Any]:
-    return {"schema": "osprey.facility.fixes/1", "fixes": list(fixes)}
+    return {"fixes": list(fixes)}
 
 
 def _set_sum(terms: list[dict[str, Any]]) -> dict[str, Any]:

@@ -32,8 +32,7 @@ them, and the place it gives them (``SR/VALVE04`` is in ``SR/SECT4``). The
 example places ``SR/QF05`` and ``SR/BPM13`` by a span over the ``SR`` model,
 and the sectors are span places; the stubs carry no model, so the two devices
 author ``SR/SECT3`` as a stand-in for the span (``SPAN_STAND_IN``).
-``policy.yaml`` carries the loader's header ``schema:
-osprey.facility.policy/1`` beside ``relations: {precedence: {located_in:
+``policy.yaml`` carries ``relations: {precedence: {located_in:
 [rack-layout, cable-schedule]}}``.
 """
 
@@ -58,7 +57,6 @@ Variant = Literal["no_policy", "located_in_precedence"]
 VARIANTS: tuple[Variant, ...] = ("no_policy", "located_in_precedence")
 
 POLICY: dict[str, Any] = {
-    "schema": "osprey.facility.policy/1",
     "relations": {"precedence": {"located_in": ["rack-layout", "cable-schedule"]}},
 }
 

@@ -267,7 +267,7 @@ SUBSETS: dict[str, str] = {
 }
 
 #: The fixes block, applied on top of the imported channel list.
-FIXES = "schema: osprey.facility.fixes/1"
+FIXES = "fixes:"
 
 #: The relation tables, by first line: the ``import_relations`` argument each is.
 RELATION_TABLES: dict[str, str] = {

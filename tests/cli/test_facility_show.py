@@ -197,7 +197,6 @@ def test_the_repo_is_byte_unchanged(repo: Path) -> None:
 
 def test_a_build_error_exits_1_with_an_empty_stdout(repo: Path) -> None:
     fixes = {
-        "schema": "osprey.facility.fixes/1",
         "fixes": [{"op": "drop", "kind": "device", "id": "SR/Q9", "why": "gone"}],
     }
     (repo / repo_layout.entry("facility").path / "provenance" / "fixes.yaml").write_text(
@@ -242,7 +241,7 @@ def test_a_fixed_record_lists_the_fix_applied(repo: Path) -> None:
         "why": "The unit is micrometres.",
     }
     (facility / "provenance" / "fixes.yaml").write_text(
-        yaml.safe_dump({"schema": "osprey.facility.fixes/1", "fixes": [fix]}, sort_keys=False),
+        yaml.safe_dump({"fixes": [fix]}, sort_keys=False),
         encoding="utf-8",
     )
 

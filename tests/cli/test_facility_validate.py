@@ -90,7 +90,7 @@ def _snapshot(root: Path) -> dict[str, bytes | None]:
 
 
 def _fixes(repo: Path, *entries: dict[str, Any]) -> None:
-    document = {"schema": "osprey.facility.fixes/1", "fixes": list(entries)}
+    document = {"fixes": list(entries)}
     (repo / repo_layout.entry("facility").path / "provenance" / "fixes.yaml").write_text(
         yaml.safe_dump(document, sort_keys=False), encoding="utf-8"
     )

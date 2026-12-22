@@ -154,7 +154,7 @@ class TestStageRunner:
         assert "limits" not in result.validated.document
 
     def test_a_load_error_stops_before_combine(self, tmp_path: Path) -> None:
-        files = _tree(**{"provenance/fixes.yaml": {"schema": "wrong"}, "records/extra.yaml": []})
+        files = _tree(**{"provenance/fixes.yaml": {"stray": "x"}, "records/extra.yaml": []})
         result = _run(tmp_path, files)
         assert result.failed == "load"
         assert result.validated.combined is None
@@ -396,17 +396,19 @@ class TestSchemaStage:
         for slot in ("writable", "confirm"):
             assert fields[slot].description == stated[slot]["description"]
 
-    @pytest.mark.parametrize(
-        "text",
-        ["", "# no limits yet\n", "schema: osprey.facility.limits/1\n"],
-        ids=["empty", "comment-only", "header-only"],
-    )
+    @pytest.mark.parametrize("text", ["", "# no limits yet\n"], ids=["empty", "comment-only"])
     def test_a_limits_file_holding_no_limits_counts_as_absent(
         self, tmp_path: Path, text: str
     ) -> None:
         result = _run(tmp_path, _tree(**{"limits.yaml": text}))
         assert result.ok, _lines(result)
         assert "limits" not in result.validated.document
+
+    def test_a_limits_header_is_refused_by_name(self, tmp_path: Path) -> None:
+        files = _tree(**{"limits.yaml": "schema: osprey.facility.limits/1\n"})
+        error = _one(tmp_path, files, "load")
+        assert (error.kind, error.record_id) == ("source-invalid", "limits.yaml.schema")
+        assert error.remedy.startswith("remove the `schema:` line from limits.yaml")
 
     def test_a_defaults_block_is_an_unknown_key(self, tmp_path: Path) -> None:
         files = _tree(**{"limits.yaml": {"defaults": {"writable": False, "confirm": True}}})
@@ -622,7 +624,6 @@ class TestReferences:
 def _dropping_tree(**extra: Any) -> dict[str, Any]:
     """The tree plus an imported channel X2 that fixes.yaml drops."""
     fixes = {
-        "schema": "osprey.facility.fixes/1",
         "fixes": [{"op": "drop", "kind": "channel", "id": "X2", "why": "A duplicate."}],
     }
     return _tree(

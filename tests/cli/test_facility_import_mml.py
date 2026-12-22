@@ -235,9 +235,7 @@ def test_a_record_written_by_hand_beside_the_layer_survives_a_reimport(cleared: 
 def test_fixes_classes_and_knowledge_never_stop_the_import(cleared: Path) -> None:
     pytest.importorskip("at")
     facility = _facility(cleared)
-    (facility / "provenance" / "fixes.yaml").write_text(
-        "schema: osprey.facility.fixes/1\nfixes: []\n", encoding="utf-8"
-    )
+    (facility / "provenance" / "fixes.yaml").write_text("fixes: []\n", encoding="utf-8")
     (facility / "knowledge" / "note.md").write_text("A note.\n", encoding="utf-8")
 
     result = _import(cleared)
@@ -287,12 +285,12 @@ def test_an_import_beside_a_fix_file_runs(cleared: Path) -> None:
     assert _import(cleared).exit_code == 0
     fixes = _facility(cleared) / "provenance" / "fixes.yaml"
     fixes.parent.mkdir(exist_ok=True)
-    fixes.write_text("schema: osprey.facility.fixes/1\nfixes: []\n", encoding="utf-8")
+    fixes.write_text("fixes: []\n", encoding="utf-8")
 
     result = _import(cleared)
 
     assert result.exit_code == 0, result.output
-    assert fixes.read_text(encoding="utf-8") == "schema: osprey.facility.fixes/1\nfixes: []\n"
+    assert fixes.read_text(encoding="utf-8") == "fixes: []\n"
 
 
 def test_a_limits_file_under_the_layer_header_is_not_refused(cleared: Path) -> None:

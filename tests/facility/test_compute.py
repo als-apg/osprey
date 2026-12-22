@@ -346,7 +346,6 @@ class TestPlaces:
         files = _tree()
         files["imported/mml/devices.yaml"] = [{"id": "SR/QD", "place": "SR/B"}]
         files["provenance/fixes.yaml"] = {
-            "schema": "osprey.facility.fixes/1",
             "fixes": [
                 {
                     "op": "set",

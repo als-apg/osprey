@@ -187,9 +187,7 @@ _DOCUMENTS = [{"id": "spec-1", "title": "Magnet list"}]
 
 
 def fixes(*entries: dict[str, Any]) -> Edit:
-    return put(
-        "provenance/fixes.yaml", {"schema": "osprey.facility.fixes/1", "fixes": list(entries)}
-    )
+    return put("provenance/fixes.yaml", {"fixes": list(entries)})
 
 
 def limits(*records: dict[str, Any]) -> Edit:

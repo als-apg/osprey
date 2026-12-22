@@ -589,7 +589,6 @@ channel list above:
 
 .. code-block:: yaml
 
-   schema: osprey.facility.fixes/1
    fixes:
      - op: set
        kind: channel
