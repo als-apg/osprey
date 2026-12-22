@@ -719,7 +719,7 @@ def start_values(
     value_types: Mapping[str, str] | None = None,
     shapes: Mapping[str, Iterable[int]] | None = None,
 ) -> dict[str, float | list[Any]]:
-    """Derive each wired channel's operating point from the deck.
+    """Derive each wired channel's start value from the deck.
 
     A setpoint and a readback start at the deck's design value of the
     element attribute they name -- a cavity's ``rfcavity@amp`` or

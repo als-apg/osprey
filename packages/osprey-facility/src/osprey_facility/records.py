@@ -383,6 +383,11 @@ class FacilityRecords:
         held = self._wiring.get(address)
         return None if held is None else held[1]
 
+    def engine_start(self, address: str) -> Any:
+        """The start value the model wiring ``address`` gives it; ``None`` when no model does."""
+        wiring = self.wired(address)
+        return None if wiring is None else wiring.get("default")
+
     def record_address(self, address: str) -> str:
         """The address of the wired channel naming ``address`` under ``also``; ``address`` itself for any other channel.
 

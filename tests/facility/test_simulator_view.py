@@ -581,7 +581,7 @@ def test_started_by_on_a_setpoint_a_served_model_wires_stops_the_build(
         f"`started_by` on {UNLISTED_SETPOINT}, which served model SR wires"
     )
     assert stopped.value.remedy == (
-        f"serve {UNLISTED_SETPOINT} from the texture in this render, or remove `started_by`; "
+        f"serve {UNLISTED_SETPOINT} from the behaviour model in this render, or remove `started_by`; "
         "a model's setpoint is not started by a command in the simulation"
     )
 
@@ -1293,7 +1293,7 @@ def test_follows_says_for_each_pair_whether_the_simulation_follows_it(
     assert follows["pairs"] == expected
     assert follows["totals"] == {
         word: sum(1 for pair in expected if pair["follow"] == word)
-        for word in ("default", "seed", "not followed")
+        for word in ("default", "behaviour", "not followed")
     }
     assert follows["totals"]["default"] > 0
     variables = _view(built_demo.build_dir, VARIABLES)
@@ -1344,7 +1344,7 @@ def test_a_setpoint_of_other_labels_is_followed_by_index_into_the_texture(
         },
     )
     entry = next(p for p in follows["pairs"] if p["readback"] == readback)
-    assert (entry["follow"], entry["copy"]) == ("seed", "index")
+    assert (entry["follow"], entry["copy"]) == ("behaviour", "index")
     assert entry["labels"] == [["Clear", "Off"], ["Set", "On"]]
     assert _channel(variables, setpoint)["pair"] == readback
 
@@ -1370,7 +1370,7 @@ def test_a_readback_seed_following_none_stops_the_simulation_following_it(
         "setpoint": setpoint,
         "readback": readback,
         "follow": "not followed",
-        "why": "the readback's seed follows none",
+        "why": "the readback's behaviour follows none",
     } in follows["pairs"]
 
 
@@ -1414,7 +1414,7 @@ def test_a_readback_seed_naming_its_setpoint_makes_the_simulation_follow_it(
 
     assert _channel(variables, setpoint)["pair"] == readback
     entry = next(p for p in follows["pairs"] if p["readback"] == readback)
-    assert entry["follow"] == "seed"
+    assert entry["follow"] == "behaviour"
 
 
 def _with_channels(built: BuiltProject, *addresses: str) -> dict[str, Any]:

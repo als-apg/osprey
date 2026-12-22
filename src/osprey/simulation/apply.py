@@ -1847,7 +1847,7 @@ REWRITE_WINDOWS_OP = "rewrite-windows"
 REBUILD_ARCHIVE_OP = "rebuild-archive"
 
 #: Why a store with no seed manifest is left alone by the rewrite.
-UNSEEDED_ARCHIVE = "the archive has not been seeded yet — run 'osprey up'"
+UNSEEDED_ARCHIVE = "the archive holds no history yet — run 'osprey up'"
 
 
 def _project_archive_job(project_dir: Path, config: Mapping[str, Any]) -> ArchiveJob:

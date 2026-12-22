@@ -1059,9 +1059,12 @@ def _nominal_band(run: _Run) -> None:
 
     channels = {c["id"]: c for c in run.document.get("channels", [])}
     defaults: dict[str, tuple[Any, dict[str, Any]]] = {}
+    wired: dict[str, Any] = {}
     for model in run.document.get("models", []):
         for record in model.get("wiring", []):
             for _side, _position, entry in channel_entries(record):
+                if isinstance(entry.get("address"), str):
+                    wired.setdefault(entry["address"], entry.get("default"))
                 if "default" in entry:
                     defaults[entry["address"]] = (entry["default"], record)
     setpoint_of = simulated_pairs(channels)
@@ -1117,6 +1120,8 @@ def _nominal_band(run: _Run) -> None:
                 )
             )
 
+    _relative_noise(run, channels, wired, setpoint_of)
+
     for address, limit in limit_records(run.document).items():
         span = record_range(limit)
         if span is None or "linear" in seed(address):
@@ -1135,7 +1140,7 @@ def _nominal_band(run: _Run) -> None:
                 "channel",
                 address,
                 sorted({*files, _LIMITS_FILE}),
-                f"limits band [{low:g}, {high:g}] excludes 0 and the channel has no seed",
+                f"limits band [{low:g}, {high:g}] excludes 0 and the channel has no start value",
                 f"add a `start` for it in {source_tree.display_path(source_tree.path('behaviours'))}",
             )
             continue
@@ -1150,8 +1155,73 @@ def _nominal_band(run: _Run) -> None:
             "channel",
             address,
             sorted({*files, _LIMITS_FILE}),
-            f"{derived(address) or 'nominal'} {exact_number(value)} lies {'below' if value < low else 'above'} {side} {exact_number(bound)}",
-            "move the operating point inside [min_value, max_value], or widen the limits record",
+            f"{derived(address) or 'start value'} {exact_number(value)} lies {'below' if value < low else 'above'} {side} {exact_number(bound)}",
+            "move the start value inside [min_value, max_value], or widen the limits record",
+        )
+
+
+def _relative_noise(
+    run: _Run,
+    channels: Mapping[str, dict[str, Any]],
+    starts: Mapping[str, Any],
+    setpoint_of: Mapping[str, str],
+) -> None:
+    """The rules of a relative noise on a wired reading, whose start value its engine gives.
+
+    ``starts`` holds that value by wired address. It has to be a number, and
+    the reading's motion at it stays inside its setpoint's tolerance.
+    """
+    from osprey_connectors.simulation.envelope import motion_envelope
+    from osprey_facility.validate import tolerance_bound
+
+    def relative(noise: Any) -> bool:
+        return isinstance(noise, dict) and "relative" in noise
+
+    def number(address: str) -> bool:
+        start = starts[address]
+        return isinstance(start, int | float) and not isinstance(start, bool)
+
+    remedy = "state `absolute`"
+    for scenario in run.document.get("scenarios", []):
+        for address, noise in sorted((scenario.get("noise") or {}).items()):
+            if address in starts and relative(noise) and not number(address):
+                run.stop(
+                    "behaviour-invalid",
+                    "scenario",
+                    scenario["name"],
+                    stating_files(scenario, "noise", _MODELS_FILE),
+                    f"`noise.{address}` is relative, and the channel's start value is no number",
+                    remedy,
+                )
+    for address in sorted(set(starts) & set(channels)):
+        behaviour = channels[address].get("simulation")
+        if not isinstance(behaviour, dict) or not relative(behaviour.get("noise")):
+            continue
+        files = stating_files(channels[address], "simulation", _MODELS_FILE)
+        if not number(address):
+            run.stop(
+                "behaviour-invalid",
+                "channel",
+                address,
+                files,
+                "a relative `noise` on a channel whose start value is no number",
+                remedy,
+            )
+            continue
+        setpoint = setpoint_of.get(address)
+        bound = None if setpoint is None else tolerance_bound(channels[setpoint])
+        envelope = motion_envelope(behaviour, start=starts[address])
+        if setpoint is None or bound is None or envelope <= bound:
+            continue
+        unit = channels[setpoint].get("unit", "")
+        run.stop(
+            "behaviour-invalid",
+            "channel",
+            setpoint,
+            files,
+            f"the simulated readback {address} moves up to {envelope:g} {unit} at its start "
+            f"value, more than {setpoint} settles within ({bound:g} {unit})",
+            "lower the behaviour's `noise`/`drift`, or widen `tolerance`",
         )
 
 

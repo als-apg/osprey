@@ -3978,7 +3978,7 @@ def test_the_seed_state_is_the_channel_set_of_the_render_s_simulator_view(tmp_pa
 
 
 def test_the_seed_state_leaves_out_the_channel_that_counts_a_stream(tmp_path):
-    """A channel whose seed states ``counts`` is no part of the seeded history,
+    """A channel whose behaviour states ``counts`` is no part of the seeded history,
     and the start fingerprints the set the archive job's composite archives."""
     from osprey.simulation import archive_job
     from tests._simulator_view import write_texture_view

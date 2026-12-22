@@ -6,7 +6,7 @@ These functions read a deck -- a lattice file pyAT loads with
 * :func:`locate` gives an element's entrance and length along the lattice;
 * :func:`prepare` checks the deck against the model's ``pyat`` settings block
   and normalises that block once;
-* :func:`start_values` derives each wired channel's operating point from the
+* :func:`start_values` derives each wired channel's start value from the
   deck;
 * :func:`describe` says what a wiring record is: its role, the transverse
   plane it steers or reads, and how often it refreshes;
@@ -885,7 +885,7 @@ def start_values(
     value_types: Mapping[str, str] | None = None,
     shapes: Mapping[str, Iterable[int]] | None = None,
 ) -> dict[str, float | list[float]]:
-    """Derive each wired channel's operating point from the deck.
+    """Derive each wired channel's start value from the deck.
 
     A setpoint's value is its first slice's element attribute (the
     ``element`` when the record has no slices) divided by that slice's
@@ -2019,7 +2019,7 @@ def _seeded_failure(model: str, exc: BaseException, errors: Mapping[str, float])
     )
     detail = " ".join(str(exc).split()) or type(exc).__name__
     return (
-        f"model {model} has no solve with the element errors seeded on {len(elements)} "
+        f"model {model} has no solve with the element errors on {len(elements)} "
         f"element(s) ({shown}): {detail}"
     )
 

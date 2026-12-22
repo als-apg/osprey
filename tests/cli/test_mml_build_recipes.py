@@ -631,7 +631,7 @@ class TestTheFacilityImportOfATwoZeroExport:
 
         assert lines == [
             f"facility: behaviour-invalid: channel {address} — nominal 1.5 lies above `max_value` 1; "
-            "fix: move the operating point inside [min_value, max_value], or widen the limits "
+            "fix: move the start value inside [min_value, max_value], or widen the limits "
             "record"
         ]
         assert served_repo["remedied"] == (address,)

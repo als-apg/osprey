@@ -775,7 +775,7 @@ def _stub_reapply(
 
     if archiver is ...:
         archiver = SimpleNamespace(
-            skipped=None if archiver_describe else "the archive has not been seeded yet",
+            skipped=None if archiver_describe else "the archive holds no history yet",
             describe=lambda: archiver_describe or "archive not rewritten",
         )
     result = SimpleNamespace(active=active, archiver=archiver)

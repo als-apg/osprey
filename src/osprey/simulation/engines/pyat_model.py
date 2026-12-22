@@ -654,7 +654,7 @@ class PyATLatticeModel(LUMEPyATModel):
         ]
         if unknown := sorted(set(seeds) - {fault.name for fault in declared}):
             raise ValueError(
-                f"error seeds name {unknown}, which the model does not declare; a monitor "
+                f"errors name {unknown}, which the model does not declare; a monitor "
                 f"readback takes {sorted(READOUT_IDENTITY)}, a monitor element {ROLL!r}, "
                 f"a turn-by-turn monitor's sum record {SUM_GAIN!r} "
                 f"(and {BUTTON_GAIN_PREFIX}<n> for each button of a stated pickup), "

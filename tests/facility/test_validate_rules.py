@@ -2164,7 +2164,7 @@ class TestCounterRules:
         error = _rule(tmp_path, _stream_tree(seeds=seeds), "behaviour-invalid")
         assert (error.record_id, error.detail) == (
             COUNTER["id"],
-            "`counts` names BPM1:SUM, whose seed states no `stream`",
+            "`counts` names BPM1:SUM, whose behaviour states no `stream`",
         )
 
     def test_a_counter_of_a_missing_channel(self, tmp_path: Path) -> None:

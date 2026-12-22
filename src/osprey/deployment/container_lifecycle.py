@@ -4906,13 +4906,13 @@ def _archive_seed_state(
     view = SimulatorView.find(project_dir)
     if view is None:
         raise RuntimeError(
-            "The archiver seed has no channel set to build from: no simulator view in "
+            "The archive has no channel set to generate history for: no simulator view in "
             f"{SimulatorView.path_for_project(project_dir)}. "
-            "Run `osprey build`; the seed never invents a namespace."
+            "Run `osprey build`; no channel is ever invented."
         )
     names, _ = read_active_state(target_state_dir(config, project_dir, HISTORY_TARGET))
     applied_at = persisted_apply_time(config, project_dir)
-    # The archive composite leaves out a channel whose seed states `counts`:
+    # The archive composite leaves out a channel whose behaviour states `counts`:
     # the posts it counts are of the running simulation, not of its history.
     seeds = view.document(BEHAVIOURS_FILE)["behaviours"]
     addresses = sorted(

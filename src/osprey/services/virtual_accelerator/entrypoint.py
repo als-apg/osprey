@@ -386,7 +386,7 @@ def main() -> None:
     step_clock = StepClock(step_s=tick_interval_s)
 
     # The served machine evolves: the runner's timed passes advance it between
-    # ticks at the fast period, and post each waveform whose seed states a
+    # ticks at the fast period, and post each waveform whose behaviour states a
     # stream at its rate. An osprey-connectors whose composite takes no
     # ``streams`` posts none.
     build = partial(

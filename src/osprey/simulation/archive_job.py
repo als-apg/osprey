@@ -163,9 +163,9 @@ def open_archive(
     view = SimulatorView.find(project_dir)
     if view is None:
         raise RuntimeError(
-            "The archiver seed has no channel set to build from: no simulator view in "
+            "The archive has no channel set to generate history for: no simulator view in "
             f"{SimulatorView.path_for_project(project_dir)}. "
-            "Run `osprey build`; the seed never invents a namespace."
+            "Run `osprey build`; no channel is ever invented."
         )
     return build(view, list(names), applied_at_s=applied_at_s)
 

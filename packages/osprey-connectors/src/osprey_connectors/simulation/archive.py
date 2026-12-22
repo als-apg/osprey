@@ -183,7 +183,7 @@ class SeedState(Enum):
     """What a store's manifest says about the seed it holds."""
 
     ABSENT = "absent"
-    """No manifest document: the store has never been seeded (or was wiped)."""
+    """No manifest document: the store holds no generated history (or was wiped)."""
 
     MATCH = "match"
     """The store was built with the knobs now in force. Nothing to do."""
@@ -840,7 +840,7 @@ class ArchiveComposite:
             for role, source in seed.items():
                 if source not in self._channels:
                     raise ValueError(
-                        f"the pulse seed of {address} names {role} {source}, "
+                        f"the pulse behaviour of {address} names {role} {source}, "
                         "which is not a channel of the simulator view"
                     )
         self._held: dict[str, object] = dict(held)
@@ -1124,7 +1124,7 @@ def scenario_events(
 def _archived_addresses(view: SimulatorView) -> list[str]:
     """The channels of ``view`` the generated history holds, sorted.
 
-    Every channel but one whose seed states ``counts``: the posts it counts
+    Every channel but one whose behaviour states ``counts``: the posts it counts
     are of the running simulation, which the history is not a record of.
 
     Args:

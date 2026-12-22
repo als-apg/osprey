@@ -1,4 +1,4 @@
-"""A waveform whose seed states ``stream`` is posted again at a rate, and its posts are counted.
+"""A waveform whose behaviour states ``stream`` is posted again at a rate, and its posts are counted.
 
 A detector posts each frame it acquires, changed or not, and counts them. The
 tests here hold the composite to that: when a post is due, what switches the

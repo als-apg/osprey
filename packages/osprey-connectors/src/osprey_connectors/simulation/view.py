@@ -689,7 +689,7 @@ class SimulatorView:
             if entry.get("role") != SETPOINT:
                 refusal: str | None = "it is not a setpoint"
             elif owner in physics:
-                refusal = f"model {owner!r} serves it, not the texture"
+                refusal = f"model {owner!r} serves it, not the behaviour model"
             else:
                 refusal = self._command_refusal(entry["started_by"])
             if refusal is not None:
@@ -738,7 +738,7 @@ class SimulatorView:
                     refusal = "a setpoint's write moves it"
             if refusal is not None:
                 raise ViewSchemaError(
-                    f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `responds`, "
+                    f"{self.path / BEHAVIOURS_FILE}: the behaviour of {address!r} states `responds`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
 
@@ -764,7 +764,7 @@ class SimulatorView:
                 refusal = self._command_refusal(address)
             if refusal is not None:
                 raise ViewSchemaError(
-                    f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `momentary`, "
+                    f"{self.path / BEHAVIOURS_FILE}: the behaviour of {address!r} states `momentary`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
 
@@ -780,7 +780,7 @@ class SimulatorView:
             refusal = "it states `start` too" if "start" in seed else self._array_refusal(named)
             if refusal is not None:
                 raise ViewSchemaError(
-                    f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `start_array`, "
+                    f"{self.path / BEHAVIOURS_FILE}: the behaviour of {address!r} states `start_array`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
 
@@ -815,7 +815,7 @@ class SimulatorView:
                 )
                 if refusal is not None:
                     raise ViewSchemaError(
-                        f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `frame`, "
+                        f"{self.path / BEHAVIOURS_FILE}: the behaviour of {address!r} states `frame`, "
                         f"but {refusal}: rebuild with osprey build"
                     )
 
@@ -1177,6 +1177,11 @@ class SimulatorView:
                 self.document(BEHAVIOURS_FILE)["behaviours"],
                 {str(scenario["name"]): scenario for scenario in self.scenarios()},
                 key,
+                {
+                    str(channel["address"]): channel.get("default")
+                    for model in self.models()
+                    for channel in wired_channels(model.wiring)
+                },
             )
         return self._envelopes[key].get(address, 0.0)
 

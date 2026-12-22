@@ -458,7 +458,7 @@ def _started_on_a_model(address: str, row: Mapping[str, Any], model: str) -> Exc
         "command-invalid",
         address,
         stating_files(row, "started_by"),
-        f"serve {address} from the texture in this render, or remove `started_by`; "
+        f"serve {address} from the behaviour model in this render, or remove `started_by`; "
         "a model's setpoint is not started by a command in the simulation",
         record_kind="channel",
         detail=f"`started_by` on {address}, which served model {model} wires",

@@ -60,7 +60,7 @@ a reader gets no answer from it. A channel fault acts on live
 reads, writes and severity only; :meth:`Composite.readings` serves history
 without it.
 
-**Alarm limits.** A channel whose seed states ``alarm_limits`` has an alarm
+**Alarm limits.** A channel whose behaviour states ``alarm_limits`` has an alarm
 that follows from each value served for it. :meth:`Composite.limit_alarm`
 gives the alarm of one value, so whoever serves a value reports the alarm of
 that value; a condition :meth:`Composite.output_severity` names stands above it.
@@ -480,7 +480,7 @@ class Composite(LUMEModel):
             :func:`log_dir` when ``model_log`` is set.
         evolve: Drive the children's time contract with ``clock``; ``False``
             never calls it, so every channel holds its start state until written.
-        streams: Post each waveform whose seed states ``stream`` at its rate,
+        streams: Post each waveform whose behaviour states ``stream`` at its rate,
             as part of the time contract: such a post is a deadline, is
             emitted, and is counted. It takes ``evolve``; ``False`` posts none,
             and the channels that count a stream stay at zero.
@@ -919,7 +919,7 @@ class Composite(LUMEModel):
         The number is the one a channel that counts the waveform reads.
 
         Args:
-            names: Addresses; one that is no waveform whose seed states
+            names: Addresses; one that is no waveform whose behaviour states
                 ``stream`` is left out.
 
         Returns:
@@ -1568,7 +1568,7 @@ class Composite(LUMEModel):
             value: The value a read of ``name`` returned.
 
         Returns:
-            The alarm, or ``None`` for a channel whose seed states no limits.
+            The alarm, or ``None`` for a channel whose behaviour states no limits.
         """
         limits = self.alarm_limits(name)
         return None if limits is None else limit_alarm(limits, value)

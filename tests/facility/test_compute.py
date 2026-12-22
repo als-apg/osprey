@@ -19,6 +19,7 @@ from osprey_facility.build import (
     build_facility_with_warnings,
 )
 from osprey_facility.errors import FacilityBuildError
+from osprey_facility.records import FacilityRecords
 from osprey_facility.simulated import server_health_addresses
 from osprey_facility.validate import StageReport, run_stages
 from tests._builds import FRAMEWORK_CHECKS
@@ -729,7 +730,7 @@ class TestNominalBand:
         files["limits.yaml"] = {"records": [{"address": "T:X", "min_value": 0, "max_value": 5}]}
         result = _run(tmp_path, files)
         assert [(e.kind, e.record_id) for e in result.errors] == [("behaviour-invalid", "T:X")]
-        assert "nominal 7 lies above `max_value` 5" in result.errors[0].detail
+        assert "start value 7 lies above `max_value` 5" in result.errors[0].detail
         assert result.errors[0].sources == ("limits.yaml", "records/channels.yaml")
 
     def test_a_nominal_inside_its_band_builds(self, tmp_path):
@@ -745,7 +746,7 @@ class TestNominalBand:
         }
         result = _run(tmp_path, files)
         assert [(e.kind, e.record_id) for e in result.errors] == [("behaviour-invalid", "T:X")]
-        assert "nominal -52.57394123 lies below `min_value` -52.5739" in result.errors[0].detail
+        assert "start value -52.57394123 lies below `min_value` -52.5739" in result.errors[0].detail
 
     def test_widening_the_edge_to_the_stated_nominal_builds(self, tmp_path):
         files = _tree()
@@ -753,8 +754,51 @@ class TestNominalBand:
         record = {"address": "T:X", "min_value": -52.5739, "max_value": 0}
         files["limits.yaml"] = {"records": [record]}
         (error,) = _run(tmp_path / "stopped", files).errors
-        record["min_value"] = float(error.detail.split()[1])
+        record["min_value"] = float(error.detail.split()[2])
         _ok(tmp_path / "remedied", files)
+
+
+def _with_a_noisy_readback(noise: dict[str, float], tolerance: float) -> dict[str, Any]:
+    """The tree with ``QD:RB`` read by the engine beside ``QD:SP``, whose deck strength is -1.2."""
+    files = _tree()
+    (setpoint,) = [c for c in files["records/channels.yaml"] if c["id"] == "QD:SP"]
+    setpoint.update(unit="1/m^2", tolerance={"absolute": tolerance}, pair="QD:RB")
+    files["records/channels.yaml"].append(
+        {
+            **_setpoint("QD:RB", "SR/QD"),
+            "role": "readback",
+            "unit": "1/m^2",
+            "simulation": {"noise": noise},
+        }
+    )
+    _model(files, "SR")["wiring"][1]["reads"] = [{"address": "QD:RB"}]
+    return files
+
+
+class TestRelativeNoiseOnAWiredReading:
+    """A wired reading states no ``start``: its engine's start value takes its place."""
+
+    def test_it_builds_and_the_envelope_is_taken_at_the_engines_start_value(self, tmp_path):
+        from osprey_connectors.simulation.envelope import motion_envelope
+
+        document = _ok(tmp_path, _with_a_noisy_readback({"relative": 0.01}, tolerance=0.1))
+        records = FacilityRecords(document)
+        start = records.engine_start("QD:RB")
+        assert abs(start) > 0
+        behaviour = records.record("channel", "QD:RB")["simulation"]
+        assert motion_envelope(behaviour, start=start) == pytest.approx(6 * 0.01 * abs(start))
+        assert records.engine_start("nowhere") is None
+
+    def test_motion_beyond_the_setpoints_tolerance_stops(self, tmp_path):
+        result = _run(tmp_path, _with_a_noisy_readback({"relative": 0.01}, tolerance=0.01))
+        (error,) = result.errors
+        assert (error.kind, error.record_id) == ("behaviour-invalid", "QD:SP")
+        assert "QD:RB moves up to" in error.detail and "at its start value" in error.detail
+
+    def test_a_scenario_may_state_it(self, tmp_path):
+        files = _with_a_noisy_readback({"absolute": 0.0001}, tolerance=0.1)
+        files["simulation/scenarios/loud.yaml"] = {"noise": {"QD:RB": {"relative": 0.001}}}
+        _ok(tmp_path, files)
 
 
 # --- the in-memory build on the synthetic A/B slice deck ------------------------------
