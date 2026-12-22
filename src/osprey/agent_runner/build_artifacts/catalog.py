@@ -860,10 +860,7 @@ class BuildArtifactCatalog:
         return self._by_name.get(name)
 
     def get_by_output(self, output_path: str) -> BuildArtifact | None:
-        """Look up an artifact by its output path (relative to project root).
-
-        For ``CLAUDE.md`` the answer is the render this catalog was built for.
-        """
+        """Look up an artifact by its output path (relative to project root)."""
         return self._by_output.get(output_path)
 
     def closure(self, names: Iterable[str]) -> frozenset[str]:

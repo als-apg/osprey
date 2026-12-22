@@ -762,7 +762,7 @@ def _framework_rendered_outputs() -> frozenset[str]:
     return frozenset(
         artifact.output_path
         for artifact in catalog.all_artifacts()
-        if artifact.output_path == "CLAUDE.md" or artifact.output_path.startswith(".claude/")
+        if artifact.output_path.startswith(".claude/")
     )
 
 
