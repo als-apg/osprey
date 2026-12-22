@@ -207,12 +207,17 @@ A record's ``engine`` block names either a ``property`` of its element or a
      - Element
      - Value
    * - ``{property: x_kick}``, ``{property: y_kick}``
-     - corrector
+     - corrector, or any magnet: a steerer coil inside it
      - kick in rad
    * - ``{property: main_strength}``
-     - quadrupole, sextupole, octupole
+     - quadrupole, sextupole, octupole; read only on a dipole
      - normalised strength: K in m\ :sup:`-2`, H in m\ :sup:`-3`, the
-       octupole term in m\ :sup:`-4`
+       octupole term in m\ :sup:`-4`; on a dipole the bending field in T
+   * - ``{property: B2}`` to ``B19``, ``{property: A2}`` to ``A19``
+     - any magnet
+     - normal (``B``) or skew (``A``) polynomial coefficient of order *n*,
+       counted from the dipole as 1: ``A2`` is a skew quadrupole, ``B2`` on a
+       dipole its gradient
    * - ``{property: frequency}``
      - RF cavity
      - frequency in Hz
@@ -236,6 +241,15 @@ A record's ``engine`` block names either a ``property`` of its element or a
      - none
      - the ring's fractional tune
 
+A magnet is an element of pyAT type ``Dipole``, ``Quadrupole``,
+``Sextupole``, ``Octupole`` or ``Multipole``, so an octupole the deck types
+``Multipole`` is wired with ``B4``. Each quantity has one property: the
+coefficient a type's ``main_strength`` sets (``B2`` on a quadrupole, ``B3`` on
+a sextupole, ``B4`` on an octupole) is wired as ``main_strength``, and the
+order-1 term as ``x_kick`` or ``y_kick``. A kick on a magnet whose deck entry
+holds no ``KickAngle`` starts at zero. Every kick, on a corrector or inside a
+magnet, is a column of the orbit response matrix.
+
 The units are the ones a channel serves when its record states no
 calibration; a record's calibration maps them to hardware units.
 ``energy_scaling: brho`` is accepted and scales by 1: the model stays at the
@@ -244,7 +258,8 @@ deck's energy.
 Errors
 ------
 
-Each element wired with a ``main_strength`` setpoint carries two errors: its
+Each element wired with a ``main_strength`` or multipole-component setpoint
+carries two errors: its
 horizontal displacement ``dx`` and its vertical displacement ``dy``, in
 metres, up to 10 mm either way. A scenario names the element by id:
 
@@ -281,7 +296,10 @@ What stops the build
 - a ``tune`` record that names an element, or an ``orbit`` or ``twiss`` record
   that names none;
 - a property on an element type that does not take it, such as
-  ``main_strength`` on a dipole;
+  ``main_strength`` on a corrector, or ``B2`` on a quadrupole (wire
+  ``main_strength``);
+- a ``main_strength`` setpoint on a dipole, which is read only;
+- a multipole component beyond the element's polynomial or its ``MaxOrder``;
 - an RF ``frequency`` or ``voltage`` setpoint on a ring not solved in 6D (an
   active cavity, radiation on), where it would move nothing;
 - an ``energy_scaling`` other than ``brho`` or ``none``;
