@@ -227,10 +227,16 @@ def test_measurement_block(core: dict) -> None:
 
 def test_wiring_drives_element_or_slices_with_an_engine_block(core: dict) -> None:
     wiring = _attrs(core, "Wiring")
-    for slot in ("id", "address", "element", "slices", "engine", "calibration"):
+    for slot in ("id", "on", "inputs", "reads", "element", "slices", "engine", "calibration"):
         assert slot in wiring
-    for computed in ("direction", "unit", "default", "value_range"):
+    assert "address" not in wiring
+    for entry in ("WiringInput", "WiringRead"):
+        assert "address" in _attrs(core, entry)
+    for computed in ("direction", "value_range"):
         assert not wiring[computed].get("required")
+    for entry in ("WiringInput", "WiringRead"):
+        for computed in ("unit", "default"):
+            assert not _attrs(core, entry)[computed].get("required")
     assert set(_attrs(core, "Slice")) == {"element", "weight", "factor", "device", "curve"}
     assert set(_attrs(core, "Calibration")) == {"curve", "inverse", "energy_scaling"}
 

@@ -62,16 +62,24 @@ def _rf_records() -> list[dict[str, Any]]:
         "calibration": _linear(M_PER_DEG),
     }
     return [
-        {**voltage, "address": VOLTAGE, "direction": "write", "default": 1.0, "unit": "MV"},
-        {**voltage, "address": VOLTAGE_RB, "direction": "read", "default": 1.0, "unit": "MV"},
-        {**phase, "address": PHASE, "direction": "write", "default": 0.0, "unit": "deg"},
-        {**phase, "address": PHASE_RB, "direction": "read", "default": 0.0, "unit": "deg"},
+        {
+            **voltage,
+            "id": f"{MODEL}/{VOLTAGE}",
+            "inputs": [{"address": VOLTAGE, "default": 1.0, "unit": "MV"}],
+            "reads": [{"address": VOLTAGE_RB, "default": 1.0, "unit": "MV"}],
+        },
+        {
+            **phase,
+            "id": f"{MODEL}/{PHASE}",
+            "inputs": [{"address": PHASE, "default": 0.0, "unit": "deg"}],
+            "reads": [{"address": PHASE_RB, "default": 0.0, "unit": "deg"}],
+        },
     ]
 
 
 def _switch_record() -> dict[str, Any]:
     return {
-        "address": SWITCH,
+        "inputs": [{"address": SWITCH}],
         "engine": {"signal": "rf_switch"},
         "direction": "write",
         "default": 1.0,
@@ -122,7 +130,7 @@ class TestTheSetpoints:
     @pytest.mark.parametrize("attribute", ["Frequency", "Voltage", "TimeLag"])
     def test_each_is_described_as_an_rf_setting(self, attribute: str) -> None:
         record = {
-            "address": "RF:SP",
+            "inputs": [{"address": "RF:SP"}],
             "element": CAVITY,
             "engine": {"attribute": attribute},
             "direction": "write",
@@ -158,7 +166,7 @@ class TestTheSetpoints:
             for name in ("C1", "C2")
         ]
         record = {
-            "address": VOLTAGE,
+            "reads": [{"address": VOLTAGE}],
             "slices": [{"element": "C1", "weight": 0.5}, {"element": "C2", "weight": 0.5}],
             "engine": {"attribute": "Voltage"},
             "calibration": _linear(MV),

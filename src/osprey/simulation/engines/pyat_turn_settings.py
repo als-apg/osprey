@@ -983,7 +983,7 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
         )
     write = field(record, "direction") == "write"
     if signal in SETTING_SIGNALS and not write:
-        raise ValueError(f"{address}: signal {signal} is a setting; wire it with direction write")
+        raise ValueError(f"{address}: signal {signal} is a setting; wire it under `inputs`")
     if signal not in SETTING_SIGNALS and write:
         raise ValueError(f"{address}: signal {signal} is read only; wire it as a read")
     element = field(record, "element")

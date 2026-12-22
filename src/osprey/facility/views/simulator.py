@@ -7,7 +7,7 @@ Written into ``<render>/data/simulator/``::
                           server_health: [...]}
     decks/<model><suffix>   a byte copy of each deck-bearing model's deck, under its own suffix
     decks/<model>.<file>    a byte copy of each file the model's settings name beside its deck
-    variables.json       {schema: osprey.facility.simulator/4, code, models: [...], channels: [...]}
+    variables.json       {schema: osprey.facility.simulator/5, code, models: [...], channels: [...]}
     behaviours.json      {schema: osprey.facility.behaviours/1,
                           behaviours: {<address>: <behaviour record>}}
     arrays/<checksum>.npy  a byte copy of each NumPy array file a behaviour names
@@ -203,25 +203,34 @@ _BUILT_IN_STILL = {
     "still": STILL_ALL,
 }
 
-#: The keys a wiring entry may carry, in emission order: the wiring record's
+#: The keys a wiring record may carry, in emission order: the record's
 #: authored keys, then the slots the build computed.
-_WIRING_ENTRY_KEYS = (
+_WIRING_RECORD_KEYS = (
     "id",
-    "address",
-    "also",
+    "on",
     "element",
     "slices",
-    "sum",
     "engine",
+    "inputs",
+    "reads",
     "calibration",
     "direction",
-    "unit",
-    "default",
     "value_range",
     "engine_role",
     "plane",
     "refresh",
     "marks",
+)
+
+#: The keys a channel entry under a record's ``inputs`` or ``reads`` may carry.
+_WIRING_CHANNEL_KEYS = (
+    "address",
+    "weight",
+    "also",
+    "calibration",
+    "unit",
+    "default",
+    "value_range",
 )
 
 #: The channels and models last wired and each model's wiring of them, keyed on
@@ -236,7 +245,7 @@ _wired: list[tuple[Any, Any, dict[str, list[dict[str, Any]]]]] = []
 def simulator_wiring(records: FacilityRecords, model: str) -> list[dict[str, Any]]:
     """The wiring entries of one model, in the facility file's record order.
 
-    Each entry holds the keys of ``_WIRING_ENTRY_KEYS`` the wiring record
+    Each entry holds the keys of ``_WIRING_RECORD_KEYS`` the wiring record
     carries; where the wired channel is a waveform, the entry adds the
     channel's ``value_type`` and ``shape``. A key the record lacks is absent
     from its entry.
@@ -266,13 +275,20 @@ def simulator_wiring(records: FacilityRecords, model: str) -> list[dict[str, Any
 
 def _wire(records: FacilityRecords, entry: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Compute :func:`simulator_wiring` of ``entry`` without the per-build memo."""
-    return [
-        {
-            **{key: copy.deepcopy(record[key]) for key in _WIRING_ENTRY_KEYS if key in record},
-            **_waveform(records.record("channel", str(record["address"])) or {}),
-        }
-        for record in entry.get("wiring", [])
-    ]
+    wiring = []
+    for record in entry.get("wiring", []):
+        served = {key: copy.deepcopy(record[key]) for key in _WIRING_RECORD_KEYS if key in record}
+        for side in ("inputs", "reads"):
+            if side in served:
+                served[side] = [
+                    {
+                        **{key: channel[key] for key in _WIRING_CHANNEL_KEYS if key in channel},
+                        **_waveform(records.record("channel", str(channel["address"])) or {}),
+                    }
+                    for channel in served[side]
+                ]
+        wiring.append(served)
+    return wiring
 
 
 def served_deck_path(model: Mapping[str, Any]) -> str | None:

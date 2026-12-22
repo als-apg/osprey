@@ -207,6 +207,14 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         # Renamed simulated: the fields of the simulated models file.
         "osprey_connectors.simulation.records.SimulatedModelsDocument.models",
         "osprey_connectors.simulation.records.SimulatedModelsDocument.schema",
+        # A wiring record is one quantity of a node: its channels listed one by
+        # one for an engine or reader that works per channel, and the records
+        # of a model as the view states them.
+        "osprey_connectors.simulation.engines.record_addresses",
+        # The engine-block words a wiring record's id writes bare.
+        "osprey_connectors.simulation.engines.BARE_QUANTITY_WORDS",
+        "osprey_connectors.simulation.engines.wired_channels",
+        "osprey_connectors.simulation.view.Model.wiring",
     }
 )
 
@@ -442,6 +450,11 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     "osprey_connectors.simulation.view.Model.__init__": (
         "Parameter was removed: [positional or keyword] served: bool = None -> None",
         "Parameter was added as required: None -> [positional or keyword] simulated: bool = None",
+    ),
+    # The view's wiring records are one per quantity of a node.
+    "osprey_connectors.simulation.view.VARIABLES_SCHEMA": (
+        "Attribute value was changed: 'osprey.facility.simulator/4' -> "
+        "'osprey.facility.simulator/5'",
     ),
 }
 

@@ -33,7 +33,7 @@ from osprey.simulation.engines.pyat_variables import (
     StrengthVariable,
     WeightedInput,
 )
-from osprey_connectors.simulation.engines import Linear, Table
+from osprey_connectors.simulation.engines import Linear, Table, wired_channels
 
 DECK_ENERGY_GEV = 6.0
 BRHO = DECK_ENERGY_GEV * EV_PER_GEV / 299792458.0
@@ -336,7 +336,9 @@ class TestAChannelThatSums:
     """A setpoint that is its own channel and sums further inputs."""
 
     def _summing(self, weight: float | str) -> StrengthVariable:
-        record = {**TestTodaysRecords.RECORD, "sum": [{"address": "T:SP", "weight": weight}]}
+        record = TestTodaysRecords.written(
+            [*TestTodaysRecords.RECORD["inputs"], {"address": "T:SP", "weight": weight}]
+        )
         return StrengthVariable.from_wiring(record, deck_energy_gev=DECK_ENERGY_GEV)
 
     def test_it_builds_on_its_own_channel_and_a_held_input(self):
@@ -368,7 +370,7 @@ class TestBuiltFromItsDump:
 
     def test_a_channel_stays_written(self):
         setpoint = StrengthVariable.from_wiring(
-            TestTodaysRecords.RECORD, deck_energy_gev=DECK_ENERGY_GEV
+            TestTodaysRecords.written(), deck_energy_gev=DECK_ENERGY_GEV
         )
         again = StrengthVariable.model_validate(self._dumped(setpoint))
         assert again == setpoint
@@ -381,23 +383,31 @@ class TestBuiltFromItsDump:
 
 
 class TestTodaysRecords:
-    """A wiring record as the schema states it today, read as weighted inputs."""
+    """A wiring record's written entry, read as weighted inputs."""
 
     RECORD: dict[str, Any] = {
-        "address": "Q:SP",
+        "inputs": [{"address": "Q:SP"}],
         "element": "QF_01",
         "engine": {"attribute": "PolynomB", "index": 1},
         "calibration": {"curve": {"linear": {"gain": 0.01, "offset": 0.0}}},
         "default": 100.0,
     }
 
+    @classmethod
+    def written(cls, inputs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """The record's written entry, the record stating ``inputs`` when given."""
+        record = {"id": "RING/Q", **cls.RECORD, "inputs": inputs or cls.RECORD["inputs"]}
+        return wired_channels([record])[0]
+
     def test_a_record_is_its_own_address_at_weight_one(self):
-        setpoint = StrengthVariable.from_wiring(self.RECORD, deck_energy_gev=DECK_ENERGY_GEV)
+        setpoint = StrengthVariable.from_wiring(self.written(), deck_energy_gev=DECK_ENERGY_GEV)
         assert setpoint.inputs == (WeightedInput("Q:SP", 1.0),)
         assert setpoint.read_only is False
 
     def test_a_sum_is_the_records_own_address_and_then_its_terms(self):
-        record = {**self.RECORD, "sum": [{"address": "T:SP"}, {"address": "F:SP", "weight": "G"}]}
+        record = self.written(
+            [{"address": "Q:SP"}, {"address": "T:SP"}, {"address": "F:SP", "weight": "G"}]
+        )
         setpoint = StrengthVariable.from_wiring(record, deck_energy_gev=DECK_ENERGY_GEV)
         assert setpoint.inputs == (
             WeightedInput("Q:SP", 1.0),

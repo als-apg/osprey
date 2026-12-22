@@ -56,6 +56,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility import source_tree
 from osprey_facility.errors import ImportStop
 from osprey_facility.layers import HEADER
@@ -202,7 +203,12 @@ def seed_once(
     """
     models = _load(facility_dir / source_tree.layer_entry("mml", "models")) or []
     group_of = _group_of(_load(facility_dir / source_tree.layer_entry("mml", "groups")) or [])
-    wired = {str(record["address"]) for model in models for record in model.get("wiring") or ()}
+    wired = {
+        address
+        for model in models
+        for record in model.get("wiring") or ()
+        for address in record_addresses(record)
+    }
     value_types = {
         str(channel["id"]): str(channel.get("value_type") or "float")
         for channel in _load(facility_dir / source_tree.layer_entry("mml", "channels")) or []
@@ -608,14 +614,16 @@ def _measurement(
     instruments: dict[str, str] = {}
     frequency = sorted(
         str(record["address"])
-        for record in entry.get("wiring") or ()
+        for record in wired_channels(entry.get("wiring") or ())
         if (record.get("engine") or {}).get("attribute") == FREQUENCY
         and claims.get(str(record["address"])) is not None
         and claims[str(record["address"])].role == SETPOINT_ROLE
     )
     if frequency:
         instruments["rf"] = frequency[0]
-    wired_addresses = {str(record["address"]) for record in entry.get("wiring") or ()}
+    wired_addresses = {
+        address for record in entry.get("wiring") or () for address in record_addresses(record)
+    }
     tune = model.tune
     if tune is not None:
         address = tune.address if tune.address is not None else tune.planes.get("x")
@@ -723,8 +731,8 @@ def _readout(
     element_of = {
         str(record["address"]): str(record["element"])
         for entry in models
-        for record in entry.get("wiring") or ()
-        if isinstance(record, dict) and record.get("element") is not None
+        for record in wired_channels(entry.get("wiring") or ())
+        if record.get("element") is not None and not record.get("mixed")
     }
     found: dict[str, dict[str, dict[str, float]]] = {"channels": {}, "devices": {}}
     # The device each monitor element's roll is stated on, once one is.

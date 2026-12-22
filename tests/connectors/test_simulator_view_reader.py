@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
     ENGINE_ROLES,
@@ -80,7 +81,7 @@ def test_every_accessor_answers(demo_view: Path) -> None:
     assert sr.deck == demo_view / "decks" / "SR.json"
     assert sr.deck.is_file()
     assert dict(sr.settings) == {"pyat": {"solve": "periodic"}}
-    wiring = {model["name"]: model["wiring"] for model in variables["models"]}
+    wiring = {model["name"]: wired_channels(model["wiring"]) for model in variables["models"]}
     assert len(sr.bindings) == len(wiring["SR"]) > 0
     line = view.model("BTS")
     assert dict(line.settings)["pyat"]["solve"] == "single_pass"
@@ -144,7 +145,7 @@ def test_monitor_bindings_of_a_plane_are_the_element_reads_on_that_axis(demo_vie
     expected = [
         record["address"]
         for model in models
-        for record in model["wiring"]
+        for record in wired_channels(model["wiring"])
         if record["engine_role"] == "monitor" and record["plane"] == "x"
     ]
 

@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping
 from importlib import metadata
 from typing import Any
 
-from osprey_connectors.simulation.engines import ENGINE_GROUP
+from osprey_connectors.simulation.engines import ENGINE_GROUP, record_addresses
 
 #: The engine's name, the key of its settings block.
 NAME = "fixture_ring"
@@ -71,7 +71,9 @@ def start_values(
 ) -> dict[str, Any]:
     """pyat's start values, and zero for every record the engine fires."""
     records = list(wiring)
-    fired = {str(_value(record, "address")) for record in records if _fired(record)}
+    fired = {
+        address for record in records if _fired(record) for address in record_addresses(record)
+    }
     values: dict[str, Any] = dict(
         _pyat().start_values(
             deck,
@@ -126,7 +128,7 @@ def error_variables(wiring: Iterable[Any], settings: Any) -> dict[str, Any]:
 
 def scenario_stops(wiring: Iterable[Any], errors: Mapping[str, Any]) -> list[tuple[str, str, str]]:
     """Refuse a scenario error on a record the engine fires."""
-    fired = {str(_value(record, "address")) for record in wiring if _fired(record)}
+    fired = {address for record in wiring if _fired(record) for address in record_addresses(record)}
     return [
         (
             str(target),

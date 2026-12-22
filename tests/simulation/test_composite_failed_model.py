@@ -390,8 +390,7 @@ def _stub_view(root: Path, settings: Mapping[str, Any] | None = None, engine: st
     wiring = [
         {
             "id": str(index),
-            "address": channel["address"],
-            "direction": "read",
+            "reads": [{"address": channel["address"]}],
             "engine_role": "readback",
             "plane": None,
             "refresh": "pass",

@@ -42,9 +42,9 @@ whatever value it is handed; the model that owns it adds the inputs up on
 every write that touches one of them. One channel may feed several setpoints,
 which is how the windings of a combined-function magnet share their supplies.
 
-A wiring record names one channel, its ``address``, and that channel is the
-record's first input at weight 1; a record stating ``sum`` adds each listed
-address as a further input (:func:`weighted_inputs`). The setpoint built from
+A wiring record lists its written channels under ``inputs``; the first, at
+weight 1, is the quantity's own setpoint and each further entry adds to it
+(:func:`weighted_inputs`). The setpoint built from
 a record carries the address as its name, so the one variable is both the
 written channel and the setpoint it feeds, and it serves what was written to
 it. A setpoint named for none of its inputs is no channel: it is not written
@@ -326,26 +326,28 @@ class WeightedInput:
 
 
 def weighted_inputs(record: Any) -> tuple[WeightedInput, ...]:
-    """The inputs a wiring record states: its own address, then each entry of its ``sum``.
+    """The inputs a written channel entry states under ``inputs``; its own address when it states none.
+
+    The entry is a written one of
+    :func:`~osprey_connectors.simulation.engines.wired_channels`.
 
     Raises:
-        ValueError: ``sum`` is not a list, an entry names no address or the
-            record's own, or a weight is neither a finite number nor an
+        ValueError: ``inputs`` is not a list, an entry names no address or
+            one named before, or a weight is neither a finite number nor an
             address.
     """
-    own = str(field(record, "address"))
-    stated = field(record, "sum")
+    stated = field(record, "inputs")
     if stated is None:
-        return (WeightedInput(address=own),)
-    if not isinstance(stated, (list, tuple)):
-        raise ValueError(f"wiring {_record_id(record)}: sum is not a list of inputs")
-    terms: list[WeightedInput] = [WeightedInput(address=own)]
+        return (WeightedInput(address=str(field(record, "address"))),)
+    if not isinstance(stated, (list, tuple)) or not stated:
+        raise ValueError(f"wiring {_record_id(record)}: inputs is not a list of inputs")
+    terms: list[WeightedInput] = []
     for entry in stated:
         address = field(entry, "address")
         if not isinstance(address, str) or not address:
-            raise ValueError(f"wiring {_record_id(record)}: a sum input names no address")
-        if address == own:
-            raise ValueError(f"wiring {_record_id(record)}: the sum names the record itself")
+            raise ValueError(f"wiring {_record_id(record)}: an input names no address")
+        if any(term.address == address for term in terms):
+            raise ValueError(f"wiring {_record_id(record)}: input {address} is named twice")
         weight = field(entry, "weight")
         if weight is None:
             weight = 1.0
@@ -357,7 +359,7 @@ def weighted_inputs(record: Any) -> tuple[WeightedInput, ...]:
             or not math.isfinite(weight)
         ):
             raise ValueError(
-                f"wiring {_record_id(record)}: sum input {address} states weight {weight!r}; "
+                f"wiring {_record_id(record)}: input {address} states weight {weight!r}; "
                 "give a finite number or the address of a written record"
             )
         else:

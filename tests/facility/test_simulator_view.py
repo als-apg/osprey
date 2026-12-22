@@ -29,6 +29,7 @@ from osprey.facility.settings import BENCHMARK_DATASET_PATH
 from osprey.facility.views import view_bytes
 from osprey.facility.views.outputs import render_facility_outputs
 from osprey.utils.workspace import TIERS_DIRNAME
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_connectors.simulation.view import (
     BEHAVIOURS_SCHEMA,
     SCENARIOS_SCHEMA,
@@ -43,6 +44,7 @@ from osprey_facility.records import FacilityRecords
 from osprey_facility.render import FACILITY_FILE
 from osprey_facility.scenario_channels import channel_faults
 from tests._builds import copy_build, init_project, run_build
+from tests._simulator_view import channel_record
 
 if TYPE_CHECKING:
     from tests.facility.conftest import BuiltProject
@@ -372,7 +374,7 @@ def test_variables_carries_its_schema_and_key_sets(built_demo: BuiltProject) -> 
     facility = built_demo.facility
 
     assert set(variables) == {"schema", "code", "models", "channels"}
-    assert variables["schema"] == "osprey.facility.simulator/4"
+    assert variables["schema"] == "osprey.facility.simulator/5"
     assert variables["code"] == facility["identity"]["code"]
     assert [model["name"] for model in variables["models"]] == sorted(
         model["name"] for model in facility["models"]
@@ -451,9 +453,9 @@ def test_every_wiring_entry_carries_the_engines_description(
     (sr,) = [model for model in variables["models"] if model["name"] == "SR"]
 
     roles = set()
-    for entry in sr["wiring"]:
+    for entry in wired_channels(sr["wiring"]):
         record = {key: value for key, value in entry.items() if key not in DESCRIPTION_KEYS}
-        described = pyat.describe(record)
+        described = pyat.describe(channel_record(record))
         assert {key: entry[key] for key in DESCRIPTION_KEYS} == {
             key: described[key] for key in DESCRIPTION_KEYS
         }
@@ -523,7 +525,7 @@ def test_channel_owner_is_the_wiring_model_else_texture(
     wired = {
         entry["address"]: model["name"]
         for model in variables["models"]
-        for entry in model["wiring"]
+        for entry in wired_channels(model["wiring"])
     }
 
     for channel in variables["channels"]:
@@ -1459,7 +1461,7 @@ def _with_inputs(built: BuiltProject, inputs: dict[str, Any]) -> dict[str, Any]:
 
 def _wired_by(built: BuiltProject, name: str, count: int) -> list[str]:
     (model,) = [model for model in built.facility["models"] if model["name"] == name]
-    return [str(record["address"]) for record in model["wiring"][:count]]
+    return [record_addresses(record)[0] for record in model["wiring"][:count]]
 
 
 def _thawed(value: Any) -> Any:

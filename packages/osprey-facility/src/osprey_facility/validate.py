@@ -88,6 +88,16 @@ from osprey_facility.retired import refuse_retired
 from osprey_facility.scenario_channels import channel_fault_stops, selection_refusal
 from osprey_facility.scenario_errors import BLOCKS as ERROR_BLOCKS
 from osprey_facility.sources import REFUSED_KEYS, Sources, group_families, load_sources
+from osprey_facility.wiring_records import (
+    INPUTS,
+    READS,
+    channel_entries,
+    entry_addresses,
+    node_text,
+    record_channels,
+    same_element_quantity,
+    shared_node,
+)
 
 if TYPE_CHECKING:
     from osprey_connectors.simulation.engine_runtime import EngineRoute
@@ -142,7 +152,7 @@ STAGES: tuple[str, ...] = (
 )
 
 #: The header of the combined facility file.
-FACILITY_HEADER = "osprey.facility.facility/5"
+FACILITY_HEADER = "osprey.facility.facility/6"
 
 #: The order errors print in: one entry per row of the error table.
 _TABLE_ROWS: tuple[tuple[str, ...], ...] = (
@@ -999,13 +1009,21 @@ class _Index:
         self.models = _by_key(document.get("models"), "name")
         self.relations = _by_key(document.get("relations"), "id")
         self.documents = _by_key(document.get("documents"), "id")
+        #: Each wiring record, with its model.
+        self.records: list[tuple[str, dict[str, Any]]] = []
+        #: Each channel a wiring record names under ``inputs`` or ``reads``,
+        #: with its model: the record's own fields, then the channel entry's,
+        #: and ``side`` naming the list the entry is in.
         self.wiring: list[tuple[str, dict[str, Any]]] = []
         self.wired: dict[str, set[str]] = {}
         for name, model in sorted(self.models.items()):
-            for entry in model.get("wiring") or []:
-                if isinstance(entry, dict):
-                    self.wiring.append((name, entry))
-                    for address in wiring_addresses(entry):
+            for record in model.get("wiring") or []:
+                if isinstance(record, dict):
+                    self.records.append((name, record))
+                    shared = {k: v for k, v in record.items() if k not in (INPUTS, READS)}
+                    for side, _position, entry in channel_entries(record):
+                        self.wiring.append((name, {**shared, **entry, "side": side}))
+                    for address in wiring_addresses(record):
                         self.wired.setdefault(address, set()).add(name)
         limits = document.get("limits")
         records = limits.get("records") if isinstance(limits, dict) else None
@@ -1253,23 +1271,29 @@ class _References:
     def _wiring(self) -> Iterator[FacilityBuildError]:
         for _model, entry in self.index.wiring:
             wid = str(entry.get("id"))
+            side = str(entry["side"])
+            files = stating_files(entry, side)
             address = entry.get("address")
-            yield from self._missing(
-                "wiring", wid, stating_files(entry, "address"), "address", "channel", address
-            )
-            for name in wiring_addresses(entry)[1:] if isinstance(address, str) else ():
-                yield from self._missing(
-                    "wiring", wid, stating_files(entry, "also"), "also", "channel", name
-                )
-            for slot, name in _sum_addresses(entry):
-                yield from self._missing(
-                    "wiring", wid, stating_files(entry, "sum"), f"sum.{slot}", "channel", name
-                )
-            channel = self.index.channels.get(str(address), {})
-            on = channel.get("on")
+            yield from self._missing("wiring", wid, files, f"{side}.address", "channel", address)
+            for name in entry_addresses(entry)[1:] if isinstance(address, str) else ():
+                yield from self._missing("wiring", wid, files, f"{side}.also", "channel", name)
+            weight = entry.get("weight")
+            if side == INPUTS and isinstance(weight, str):
+                yield from self._missing("wiring", wid, files, f"{side}.weight", "channel", weight)
+        for _model, record in self.index.records:
+            wid = str(record.get("id"))
+            on = record.get("on")
+            stated = on if isinstance(on, dict) else {}
+            if "on" in _provenance_defaults(record):
+                stated = {}
+            for kind in ("device", "place"):
+                if stated.get(kind) is not None:
+                    yield from self._missing(
+                        "wiring", wid, stating_files(record, "on"), f"on.{kind}", kind, stated[kind]
+                    )
             own = on.get("device") if isinstance(on, dict) else None
-            filled = "slices.device" in _provenance_defaults(entry)
-            for piece in entry.get("slices") or []:
+            filled = "slices.device" in _provenance_defaults(record)
+            for piece in record.get("slices") or []:
                 if not isinstance(piece, dict) or "device" not in piece:
                     continue
                 if filled and piece["device"] == own:
@@ -1277,7 +1301,7 @@ class _References:
                 yield from self._missing(
                     "wiring",
                     wid,
-                    stating_files(entry, "slices"),
+                    stating_files(record, "slices"),
                     "slices.device",
                     "device",
                     piece["device"],
@@ -1780,13 +1804,17 @@ class _Records:
 
     @cached_property
     def _further(self) -> dict[str, tuple[str, str]]:
-        """A further address of a wiring record is that record under another name.
+        """A further address of a wired channel is that channel under another name.
 
-        Each further address, by the wiring record's id and ``address`` it names.
+        Each further address, by the wiring record's id and the ``address`` it
+        is a further name of.
         """
         further: dict[str, tuple[str, str]] = {}
         for _, entry in self.index.wiring:
-            own, *names = wiring_addresses(entry)
+            addresses = entry_addresses(entry)
+            if not addresses:
+                continue
+            own, *names = addresses
             for name in names:
                 if name != own:
                     further.setdefault(name, (str(entry.get("id")), own))
@@ -3598,25 +3626,25 @@ class _Records:
     # --- wiring --------------------------------------------------------------------
 
     def _wiring(self) -> Iterator[FacilityBuildError]:
-        for model, entry in self.index.wiring:
-            wid = str(entry.get("id"))
-            if _single_pass_optics(self.index.models[model], entry):
+        for model, record in self.index.records:
+            wid = str(record.get("id"))
+            if _single_pass_optics(self.index.models[model], record):
                 yield self._error(
                     "engine-invalid",
                     "wiring",
                     wid,
-                    stating_files(entry, "engine"),
-                    f"{entry.get('address')}: a single_pass model serves no tunes or chromaticity",
+                    stating_files(record, "engine"),
+                    "a single_pass model serves no tunes or chromaticity",
                     "remove the record from the model's wiring",
                 )
                 continue
-            slices = entry.get("slices")
-            if "element" in entry and slices is not None:
+            slices = record.get("slices")
+            if "element" in record and slices is not None:
                 yield self._error(
                     "pair-invalid",
                     "wiring",
                     wid,
-                    stating_files(entry, "slices"),
+                    stating_files(record, "slices"),
                     "states both `element` and `slices`",
                     "keep one of `element` and `slices`",
                 )
@@ -3631,7 +3659,7 @@ class _Records:
                     "pair-invalid",
                     "wiring",
                     wid,
-                    stating_files(entry, "slices"),
+                    stating_files(record, "slices"),
                     f"slice weight {', '.join(str(w) for w in bad)} is zero or not finite",
                     "give every slice a finite, non-zero weight",
                 )
@@ -3648,7 +3676,7 @@ class _Records:
                     "pair-invalid",
                     "wiring",
                     wid,
-                    stating_files(entry, "slices"),
+                    stating_files(record, "slices"),
                     f"slice factor {', '.join(str(f) for f in bad)} is not a finite number above 0",
                     "give the factor as what the magnet gives of its design, 1 as designed; "
                     "a magnet wound the other way states a negative weight",
@@ -3661,37 +3689,239 @@ class _Records:
                     "pair-invalid",
                     "wiring",
                     wid,
-                    stating_files(entry, "slices"),
+                    stating_files(record, "slices"),
                     "the first slice states a `curve`",
                     "drop `curve` from the first slice; it converts through `calibration.curve`",
                 )
                 continue
-            yield from self._also(wid, entry)
-            yield from self._sum(model, wid, entry)
-            channel = self.index.channels.get(str(entry.get("address")), {})
-            endpoints = channel.get("endpoint_of") or []
-            # A record naming no element drives a property of the whole deck,
-            # which every endpoint device shares; there is no slice to name one in.
-            if endpoints and ("element" in entry or slices):
-                named = {p.get("device") for p in slices or [] if isinstance(p, dict)}
-                unnamed = [d for d in endpoints if d not in named]
-                if unnamed:
+            yield from self._channels_of(wid, record)
+            yield from self._node(wid, record)
+            yield from self._inputs(wid, record)
+        yield from self._one_writer()
+        for _model, entry in self.index.wiring:
+            yield from self._also(str(entry.get("id")), entry)
+        yield from self._endpoints()
+
+    def _endpoints(self) -> Iterator[FacilityBuildError]:
+        """Each ``endpoint_of`` device of a wired channel is one its records move.
+
+        A channel may feed several records of a model, a supply beside the
+        magnets' own for one. Its endpoint devices are held against all of
+        them together: the device of a slice, and the device a record of one
+        element is on. A record naming no element drives a property of the
+        whole deck, which every endpoint device shares, and is left out.
+        """
+        fed: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for model, entry in self.index.wiring:
+            address = str(entry.get("address"))
+            if not (self.index.channels.get(address) or {}).get("endpoint_of"):
+                continue
+            if "element" in entry or entry.get("slices"):
+                fed.setdefault((model, address), []).append(entry)
+        for (_model, address), entries in sorted(fed.items()):
+            endpoints = self.index.channels[address].get("endpoint_of") or []
+            moved: set[Any] = set()
+            for entry in entries:
+                slices = entry.get("slices")
+                moved.update(p.get("device") for p in slices or [] if isinstance(p, dict))
+                if "element" in entry:
+                    moved.add(self._record_device(entry))
+            unnamed = [d for d in endpoints if d not in moved]
+            if not unnamed:
+                continue
+            first = min(entries, key=lambda fed_entry: str(fed_entry.get("id")))
+            files = sorted({f for entry in entries for f in stating_files(entry, "slices")})
+            if len(entries) == 1:
+                detail = f"`endpoint_of` device {', '.join(unnamed)} is named by no slice"
+                remedy = (
+                    "name each `endpoint_of` device in a slice, or remove it from `endpoint_of`"
+                )
+            else:
+                ids = ", ".join(sorted(str(entry.get("id")) for entry in entries))
+                detail = (
+                    f"`endpoint_of` device {', '.join(unnamed)} of {address} is moved by none "
+                    f"of the records it feeds ({ids})"
+                )
+                remedy = (
+                    "name each `endpoint_of` device in a slice of one of them or as the `on` of "
+                    "one that names an element, or remove it from `endpoint_of`"
+                )
+            yield self._error("pair-invalid", "wiring", str(first.get("id")), files, detail, remedy)
+
+    def _record_device(self, entry: Mapping[str, Any]) -> Any:
+        """The device a record is on: its own ``on``, else the one its channels share."""
+        record = next((r for _m, r in self.index.records if r.get("id") == entry.get("id")), entry)
+        channels = self.index.channels
+        nodes = {a: channels[a].get("on") for a in record_channels(record) if a in channels}
+        on, _reason = shared_node(record, nodes)
+        return on.get("device") if on else None
+
+    def _one_writer(self) -> Iterator[FacilityBuildError]:
+        """One record of a model writes an element quantity.
+
+        Two records with ``inputs`` on one element quantity would each set the
+        element, the later write over the earlier, with no readback that
+        follows both. They stop, whatever node the channels are on and
+        whatever ``on`` states. A record with only ``reads`` on the quantity,
+        or on one slice of it, reads what the one writer set and stays.
+        """
+        by_model: dict[str, list[Mapping[str, Any]]] = {}
+        for model, stated in self.index.records:
+            by_model.setdefault(str(model), []).append(stated)
+        for records in by_model.values():
+            writing = [record for record in records if record.get(INPUTS)]
+            for number, record in enumerate(writing):
+                for other in writing[:number]:
+                    quantity = same_element_quantity(record, other)
+                    if quantity is None:
+                        continue
+                    wid, other_id = str(record.get("id")), str(other.get("id"))
                     yield self._error(
-                        "pair-invalid",
+                        "wiring-conflict",
                         "wiring",
                         wid,
-                        stating_files(entry, "slices"),
-                        f"`endpoint_of` device {', '.join(unnamed)} is named by no slice",
-                        "name each `endpoint_of` device in a slice, or remove it from `endpoint_of`",
+                        sorted({*stating_files(record, None), *stating_files(other, None)}),
+                        f"writes {quantity}, which record {other_id} writes too: "
+                        "two records write one quantity",
+                        f"state one record with the setpoints of both under `inputs`, "
+                        f"or keep one of {other_id} and {wid}",
                     )
+                    break
+
+    def _channels_of(self, wid: str, record: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
+        """A record names a channel; its inputs are setpoints and its reads are not."""
+        entries = list(channel_entries(record))
+        if not entries:
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                stating_files(record, None),
+                "states neither `inputs` nor `reads`",
+                "name the channels that set the quantity under `inputs`, those that read "
+                "it back under `reads`",
+            )
+            return
+        for side, _position, entry in entries:
+            address = entry.get("address")
+            if str(address) not in self.index.channels:
+                continue
+            written = self._role(address) == "setpoint"
+            if side == INPUTS and not written:
+                yield self._error(
+                    "pair-invalid",
+                    "wiring",
+                    wid,
+                    stating_files(record, side),
+                    f"`inputs` names {address}, which is no setpoint",
+                    f"list {address} under `reads`, or give the channel `role: setpoint`",
+                )
+            elif side == READS and written:
+                yield self._error(
+                    "pair-invalid",
+                    "wiring",
+                    wid,
+                    stating_files(record, side),
+                    f"`reads` names {address}, which is a setpoint",
+                    f"list {address} under `inputs`",
+                )
+
+    def _node(self, wid: str, record: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
+        """A record is on a node, and so is each channel under its ``inputs`` and ``reads``."""
+        channels = self.index.channels
+        named = [address for address in record_channels(record) if address in channels]
+        unplaced = [a for a in named if node_text(channels[a].get("on")) is None]
+        for address in unplaced:
+            yield self._error(
+                "wiring-conflict",
+                "wiring",
+                wid,
+                sorted({*stating_files(record, None), *stating_files(channels[address], None)}),
+                f"{address} is on no device or place",
+                f"give {address} an `on`: the device or place it belongs to",
+            )
+        if unplaced or len(named) != len(record_channels(record)):
+            return
+        on = record.get("on")
+        if node_text(on) is None:
+            nodes = {address: channels[address].get("on") for address in named}
+            _on, reason = shared_node({**record, "on": on} if on is not None else record, nodes)
+            yield self._error(
+                "wiring-conflict",
+                "wiring",
+                wid,
+                stating_files(record, None),
+                reason or "`on` names no one device or place",
+                "state `on` on the record: the device or place whose quantity it is",
+            )
+
+    def _inputs(self, wid: str, record: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
+        """A record's inputs are in one unit, each named once, each weight a finite number other than 0 or a setpoint."""
+        stated = record.get(INPUTS)
+        inputs = [entry for entry in stated or [] if isinstance(entry, dict)]
+        files = stating_files(record, INPUTS)
+        named = [str(entry.get("address")) for entry in inputs]
+        for twice in sorted({address for address in named if named.count(address) > 1}):
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                files,
+                f"`inputs` names {twice} twice",
+                f"name {twice} once; its `weight` scales its share of the sum",
+            )
+        units = {
+            str(self.index.channels[str(entry.get("address"))]["unit"])
+            for entry in inputs
+            if "unit" in self.index.channels.get(str(entry.get("address")), {})
+        }
+        if len(units) > 1:
+            yield self._error(
+                "value-invalid",
+                "wiring",
+                wid,
+                files,
+                f"its inputs are in {', '.join(sorted(units))}",
+                "sum inputs of one unit; convert the others where they are served",
+            )
+        for entry in inputs:
+            if "weight" not in entry:
+                continue
+            weight = entry["weight"]
+            address = entry.get("address")
+            if isinstance(weight, str):
+                if weight == address:
+                    problem = f"input {address} names itself as its weight"
+                elif weight in self.index.channels and self._role(weight) != "setpoint":
+                    problem = f"weight {weight} of input {address} is no setpoint"
+                else:
+                    continue
+            elif _finite(weight) and weight != 0:
+                continue
+            else:
+                problem = (
+                    f"weight {weight!r} of input {address} is neither a finite number other "
+                    "than 0 nor an address"
+                )
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                files,
+                problem,
+                "give the weight as a finite number other than 0 or the address of a setpoint",
+            )
 
     def _also(self, wid: str, entry: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
-        """No channel names an `also` name as its ``pair``; the record's ``address`` is the pair."""
-        address, *further = wiring_addresses(entry)
-        files = stating_files(entry, "also")
+        """No channel names an `also` name as its ``pair``; the entry's ``address`` is the pair."""
+        addresses = entry_addresses(entry)
+        if not addresses:
+            return
+        address, *further = addresses
+        files = stating_files(entry, str(entry["side"]))
         for name in further:
             if name == address:
-                # Named twice by one record: the compute stage's wiring-conflict.
+                # Named twice by one entry: the compute stage's wiring-conflict.
                 continue
             for setpoint in self._named_as_pair.get(name, ()):
                 fields = self.index.channels[setpoint]
@@ -3704,73 +3934,15 @@ class _Records:
                     _pair_remedy(setpoint, fields, f"name {address} as the pair"),
                 )
 
-    def _sum(self, model: str, wid: str, entry: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
-        """A sum names written records of its own model, other than itself, that do not sum.
-
-        Its record is a setpoint on an element or slices, and each weight is a
-        finite number or such an address.
-        """
-        terms = entry.get("sum")
-        if terms is None:
-            return
-        files = stating_files(entry, "sum")
-        address = entry.get("address")
-        named = "element" in entry or bool(entry.get("slices"))
-        if self._role(address) != "setpoint" or not named:
-            yield self._error(
-                "pair-invalid",
-                "wiring",
-                wid,
-                files,
-                "states `sum` on a record that is no setpoint on an element or slices",
-                "remove `sum`, or state it on the setpoint whose elements take the sum",
-            )
-            return
-        wired = self._model_wiring.get(model, {})
-        for term in terms if isinstance(terms, list) else ():
-            weight = term.get("weight", 1) if isinstance(term, dict) else 1
-            if not isinstance(weight, str) and not _finite(weight):
-                yield self._error(
-                    "pair-invalid",
-                    "wiring",
-                    wid,
-                    files,
-                    f"`sum` weight {weight!r} of {term.get('address')} is neither a finite "
-                    "number nor an address",
-                    "give the weight as a finite number or the address of a written record",
-                )
-            for slot, name in _sum_addresses({"sum": [term]}):
-                other = wired.get(name)
-                if name == address:
-                    problem = f"`sum` {slot} {name} is the record itself"
-                    remedy = "name the record's further inputs only; its own value is in the sum"
-                elif other is None or self._role(name) != "setpoint":
-                    problem = f"`sum` {slot} {name} is no written record of model {model}"
-                    remedy = f"wire {name} as a setpoint of model {model}, or correct `sum`"
-                elif other.get("sum") is not None:
-                    problem = f"`sum` {slot} {name} sums inputs of its own"
-                    remedy = "name the inputs of both sums in one"
-                else:
-                    continue
-                yield self._error("pair-invalid", "wiring", wid, files, problem, remedy)
-
     def _role(self, address: Any) -> str:
         """The role of the channel at ``address``; the default role for none."""
         return str(self.index.channels.get(str(address), {}).get("role", DEFAULT_ROLE))
 
     @cached_property
-    def _model_wiring(self) -> dict[str, dict[str, Mapping[str, Any]]]:
-        """Each model's wiring records, by address."""
-        wired: dict[str, dict[str, Mapping[str, Any]]] = {}
-        for model, entry in self.index.wiring:
-            wired.setdefault(model, {})[str(entry.get("address"))] = entry
-        return wired
-
-    @cached_property
     def _named_as_pair(self) -> dict[str, list[str]]:
         """The channels naming each address as their ``pair``, sorted, less the
         further addresses of wiring records, which state no ``pair``."""
-        further = {name for _, entry in self.index.wiring for name in wiring_addresses(entry)[1:]}
+        further = {name for _, entry in self.index.wiring for name in entry_addresses(entry)[1:]}
         named: dict[str, list[str]] = {}
         for address, fields in sorted(self.index.channels.items()):
             pair = fields.get("pair")
@@ -4254,7 +4426,9 @@ def _measurement_stops(
         files = [source_tree.keyed_file("measurement", name)]
         groups_named = measurement.get("groups") or {}
         instruments = measurement.get("instruments") or {}
-        wired = {str(entry.get("address")) for entry in model.get("wiring") or []}
+        wired = {
+            address for entry in model.get("wiring") or [] for address in record_channels(entry)
+        }
         for first, second in itertools.combinations(
             [role for role in GROUP_ROLES if role in groups_named], 2
         ):
@@ -4931,18 +5105,6 @@ def _finite(value: Any) -> bool:
 def _non_integral(value: Any) -> bool:
     """A finite number with a fractional part."""
     return _finite(value) and not float(value).is_integer()
-
-
-def _sum_addresses(entry: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """``(slot, address)`` for each address a wiring record's ``sum`` names: inputs and weights."""
-    terms = entry.get("sum")
-    return [
-        (slot, term[slot])
-        for term in (terms if isinstance(terms, list) else ())
-        if isinstance(term, dict)
-        for slot in ("address", "weight")
-        if isinstance(term.get(slot), str)
-    ]
 
 
 def _usable_weight(weight: Any) -> bool:

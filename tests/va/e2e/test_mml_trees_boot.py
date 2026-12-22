@@ -154,6 +154,7 @@ from osprey_connectors.simulation.view import (  # noqa: E402
     SimulatorView,
 )
 from osprey_facility_tests._mml_trees import names  # noqa: E402
+from tests._simulator_view import channel_record  # noqa: E402
 from tests.va._collection import assert_module_collected  # noqa: E402
 from tests.va.e2e import conftest as e2e_conftest  # noqa: E402
 
@@ -335,7 +336,9 @@ class BuiltTree:
     def kind(self, binding: Binding) -> str | None:
         """The kind of device ``binding`` drives or reads, as its model's engine describes it."""
         engine = self.view.model(binding.model).engine
-        kind: str | None = _describer(engine)(binding.record)["kind"]
+        kind: str | None = _describer(engine)(
+            channel_record({**binding.record, "id": binding.id, "direction": binding.direction})
+        )["kind"]
         return kind
 
     def devices(self, kind: str) -> tuple[Device, ...]:
@@ -483,7 +486,12 @@ def _declared_kinds(mapping: Path, view: SimulatorView) -> frozenset[str]:
             if not engine:
                 continue
             direction = directions[f"{name}.{family['element_field']}"]["direction"]
-            record = {"address": name, "direction": direction, "element": name, "engine": engine}
+            record = {
+                "inputs" if direction == "write" else "reads": [{"address": name}],
+                "direction": direction,
+                "element": name,
+                "engine": engine,
+            }
             kind = describe(record)["kind"]
             if kind is not None:
                 kinds.add(kind)

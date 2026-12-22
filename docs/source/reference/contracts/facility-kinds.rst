@@ -176,7 +176,9 @@ roles, ``hcor``, ``vcor``, ``quad`` and ``sext``, hold the setpoints that set a
 magnet: the setpoints the model wires to a lattice element, by ``element`` or
 by ``slices``, ``hcor`` and ``vcor`` each those of its plane. A written input
 the model wires with no element, such as an input a supply sums into its
-setpoint, is a member of no magnet role, whatever device it is on. A role a
+setpoint, is a member of no magnet role, whatever device it is on, unless its
+channel names the member device in ``endpoint_of``: a supply that feeds
+several magnets beside their own supplies is in their role. A role a
 kind declares with the sort ``setpoints`` holds every setpoint the model wires
 on its devices, with or without an element.
 

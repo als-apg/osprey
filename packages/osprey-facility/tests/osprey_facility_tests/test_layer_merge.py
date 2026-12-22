@@ -69,12 +69,13 @@ class TestSourcesLoad:
         (record,) = loaded.sources.records
         assert (record.layer, record.file) == ("mml", "imported/mml/devices.yaml")
 
-    def test_wiring_id_is_model_slash_address(self, tmp_path: Path) -> None:
-        models = [{"name": "lattice", "engine": "pyat", "wiring": [{"address": "A/B/C"}]}]
+    def test_wiring_id_is_model_node_and_quantity(self, tmp_path: Path) -> None:
+        record = {"inputs": [{"address": "A/B/C"}], "element": "Q"}
+        models = [{"name": "lattice", "engine": "pyat", "wiring": [record]}]
         loaded = load_sources(_write(tmp_path, {"simulation/models.yaml": models}))
         assert [(r.kind, r.id) for r in loaded.sources.records] == [
             ("model", "lattice"),
-            ("wiring", "lattice/A/B/C"),
+            ("wiring", "lattice/A/B/C/Q"),
         ]
 
     def test_parse_failure_is_source_invalid(self, tmp_path: Path) -> None:
@@ -98,12 +99,15 @@ class TestSourcesLoad:
 
     @pytest.mark.parametrize("slot", ["direction", "unit", "default", "value_range"])
     def test_computed_wiring_slot_is_source_invalid(self, tmp_path: Path, slot: str) -> None:
-        models = [{"name": "lattice", "wiring": [{"address": "SR:Q1", slot: 1}]}]
+        entry: dict[str, Any] = {"address": "SR:Q1"}
+        record: dict[str, Any] = {"inputs": [entry], "element": "Q"}
+        (entry if slot in ("unit", "default") else record)[slot] = 1
+        models = [{"name": "lattice", "wiring": [record]}]
         err = _one(_load_errors(tmp_path, {"simulation/models.yaml": models}))
         assert (err.kind, err.record_kind, err.record_id) == (
             "source-invalid",
             "wiring",
-            "lattice/SR:Q1",
+            "lattice/SR:Q1/Q",
         )
 
     def test_on_naming_both_kinds_is_source_invalid(self, tmp_path: Path) -> None:
@@ -363,14 +367,19 @@ class TestLayerMerge:
                 "simulation/models.yaml": [
                     {
                         "name": "lattice",
-                        "wiring": [{"address": "SR:Q1", "slices": [{"element": "Q1"}]}],
+                        "wiring": [
+                            {"reads": [{"address": "SR:Q1"}], "slices": [{"element": "Q1"}]}
+                        ],
                     }
                 ],
                 "imported/mml/models.yaml": [
                     {
                         "name": "lattice",
                         "wiring": [
-                            {"address": "SR:Q1", "slices": [{"element": "Q1", "weight": 1}]}
+                            {
+                                "reads": [{"address": "SR:Q1"}],
+                                "slices": [{"element": "Q1", "weight": 1}],
+                            }
                         ],
                     }
                 ],
@@ -387,7 +396,10 @@ class TestLayerMerge:
             {
                 "records/channels.yaml": [{"id": "SR:Q:SP", "on": {"device": "Q"}}],
                 "simulation/models.yaml": [
-                    {"name": "lattice", "wiring": [{"address": "SR:Q:SP", "slices": slices}]}
+                    {
+                        "name": "lattice",
+                        "wiring": [{"inputs": [{"address": "SR:Q:SP"}], "slices": slices}],
+                    }
                 ],
             },
         )
@@ -397,7 +409,7 @@ class TestLayerMerge:
             {"element": "B", "weight": 2, "device": "Q"},
             {"element": "A", "weight": 1, "device": "Q"},
         ]
-        assert wiring["provenance"]["defaults"] == ["slices.device", "slices.weight"]
+        assert wiring["provenance"]["defaults"] == ["on", "slices.device", "slices.weight"]
 
     @pytest.mark.parametrize(
         ("field", "authored", "imported", "merged"),
@@ -464,7 +476,13 @@ class TestLayerMerge:
                 "records/devices.yaml": [{"id": "Q2"}, {"id": "Q1"}],
                 "simulation/models.yaml": [
                     {"name": "texture"},
-                    {"name": "lattice", "wiring": [{"address": "Z"}, {"address": "A"}]},
+                    {
+                        "name": "lattice",
+                        "wiring": [
+                            {"reads": [{"address": "Z"}], "element": "Z1"},
+                            {"reads": [{"address": "A"}], "element": "A1"},
+                        ],
+                    },
                     {"name": "booster"},
                 ],
                 "vocabulary/classes.yaml": [{"class": "Quad"}, {"class": "BPM"}],
@@ -474,7 +492,7 @@ class TestLayerMerge:
         assert [d["id"] for d in document["devices"]] == ["Q1", "Q2"]
         assert [m["name"] for m in document["models"]] == ["booster", "lattice", "texture"]
         lattice = _record(result, "models", "lattice")
-        assert [w["id"] for w in lattice["wiring"]] == ["lattice/A", "lattice/Z"]
+        assert [w["id"] for w in lattice["wiring"]] == ["lattice/A/A1", "lattice/Z/Z1"]
         assert list(lattice)[-2:] == ["wiring", "provenance"]
         assert [c["class"] for c in document["classes"]] == ["BPM", "Quad"]
 

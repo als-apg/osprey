@@ -41,6 +41,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from osprey_connectors.simulation.engines import wired_channels
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._mml_built import FIXTURES, export_files
 
@@ -402,7 +403,9 @@ class TestTheViews:
         variables = chain.view("simulator/variables.json")
         owner = {str(channel["address"]): channel["owner"] for channel in variables["channels"]}
         wired = {
-            str(model["name"]): {str(record["address"]) for record in model["wiring"]}
+            str(model["name"]): {
+                str(record["address"]) for record in wired_channels(model["wiring"])
+            }
             for model in variables["models"]
             if model["name"] in MODELS
         }

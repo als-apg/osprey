@@ -584,7 +584,8 @@ A pyAT lattice
 
 #. Stage the deck in the facility tree as ``facility/simulation/decks/<model>.json``.
 #. Name it in the model's record in ``facility/simulation/models.yaml``, with the
-   ``wiring`` that ties each channel to an element of the deck:
+   ``wiring`` that ties each wired quantity and its channels to an element
+   of the deck:
 
    .. code-block:: yaml
 
@@ -603,8 +604,8 @@ RF setpoints
 
 A wiring record on a cavity element sets one of three cavity attributes, in
 pyAT's words: ``Frequency`` (Hz), ``Voltage`` (V) and ``TimeLag`` (m). Each is
-a setpoint written through the record's calibration, and a record of
-direction ``read`` on the same element and attribute reads it back. With
+a setpoint written through the record's calibration, and a channel under
+the record's ``reads`` reads it back. With
 invented addresses, for a ring whose RF wavelength is 0.6 m:
 
 .. code-block:: yaml
@@ -613,19 +614,16 @@ invented addresses, for a ring whose RF wavelength is 0.6 m:
      engine: pyat
      deck: simulation/decks/RING.json
      wiring:
-       - address: RING:RF:FREQ:SP
+       - inputs: [{address: RING:RF:FREQ:SP}]
          element: CAV
          engine: {attribute: Frequency}
          calibration: {curve: {linear: {gain: 1.0e6, offset: 0.0}}}  # MHz
-       - address: RING:RF:VOLT:SP
+       - inputs: [{address: RING:RF:VOLT:SP}]
+         reads: [{address: RING:RF:VOLT:RB}]
          element: CAV
          engine: {attribute: Voltage}
          calibration: {curve: {linear: {gain: 1.0e6, offset: 0.0}}}  # MV
-       - address: RING:RF:VOLT:RB
-         element: CAV
-         engine: {attribute: Voltage}
-         calibration: {curve: {linear: {gain: 1.0e6, offset: 0.0}}}
-       - address: RING:RF:PHASE:SP
+       - inputs: [{address: RING:RF:PHASE:SP}]
          element: CAV
          engine: {attribute: TimeLag}
          calibration: {curve: {linear: {gain: 1.6667e-3, offset: 0.0}}}  # deg
@@ -735,27 +733,27 @@ each address is a channel the facility declares. With invented addresses:
          stages: [transport, storage]
          current_per_charge: 1.5
      wiring:
-       - address: INJ:REQ
+       - inputs: [{address: INJ:REQ}]
          engine: {signal: request}
-       - address: INJ:SRC:Q:SP
+       - inputs: [{address: INJ:SRC:Q:SP}]
          engine: {signal: parameter, quantity: charge, start: 1.0}
-       - address: INJ:TL:EFF:SP
+       - inputs: [{address: INJ:TL:EFF:SP}]
          engine: {signal: parameter, quantity: efficiency, stage: 0, start: 0.9}
-       - address: INJ:STORE:EFF:SP
+       - inputs: [{address: INJ:STORE:EFF:SP}]
          engine: {signal: parameter, quantity: efficiency, stage: 1, start: 0.7}
-       - address: INJ:STORE:I:SP
+       - inputs: [{address: INJ:STORE:I:SP}]
          engine: {signal: parameter, quantity: current, start: 10.0}
-       - address: INJ:SHOTS
+       - reads: [{address: INJ:SHOTS}]
          engine: {signal: counter, offset_s: 0.02}
-       - address: INJ:TL:Q
+       - reads: [{address: INJ:TL:Q}]
          engine: {signal: charge, offset_s: 0.05, stage: 0}
-       - address: INJ:STORE:EFF
+       - reads: [{address: INJ:STORE:EFF}]
          engine: {signal: efficiency, offset_s: 0.08, stage: 1}
-       - address: INJ:STORE:I
+       - reads: [{address: INJ:STORE:I}]
          engine: {signal: current, offset_s: 0.1}
-       - address: INJ:STORE:I:FAST
+       - reads: [{address: INJ:STORE:I:FAST}]
          engine: {signal: current_fast}
-       - address: INJ:CYCLE
+       - reads: [{address: INJ:CYCLE}]
          engine: {signal: busy}
 
 A client write of ``INJ:REQ`` starts one shot; a request while a shot is in
@@ -875,17 +873,17 @@ invented addresses:
        - {address: PS:MODE, engine: {refused_while: Local}}
        - {address: PS:PERMIT, engine: {refused_while: 0}}
      wiring:
-       - address: PS:OFF:CMD
+       - inputs: [{address: PS:OFF:CMD}]
          engine: {rung: "off", signal: command}
-       - address: PS:STANDBY:CMD
+       - inputs: [{address: PS:STANDBY:CMD}]
          engine: {rung: standby, signal: command}
-       - address: PS:STANDBY:ON
+       - reads: [{address: PS:STANDBY:ON}]
          engine: {rung: standby, signal: state}
-       - address: PS:READY:ON
+       - reads: [{address: PS:READY:ON}]
          engine: {rung: ready, signal: state}
-       - address: PS:RUN:CMD
+       - inputs: [{address: PS:RUN:CMD}]
          engine: {rung: run, signal: command}
-       - address: PS:RUN:ON
+       - reads: [{address: PS:RUN:ON}]
          engine: {rung: run, signal: state}
 
 The settings state the ladder:
@@ -944,9 +942,9 @@ chain of :ref:`va-injection-chain`, add:
 
 .. code-block:: yaml
 
-   - address: INJ:STORE:Q
+   - reads: [{address: INJ:STORE:Q}]
      engine: {signal: charge, offset_s: 0.05, stage: 1}
-   - address: INJ:STORE:SHOTS
+   - reads: [{address: INJ:STORE:SHOTS}]
      engine: {signal: counter, offset_s: 0.06}
 
 A counter whose ``offset_s`` is not larger than the charge's makes each shot
@@ -976,33 +974,33 @@ holds ``0``.
        - {address: INJ:STORE:Q, engine: {signal: charge}}
        - {address: INJ:STORE:I, engine: {signal: stored_current}}
      wiring:
-       - address: RING:RF:ON
+       - inputs: [{address: RING:RF:ON}]
          engine: {signal: rf_switch}
-       - address: RING:TBT:PILOT
+       - inputs: [{address: RING:TBT:PILOT}]
          engine: {signal: pilot_tone}
-       - address: RING:TBT:ATTEN
+       - inputs: [{address: RING:TBT:ATTEN}]
          engine: {signal: stored}
-       - address: RING:TBT:TURNS
+       - reads: [{address: RING:TBT:TURNS}]
          engine: {signal: turns_tracked}
-       - address: RING:TBT:SURVIVED
+       - reads: [{address: RING:TBT:SURVIVED}]
          engine: {signal: turns_survived}
-       - address: RING:TBT:REACHED
+       - reads: [{address: RING:TBT:REACHED}]
          engine: {signal: monitors_reached}
-       - address: RING:TBT:STATUS
+       - reads: [{address: RING:TBT:STATUS}]
          engine: {signal: shot_status}
-       - address: RING:BPM1:ARM
+       - inputs: [{address: RING:BPM1:ARM}]
          element: BPM1
          engine: {signal: arm}
-       - address: RING:BPM1:ARMED
+       - reads: [{address: RING:BPM1:ARMED}]
          element: BPM1
          engine: {signal: armed}
-       - address: RING:BPM1:TBT:X
+       - reads: [{address: RING:BPM1:TBT:X}]
          element: BPM1
          engine: {signal: turn_x}
-       - address: RING:BPM1:TBT:Y
+       - reads: [{address: RING:BPM1:TBT:Y}]
          element: BPM1
          engine: {signal: turn_y}
-       - address: RING:BPM1:TBT:SUM
+       - reads: [{address: RING:BPM1:TBT:SUM}]
          element: BPM1
          engine: {signal: turn_sum}
 
@@ -1245,11 +1243,11 @@ client moves it while the ring is served:
            jitter: {x: 5.0e-5, px: 5.0e-6, y: 3.0e-5, py: 2.0e-6, delta: 1.0e-4, ct: 2.0e-4}
            mismatch: {x: 1.0, y: 1.0}
      wiring:
-       - address: SIM:RING:INJ:OFFSET:X
+       - inputs: [{address: SIM:RING:INJ:OFFSET:X}]
          engine: {signal: offset_x}
-       - address: SIM:RING:INJ:OFFSET:PX
+       - inputs: [{address: SIM:RING:INJ:OFFSET:PX}]
          engine: {signal: offset_px}
-       - address: SIM:RING:INJ:MISMATCH:X
+       - inputs: [{address: SIM:RING:INJ:MISMATCH:X}]
          engine: {signal: mismatch_x}
 
 .. code-block:: yaml
@@ -1290,7 +1288,7 @@ engine block states, beside the signal:
 
    - name: RING
      wiring:
-       - address: SIM:RING:INJ:KICKER:VOLTAGE
+       - inputs: [{address: SIM:RING:INJ:KICKER:VOLTAGE}]
          element: INJ_KICKER
          engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0], start: 4500.0}
 

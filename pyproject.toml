@@ -1436,6 +1436,9 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.source_tree` | framework job: `osprey.cli`, `osprey.facility`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.simulation`
 #   `osprey_facility.sources` | framework job: `osprey.facility.views`
 #   `osprey_facility.validate` | framework job: `osprey.cli`, `osprey.facility.views`, `osprey.mcp_server.channel_finder_graph`, `osprey.registry`
+#   `osprey_facility.wiring_join` | fork/tool
+#   `osprey_facility.wiring_records` | framework job: `osprey.simulation.engines`
+#   `osprey_facility.wiring_rewrite` | framework job: `osprey.cli.init_revalidate`
 # The modules listed below are the rest. `osprey_facility._version` is written
 # by the build and gitignored, so no list names it. The package's own modules
 # are its allowed importers; the panel engine reaches none of it (S3).

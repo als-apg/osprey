@@ -187,7 +187,11 @@ def test_the_chromaticity_response_tool_reads_a_chromaticity_monitor(tmp_path: P
     tree["records/groups.yaml"].append({"id": "SR/S", "members": ["SR/SX"]})
     (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
     sr["wiring"].append(
-        {"address": "SX:SP", "element": "SX", "engine": {"attribute": "PolynomB", "index": 2}}
+        {
+            "inputs": [{"address": "SX:SP"}],
+            "element": "SX",
+            "engine": {"attribute": "PolynomB", "index": 2},
+        }
     )
     tree["simulation/measurement/SR.yaml"] |= {"kinds": ["crm"], "sextu_delta": 0.01}
     tree["simulation/measurement/SR.yaml"]["groups"]["sext"] = "SR/S"
