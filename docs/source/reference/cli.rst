@@ -210,8 +210,10 @@ A facility tree that states its wiring one record per address, which the
 build refuses, is rewritten to one record per quantity
 (:ref:`facility-models-and-decks`): ``simulation/models.yaml``, each
 ``imported/<layer>/models.yaml`` and the wiring fixes of
-``provenance/fixes.yaml``, keeping their order and comments but for the
-comment of a record that joins another. A wired channel on no device or
+``provenance/fixes.yaml``. Text outside the rewritten records is left as it
+was, and the comment of a record that joins another stays with the joined
+record. A calibration or an ``also`` that one file states for an address
+another file wires becomes a wiring fix. A wired channel on no device or
 place is given a device named ``<model>/<address>``; the output lists each
 with its channels, for you to rename. For a facility tree in another
 repository the output names the command to run there,
