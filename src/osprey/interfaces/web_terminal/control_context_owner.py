@@ -783,7 +783,11 @@ class ControlContextOwnerTask:
             logger.debug("Switch request %r was already answered", request.request_id)
             return Mutation.unchanged(True)
 
-        if request.target == record.target:
+        from osprey.mcp_server.control_system.login_start import login_permits
+
+        # A target outside the login's own list is not "already there" even when
+        # the record sits on it: the gate below refuses it as not_login_target.
+        if request.target == record.target and login_permits(request.config, request.target):
             # No mint. The deployment is where the request asked for it to be,
             # and a generation bumped for a switch that did not happen would
             # refuse every write bound to the old one for nothing.

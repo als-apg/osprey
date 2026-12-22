@@ -1633,7 +1633,8 @@ def _switch_mutation(
     read a hop earlier. The order is the switch tool's, deliberately — the two
     surfaces answer one gesture and must not answer it differently:
 
-    1. **Already there.** ``wanted == record.target`` is a success and not
+    1. **Already there.** ``wanted == record.target`` on a target the login
+       may be on is a success and not
        ``already_active``: nothing is written, no generation is minted, and the
        chip resolves against the generation the fleet is already on. A mint for
        a switch that did not happen would refuse every write pinned to the old
@@ -1647,8 +1648,11 @@ def _switch_mutation(
        and mints the next generation.
     """
     from osprey.mcp_server.control_system import target_eligibility
+    from osprey.mcp_server.control_system.login_start import login_permits
 
-    if wanted == record.target:
+    # A target outside the login's own list is not "already there" even when
+    # the record sits on it: the gate refuses it as not_login_target.
+    if wanted == record.target and login_permits(facts.config, wanted):
         return Mutation.unchanged(
             _SwitchOutcome(
                 status=control_context.SWITCH_APPLIED,

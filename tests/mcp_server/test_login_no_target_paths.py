@@ -274,3 +274,20 @@ def test_an_application_backend_answers_for_no_target(control_context_root, monk
     }
 
     assert owner_target(section, acting_identity()) is None
+
+
+# -- the switch -----------------------------------------------------------------------
+
+
+async def test_a_target_off_the_list_is_not_already_there_when_the_record_sits_on_it():
+    """A record left on the default (written before the list) does not make it the login's."""
+    from osprey.mcp_server.control_system.tools.control_target import control_target_set
+
+    control_context.write_record(control_context.ControlContext(target="live", generation=3))
+    control_context.invalidate_cache()
+
+    with assert_raises_error() as caught:
+        await get_tool_fn(control_target_set)(target="live")
+
+    assert caught["envelope"]["details"]["reason"] == login_start.REASON_NOT_LOGIN_TARGET
+    assert control_context.read_record().generation == 3

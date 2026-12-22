@@ -124,7 +124,7 @@ from typing import Any
 
 from osprey.audit import posture
 from osprey.mcp_server.control_system import target_state
-from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
+from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD, login_permits
 from osprey.mcp_server.http import (
     SWITCH_OUTCOME_FAILURE,
     SWITCH_OUTCOME_SUCCESS,
@@ -687,7 +687,11 @@ class SessionControlReconciler:
             return False
 
         wanted = str(body.get("target") or "").strip()
-        if wanted == record.target:
+        # A target outside the login's own list is not "already there" even when
+        # the record sits on it: the gate below refuses it as not_login_target.
+        if wanted == record.target and login_permits(
+            getattr(getattr(context, "config", None), "raw", None), wanted
+        ):
             # No mint. The deployment is where the request asked for it to be,
             # and a generation bumped for a switch that did not happen would
             # refuse every write bound to the old one for nothing.

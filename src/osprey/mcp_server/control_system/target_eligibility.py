@@ -758,7 +758,11 @@ def target_availability(
         config_path=config_path,
     )
 
-    if target == control_target:
+    # A target the login may not be on is refused as such even when it is the
+    # active one: "already active" would read as the login being on it.
+    from osprey.mcp_server.control_system.login_start import REASON_NOT_LOGIN_TARGET
+
+    if target == control_target and verdict.reason != REASON_NOT_LOGIN_TARGET:
         return TargetAvailability(
             target=target,
             eligible=verdict.eligible,

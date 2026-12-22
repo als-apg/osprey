@@ -1165,7 +1165,9 @@ async def _switch(wanted: str) -> str:
         )
     note(from_target=record.target)
 
-    if wanted == record.target:
+    # A target outside the login's own list is not "already there" even when
+    # the record sits on it: the gate refuses it as not_login_target.
+    if wanted == record.target and login_permits(context.config.raw, wanted):
         return _already_there(record, context.connector_hosts)
 
     reports = control_context.live_reports()
