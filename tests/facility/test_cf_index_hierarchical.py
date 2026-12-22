@@ -634,18 +634,18 @@ def test_the_demo_index_holds_every_channel_at_one_depth(
     document, database = _written(tmp_path, facility)
     levels = [level["name"] for level in document["hierarchy"]["levels"]]
 
-    assert levels == ["machine", "sector", "class", "device", "leaf"]
+    assert levels == ["system", "sector", "class", "device", "leaf"]
     assert document["count"] == len(facility["channels"])
     assert sorted(database.channel_map) == sorted(c["id"] for c in facility["channels"])
     _assert_every_channel_is_its_address(database, len(levels))
     assert [
-        option["name"] for option in database.get_options_at_level("sector", {"machine": "BR"})
+        option["name"] for option in database.get_options_at_level("sector", {"system": "BR"})
     ] == ["-"]
     with pytest.raises(ValueError, match="sector"):
-        database.get_options_at_level("class", {"machine": "BR"})
+        database.get_options_at_level("class", {"system": "BR"})
     br_classes = [
         option["name"]
-        for option in database.get_options_at_level("class", {"machine": "BR", "sector": "-"})
+        for option in database.get_options_at_level("class", {"system": "BR", "sector": "-"})
     ]
     assert br_classes
     assert "-" not in br_classes
@@ -753,7 +753,7 @@ def test_a_rack_tree_holding_no_channel_leaves_the_hierarchy(tmp_path: Path) -> 
     document, database = _written(tmp_path, facility)
 
     levels = [level["name"] for level in document["hierarchy"]["levels"]]
-    assert levels == ["machine", "sector", "class", "device", "leaf"]
+    assert levels == ["system", "sector", "class", "device", "leaf"]
     assert sorted(document["tree"]) == ["SR"]
     _assert_every_channel_is_its_address(database, len(levels))
 
@@ -774,7 +774,7 @@ def test_a_channelled_device_projected_into_a_rack_stops_with_the_trees_and_word
     assert caught.value.kind == "view-unsupported"
     assert caught.value.format_message().startswith("facility: view-unsupported: place SR — ")
     assert caught.value.detail == (
-        "levels `building` and `machine` both first appear at depth 0 "
+        "levels `building` and `system` both first appear at depth 0 "
         "among the places that hold channels, in the trees `HALL` and `SR`"
     )
     assert caught.value.remedy == (

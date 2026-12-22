@@ -1,0 +1,1 @@
+**Breaking change:** `simulation.view.SIMULATED_MODELS_FILE`, `SIMULATED_MODELS_SCHEMA`, `records.SimulatedModelsDocument`, `Model.simulated`, `ModelEntry.simulated` and `SimulatorView.simulated()` replace the `served` names; a view holding `served_models.json` or a model stating `served` is refused with a message naming the new spelling.

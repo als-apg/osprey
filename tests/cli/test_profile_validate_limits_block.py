@@ -131,7 +131,7 @@ def test_a_deeper_pair_below_control_system_passes() -> None:
 
 def test_a_config_with_no_limits_keys_passes() -> None:
     config = {
-        "control_system.type": "live_standin",
+        "control_system.type": "standin",
         "control_system.writes_enabled": False,
         "control_system.connector.virtual_accelerator.writes_enabled": True,
     }
@@ -167,9 +167,9 @@ def test_a_stray_block_for_a_type_the_deployment_does_not_run_is_still_checked()
     config = {
         "control_system.type": "virtual_accelerator",
         "control_system.connector.virtual_accelerator.serving": "in_process",
-        "control_system.connector.live_standin.limits_checking.enabled": True,
+        "control_system.connector.standin.limits_checking.enabled": True,
     }
     errors = limits_block_errors(config)
     assert len(errors) == 1
-    assert "live_standin" in errors[0]
+    assert "standin" in errors[0]
     assert "mode" in errors[0]

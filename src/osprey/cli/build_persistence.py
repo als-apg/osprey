@@ -120,7 +120,7 @@ def ensure_profile_facility_rule(profile_dir: Path) -> str | None:
 #: The settings page and ``facility_description`` read only this file.
 PIECES_RECORD_FILENAME = "instruction-pieces.json"
 #: The record's shape version; a reader refuses any other.
-PIECES_RECORD_SCHEMA = 3
+PIECES_RECORD_SCHEMA = 4
 
 
 @dataclass(frozen=True)
@@ -145,7 +145,7 @@ def pieces_record(
     extra_pieces: Iterable[Any] = (),
     texts: Mapping[str, PieceText] | None = None,
     login: str | None = None,
-    person: str | None = None,
+    people: Iterable[str] = (),
     web_terminal_base: bool = False,
     skills: Iterable[str] | None = None,
 ) -> dict[str, Any]:
@@ -158,9 +158,11 @@ def pieces_record(
 
     - ``present``: the piece's condition holds for *ctx*;
     - ``body``: the text the login's assistant is given, placeholders filled
-      (display only); empty when the piece is not present;
+      (display only); empty when the piece is not present, and for a person's
+      own text, which stays in its own file in the render (its ``description``,
+      the text's first line, is empty too);
     - ``source``: an authored piece's text without frontmatter, placeholders
-      unfilled; ``None`` for a generated piece;
+      unfilled; ``None`` for a generated piece and for a person's own text;
     - ``source_hash``: the base fact of ``source``;
     - ``based_on``: the base fact a deployment copy names in its frontmatter;
     - ``drifted``: ``based_on`` is set and differs from the bundled source's
@@ -193,8 +195,8 @@ def pieces_record(
             replacing the bundled body; for an extra piece it is the piece.
         login: The login the render is for, recorded so a later regen of the
             render loads that login's pieces; ``None`` for every login.
-        person: The person the render is for, recorded so a later regen
-            loads that person's own text; ``None`` for a login's own render.
+        people: The people whose own texts the render holds, recorded so a
+            later regen loads their texts again; empty when it holds none.
         web_terminal_base: The render reads the shared web-terminal base text,
             recorded so a later regen places it again.
         skills: The names of the skills installed for this login; ``None``
@@ -221,6 +223,7 @@ def pieces_record(
         bundled_piece_target,
     )
     from .templates.claude_code import _FRONTMATTER, base_fact, render_piece
+    from .templates.person_text import person_login
 
     catalog = catalog or instruction_pieces()
     words = assistant_words()
@@ -293,6 +296,13 @@ def pieces_record(
         owner = piece.owner
         if piece.name == WEB_TERMINAL_BASE_PIECE and own is not None:
             owner = "deployment"
+        source_hash = base_fact(source) if source is not None else None
+        description = piece.description
+        if person_login(piece) is not None:
+            # Every login of the render reads this record; a person's text,
+            # its first line included, stays in its own file, read for that
+            # login only.
+            body, source, description = "", None, ""
         return {
             "name": piece.name,
             "readers": [
@@ -316,7 +326,7 @@ def pieces_record(
             "absent": reason,
             "title": title,
             "safety": piece.safety,
-            "description": piece.description,
+            "description": description,
             "owner": owner,
             "settings": list(piece.settings),
             "settings_words": list(dict.fromkeys(words["settings"][s] for s in piece.settings)),
@@ -325,7 +335,7 @@ def pieces_record(
             "present": present,
             "body": body,
             "source": source,
-            "source_hash": base_fact(source) if source is not None else None,
+            "source_hash": source_hash,
             "based_on": based_on,
             "drifted": drifted,
         }
@@ -336,7 +346,7 @@ def pieces_record(
     return {
         "schema": PIECES_RECORD_SCHEMA,
         "login": login,
-        "person": person,
+        "people": sorted(people),
         "web_terminal_base": web_terminal_base,
         "pieces": rows,
     }

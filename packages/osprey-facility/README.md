@@ -107,14 +107,14 @@ that last wrote it, read back as `StampRead.release`.
 | `osprey_facility.retired` | framework job: `osprey.cli`, `osprey.repo_retired`, `osprey.upgrade` |
 | `osprey_facility.render` | framework job: `osprey.apps.sdk`, `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views` |
 | `osprey_facility.roots` | framework job: `osprey.apps.sdk`, `osprey.cli`, `osprey.facility.bundled`, `osprey.upgrade` |
+| `osprey_facility.scenario_channels` | framework job: `osprey.facility.settings`, `osprey.facility.views` |
 | `osprey_facility.scenario_errors` | framework job: `osprey.facility.views` |
 | `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply` |
 | `osprey_facility.schema` | fork/tool |
-| `osprey_facility.seed_files` | framework job: `osprey.facility.views` |
+| `osprey_facility.behaviour_files` | framework job: `osprey.facility.views` |
 | `osprey_facility.served` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views` |
 | `osprey_facility.sessions` | framework job: `osprey.agent_runner`, `osprey.interfaces.web_terminal`, `osprey.registry`, `osprey.simulation` |
 | `osprey_facility.simulated` | framework job: `osprey.facility.views` |
 | `osprey_facility.source_tree` | framework job: `osprey.cli`, `osprey.facility`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.simulation` |
 | `osprey_facility.sources` | framework job: `osprey.facility.views` |
-| `osprey_facility.start` | framework job: `osprey.facility.settings` |
 | `osprey_facility.validate` | framework job: `osprey.cli`, `osprey.facility.views`, `osprey.mcp_server.channel_finder_graph`, `osprey.registry` |

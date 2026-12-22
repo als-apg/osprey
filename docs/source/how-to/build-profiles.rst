@@ -244,10 +244,12 @@ the same list. Name one with its directory's name under ``agent/`` as a prefix:
 
 ``profile.yml``'s lists select for the deployment and every login, a login adds
 to them, and a ``lists: own`` login's lists are its whole selection. A bare entry always means
-OSPREY's artifact. A file named like one (``agent/skills/diagnose/``) replaces it
-only where its path, ``skills/diagnose``, is named: there it counts as that
+OSPREY's artifact. A file named like one (``agent/skills/session-report/``) replaces it
+only where its path, ``skills/session-report``, is named: there it counts as that
 artifact for wiring, checks and the brief, and supplies only the content.
-Listing both in one render is a build error. A path naming no file fails the build; a file no list names
+Listing both in one render is a build error. A skill an always-read rule names
+(``diagnose``, ``control-system-connections``) cannot be replaced; the build
+asks for another name. A path naming no file fails the build; a file no list names
 reaches no render, and the build warns. On a profile whose lists name nothing by path
 yet, ``osprey init --revalidate`` turns a bare entry into the path wherever the
 repo ships the file, and names every other unnamed one in ``profile.yml`` and
@@ -403,11 +405,14 @@ Three layers stack, in this order:
   template's text where it ships its own, otherwise the framework's — so the
   baseline is in your repository from the first minute, where you can read and
   edit it.
-- **each operator's ``extra.md``.** ``agent/context/<user>/extra.md`` is
-  built into that person's own login, after the shared text; it needs a person
-  file for that user. Every session in that terminal reads it; a plain CLI
-  session does not. Edit ``base.md`` or ``extra.md`` to change what a terminal
-  is told.
+- **each person's ``extra.md``.** ``agent/context/<user>/extra.md`` is what
+  one person on the roster wants the assistant to know for them, such as the
+  units they read or how they like results laid out. Every session in that
+  person's terminal reads it after the shared text; other people's sessions
+  and a plain CLI session do not. Other sessions can still open the file, so
+  put nothing private in it. It need not say who the user is: the roster
+  tells the session (:ref:`multi-user-person-file`). Edit ``base.md`` or
+  ``extra.md`` to change what a terminal is told.
 
 Unlike the per-operator directories, the baseline is **not** roster-derived. It
 is copied on every build, including a login render that has no roster at all,
@@ -714,9 +719,7 @@ connector, the provider, ``port_base``, a service block,
 ``machine:``, ``services:`` — is refused on a login, naming ``profile.yml`` as
 its home, and so are ``extends:`` and ``exclude:``. So is a ``config:`` key the
 deployment decides for every login, such as the roster or ``images.tag``
-(:ref:`profile-layer-scope`). A login that starts on another machine than the
-deployment says so under ``config:``, as ``control_system.type``. A login never
-subtracts.
+(:ref:`profile-layer-scope`). A login never subtracts.
 
 ``lists:`` says how the file's lists meet the deployment's:
 
@@ -741,6 +744,13 @@ roster can use, and a shared card never writes: the build seals that render
 ``control_system.writes: never``, closes every deployment-edit door and adds
 the ``writes-check`` hook, whatever its file says; no ``--set`` edit unseals
 it.
+
+A login starts on the deployment's default target unless its file names its
+own start, ``control_system.target_switch.start``, such as ``live`` for an
+write-capable login on a deployment that defaults to the simulator. It is
+reached by an ordinary switch, with the switch's gates, the first time the
+login opens (:ref:`switch-login-start`). The rest of the ``target_switch``
+block stays the deployment's.
 
 A login file carries no ``apps:``. Which logins show an application is the
 application's own ``shown`` line in ``profile.yml``

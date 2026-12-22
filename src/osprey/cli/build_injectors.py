@@ -72,7 +72,7 @@ from osprey.utils.facility import facility_name as identity_name
 from osprey_connectors import types as connector_types
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.logger import get_logger
-from osprey_connectors.standin import LIVE_STANDIN_PORT_KEY
+from osprey_connectors.standin import STANDIN_PORT_KEY
 
 if TYPE_CHECKING:
     from osprey.apps.agents import AppAgent
@@ -303,7 +303,7 @@ _AUTHORED_SERVICE_KEYS = (
 #: ``live`` target. Derived from the dotted path every READER of the stand-in
 #: walks, so the writer here and the honesty predicate that decides whether an
 #: endpoint is a stand-in cannot end up naming different keys.
-_LIVE_STANDIN_SERVICE_KEY = LIVE_STANDIN_PORT_KEY.split(".")[1]
+_STANDIN_SERVICE_KEY = STANDIN_PORT_KEY.split(".")[1]
 
 #: The same service under the name its CONTAINER answers to. Compose service
 #: keys are the hyphenated form of the config key — the VA compose template
@@ -311,15 +311,15 @@ _LIVE_STANDIN_SERVICE_KEY = LIVE_STANDIN_PORT_KEY.split(".")[1]
 #: the name in-network consumers dial over Channel Access. Derived from the
 #: config key rather than typed out, so the two spellings of one service cannot
 #: drift apart.
-_LIVE_STANDIN_COMPOSE_SERVICE = _LIVE_STANDIN_SERVICE_KEY.replace("_", "-")
+_STANDIN_COMPOSE_SERVICE = _STANDIN_SERVICE_KEY.replace("_", "-")
 
 #: Service keys that deliberately deploy ANOTHER service's compose template
-#: instead of shipping one of their own. ``live_standin`` is a second INSTANCE
+#: instead of shipping one of their own. ``standin`` is a second INSTANCE
 #: of the virtual accelerator — one template directory, one ``path``, two
 #: containers — so :func:`_copy_service_templates` resolves its source through
-#: the service it shares rather than warning that a `services/live_standin/`
+#: the service it shares rather than warning that a `services/standin/`
 #: template it was never meant to have is missing.
-_SHARED_SERVICE_TEMPLATE = {_LIVE_STANDIN_SERVICE_KEY: "virtual_accelerator"}
+_SHARED_SERVICE_TEMPLATE = {_STANDIN_SERVICE_KEY: "virtual_accelerator"}
 
 
 def _compose_bind_source(path: str) -> str:
@@ -1077,7 +1077,7 @@ def _inject_dispatch(
 #: its row, because its type is the served one's; the baseline check refuses it
 #: by its transport.
 #:
-#: ``LIVE_STANDIN`` is in because the stand-in is a control target in its own
+#: ``STANDIN`` is in because the stand-in is a control target in its own
 #: right — a soft IOC this deployment runs for itself, with its own connector
 #: block — and not a way of spelling ``live``. A deployment baselined on it
 #: gets a lane that says ``standin``, which is what keeps ``live`` meaning the
@@ -1154,7 +1154,7 @@ def _standin_lane_ca_name_servers(virtual_accelerator: VAConfig | None) -> str:
     no-edit story on a profile that sets both the stand-in and
     ``bluesky.second_lane``.
 
-    Read from the PROFILE rather than from ``services.live_standin`` in the
+    Read from the PROFILE rather than from ``services.standin`` in the
     rendered config, because ``_inject_bluesky`` runs BEFORE ``_inject_va``
     writes that block (see the injector order in
     ``build_cmd._inject_services``) — the same reason the VA block is handed to
@@ -1180,12 +1180,12 @@ def _standin_lane_ca_name_servers(virtual_accelerator: VAConfig | None) -> str:
     if virtual_accelerator is None or virtual_accelerator.standin is None:
         raise BuildProfileError(
             f"A bluesky {_SECOND_LANE_SERVICE_KEY[connector_types.TARGET_STANDIN]!r} lane "
-            f"queues plans against the co-deployed {_LIVE_STANDIN_COMPOSE_SERVICE} soft "
+            f"queues plans against the co-deployed {_STANDIN_COMPOSE_SERVICE} soft "
             f"IOC, and this profile deploys none. Set "
             f"'virtual_accelerator.standin' to the port it should listen on, or "
             f"baseline the deployment on a control system it has."
         )
-    return f"{_LIVE_STANDIN_COMPOSE_SERVICE}:{virtual_accelerator.standin}"
+    return f"{_STANDIN_COMPOSE_SERVICE}:{virtual_accelerator.standin}"
 
 
 def _rendered_control_system_type(config: Any) -> str:
@@ -1557,7 +1557,7 @@ def _inject_bluesky(
             if addressing is not None:
                 lane_config["ca_name_servers"] = addressing()
         lanes.append((_SECOND_LANE_SERVICE_KEY[second], second_config))
-    elif _rendered_control_system_type(config) == connector_types.LIVE_STANDIN:
+    elif _rendered_control_system_type(config) == connector_types.STANDIN:
         # The one single-lane deploy that DOES declare its target. A lane with no
         # `target` is addressed by the compose template's fallback, and that
         # fallback is the co-deployed virtual accelerator — the right machine on
@@ -1602,7 +1602,7 @@ def _inject_bluesky(
             "    Standin:    dials the co-deployed %s container on port %d — the "
             "stand-in is this deployment's own soft IOC, so there is nothing to "
             "supply and nothing for `osprey up` to refuse over.",
-            _LIVE_STANDIN_COMPOSE_SERVICE,
+            _STANDIN_COMPOSE_SERVICE,
             virtual_accelerator.standin if virtual_accelerator else None,
         )
     if connector_types.TARGET_LIVE in lane_targets:
@@ -1718,14 +1718,14 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
        template into ``<project>/services/virtual_accelerator/``.
     2. Write ``services.virtual_accelerator`` config + register it in
        ``deployed_services`` (so ``find_service_config`` resolves it,
-       mirroring ``_inject_bluesky``) — plus a second ``services.live_standin``
+       mirroring ``_inject_bluesky``) — plus a second ``services.standin``
        instance of the same service when ``va.standin`` names a port.
        Instance 1's block carries ``pva_port`` only when the profile names one.
     3. Make sure the deployed soft-IOC has a target block pointing at it —
        ``control_system.connector.virtual_accelerator.gateways`` — when the
        config carries none (see :func:`_ensure_va_connector_gateways`, which
        never touches an existing one). The stand-in's own target block,
-       ``control_system.connector.live_standin``, is derived earlier on the
+       ``control_system.connector.standin``, is derived earlier on the
        override path (:mod:`osprey.cli.build_profile_standin`); the facility's
        ``epics`` block is the ``live`` target and is never written here.
     4. Print a post-build hint (simulator view prerequisite + image note).
@@ -1778,7 +1778,7 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
     # ``osprey up``. Override with OSPREY_VA_IMAGE, or set
     # ``services.virtual_accelerator.image`` here, to use a prebuilt/published image.
     config.setdefault("services", {})
-    # ``live_standin`` is a second INSTANCE of this one service, not a service
+    # ``standin`` is a second INSTANCE of this one service, not a service
     # of its own: same ``path``, same template directory, same image — a second
     # soft-IOC container on its own Channel Access port, reached as the
     # deployment's ``standin`` target. The compose template reads the instance
@@ -1790,7 +1790,7 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
     if va.standin is not None:
         instances.append(
             (
-                _LIVE_STANDIN_SERVICE_KEY,
+                _STANDIN_SERVICE_KEY,
                 {"path": "./services/virtual_accelerator", "port": va.standin},
             )
         )
@@ -1822,7 +1822,7 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
         from osprey.deployment.compose_generator import resolve_project_name
 
         logger.debug(
-            "    Stand-in:   a second soft-IOC runs as container %s-live-standin "
+            "    Stand-in:   a second soft-IOC runs as container %s-standin "
             "on 127.0.0.1:%d and is this deployment's `standin` target — a third "
             "target beside the sandbox VA and `live`, so the rehearsal costs the "
             "machine nothing.",
@@ -1834,7 +1834,7 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
             "`control_target_set live` reaches the `epics` gateways your facility "
             "authored, and still asks for this profile's own operator "
             "acknowledgment. A deployment may start on the "
-            "stand-in with `osprey set connector=live_standin`."
+            "stand-in with `osprey set connector=standin`."
         )
     if wrote_gateways:
         logger.debug(

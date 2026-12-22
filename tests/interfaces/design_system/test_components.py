@@ -2,8 +2,8 @@
 
 The panel patterns every surface draws the same way — buttons, field rows,
 switch, segmented control, status chip, disclosure, card, status strip,
-banner, section label, master-detail, step list, edge tab, machine map and
-device rows — are one ``osprey-`` family in ``primitives.css``, beside the
+banner, section label, master-detail, step list, edge tab, machine map,
+device rows and range picker — are one ``osprey-`` family in ``primitives.css``, beside the
 panel chrome of DESIGN.md §12. There is no second sheet and no bare-named
 copy of a control.
 
@@ -125,6 +125,15 @@ COMPONENTS: dict[str, tuple[str, ...]] = {
         ".osprey-map-cell",
     ),
     "device-rows": (".osprey-dev-table", ".osprey-dev-row", ".osprey-dev-name", ".osprey-dev-pos"),
+    "range-picker": (
+        ".osprey-range-trigger",
+        ".osprey-range",
+        ".osprey-range-presets",
+        ".osprey-range-month",
+        ".osprey-range-day",
+        ".osprey-range-foot",
+        ".osprey-range-zone",
+    ),
 }
 
 #: The run states a status chip draws, beside the connection states of §12.

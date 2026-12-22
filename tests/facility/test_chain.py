@@ -88,7 +88,7 @@ VIEW_FILES: dict[str, tuple[str, ...]] = {
         "simulator/follows.json",
         "simulator/scenarios.json",
         "simulator/behaviours.json",
-        "simulator/served_models.json",
+        "simulator/simulated_models.json",
         "simulator/variables.json",
     ),
     "limits": ("channel_limits.json",),
@@ -388,10 +388,10 @@ class TestTheViews:
     def test_the_simulator_serves_both_models_from_their_own_decks(self, chain: Chain) -> None:
         """Each model is served, over the bytes of the deck its export filed."""
         variables = chain.view("simulator/variables.json")
-        served = {str(model["name"]) for model in variables["models"] if model["served"]}
+        served = {str(model["name"]) for model in variables["models"] if model["simulated"]}
 
         assert set(MODELS) <= served
-        assert set(MODELS) <= set(chain.view("simulator/served_models.json")["models"])
+        assert set(MODELS) <= set(chain.view("simulator/simulated_models.json")["models"])
         rendered = chain.passes[-1].rendered
         for name, model in _physics(chain.document).items():
             deck = (chain.facility / str(model["deck"])).read_bytes()

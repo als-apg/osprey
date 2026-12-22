@@ -172,7 +172,7 @@ back NaN or INVALID, check each served physics model:
    - the `standin` target: `var/simulator/standin/<model>.log`
    - the `va` target and the in-process mock: `var/simulator/<model>.log`,
      keeping only records whose `instance` is `virtual_accelerator` or
-     `in_process` (records with instance `live_standin` belong to the stand-in)
+     `in_process` (records with instance `standin` belong to the stand-in)
 
 State a model's failure reason only from its status value, quoted verbatim. A
 log record, or a `<model> (log, instance <i>, pid <p>): ...` line, is context

@@ -1,4 +1,4 @@
-"""Writes over Channel Access, built by type name: ``epics``, ``live_standin``, served VA.
+"""Writes over Channel Access, built by type name: ``epics``, ``standin``, served VA.
 
 Routes 1-3 of the V1 write contract. Each type is built through
 :class:`~osprey_connectors.factory.ConnectorFactory` from the section a user
@@ -147,7 +147,7 @@ class Route:
                 "gateways": {"read_only": read_ioc.endpoint(), "write_access": ioc.endpoint()},
             }
             return _section(self.connector_type, block, writes), {}
-        if self.connector_type == "live_standin":
+        if self.connector_type == "standin":
             block = {"timeout_s": 5.0, "gateways": {"read_only": ioc.endpoint()}}
             return _section(self.connector_type, block, writes), {}
         # The served VA's gateway names no port: it follows the deployed VA's port.
@@ -178,7 +178,7 @@ def _section(connector_type: str, block: dict[str, Any], writes: str) -> dict[st
 
 ROUTES = (
     Route("epics", "live", "CV1EPICS"),
-    Route("live_standin", "standin", "CV1STANDIN"),
+    Route("standin", "standin", "CV1STANDIN"),
     Route("virtual_accelerator", "va", "CV1VA"),
 )
 EPICS = ROUTES[0]

@@ -142,7 +142,7 @@ NAMES = {
 
 #: The per-target display block a live controls server publishes to make the
 #: stand-in the rehearsal (C-KIND). Planted by ``chip_hub(rehearsal=True)``.
-REHEARSAL_STANDIN = {POSTURE_TARGET: {"machine_kind": "rehearsal"}}
+REHEARSAL_STANDIN = {POSTURE_TARGET: {"target_kind": "rehearsal"}}
 
 #: The three positions of a machine's write switch, lowest first. The order is
 #: the switch's own: a move up is a widening (it confirms), a move down a
@@ -182,7 +182,7 @@ def write_config(
     readonly login on an otherwise writable deployment.
 
     Mirrors the render ``test_posture_get_contract.py`` pins the route's own
-    answers against: ``epics`` is the facility's own machine, ``live_standin``
+    answers against: ``epics`` is the facility's own machine, ``standin``
     the co-deployed stand-in, ``virtual_accelerator`` the simulator — three
     connector blocks, therefore three targets and three rows.
 
@@ -203,7 +203,7 @@ def write_config(
     write_gateway = {"address": "gw", "port": WRITE_PORT, "use_name_server": True}
     standin_gateway = {"address": "localhost", "port": STANDIN_PORT, "use_name_server": True}
     section: dict[str, Any] = {
-        "type": "live_standin",
+        "type": "standin",
         # The deployment's write tier (PR-3): only ``"allowed"`` arms.
         "writes": writes,
         "limits_checking": {"enabled": True, "mode": "exclusive"},
@@ -224,7 +224,7 @@ def write_config(
                                 "write_access": dict(write_gateway),
                             },
                         },
-                        "live_standin": {
+                        "standin": {
                             "probe_channel": "SR:PROBE",
                             "gateways": {
                                 "read_only": dict(standin_gateway),
@@ -237,8 +237,8 @@ def write_config(
                         },
                     },
                 },
-                "services": {"live_standin": {"port": STANDIN_PORT}},
-                "deployed_services": ["virtual_accelerator", "live_standin"],
+                "services": {"standin": {"port": STANDIN_PORT}},
+                "deployed_services": ["virtual_accelerator", "standin"],
                 # A single-user desk: the terminal and the admin switches are
                 # each off unless the config turns them on.
                 "web": {

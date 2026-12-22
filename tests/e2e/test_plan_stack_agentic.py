@@ -165,6 +165,7 @@ from tests.e2e import _facility_select, _orm_stack, _queue_drive
 from tests.e2e._deploy_diagnostics import dead_container_logs, queue_stack_logs
 from tests.e2e._deploy_support import (
     checkout_revision,
+    host_deploy_gate,
     host_stack_lock,
     images_built_for,
     record_images_built,
@@ -3482,11 +3483,12 @@ def deployed_scan_stack(
     osprey_bin = _orm_stack.find_osprey_console_script()
     try:
         try:
-            up = _run(
-                [str(osprey_bin), "up", "-d", "--dev"],
-                cwd=repo,
-                timeout=DEPLOY_UP_TIMEOUT_SEC,
-            )
+            with host_deploy_gate():
+                up = _run(
+                    [str(osprey_bin), "up", "-d", "--dev"],
+                    cwd=repo,
+                    timeout=DEPLOY_UP_TIMEOUT_SEC,
+                )
         except subprocess.TimeoutExpired as exc:
             # The likeliest failure on a cold cache (see DEPLOY_UP_TIMEOUT_SEC),
             # and the one that used to report nothing but the deadline. What was
@@ -3550,7 +3552,8 @@ def deployed_scan_stack(
         # out" for a run that actually failed on a health timeout, hiding the
         # real cause. So every teardown failure is reported and swallowed.
         try:
-            down = _run([str(osprey_bin), "down"], cwd=repo, timeout=DOWN_TIMEOUT_SEC)
+            with host_deploy_gate():
+                down = _run([str(osprey_bin), "down"], cwd=repo, timeout=DOWN_TIMEOUT_SEC)
             if down.returncode != 0:
                 print(  # surface teardown issues in CI logs
                     f"osprey down rc={down.returncode}\n{down.stdout}\n{down.stderr}"

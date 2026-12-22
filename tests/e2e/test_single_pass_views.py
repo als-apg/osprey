@@ -531,7 +531,9 @@ def _machine(stack: Stack) -> Machine:
 
     facts = json.loads((stack.build / "data" / "facility_facts.json").read_text(encoding="utf-8"))
     single_pass = [
-        model["name"] for model in facts["models"] if model["served"] and model["periodic"] is False
+        model["name"]
+        for model in facts["models"]
+        if model["simulated"] and model["periodic"] is False
     ]
     assert len(single_pass) == 1, f"the build serves single-pass models {single_pass}, not one"
     name = single_pass[0]

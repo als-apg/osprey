@@ -591,7 +591,7 @@ classes:
         range: integer
         description: The decimals a display shows, 0 to 17; only on a float channel.
       simulation:
-        range: Seed
+        range: Behaviour
         inlined: true
       command:
         range: boolean
@@ -618,7 +618,7 @@ classes:
         range: Provenance
         inlined: true
 
-  Seed:
+  Behaviour:
     description: How an unwired channel behaves when simulated.
     attributes:
       start:
@@ -1391,27 +1391,16 @@ classes:
           `{<device>: {<field>: <value>}}`, `elements`
           `{<place>: {<element>: {<field>: <value>}}}` and `places`
           `{<place>: {<field>: <value>}}`. The build resolves each to a model.
-      faults:
-        range: Any
-        description: >-
-          Retired: the build refuses it and names `errors`, which replaced it.
-          Kept in the schema so a reader of version 4 keeps its key set.
       channel_faults:
         range: Any
         description: >-
-          `{<address>: stuck | frozen | disconnected}`: faults of the channel
-          itself while the scenario is active. `stuck` holds a setpoint's
-          writes; `frozen` holds a reading at the value it served when the
-          scenario became active; `disconnected` reads not-a-number with an
-          undefined alarm and holds writes.
-      stopped_servers:
-        range: string
-        multivalued: true
-        list_elements_ordered: true
-        description: >-
-          Simulated IOCs (`sim-<model>`, `sim-texture`) stopped while the
-          scenario is active: none of their channels answers a reader, the one
-          exception to the rule that a simulated read always answers.
+          `{stuck | frozen | disconnected | unreachable: [<address> |
+          <selection>, ...]}`: faults of the channel itself while the scenario
+          is active, keyed by the fault word; a selection is as in `still`.
+          `stuck` holds a setpoint's writes; `frozen` holds a reading at the
+          value it served when the scenario became active; `disconnected`
+          reads not-a-number with an undefined alarm and holds writes;
+          `unreachable` gives no answer to a read or a write.
       archiver:
         range: Any
         multivalued: true
@@ -1481,27 +1470,13 @@ classes:
         description: >-
           `{<address>: {absolute: <sigma>} | {relative: <fraction>}}`, the
           channel's noise while the scenario is active, in place of its seed's.
-      start:
-        range: boolean
-        description: >-
-          True puts the scenario in the start set of every simulator instance
-          the deployment runs, the scenarios an instance activates when it
-          first comes up; absent means false.
-      start_on:
-        range: string
-        multivalued: true
-        list_elements_ordered: true
-        description: >-
-          The simulator targets (`va`, `standin`) whose instances start in the
-          scenario, for a scenario that starts on some instances and not on
-          others; stated in place of `start: true`.
       still:
         range: Any
         description: >-
           `all`, or a list of addresses and selections: while the scenario is
           active, those readings serve without drift, couplings or noise. A
-          selection is `{model|place, group, signal, engine_role, plane}` and
-          names a model or a place.
+          selection is `{place, group, signal, engine_role, plane}`, names a
+          place or a group, and never a model.
       clock:
         range: scenario_clock_enum
         description: >-

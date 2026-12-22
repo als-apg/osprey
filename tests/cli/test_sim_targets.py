@@ -26,10 +26,8 @@ from tests._simulator_view import write_scenarios_view
 from tests.cli._lifecycle_build import STUB_CONFIG, stub_build
 
 ONE_INSTANCE = STUB_CONFIG + "deployed_services:\n  - virtual_accelerator\n"
-TWO_INSTANCES = ONE_INSTANCE + "  - live_standin\n"
-STANDIN_IS_OWN = (
-    TWO_INSTANCES + "control_system:\n  type: live_standin\n  connector:\n    live_standin: {}\n"
-)
+TWO_INSTANCES = ONE_INSTANCE + "  - standin\n"
+STANDIN_IS_OWN = TWO_INSTANCES + "control_system:\n  type: standin\n  connector:\n    standin: {}\n"
 
 SCENARIOS = {"nominal": {}, "warm": {"description": "Warm."}, "cold": {"description": "Cold."}}
 
@@ -112,8 +110,7 @@ def test_a_standin_default_target_that_runs_no_standin_here_is_refused(
     """The default target is the stand-in, served elsewhere: naming no target is refused."""
     config = _deployment(
         lifecycle_repo,
-        ONE_INSTANCE
-        + "control_system:\n  type: live_standin\n  connector:\n    live_standin: {}\n",
+        ONE_INSTANCE + "control_system:\n  type: standin\n  connector:\n    standin: {}\n",
     )
 
     result = _sim(lifecycle_repo, *verb)
@@ -130,8 +127,7 @@ def test_a_standin_default_target_that_runs_no_standin_here_takes_va_by_name(
 ) -> None:
     config = _deployment(
         lifecycle_repo,
-        ONE_INSTANCE
-        + "control_system:\n  type: live_standin\n  connector:\n    live_standin: {}\n",
+        ONE_INSTANCE + "control_system:\n  type: standin\n  connector:\n    standin: {}\n",
     )
 
     result = _apply(lifecycle_repo, "--target", "va", "warm")
@@ -247,8 +243,8 @@ def _render_compose(repo: Path, standin_state: str) -> None:
     """Write the simulator's compose file with the stand-in on *standin_state*."""
     document = {
         "services": {
-            "live-standin": {
-                "environment": {"VA_INSTANCE": "live_standin"},
+            "standin": {
+                "environment": {"VA_INSTANCE": "standin"},
                 "volumes": [f"{standin_state}:/state/simulation:ro"],
             }
         }

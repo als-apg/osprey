@@ -167,7 +167,7 @@ def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] 
         view_channel("T:SP", role="setpoint", writable=True),
     ]
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": ["T:SIM:M:STATUS"],
@@ -178,7 +178,7 @@ def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] 
                 {
                     "name": "M",
                     "engine": engine,
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": wiring,
@@ -186,7 +186,7 @@ def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] 
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -353,7 +353,7 @@ def test_a_rebuild_drops_pending_deadlines_and_advances_the_new_child(tmp_path: 
     assert composite.get("M:FAST") == 0.0
 
 
-def test_a_reset_mid_sequence_is_followed_by_an_advance_and_no_client_write(
+def test_a_reset_mid_sequence_rebuilds_then_advances_and_makes_no_client_write(
     tmp_path: Path,
 ) -> None:
     clock = _Clock()
@@ -365,7 +365,8 @@ def test_a_reset_mid_sequence_is_followed_by_an_advance_and_no_client_write(
 
     composite.reset()
 
-    assert CALLS == [("advance", T0 + 0.2)]
+    assert [called for called, _ in CALLS] == ["build", "advance"]
+    assert CALLS[-1] == ("advance", T0 + 0.2)
     assert composite.next_deadline() is None
     assert composite.get("M:FAST") == 0.0
 
@@ -396,7 +397,7 @@ def test_a_child_without_the_time_contract_is_never_advanced(
     assert composite.next_deadline() is None
     assert composite.emitted() == frozenset()
     assert composite.get("M:FAST") == 0.0
-    assert [called for called, _ in CALLS] == ["build"]
+    assert [called for called, _ in CALLS] == ["build", "build"]
 
 
 # -- without evolve ------------------------------------------------------------
@@ -417,7 +418,7 @@ def test_a_composite_that_does_not_evolve_never_calls_the_time_contract(tmp_path
     assert composite.get("M:REQ") == 4.0
     assert composite.next_deadline() is None
     assert composite.emitted() == frozenset()
-    assert [called for called, _ in CALLS] == ["build", "build"]
+    assert [called for called, _ in CALLS] == ["build", "build", "build"]
 
 
 def test_evolve_is_off_by_default(tmp_path: Path) -> None:

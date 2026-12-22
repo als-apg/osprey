@@ -138,7 +138,7 @@ def _write_view(data_dir: Path, names: dict[str, str]) -> Path:
     ]
     code = names["setpoint"].split(":")[0]
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [],
@@ -149,7 +149,7 @@ def _write_view(data_dir: Path, names: dict[str, str]) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "deck": None,
                     "settings": {},
                     "wiring": [],
@@ -331,7 +331,7 @@ def _boot(root: Path, names: dict[str, str], ca_port: str, *, record: bool) -> I
             "VA_DATA_DIR": str(root / "data"),
             "VA_STATE_DIR": str(state),
             "VA_INSTANCE": INSTANCE,
-            "VA_POLL_INTERVAL_S": str(TICK_S),
+            "VA_TICK_S": str(TICK_S),
             "EPICS_PVAS_SERVER_PORT": str(pvas_port),
             "EPICS_PVAS_BROADCAST_PORT": str(pvas_broadcast_port),
             "EPICS_PVAS_AUTO_BEACON_ADDR_LIST": "NO",
@@ -422,18 +422,21 @@ class TestThePutRecord:
         assert all(put["address"] == setpoint for put in puts)
         assert all(put["native_type"] == {"type": "float", "count": 1} for put in puts)
 
-    def test_a_put_outside_the_band_shows_the_value_received_and_the_value_applied(
+    def test_a_put_outside_the_band_is_recorded_as_refused_and_not_clamped(
         self, recorded: _Served
     ) -> None:
         before = len(recorded.puts())
+        held = float(_caget(RECORDED["setpoint"]))
 
         assert _caput(RECORDED["setpoint"], 25.0)
 
         (put,) = _since(recorded, before)
         assert decode_value(put["received"]) == 25.0
-        assert decode_value(put["applied"]) == BAND[1]
-        assert put["verdict"] == ACCEPTED
-        assert float(_caget(RECORDED["setpoint"])) == BAND[1]
+        assert decode_value(put["offered"]) == 25.0
+        assert put["applied"] is None
+        assert put["verdict"] == REFUSED
+        assert f"outside [{BAND[0]}, {BAND[1]}]" in put["cause"]
+        assert float(_caget(RECORDED["setpoint"])) == held
 
     def test_a_put_to_a_read_only_name_is_recorded_as_refused(self, recorded: _Served) -> None:
         before = len(recorded.puts())
@@ -552,13 +555,14 @@ class TestSwitchedOff:
         self, plain: _Served
     ) -> None:
         assert plain.record is None
+        held = float(_caget(PLAIN["setpoint"]))
 
         assert _caput(PLAIN["setpoint"], 25.0)
         assert _caput(PLAIN["reading"], 3.0)
         assert _caput(PLAIN["mode"], 7)
         assert _caput(PLAIN["mode"], 1)
 
-        assert float(_caget(PLAIN["setpoint"])) == BAND[1]
+        assert float(_caget(PLAIN["setpoint"])) == held
         assert int(_caget(PLAIN["mode"])) == 1
         assert sorted(path.name for path in plain.state_dir.parent.iterdir()) == ["data", "state"]
 

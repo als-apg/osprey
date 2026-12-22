@@ -364,7 +364,7 @@ def test_build_devices_builds_connector_mediated_devices_from_the_device_file(
 
 @pytest.mark.parametrize(
     ("control_system_type", "simulated"),
-    [("virtual_accelerator", True), ("epics", False), ("live_standin", False)],
+    [("virtual_accelerator", True), ("epics", False), ("standin", False)],
 )
 def test_the_worker_passes_its_lane_kind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, control_system_type: str, simulated: bool
@@ -455,7 +455,7 @@ def test_control_system_type_falls_back_to_the_simulator_when_config_is_unreadab
     assert qserver_startup.resolve_control_system_type() == "virtual_accelerator"
 
 
-@pytest.mark.parametrize("control_system_type", ["virtual_accelerator", "epics", "live_standin"])
+@pytest.mark.parametrize("control_system_type", ["virtual_accelerator", "epics", "standin"])
 def test_epics_like_types_get_a_gateway_less_type_config(control_system_type: str) -> None:
     config = qserver_startup.build_connector_config(control_system_type, {"type": "epics"})
 

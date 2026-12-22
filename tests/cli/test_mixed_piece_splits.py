@@ -545,7 +545,7 @@ def test_the_plan_listing_is_authored_around_generated_rows() -> None:
 
 _SINGLE_PASS = {
     "enabled_servers": ["controls"],
-    "facility_facts": {"models": [{"name": "LTB", "served": True, "periodic": False}]},
+    "facility_facts": {"models": [{"name": "LTB", "simulated": True, "periodic": False}]},
 }
 
 

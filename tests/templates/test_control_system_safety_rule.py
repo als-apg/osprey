@@ -242,7 +242,7 @@ RAW_PUT_LINES = {
 
 
 @pytest.mark.parametrize(
-    "cs_type", ["epics", "virtual_accelerator", "live_standin", "doocs", "tango", "opcua"]
+    "cs_type", ["epics", "virtual_accelerator", "standin", "doocs", "tango", "opcua"]
 )
 def test_raw_put_lines_say_refused_and_name_write_channel(cs_type):
     """Where the runtime refuses a raw client put, the rule says so -- a put
@@ -276,7 +276,7 @@ def test_raw_put_lines_say_refused_and_name_write_channel(cs_type):
     assert "Bypasses all safety layers" not in content
 
 
-@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "standin"])
 def test_the_pva_put_is_named_as_the_one_exception(cs_type):
     """The connector does not write pvAccess yet, so the runtime limits-checks
     a raw PVA put instead of refusing it. The rule must not call it refused,
@@ -345,7 +345,7 @@ def test_routing_section_renders_for_every_control_system_type(tmp_path):
     for cs_type in (
         "epics",
         "virtual_accelerator",
-        "live_standin",
+        "standin",
         "tango",
         IN_PROCESS,
         None,
@@ -480,7 +480,7 @@ PVACCESS_LINES = {
 }
 
 
-@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "standin"])
 def test_the_pvaccess_block_splits_on_the_provider(cs_type):
     """pvaPy speaks both protocols, so the rule names both channels: the CA
     one's puts refused like ``aioca.caput``, the PVA one's under the PVA
@@ -515,7 +515,7 @@ def test_non_epics_branches_have_no_pvaccess_lines(cs_type):
 
 
 #: Every section word a direct render is asked about, with the wire's libraries.
-CA_TYPES = ("epics", "virtual_accelerator", "live_standin")
+CA_TYPES = ("epics", "virtual_accelerator", "standin")
 NO_WIRE_TYPES = (IN_PROCESS, CUSTOM_TYPE)
 LIBRARY_LINES = {
     "ca": "import epics",
@@ -728,12 +728,15 @@ def test_the_opcua_refusal_is_always_on_for_every_reader_on_opcua():
     assert "`osprey.runtime` has no method call" in prose
 
 
-def test_main_pieces_stay_off_helpers_and_the_skill_renders_only_with_controls():
+def test_helpers_read_the_safety_core_and_the_skill_renders_only_with_controls():
+    """A helper can hold the code executor, so the control-system core is its text too."""
     ctx = {"enabled_servers": {"controls"}, "control_system_transport": "ca"}
     names = {p.name for p in claude_code.helper_everyone_pieces(ctx)}
     assert "safety" in names
-    assert "control-system-safety" not in names
+    assert "control-system-safety" in names
     assert "target-roster" not in names
+    without = {p.name for p in claude_code.helper_everyone_pieces({"enabled_servers": set()})}
+    assert "control-system-safety" not in without
 
     template = skill_template(TemplateManager().jinja_env, SKILL_TEMPLATE)
     assert template.render(control_system_transport="ca", enabled_servers={"controls"}).startswith(

@@ -157,7 +157,7 @@ def _line_render(root: Path, corrector_delta: float | None) -> Path:
             "channels": sorted(channel["address"] for channel in channels),
             "status": [],
         },
-        "served_models.json": {"schema": "osprey.facility.served_models/1", "models": [LINE]},
+        "simulated_models.json": {"schema": "osprey.facility.simulated_models/1", "models": [LINE]},
         "variables.json": {
             "schema": VARIABLES_SCHEMA,
             "code": "TEST",
@@ -165,7 +165,7 @@ def _line_render(root: Path, corrector_delta: float | None) -> Path:
                 {
                     "name": LINE,
                     "engine": "pyat",
-                    "served": True,
+                    "simulated": True,
                     "settings": {"pyat": {"solve": "single_pass", "twiss_in": LINE_TWISS}},
                     "deck": f"decks/{LINE}.json",
                     "wiring": wiring,

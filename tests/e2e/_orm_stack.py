@@ -388,7 +388,7 @@ def init_args(
         # Every framework port the caller does NOT pin explicitly follows this
         # block (`deployment.port_base`); a caller that actually starts the
         # stack passes its own thousand-port block so the deploy cannot land
-        # on a real deployment's default 10000 block (tiled, live-standin,
+        # on a real deployment's default 10000 block (tiled, standin,
         # the stores). Build-only callers may leave it unset —
         # a render binds nothing.
         args += ["--set", f"port_base={port_base}"]

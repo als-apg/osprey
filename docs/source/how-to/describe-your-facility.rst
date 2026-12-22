@@ -666,7 +666,7 @@ here):
 <sigma>}`` in the channel's unit or ``{relative: <fraction>}``; ``drift`` is
 ``{amplitude, period_s}``; ``clamp`` is ``[low, high]``; ``linear`` makes the
 value a weighted sum of other channels. A wired channel starts from its deck
-and needs no seed. The build stops with ``seed-invalid`` when a start value, or a
+and needs no seed. The build stops with ``behaviour-invalid`` when a start value, or a
 wired channel's operating point, lies outside the ``min_value`` and
 ``max_value`` of the channel's limits record.
 
@@ -704,7 +704,7 @@ it, by its path relative to the facility tree, in place of ``start``:
 The file holds the channel's numbers in the order an inline list has,
 separated by commas or white space; a line that starts with ``#`` is skipped.
 The facility file keeps the path, and the simulator starts the channel at the
-file's numbers. The build stops with ``seed-invalid`` when the path leaves the
+file's numbers. The build stops with ``behaviour-invalid`` when the path leaves the
 facility tree, names no file there, or sits beside ``start`` or on a wired
 channel, and with ``value-invalid`` when the channel is no waveform, the file
 holds a word that is no finite number, or it holds another count of numbers
@@ -746,7 +746,7 @@ in another byte order than the machine's, holds Python objects or records, or
 is cut short. A text file or an inline ``start`` seeds a typed waveform as
 well: for an integer type every number is whole and inside the type's range,
 or the build stops with ``value-invalid``. ``pulse`` on a waveform of an
-integer type stops the build with ``seed-invalid``, and ``noise`` and
+integer type stops the build with ``behaviour-invalid``, and ``noise`` and
 ``drift`` are for float channels, not waveforms. A client's write to a typed
 waveform is refused whole when one element is no whole number or lies outside
 the type's range; nothing is wrapped.
@@ -810,7 +810,7 @@ int. A waveform of more than 100,000 elements is posted at most 2 times a
 second: a higher ``rate_hz`` on one stops the build with ``value-invalid``,
 since every post copies the whole array to each client that monitors it. The
 two numbers are ``STREAM_LARGE_ELEMENTS`` and ``STREAM_LARGE_MAX_RATE_HZ`` in
-``osprey_facility.validate``. The build stops with ``seed-invalid`` when
+``osprey_facility.validate``. The build stops with ``behaviour-invalid`` when
 ``stream`` sits beside ``pulse`` or on a channel a model wires, and when
 ``counts`` sits beside ``start``, on a setpoint, on a channel a model
 wires, or names a channel whose seed states no ``stream``.
@@ -905,7 +905,7 @@ not the channel's array, a ``used_while`` or ``shown_while`` is not one bool
 or enum channel with one of its labels, a centre, size or intensity channel
 is not float or int, ``counts_per_unit`` or a ``length_per_pixel`` is not
 above 0, ``noise`` is below 0, or ``ceiling`` is not between 1 and the most
-the element type holds. It stops with ``seed-invalid`` when ``frame`` sits on
+the element type holds. It stops with ``behaviour-invalid`` when ``frame`` sits on
 a setpoint, on a channel a model wires, beside ``start`` or
 ``start_file``, or on a channel whose seed states no ``stream``, and when a
 background file is no ``.npy`` file of the facility tree.
@@ -962,7 +962,7 @@ always agree.
 The channel holds the sawtooth's mean, which is what its limits and the
 archive's start state see. The build stops with ``value-invalid`` when
 ``topoff`` sits on a channel that is not float or ``lifetime_h`` or
-``period_s`` is not above zero, and with ``seed-invalid`` when ``topoff`` has
+``period_s`` is not above zero, and with ``behaviour-invalid`` when ``topoff`` has
 a ``start`` beside it or ``topoff_lifetime.of`` names no channel with a
 ``topoff`` seed. Live reads and the archive show the same sawtooth.
 
@@ -983,7 +983,7 @@ index. From a labelled setpoint of as many labels, ``Clear / Set`` into
 past its labels is refused and holds nothing. The default never copies by
 index: only a seed asks for it.
 
-The build stops with ``seed-invalid`` when ``follows`` sits on a channel no
+The build stops with ``behaviour-invalid`` when ``follows`` sits on a channel no
 setpoint names, on a readback several setpoints name, names a setpoint whose
 ``pair`` is another channel, or names a setpoint it cannot copy: one of another
 type into an unlabelled readback, one with a different number of labels, or one
@@ -1018,7 +1018,7 @@ status reads its gated value while an act runs.
        for_s: 2.0
        value: MOVING
 
-The build stops with ``seed-invalid`` when a model wires the status, the
+The build stops with ``behaviour-invalid`` when a model wires the status, the
 status states no ``idle``, the seed states ``start`` or a value of its own
 beside ``responds``, ``to`` names a further address or no command paired with
 the status, or ``value`` is left out on a status without exactly two labels
@@ -1043,7 +1043,7 @@ keeps the written value.
      momentary:
        for_s: 0.5
 
-The build stops with ``seed-invalid`` when a model wires the channel, the
+The build stops with ``behaviour-invalid`` when a model wires the channel, the
 channel is no command, or the seed states ``responds`` or a value of its own
 beside ``momentary``. It stops with ``value-invalid`` when the command is a
 string or waveform channel or ``for_s`` is not a finite number above zero.
@@ -1245,7 +1245,7 @@ to ``address``, it reads back the ``pair`` of ``address`` and settles within
 its ``tolerance``, and on a command it has the time bound and the status of
 ``address``; a limit is still stated per address, and the build stops when a
 setpoint's ``pair`` names an address under ``also``. An error target is named by ``address``
-only; a scenario block keyed by channel address (``overrides``, ``noise``,
+only; a scenario block that names channels by address (``overrides``, ``noise``,
 ``couple``, ``channel_faults``, ``still``, ``errors.channels``) may name
 either. An address belongs to one wiring record: the build stops when two
 records name it, and when two records read the same axis of one monitor.
@@ -1304,8 +1304,13 @@ takes its own settings under ``kind_blocks.<kind>``.
 A model solved in a single pass allows only the kinds that run single pass;
 of the shipped ones, ``orm`` alone. A group plays one role;
 only ``hcor`` and ``vcor`` may name the same group. A role naming several
-groups is one pyAML array named after the role. The build stops on a magnet
-role naming a setpoint whose device is no corrector, quadrupole, sextupole or
+groups is one pyAML array named after the role. A magnet role (``hcor``,
+``vcor``, ``quad``, ``sext``) holds the setpoints of its devices that set a
+magnet, those the model wires to a lattice element; a written input wired with
+no element, such as an input a supply sums into its setpoint, is no member.
+The build stops on a magnet
+role naming a setpoint that supplies a device that is no corrector, quadrupole,
+sextupole or
 octupole (a device stating no class is a corrector when its setpoint steers a
 plane), and on the ``bpm`` role naming a device that is no BPM. The tools
 that run these measurements are in :doc:`pyaml/index`.
@@ -1316,11 +1321,11 @@ Scenarios
 Each file under ``simulation/scenarios/`` is one way the simulated machine departs from
 the base machine: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
-simulator activates the scenarios marked ``start: true`` when it first comes
-up; with such marks the profile states no ``simulation.default_scenarios``.
-A deployment that runs the live stand-in has two simulator instances, and
-``start_on: [standin]`` or ``start_on: [va]`` starts a scenario on one of
-them alone, so one machine boots clean and the other with a set of errors.
+simulator activates the scenarios the profile lists under
+``simulation.default_scenarios`` when it first comes up. A scenario file that
+states ``start`` or ``start_on`` stops the build, naming the list. A deployment that runs the live stand-in has two
+simulator instances, and ``{va: [...], standin: [...]}`` gives each its own
+list, so one machine boots clean and the other with a set of errors.
 Writing and applying them is in :ref:`how-to-run-scenarios`.
 
 Knowledge

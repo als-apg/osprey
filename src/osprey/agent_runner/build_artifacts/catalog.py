@@ -258,7 +258,7 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             template_path="claude/rules/control-system-safety.md",
             output_path=".claude/rules/control-system-safety.md",
             description="Control system safety core: only osprey.runtime reaches hardware, no raw clients, the write switch",
-            requires=("skills/test-ioc-safety",),
+            requires=("skills/control-system-connections", "skills/test-ioc-safety"),
         ),
         BuildArtifact(
             canonical_name="rules/target-roster",
@@ -426,7 +426,7 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             canonical_name="hooks/panels-context",
             template_path="claude/hooks/osprey_panels_context.py",
             output_path=".claude/hooks/osprey_panels_context.py",
-            description="SessionStart hook that injects the web surface (chat/terminal), panel inventory and open tiles into agent context",
+            description="SessionStart hook that injects the signed-in user, the web surface (chat/terminal), panel inventory and open tiles into agent context",
             requires=("hooks/safety-file",),
         ),
         BuildArtifact(
@@ -1149,7 +1149,7 @@ def _ticked(names: Any) -> str:
 
 def _served_models(ctx: Mapping[str, Any]) -> list[Any]:
     """The models the facility serves, in its order."""
-    return [model for model in _facts(ctx, "models") or () if _truthy(_value(model, "served"))]
+    return [model for model in _facts(ctx, "models") or () if _truthy(_value(model, "simulated"))]
 
 
 def _single_pass_models(ctx: Mapping[str, Any]) -> list[Any]:
@@ -1925,14 +1925,14 @@ _SEED_SAFETY = frozenset(
 )
 
 #: The seeded rules only the main session reads always; every other rule is
-#: everyone's.
+#: everyone's. ``rules/control-system-safety`` is everyone's: a helper can hold
+#: the code executor, which reaches the control system as the main session does.
 _SEED_MAIN = frozenset(
     {
         "rules/control-assistant",
         "rules/logbook-assistant",
         "rules/knowledge-assistant",
         "rules/channel-finder-assistant",
-        "rules/control-system-safety",
         "rules/target-roster",
         "rules/error-diagnosis",
         "rules/artifacts",

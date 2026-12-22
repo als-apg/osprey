@@ -6,7 +6,7 @@ pass the driver and is not recorded; the header of every record says so.
 A client is told "success" for a put the server refused, so the client's own
 list cannot tell a put that landed from one that did not. This record is taken
 on the server, at the entry of the driver's ``write``: before the put is
-refused, clamped or queued. It holds a refused put as a refusal, never as a
+refused or queued. It holds a refused put as a refusal, never as a
 put that was sent on.
 
 **The address** of a put is the record, as the driver sees it: a put sent to
@@ -31,7 +31,7 @@ take it while the server runs. Its lines are of three kinds:
   ``marker`` (the marker state, below);
 * a **closed** line, written when the put's verdict is known: ``seq``,
   ``verdict`` (``accepted`` or ``refused``), ``offered`` (the value the driver
-  handed to the model, after a clamp or a label look-up; ``null`` when the
+  handed to the model, after a label look-up; ``null`` when the
   driver handed nothing on), ``applied`` (the value in force after an
   accepted put; always ``null`` for a refused one, whoever refused it) and
   ``cause`` (why it was refused, else ``null``). A value under ``offered``

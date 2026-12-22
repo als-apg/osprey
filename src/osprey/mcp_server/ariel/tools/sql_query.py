@@ -9,6 +9,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+import psycopg
 from fastmcp.exceptions import ToolError
 
 from osprey.mcp_server.ariel.server import (
@@ -27,6 +28,12 @@ from osprey.services.ariel_search.search.sql_query import (
 )
 
 logger = logging.getLogger("osprey.mcp_server.ariel.tools.sql_query")
+
+#: SQLSTATE classes with which PostgreSQL turns down a statement for what it
+#: says: 22 (a malformed value) and 42 (syntax, or an unknown column, table,
+#: function or operator). The agent can correct these; any other class is a
+#: failure of the database or the connection.
+_STATEMENT_REJECTED = frozenset({"22", "42"})
 
 # Marks an id whose sync status could not be resolved: such a row gets no URL.
 _UNRESOLVED = object()
@@ -93,9 +100,10 @@ async def sql_query(
     Table: enhanced_entries
     Columns: entry_id (text PK), timestamp (timestamptz), author (text),
       source_system (text), raw_text (text), metadata (jsonb),
-      summary (text), keywords (text[]), attachments (jsonb),
-      attachment_text (text), attachment_captions (jsonb), facility_refs (jsonb),
-      enhancement_status (jsonb), created_at (timestamptz), updated_at (timestamptz)
+      attachments (jsonb), attachment_text (text), attachment_captions (jsonb),
+      facility_refs (jsonb), enhancement_status (jsonb),
+      created_at (timestamptz), updated_at (timestamptz)
+    Only where the semantic processor is enabled: summary (text), keywords (text[])
 
     attachment_text is the text read from an entry's attachments, and
     attachment_captions the captions of its pictures; both are NULL until the
@@ -193,6 +201,23 @@ async def sql_query(
         )
     except ToolError:
         raise
+    except psycopg.Error as exc:
+        if (exc.sqlstate or "")[:2] not in _STATEMENT_REJECTED:
+            logger.exception("sql_query failed")
+            make_error(
+                "internal_error",
+                f"ARIEL SQL query failed: {exc}",
+                ["Check ARIEL database connectivity."],
+            )
+        return make_error(
+            "validation_error",
+            f"The database rejected the query: {exc}",
+            [
+                "Correct the statement and run it again.",
+                "The columns of enhanced_entries are listed in this tool's description; "
+                "summary and keywords exist only where the semantic processor is enabled.",
+            ],
+        )
     except Exception as exc:
         logger.exception("sql_query failed")
         return make_error(

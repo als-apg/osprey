@@ -150,7 +150,11 @@ def launch_target_from_record() -> str | None:
 
 
 def claim_control_context(
-    *, baseline: str, targets: Collection[str], server_pid: int | None = None
+    *,
+    baseline: str,
+    targets: Collection[str],
+    server_pid: int | None = None,
+    config: Any = None,
 ) -> control_context.ControlContext | None:
     """Own the control-context record when nothing alive already owns it.
 
@@ -172,6 +176,11 @@ def claim_control_context(
     A record that is absent or too degraded to read at all starts one, at
     *baseline*, generation 0, every switch off.
 
+    A claim opens the login's record, so it is where a login's own start is
+    asked for (:func:`~osprey.mcp_server.control_system.login_start.request_login_start`):
+    one switch request, answered like any other, when *config* names a start
+    and the record has never been switched. A follower asks for nothing.
+
     The write is read-verified: two servers starting together can both find the
     record ownerless, and the one that lost the race has to find that out
     rather than go on believing it owns a file somebody else is writing.
@@ -186,6 +195,8 @@ def claim_control_context(
         targets: The targets the deployment configures, *baseline* among them.
         server_pid: The PID to claim as. Defaults to this process, which is the
             only value production uses.
+        config: The rendered config the start is read from; ``None`` asks for
+            no start.
 
     Returns:
         The record this server works from afterwards — the one it claimed, the
@@ -227,6 +238,10 @@ def claim_control_context(
             confirmed.target,
             confirmed.generation,
         )
+        if config is not None:
+            from osprey.mcp_server.control_system.login_start import request_login_start
+
+            request_login_start(confirmed, config)
         return confirmed
     except Exception:
         logger.warning(

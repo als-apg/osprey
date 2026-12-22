@@ -121,6 +121,15 @@ class TestScriptShape:
         assert drop is not None, 'no `exec gosu osprey "$@"` privilege drop'
         assert regen < seed < drop.start()
 
+    def test_the_person_text_is_pointed_after_the_regen_and_before_the_drop(self, text: str):
+        """The regen may write the link back to the empty file, so the login's own
+        text is linked after it, as root, before anything runs as ``osprey``."""
+        regen = text.index("regen_if_drift(render_dir)")
+        point = text.index('point_person_text(render_dir, os.environ.get("OSPREY_TERMINAL_USER"))')
+        drop = _EXEC_FORM.search(text)
+        assert drop is not None
+        assert regen < point < drop.start()
+
     def test_seed_hands_its_writes_to_the_dropped_user(self, text: str):
         """The first-run seed writes into the claude-config volume, which the
         state-zone hand-back does not cover — so the seed must name the

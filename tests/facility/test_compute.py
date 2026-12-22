@@ -649,13 +649,13 @@ class TestModelConflicts:
 
     @pytest.mark.parametrize("model", ["SR", "texture"])
     @pytest.mark.parametrize("signal", ["HEARTBEAT", "UPTIME", "ENGINEER"])
-    def test_a_channel_on_an_ioc_health_address(self, tmp_path, model, signal):
+    def test_a_channel_on_a_server_health_address(self, tmp_path, model, signal):
         address = f"p:SIM:{model}:{signal}"
         files = _tree()
         files["records/channels.yaml"].append({"id": address})
         assert _stops(tmp_path, files) == [("model-conflict", "channel", address)]
 
-    def test_every_ioc_health_address_is_guarded(self, tmp_path):
+    def test_every_server_health_address_is_guarded(self, tmp_path):
         files = _tree()
         files["records/channels.yaml"].extend(
             {"id": address} for address in server_health_addresses("p", "SR")
@@ -711,7 +711,7 @@ class TestNominalBand:
         files = _tree()
         files["limits.yaml"] = {"records": [{"address": "QD:SP", "min_value": 0, "max_value": 1}]}
         result = _run(tmp_path, files)
-        assert [(e.kind, e.record_id) for e in result.errors] == [("seed-invalid", "QD:SP")]
+        assert [(e.kind, e.record_id) for e in result.errors] == [("behaviour-invalid", "QD:SP")]
         assert "below `min_value` 0" in result.errors[0].detail
 
     def test_an_unwired_nominal_outside_its_band_stops(self, tmp_path):
@@ -719,7 +719,7 @@ class TestNominalBand:
         files["records/channels.yaml"].append({"id": "T:X", "simulation": {"start": 7.0}})
         files["limits.yaml"] = {"records": [{"address": "T:X", "min_value": 0, "max_value": 5}]}
         result = _run(tmp_path, files)
-        assert [(e.kind, e.record_id) for e in result.errors] == [("seed-invalid", "T:X")]
+        assert [(e.kind, e.record_id) for e in result.errors] == [("behaviour-invalid", "T:X")]
         assert "nominal 7 lies above `max_value` 5" in result.errors[0].detail
         assert result.errors[0].sources == ("limits.yaml", "records/channels.yaml")
 
@@ -735,7 +735,7 @@ class TestNominalBand:
             "records": [{"address": "T:X", "min_value": -52.5739, "max_value": 0}]
         }
         result = _run(tmp_path, files)
-        assert [(e.kind, e.record_id) for e in result.errors] == [("seed-invalid", "T:X")]
+        assert [(e.kind, e.record_id) for e in result.errors] == [("behaviour-invalid", "T:X")]
         assert "nominal -52.57394123 lies below `min_value` -52.5739" in result.errors[0].detail
 
     def test_widening_the_edge_to_the_stated_nominal_builds(self, tmp_path):
@@ -825,7 +825,7 @@ class TestBuildFacility:
         root = _ab_tree(tmp_path / "facility", **{"limits.yaml": band})
         with pytest.raises(FacilityBuildError) as caught:
             build_facility(root, project_name="p", extra_checks=FRAMEWORK_CHECKS)
-        assert (caught.value.kind, caught.value.record_id) == ("seed-invalid", "Q1:RB")
+        assert (caught.value.kind, caught.value.record_id) == ("behaviour-invalid", "Q1:RB")
 
     def test_an_unwired_readback_at_its_setpoint_default_builds(self, tmp_path):
         root = _with_readback_nominal(tmp_path / "facility", INVERTED)
@@ -837,7 +837,7 @@ class TestBuildFacility:
             root, project_name="p", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS
         )
         assert _lines(report) == [
-            f"facility: seed-invalid: channel Q1:RB — `start` 0.5 differs from its setpoint "
+            f"facility: behaviour-invalid: channel Q1:RB — `start` 0.5 differs from its setpoint "
             f"Q1:SP's {INVERTED}; fix: remove `start` from Q1:RB; a paired readback starts "
             "at its setpoint's value"
         ]

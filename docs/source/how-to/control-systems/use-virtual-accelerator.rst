@@ -50,7 +50,7 @@ the deployment **starts** on:
    * - ``epics``
      - Production EPICS, pointed at the facility gateway. Untouched by this
        guide.
-   * - ``live_standin``
+   * - ``standin``
      - The **live stand-in** — a second soft IOC the deployment runs for
        itself, served by the EPICS connector from its own connector block.
        Available only where the build profile stood one up; see `Rehearsing
@@ -206,7 +206,7 @@ The two simulated machines run one image over one simulator view, so both
 serve the same channels and the same models. Each holds an active scenario set
 of its own. The two machines are told apart by a write to
 the sandbox not showing on the stand-in and by the model RPC status naming its
-instance (``virtual_accelerator`` or ``live_standin``). The label stays honest:
+instance (``virtual_accelerator`` or ``standin``). The label stays honest:
 the banner reads ``Rehearsal — nothing moves`` and the Web Terminal's header
 chip reads *Rehearsal*.
 :doc:`switch-control-target` has the ritual itself.
@@ -224,12 +224,10 @@ correct with on one side, the machine that disagrees with it on the other.
   that runs no stand-in is refused, with ``--target va`` as the fix.
 - ``osprey sim list --target standin`` marks the stand-in's active set, and
   ``osprey sim status`` prints the active set of the target it reports on.
-- A scenario file states where it starts: ``start: true`` on every instance,
-  ``start_on: [standin]`` on the stand-in alone
-  (:ref:`reference-scenario-files`).
 - A profile states the start sets with ``simulation.default_scenarios``: a
   list is every instance's start set, and ``{va: [...], standin: [...]}``
-  gives each instance its own (:doc:`/reference/configuration/config`).
+  gives each instance its own, so ``{standin: [<scenario>]}`` starts a
+  scenario on the stand-in alone (:doc:`/reference/configuration/config`).
 - The logbook, the stored archive and the example sessions follow the ``va``
   set. A set applied to the stand-in changes its telemetry and nothing stored.
   On a deployment whose own target is the stand-in, that is what a plain
@@ -360,14 +358,14 @@ standing in for, or of who may alter it, rather than of OSPREY:
 
    * - Variable
      - What it does
-   * - ``VA_POLL_INTERVAL_S``
+   * - ``VA_TICK_S``
      - Seconds the IOC pauses between two periodic passes, in which it
        republishes the values it reads out of the composite. Set by
        ``simulation.tick_s`` (default ``1.0``), which ``osprey build`` renders
        into the compose file; a project ``.env`` value is not read. Lower it
        for a demo that should look live. A write is answered without waiting
        for a periodic pass to finish.
-   * - ``VA_FAST_INTERVAL_S``
+   * - ``VA_FAST_TICK_S``
      - The fast period: seconds between publications of the readings a model
        serves faster than its passes, such as an injection chain's
        fast current (:ref:`va-injection-chain`). Set by
@@ -404,7 +402,7 @@ on them; :ref:`cli-osprey-sim` has their options.
 The scenarios the demo ships
 ----------------------------
 
-The demo preset ships eight scenarios in
+The demo preset ships seven scenarios in
 ``facility/simulation/scenarios/``:
 
 .. list-table::
@@ -443,10 +441,6 @@ The demo preset ships eight scenarios in
      - Three past agent sessions (a sector-7 beam loss, an approved corrector
        nudge, an orbit review), with the archive events and logbook entries
        behind them.
-   * - ``bts-server-stopped``
-     - The BTS transfer-line IOC ``sim-BTS`` stops. The BTS magnet currents
-       and BPM positions give no answer; every other channel keeps
-       answering.
 
 The preset starts a fresh deployment in ``rf-thermal`` and ``demo-history``,
 as the profile key ``simulation.default_scenarios`` names (see
@@ -498,10 +492,13 @@ commands in order:
    replaces the active set with the names you give it, plus ``nominal``. It
    then purges and reseeds the logbook, rebuilds the archive and replaces the
    past sessions. A stored archive has to be up for that rebuild (``osprey
-   up``). Live values, history and narrative now tell one story.
+   up``). Live values, history and narrative now tell one story. Errors and
+   channel faults the set states on a model this deployment does not simulate
+   have no effect; the command names them.
 #. Check the simulator with ``osprey sim status``. It shows each served
    simulated model's status and the log it writes, and names the models the
-   facility declares that this deployment does not run.
+   facility declares that this deployment does not run. It names again what
+   the active set states that has no effect.
 
 Several scenarios apply together only when no two of them write the same
 target: a channel, or one field of an error on a channel or an element. Two
@@ -519,8 +516,13 @@ What a switch does to the running simulator
 It writes the project's ``var/agent_data/simulation/active_scenarios`` file
 (``var/agent_data/simulation/standin/active_scenarios`` for the stand-in's set),
 and the simulator re-reads the file on its next pass (``simulation.tick_s``,
-1 s by default). The machine then starts again at the new set's start state:
-setpoints written during the session are dropped, served and in process alike.
+1 s by default). The simulator then starts again at the new set's start
+state, in both venues: every model is rebuilt and every client write is
+dropped. Applying the set that is already active does the same.
+
+To return to the start state without changing the set, run
+``osprey sim reset`` (``--target standin`` for the stand-in). It keeps the set
+and its apply time and touches nothing stored; see :ref:`cli-osprey-sim`.
 
 The served simulator's container mounts two directories:
 
@@ -1760,7 +1762,8 @@ Channels with a record in ``facility/limits.yaml`` carry a min/max range,
 and a write outside that range is rejected before it reaches the IOC; an
 in-range write goes through. The write switch's positions apply
 unchanged — the Virtual Accelerator connector inherits the same write-safety
-wiring as the EPICS connector.
+wiring as the EPICS connector. The simulator refuses an out-of-range write
+itself too, one made with limits checking off or from a Channel Access client.
 
 Write to the simulator without arming the machine
 -------------------------------------------------
@@ -2153,7 +2156,7 @@ The honesty rule
 There is one configuration this stack refuses: a machine the deployment stands
 up for itself and serves over the network, paired with the **mock archiver**.
 Such a machine is the ``virtual_accelerator`` control system served from its
-container, or the ``live_standin`` one. No archiver set at all resolves to the
+container, or the ``standin`` one. No archiver set at all resolves to the
 same thing as the mock archiver, so it is refused the same way.
 
 The reason is what the two do differently. The Virtual Accelerator serves

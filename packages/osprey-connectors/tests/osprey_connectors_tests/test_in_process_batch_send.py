@@ -70,7 +70,7 @@ def view(tmp_path: Path) -> Path:
         _setpoint(MODE, value_type="enum", options=["off", "on"]),
     ]
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": sorted(c["address"] for c in channels), "status": []},
         "variables.json": {
             "code": "SIM",
@@ -78,7 +78,7 @@ def view(tmp_path: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

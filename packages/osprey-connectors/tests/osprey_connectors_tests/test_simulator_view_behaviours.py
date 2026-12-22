@@ -35,7 +35,7 @@ def test_a_behaviour_is_read_with_its_start(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    record = SimulatorView.open(tmp_path).seed("SR:X")
+    record = SimulatorView.open(tmp_path).behaviour("SR:X")
 
     assert record is not None
     assert record["start"] == 1.5
@@ -49,7 +49,7 @@ def test_a_view_holding_seeds_json_is_refused_naming_behaviours_json(tmp_path: P
     )
 
     with pytest.raises(ViewSchemaError, match=r"seeds\.json, which is now behaviours\.json"):
-        SimulatorView.open(tmp_path).seed("SR:X")
+        SimulatorView.open(tmp_path).behaviour("SR:X")
 
 
 _RETIRED = [
@@ -76,7 +76,7 @@ def test_a_retired_name_in_behaviours_json_is_refused(
     )
 
     with pytest.raises(ViewSchemaError, match=match):
-        SimulatorView.open(tmp_path).seed("SR:X")
+        SimulatorView.open(tmp_path).behaviour("SR:X")
 
 
 @pytest.mark.parametrize(("document", "match"), _RETIRED)

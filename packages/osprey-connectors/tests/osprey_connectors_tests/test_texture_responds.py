@@ -122,7 +122,7 @@ def _with_further_address(variables: dict[str, Any]) -> None:
         {
             "name": "M",
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
@@ -178,7 +178,7 @@ def _on_a_followed_readback_named_by_its_further_address(
         {
             "name": "M",
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
@@ -220,7 +220,7 @@ def _serve_the_position_by_a_model(variables: dict[str, Any], *, engine: str, se
         {
             "name": "M",
             "engine": engine,
-            "served": served,
+            "simulated": served,
             "settings": {},
             "deck": None,
             "wiring": [
@@ -585,7 +585,7 @@ def _physics_command(variables: dict[str, Any]) -> None:
         {
             "name": "M",
             "engine": "plain",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
@@ -612,7 +612,7 @@ def _composite_view(
     view = tmp_path / "view"
     view.mkdir()
     documents = {
-        "served_models.json": {"models": [m["name"] for m in variables["models"]]},
+        "simulated_models.json": {"models": [m["name"] for m in variables["models"]]},
         ADDRESSES_FILE: {
             "channels": sorted(channel["address"] for channel in variables["channels"]),
             "status": [],

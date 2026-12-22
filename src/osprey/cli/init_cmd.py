@@ -54,7 +54,7 @@ from osprey.utils.workspace import (
 from osprey_connectors.dotenv import ENV_SHARED_FILENAME
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.logger import get_logger
-from osprey_connectors.types import CLI_CONTROL_SYSTEM_TYPES, LIVE_STANDIN
+from osprey_connectors.types import CLI_CONTROL_SYSTEM_TYPES, STANDIN
 
 from . import output
 from .profile_conventions import BUILD_OUTPUT_DIR, STATE_DIR, convention_for
@@ -1507,7 +1507,7 @@ def _reject_shorthand_flags(command: Callable) -> Callable:
     "RHS parsed as YAML. Top-level shorthands: provider, model, "
     "channel_finder_mode, connector (the control system to talk to — "
     f"{', '.join(CLI_CONTROL_SYSTEM_TYPES)}; a deployment being pointed at "
-    f"its stand-in may also set {LIVE_STANDIN}), port_base (move the whole "
+    f"its stand-in may also set {STANDIN}), port_base (move the whole "
     "deployment off the default 10000 port block, e.g. --set port_base=42000).",
 )
 @click.option(
@@ -1882,6 +1882,17 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
             f"written, so every `config:` key the preset has and it lacks was filled in, "
             f"this once."
         )
+    if result.providers_kept:
+        output.note(f"Kept your own provider entries: {', '.join(result.providers_kept)}")
+    if result.saved_copy:
+        output.note(
+            "Recorded what the presets produce today in .osprey/preset-base/; commit it "
+            "with the rest. A change you drop from the diff is not offered again."
+        )
+    if result.retired_keys or result.retired_policies:
+        output.report("Deleted retired keys:")
+        for line in [*result.retired_policies, *result.retired_keys]:
+            output.note(line)
     if result.applied:
         output.report(f"Applied {len(result.applied)} change(s) the presets made:")
         for line in result.applied:
@@ -1892,13 +1903,6 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
         output.report("Preset changes left for you (not applied; not shown again):")
         for line in result.left_for_you:
             output.note(line)
-    if result.providers_kept:
-        output.note(f"Kept your own provider entries: {', '.join(result.providers_kept)}")
-    if result.saved_copy:
-        output.note(
-            "Recorded what the presets produce today in .osprey/preset-base/; commit it "
-            "with the rest. A change you drop from the diff is not offered again."
-        )
     if result.manual_steps:
         output.report("Left for you to do by hand:")
         for step in result.manual_steps:

@@ -54,7 +54,7 @@ VIEW: dict[str, Any] = {
         {
             "name": "M",
             "engine": "pyat",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
@@ -128,7 +128,7 @@ VIEW: dict[str, Any] = {
         {
             "name": "texture",
             "engine": "texture",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
@@ -197,7 +197,7 @@ def test_the_five_write_path_keys_are_set(view: SimulatorView) -> None:
     assert config["update_rate"] == 0.0
     assert config["echo_unconfirmed_writes"] is False
     assert config["alarm_on_refused_write"] is True
-    assert config["clamp_writes"] is True
+    assert config["clamp_writes"] is False
     assert config["control_pvs"] is False
 
 

@@ -32,7 +32,7 @@ from osprey.cli.derived_keys import _DERIVED_KEY_SOURCES
 from osprey.models.jev.config import Route
 from osprey.services.code_review.settings import LEVELS
 from osprey.settings_registry import SettingsRegistry, ValueType, key_path_matches
-from osprey_connectors.types import LIMITS_MODES, TIER_WORDS
+from osprey_connectors.types import CONTROL_TARGETS, LIMITS_MODES, TIER_WORDS
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _FIXTURES = _REPO_ROOT / "tests" / "fixtures" / "settings_registry"
@@ -79,6 +79,7 @@ READER_VALUES = {
     "code_review.level": tuple(LEVELS),
     "claude_code.thinking.display": tuple(THINKING_DISPLAY_VALUES),
     "api.jev.route": typing.get_args(Route),
+    "control_system.target_switch.start": tuple(CONTROL_TARGETS),
 }
 
 #: The approval policies. The approval check branches on each policy word in

@@ -60,6 +60,7 @@ from tests.e2e import _orm_stack
 from tests.e2e._deploy_diagnostics import dead_container_logs
 from tests.e2e._deploy_support import (
     checkout_revision,
+    host_deploy_gate,
     host_stack_lock,
     images_built_for,
     record_images_built,
@@ -303,9 +304,10 @@ def deployed_repo(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
         osprey_bin = _orm_stack.find_osprey_console_script()
         try:
             try:
-                up = run_command(
-                    [str(osprey_bin), "up", "-d", "--dev"], repo, DEPLOY_UP_TIMEOUT_SEC
-                )
+                with host_deploy_gate():
+                    up = run_command(
+                        [str(osprey_bin), "up", "-d", "--dev"], repo, DEPLOY_UP_TIMEOUT_SEC
+                    )
             except subprocess.TimeoutExpired as exc:
                 pytest.fail(
                     f"osprey up -d --dev timed out after {DEPLOY_UP_TIMEOUT_SEC}s:\n"
@@ -322,7 +324,8 @@ def deployed_repo(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
             yield repo
         finally:
             try:
-                down = run_command([str(osprey_bin), "down"], repo, DOWN_TIMEOUT_SEC)
+                with host_deploy_gate():
+                    down = run_command([str(osprey_bin), "down"], repo, DOWN_TIMEOUT_SEC)
                 if down.returncode != 0:
                     print(f"osprey down rc={down.returncode}\n{down.stdout}\n{down.stderr}")
             except (OSError, subprocess.SubprocessError) as exc:
@@ -654,7 +657,8 @@ class AlarmAnswer(BaseModel):
     """The alarm state the answer reports."""
 
     severity: Literal["MAJOR", "MINOR", "INVALID", "OK"] | None = Field(
-        default=None, description="The alarm severity the answer reports; OK for no alarm"
+        default=None,
+        description="The severity of the active or latched alarm the answer reports; OK for none",
     )
     latched: bool | None = Field(
         default=None, description="The answer says the alarm is latched (condition cleared)"
@@ -665,8 +669,10 @@ class AlarmAnswer(BaseModel):
 
 
 ALARM_INSTRUCTIONS = (
-    "severity: the alarm severity the answer reports for the channel (MAJOR, MINOR, INVALID), "
-    "or OK when it says the channel is not in alarm. latched: true if the answer says the alarm "
+    "severity: the severity of the alarm the answer reports for the channel (MAJOR, MINOR, "
+    "INVALID). An alarm that is latched after its condition cleared still has its severity: "
+    "report that one, not the live reading's. OK only when the answer reports no alarm at "
+    "all, neither active nor latched. latched: true if the answer says the alarm "
     "is latched, that is it stays raised although the condition has cleared; false if it says "
     "the alarm is not latched or is still active; null if it does not say. acknowledged: true "
     "if the answer says an operator acknowledged the alarm, false if it says it is "

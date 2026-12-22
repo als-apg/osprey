@@ -21,7 +21,12 @@ import pytest
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.measurement_groups import measurement_groups
 from osprey_facility.records import FacilityRecords
-from tests.facility._pyaml_trees import built_document, measured_tree, with_rf
+from tests.facility._pyaml_trees import (
+    built_document,
+    measured_tree,
+    with_rf,
+    with_written_input,
+)
 
 if TYPE_CHECKING:
     from tests.facility._mml_built import BuiltModel
@@ -147,6 +152,23 @@ def test_a_setpoint_shared_by_two_members_is_listed_once(tmp_path: Path) -> None
         "QD:SP",
         "QF:SP",
     ]
+
+
+def test_a_magnet_role_holds_the_setpoints_that_set_a_magnet(tmp_path: Path) -> None:
+    """A written input on a member device that names no element is no member of the role."""
+    document, _ = built_document(tmp_path, with_written_input(measured_tree()))
+    wired = {entry["address"]: entry for entry in _model(document, "SR")["wiring"]}
+    assert wired["QD:TRIM"]["engine_role"] == "setpoint"
+    assert "element" not in wired["QD:TRIM"] and "slices" not in wired["QD:TRIM"]
+    assert measurement_groups(FacilityRecords(document), "SR")["quad"] == ["QD:SP", "QF:SP"]
+
+
+def test_a_role_a_kind_declares_holds_every_setpoint_its_devices_carry(tmp_path: Path) -> None:
+    """Only the shipped magnet roles ask for an element; a kind's own role steps what it names."""
+    document, _ = built_document(tmp_path, with_written_input(measured_tree()))
+    _model(document, "SR")["measurement"]["groups"]["knob"] = ["SR/Q"]
+    groups = measurement_groups(FacilityRecords(document), "SR", {"knob": "setpoints"})
+    assert groups == {"knob": ["QD:SP", "QD:TRIM", "QF:SP"]}
 
 
 def _with_family_groups(tree: dict[str, Any]) -> dict[str, Any]:

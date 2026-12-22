@@ -109,7 +109,7 @@ def test_the_facility_file_is_written_only_through_render_facility_outputs(
             "data/simulator/scenarios/nominal/plots/orbit_rms.json",
             "data/simulator/scenarios/rf-thermal/plots/cavity_temperatures.json",
             "data/simulator/scenarios.json",
-            "data/simulator/served_models.json",
+            "data/simulator/simulated_models.json",
             "data/simulator/variables.json",
             FACILITY_FILE,
         ]

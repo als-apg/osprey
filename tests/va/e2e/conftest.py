@@ -488,7 +488,7 @@ SEEDED_READOUT_GAIN = 1.05
 #: either, so a value written there is the value read back.
 TEXTURE_ECHO_SETPOINT = "SR:VAC:ION-PUMP:02:VOLTAGE:SP"
 TEXTURE_ECHO_READBACK = "SR:VAC:ION-PUMP:02:VOLTAGE:RB"
-_echo_seed = PRESET_VIEW.seed(TEXTURE_ECHO_SETPOINT)
+_echo_seed = PRESET_VIEW.behaviour(TEXTURE_ECHO_SETPOINT)
 assert _echo_seed is not None, f"{TEXTURE_ECHO_SETPOINT} carries no seed"
 #: The value a planted journal writes to the echo setpoint: four fifths of its
 #: seed, away from its start value.
@@ -693,6 +693,16 @@ class VaProject:
                 *scenario_names,
                 "--no-seed",
             ],
+            cwd=self.project_dir,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+
+    def sim_reset(self, timeout: float = 30.0) -> subprocess.CompletedProcess:
+        """``osprey sim reset`` the repo's simulator, keeping its active set."""
+        return subprocess.run(
+            [str(find_osprey_console_script()), "sim", "reset"],
             cwd=self.project_dir,
             capture_output=True,
             text=True,

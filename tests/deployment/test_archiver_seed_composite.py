@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -41,6 +42,11 @@ from tests._simulator_view import write_texture_view
 
 if TYPE_CHECKING:
     from tests._builds import BuiltProject
+
+
+def _state_stamp(stat: os.stat_result) -> list[int]:
+    """The state stamp a journal records: the state file's inode, mtime and size."""
+    return [stat.st_ino, stat.st_mtime_ns, stat.st_size]
 
 
 @pytest.fixture(autouse=True)
@@ -175,7 +181,7 @@ def test_a_stand_in_deployment_seeds_the_history_a_sandbox_seeds(
 ) -> None:
     monkeypatch.setattr(composite_module, "default_config_path", lambda: None)
     standin = {
-        "services": {"live_standin": {"port": 5064}},
+        "services": {"standin": {"port": 5064}},
         "deployed_services": ["archiver_recorder"],
     }
     times = np.arange(T0.timestamp() - 300.0, T0.timestamp(), 10.0)
@@ -428,12 +434,14 @@ def test_a_writes_journal_planted_before_a_rewrite_changes_no_sample(store) -> N
     _apply(root, ["burst"])
     clean = _stored(collection)
     _reseed(root, collection)
-    journal = resolve_simulation_state_dir(config, root) / JOURNAL_DIR / JOURNAL_FILE
+    state = resolve_simulation_state_dir(config, root)
+    journal = state / JOURNAL_DIR / JOURNAL_FILE
     journal.parent.mkdir(parents=True, exist_ok=True)
     journal.write_text(
         json.dumps(
             {
                 "active_set_sha256": active_set_sha256(["nominal", "burst"]),
+                "state_stamp": _state_stamp((state / "active_scenarios").stat()),
                 "seq": 1,
                 "writes": [[1, SETPOINT, 1.0]],
             }

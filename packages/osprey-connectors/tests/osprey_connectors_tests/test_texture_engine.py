@@ -66,7 +66,7 @@ def _view() -> tuple[dict[str, Any], dict[str, Any]]:
             {
                 "name": "idle",
                 "engine": "x",
-                "served": False,
+                "simulated": False,
                 "settings": {},
                 "deck": None,
                 "wiring": [{"id": "w1", "address": "P:IDLE:SP", "default": 2.5}],
@@ -74,7 +74,7 @@ def _view() -> tuple[dict[str, Any], dict[str, Any]]:
             {
                 "name": "served",
                 "engine": "x",
-                "served": True,
+                "simulated": True,
                 "settings": {},
                 "deck": None,
                 "wiring": [{"id": "w2", "address": "P:SERVED:RB", "default": 9.0}],

@@ -435,6 +435,14 @@ Every config key has a **scope**, the narrowest file allowed to set it:
 
 A key nested under another takes the scope of the nearest key that has one.
 
+The ``control_system.target_switch`` block is the exception. Its ``start``,
+the target a tier's logins start on, is ``tier`` scope and refused in
+``profile.yml``, where ``control_system.type`` is the start
+(:ref:`switch-login-start`). Its other keys, ``live_gateway_acknowledged``,
+``drain_timeout_s``, ``probe_timeout_s`` and ``probe_interval_s``, are
+``deployment`` scope: the gateway table and the machines' timing are the
+same for every login.
+
 **A tier file** carries the top-level keys :doc:`/how-to/build-profiles` lists
 for a login, and under ``config:`` any key of scope ``tier`` or ``login``.
 ``osprey build`` and ``osprey validate`` refuse a key of scope ``deployment``,
@@ -1487,7 +1495,7 @@ block (see :ref:`va-two-venues`):
        read. ``in_process`` is refused on a deployment whose own type is not
        ``virtual_accelerator``. ``served``, the old name of ``container``, is
        refused. The stand-in always runs in its container, and a ``serving``
-       key under ``control_system.connector.live_standin`` is refused.
+       key under ``control_system.connector.standin`` is refused.
    * - ``control_system.connector.virtual_accelerator.response_delay_ms``
      - ``10``
      - Milliseconds the simulator in process waits before it answers. Read in
@@ -1503,7 +1511,7 @@ The live stand-in
 
 ``standin`` deploys a second simulator container on its own Channel Access
 port and gives the deployment a third control target, ``standin``, dialled
-through its own ``control_system.connector.live_standin`` block. Both containers
+through its own ``control_system.connector.standin`` block. Both containers
 run one image over the same simulator view, and each holds an active scenario
 set of its own (``osprey sim apply --target``). The
 two machines are told apart by a write to the sandbox not showing on the
@@ -1520,7 +1528,7 @@ risk — ``control_target_set standin`` moves a session onto it, and
 
 **One fact, one home.** The key is where the stand-in is described, and the build
 derives exactly seven keys from it, all under
-``control_system.connector.live_standin``:
+``control_system.connector.standin``:
 
 - the six ``gateways.*`` keys — ``address``, ``port`` and ``use_name_server``
   for each of the ``read_only`` and ``write_access`` roles, pointing both lanes
@@ -1535,7 +1543,7 @@ name at build time rather than silently having the derived copy win: two homes
 for one fact are free to disagree, and an address left in ``config:`` reads as
 the endpoint the ``standin`` target dials while every session on it is somewhere
 else. The refusal is scoped to those leaves; the rest of the
-``control_system.connector.live_standin`` block is yours to write.
+``control_system.connector.standin`` block is yours to write.
 
 **What the block does not decide.** Write posture, limits checking and the
 operator acknowledgment are the profile's, on a stand-in deployment exactly as on
@@ -1550,7 +1558,7 @@ it:
      control_system.limits_checking.mode: optional
 
 The build writes no ``limits_checking`` block under
-``control_system.connector.live_standin``. See :ref:`limits-checking-config`
+``control_system.connector.standin``. See :ref:`limits-checking-config`
 for the two modes and the per-type block.
 
 ``control_system.target_switch.live_gateway_acknowledged`` stays the live
@@ -1561,7 +1569,7 @@ machine's alone — the stand-in's equivalent is the ``standin`` line itself.
 - a stand-in port that collides with ``virtual_accelerator.port``, with another
   port this profile spends, or with a hand-authored virtual-accelerator gateway
   port — the simulator and its stand-in are two endpoints, never one;
-- ``control_system.type: live_standin`` on a profile that sets no
+- ``control_system.type: standin`` on a profile that sets no
   ``virtual_accelerator.standin`` — a default target the deployment does
   not stand up;
 - a ``va_archiver`` block beside a stand-in when the default target is

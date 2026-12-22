@@ -121,12 +121,10 @@ def published_targets():
         "live": {
             "label": "LIVE MACHINE",
             "endpoint": LIVE_ENDPOINT,
-            "real_machine": True,
         },
         "va": {
             "label": "Virtual accelerator",
             "endpoint": VA_ENDPOINT,
-            "real_machine": False,
         },
     }
 

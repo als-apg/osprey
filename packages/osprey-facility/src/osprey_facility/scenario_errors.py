@@ -429,7 +429,9 @@ def _not_a_map_remedy(value: Any) -> str:
     from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS
 
     if isinstance(value, str) and value in CHANNEL_FAULTS:
-        return f"state `{value}` under `channel_faults`; an error is `{{<field>: <value>}}`"
+        return (
+            f"list the channel under `channel_faults.{value}`; an error is `{{<field>: <value>}}`"
+        )
     return "state a start value under `overrides`, and an error as `{<field>: <value>}`"
 
 

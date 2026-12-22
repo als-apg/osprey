@@ -173,7 +173,7 @@ services:
         condition: service_healthy
 {% endif %}
 {#- The stand-in's gate, in the same shape as the VA's above and against the
-    same failure: a `standin` lane's devices connect to the `live-standin` soft
+    same failure: a `standin` lane's devices connect to the `standin` soft
     IOC this deployment runs for itself, so the bridge must not open its
     environment before that IOC's CA listener is answering. The stand-in
     declares a healthcheck of its own (it reads the health record its runner
@@ -185,12 +185,12 @@ services:
     can run the stand-in while this lane serves the VA beside it — and on
     membership in `deployed_services` for the reason the VA branch is: compose
     errors outright on a `depends_on` naming a service no document defines. #}
-{%- if 'live_standin' in deployed_services and svc.target == 'standin' %}
+{%- if 'standin' in deployed_services and svc.target == 'standin' %}
       # Only when the live stand-in is co-deployed AND this lane serves it:
       # order the bridge's startup after the stand-in IOC's CA-readiness
       # healthcheck, so the substrate devices' ophyd-async connect doesn't race
       # its iocInit. The same guard as the VA's, on the other machine.
-      live-standin:
+      standin:
         condition: service_healthy
 {% endif %}
 {%- endif %}
@@ -402,11 +402,11 @@ services:
       BLUESKY_LIVE_MAX_BYTES_PER_RUN: "{{ svc.live_max_bytes_per_run }}"
 {% endif %}
 {% if svc.target == 'standin' %}
-      # This lane serves the STAND-IN target: the `live-standin` soft IOC this
+      # This lane serves the STAND-IN target: the `standin` soft IOC this
       # deployment runs for itself, so a session can rehearse against the live
       # machine's shape without touching it. Its address is a container on this
       # network at a port the build already knows — `_standin_lane_ca_name_servers`
-      # writes `live-standin:<port>` into the lane's config block — so unlike the
+      # writes `standin:<port>` into the lane's config block — so unlike the
       # live lane below there is nothing for an operator to supply and so nothing
       # to refuse over. Same kind of address, and the same treatment, as the VA
       # lane's `virtual-accelerator:<port>`; the two just name different machines.
@@ -614,10 +614,10 @@ services:
     the RunEngine worker lives in THIS container, so it is the process whose
     devices actually connect to the stand-in IOC. See the bridge's copy for why
     the guard reads the lane's target rather than the co-deployment alone. #}
-{%- if 'live_standin' in deployed_services and svc.target == 'standin' %}
+{%- if 'standin' in deployed_services and svc.target == 'standin' %}
       # Same iocInit race the bridge guards against, against the stand-in soft
       # IOC this lane serves: the environment must not open before it answers.
-      live-standin:
+      standin:
         condition: service_healthy
 {% endif %}
     # Shell form, for the one thing it buys: `$$(...)` resolves the startup

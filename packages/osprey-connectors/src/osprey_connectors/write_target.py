@@ -34,7 +34,7 @@ from osprey_connectors.types import (
     CONTROL_TARGETS,
     TARGET_LIVE,
     default_target,
-    published_machine_kind,
+    published_target_kind,
 )
 
 __all__ = [
@@ -334,7 +334,7 @@ def frame_target(
     *,
     state_dir: str | os.PathLike[str] | None = None,
 ) -> dict[str, str] | None:
-    """C-FRAME's ``target``: ``{key, machine_kind, kind_words}``, or ``None``.
+    """C-FRAME's ``target``: ``{key, target_kind, kind_words}``, or ``None``.
 
     ``None`` for a call that writes nothing and for one that cannot be placed.
     The kind is the published one (C-KIND), or the configuration's where no
@@ -346,7 +346,7 @@ def frame_target(
     """
     if not isinstance(target, str):
         return None
-    kind: Literal["real", "rehearsal", "virtual"] = published_machine_kind(
+    kind: Literal["real", "rehearsal", "virtual"] = published_target_kind(
         target, state_dir=state_dir
     )
-    return {"key": target, "machine_kind": kind, "kind_words": KIND_BANNERS[kind]}
+    return {"key": target, "target_kind": kind, "kind_words": KIND_BANNERS[kind]}

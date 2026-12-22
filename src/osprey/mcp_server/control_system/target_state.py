@@ -74,11 +74,11 @@ display-only report, and a well-formed one is what marks it::
       "applied_generation": 7 | null,
       "targets": {                 # probe_channel and selected_role are both
                                    # optional; each is omitted when unresolved
-        "live":    {"label": str, "endpoint": str, "real_machine": bool,
+        "live":    {"label": str, "endpoint": str, "target_kind": str,
                     "probe_channel": str, "selected_role": str},
-        "va":      {"label": str, "endpoint": str, "real_machine": bool,
+        "va":      {"label": str, "endpoint": str, "target_kind": str,
                     "probe_channel": str, "selected_role": str},
-        "standin": {"label": str, "endpoint": str, "real_machine": bool,
+        "standin": {"label": str, "endpoint": str, "target_kind": str,
                     "probe_channel": str, "selected_role": str}
       },
       "children": [5001, 5002],    # connector-host child PIDs, may be empty
@@ -120,7 +120,7 @@ whether the fleet has converged has to be able to tell those apart.
 There is one slot per name in :data:`TARGET_NAMES` and every slot is always
 written, whether or not the deployment configures that target. An unconfigured
 target is absent-as-empty: its key exists and its ``label`` and ``endpoint`` are
-empty strings with ``real_machine`` false and no ``probe_channel`` — never a
+empty strings with no ``target_kind`` and no ``probe_channel`` — never a
 missing key. That is how ``va`` has always behaved on a deployment with no
 virtual accelerator, and ``standin`` behaves identically on a deployment with no
 stand-in: readers keep rendering from a fixed set of keys, and empty strings read
@@ -437,16 +437,16 @@ def record_pid(record: Mapping[str, Any], field: str) -> int | None:
 _OPTIONAL_TARGET_KEYS = ("probe_channel", "selected_role")
 
 #: The key each target's published machine kind sits under, and the values it
-#: may carry (C-KIND). Read back by ``osprey_connectors.types.published_machine_kind``
+#: may carry (C-KIND). Read back by ``osprey_connectors.types.published_target_kind``
 #: and its hook twin.
-_MACHINE_KIND_KEY = "machine_kind"
-_MACHINE_KINDS = frozenset({"real", "rehearsal", "virtual"})
+_TARGET_KIND_KEY = "target_kind"
+_TARGET_KINDS = frozenset({"real", "rehearsal", "virtual"})
 
 
 def _normalize_target_meta(value: Any) -> dict[str, Any]:
     """Coerce one target's display metadata to the shape readers expect.
 
-    ``label`` / ``endpoint`` / ``real_machine`` are always present — a reader
+    ``label`` / ``endpoint`` are always present — a reader
     branching on a missing key is a reader that can crash a hook. The keys in
     :data:`_OPTIONAL_TARGET_KEYS` pass through only when the caller supplied a
     real one: the approval describer renders them exclusively from this file,
@@ -457,7 +457,6 @@ def _normalize_target_meta(value: Any) -> dict[str, Any]:
     normalized: dict[str, Any] = {
         "label": str(meta.get("label") or ""),
         "endpoint": str(meta.get("endpoint") or ""),
-        "real_machine": bool(meta.get("real_machine", False)),
     }
     for key in _OPTIONAL_TARGET_KEYS:
         optional = meta.get(key)
@@ -466,9 +465,9 @@ def _normalize_target_meta(value: Any) -> dict[str, Any]:
     # The published kind (C-KIND) passes through only when the writer stated
     # one of the three: a reader that finds none reads ``standin`` as the real
     # machine, so an invented value here would be the one claim that matters.
-    kind = meta.get(_MACHINE_KIND_KEY)
-    if isinstance(kind, str) and kind in _MACHINE_KINDS:
-        normalized[_MACHINE_KIND_KEY] = kind
+    kind = meta.get(_TARGET_KIND_KEY)
+    if isinstance(kind, str) and kind in _TARGET_KINDS:
+        normalized[_TARGET_KIND_KEY] = kind
     return normalized
 
 
@@ -539,7 +538,7 @@ def write_server_record(
     Args:
         targets_meta: Prepared per-target display metadata, ``{"live": {...},
             "va": {...}, "standin": {...}}`` with ``label`` / ``endpoint`` /
-            ``real_machine``. Rendered by the caller from config and written
+            ``target_kind``. Rendered by the caller from config and written
             verbatim here; a target the caller omits is written as an empty slot.
         server_pid: Reporting PID; defaults to this process.
         session: This server's audit session id; defaults to the environment's

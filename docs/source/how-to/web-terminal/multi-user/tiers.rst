@@ -245,10 +245,7 @@ sets it ``asked``, ``admin.yml`` sets it ``allowed`` and lifts the floor.
 A tier adds lists by name and its config keys win; it never subtracts and never
 carries a deployment fact such as services, data or ports. A ``config:`` key the
 deployment decides for every login, such as the roster or ``images.tag``, is
-refused in a tier file, naming ``profile.yml`` as its home. Which machine a
-tier's sessions start on is the tier's to set (``control_system.type``); how
-each connector reaches its machine (``control_system.connector``) is not.
-``osprey build``
+refused in a tier file, naming ``profile.yml`` as its home. ``osprey build``
 lays each tier over the base and renders it into its own project, and
 ``osprey up`` builds one container image from each, on top of the deployment's
 own image. That image installs the framework and Claude Code once for every
@@ -339,9 +336,12 @@ person with a file runs in a render and an image of their own,
   does not turn one off; that is done for the whole tier, in its file under
   ``tiers/``.
 
-A person file is also what lets a person have a text of their own for the
-assistant, ``agent/context/<name>/extra.md`` (:ref:`profile-context-baseline`):
-without the file, the build refuses that text and says to add one.
+A person's own text for the assistant, ``agent/context/<name>/extra.md``
+(:ref:`profile-context-baseline`), needs no person file. Other sessions can
+still open the file, so put nothing private in it. Saying who is signed in
+needs neither: each session in a person's terminal is told at start, from the
+roster's ``display_name`` and name, and a session in a shared card is told of
+no user.
 
 A person keeps their tier's write ceiling (``control_system.writes``) and
 deployment-editing doors: neither is a setting a person file can reach.

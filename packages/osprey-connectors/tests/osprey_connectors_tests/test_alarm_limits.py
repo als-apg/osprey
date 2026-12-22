@@ -104,7 +104,7 @@ def _channel(address: str) -> dict[str, Any]:
 def _view(path: Path) -> Path:
     """A texture-only view: limits on both sides, on the high side, under noise, and none."""
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {
             "channels": [BOTH, HIGH_ONLY, NOISY, PLAIN],
             "status": [],
@@ -116,7 +116,7 @@ def _view(path: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

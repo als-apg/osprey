@@ -408,7 +408,7 @@ def test_the_unwired_transfer_rows_keep_their_nominals() -> None:
 def test_each_line_place_spans_its_deck(section: str) -> None:
     places = {record["id"]: record for record in _committed("records/places.yaml")}
     assert places[section]["span"] == {"model": section, "from_marker": transfer.START_MARKER}
-    assert places[section]["level"] == "machine"
+    assert places[section]["level"] == "system"
     assert places[section]["description"]
 
 

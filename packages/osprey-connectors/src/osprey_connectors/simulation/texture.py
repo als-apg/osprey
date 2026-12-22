@@ -101,6 +101,8 @@ from osprey_connectors.simulation.view import SETPOINT, retired_behaviours_spell
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
         AlarmLimitsRecord,
+        BehaviourRecord,
+        BehavioursDocument,
         ChannelRecord,
         GateRecord,
         LinearTerm,
@@ -110,8 +112,6 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
         PulseRecord,
         ResolvedCoupling,
         RespondsRecord,
-        SeedRecord,
-        SeedsDocument,
         StreamRecord,
         VariablesDocument,
     )
@@ -320,7 +320,7 @@ class TextureModel(LUMEModel):
     def __init__(
         self,
         variables: VariablesDocument,
-        seeds: SeedsDocument,
+        seeds: BehavioursDocument,
         *,
         clock: Callable[[], float] = time.time,
         view_dir: Path | None = None,
@@ -331,7 +331,7 @@ class TextureModel(LUMEModel):
         self._clock = clock
         self._view_dir = view_dir
         self._motion_clock = clock
-        self._seeds: dict[str, SeedRecord] = {
+        self._seeds: dict[str, BehaviourRecord] = {
             str(address): seed for address, seed in (seeds.get("behaviours") or {}).items()
         }
         self._channels: dict[str, ChannelRecord] = {
@@ -339,7 +339,7 @@ class TextureModel(LUMEModel):
         }
         models = variables.get("models", [])
         unserved_defaults = self._unserved_wiring_defaults(models)
-        unserved = {str(model["name"]) for model in models if not model.get("served")}
+        unserved = {str(model["name"]) for model in models if not model.get("simulated")}
 
         owned = sorted(
             address
@@ -445,7 +445,7 @@ class TextureModel(LUMEModel):
     def _unserved_wiring_defaults(models: Sequence[ModelEntry]) -> dict[str, object]:
         defaults: dict[str, object] = {}
         for model in models:
-            if model.get("served"):
+            if model.get("simulated"):
                 continue
             for record in model.get("wiring") or []:
                 if "default" in record:

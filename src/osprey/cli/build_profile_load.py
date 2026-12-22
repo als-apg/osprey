@@ -1852,10 +1852,10 @@ def _apply_connector_shorthand(raw: dict[str, Any]) -> dict[str, Any]:
 
     The value is validated against
     :data:`~osprey_connectors.types.SET_CONTROL_SYSTEM_TYPES` — the built-in
-    connector types the CLI offers, plus ``live_standin``. That list rather
+    connector types the CLI offers, plus ``standin``. That list rather
     than :data:`~osprey_connectors.types.CLI_CONTROL_SYSTEM_TYPES` because the
     two questions differ: a deployment that already runs a stand-in may be
-    pointed at it (``osprey set connector=live_standin``), while ``osprey
+    pointed at it (``osprey set connector=standin``), while ``osprey
     init`` never materializes a project onto one, having no stand-in to point
     at. The nearest-type suggestion draws from the same list, so a typo for the
     stand-in is corrected rather than told the type does not exist.

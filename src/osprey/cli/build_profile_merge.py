@@ -38,6 +38,12 @@ from .build_profile_presets import (
     resolve_service_template,
     resolve_triggers_path,
 )
+from .build_profile_start import (
+    TYPE_KEY,
+    TYPE_TO_START_HINT,
+    refuse_login_start_value,
+    refuse_root_login_start,
+)
 from .build_sources import ConfigProvenance, ProfileLayer, config_leaves
 from .derived_keys import derived_key_errors
 from .profile_root import ProfileKind, resolve_profile_root, symlink_escapes
@@ -1582,10 +1588,13 @@ def _refuse_login_deployment_keys(
                 pass
             else:
                 where = f"{layer_rel}:{profile_lines(text).line_of(dotted)}"
-        raise BuildProfileError(
+        message = (
             f"{where} sets {dotted}, which the deployment decides for every login: "
             f"set it in {PROFILE_FILENAME} and remove it from {layer_rel}."
         )
+        if dotted == TYPE_KEY:
+            message += f" {TYPE_TO_START_HINT}"
+        raise BuildProfileError(message)
 
 
 def _config_path(key: Any) -> tuple[str, ...]:
@@ -1717,6 +1726,7 @@ def render_document(
 
     _refuse_login_image_platform(layer, layer_rel)
     _refuse_login_deployment_keys(layer, layer_rel, layer_path)
+    refuse_login_start_value(layer, layer_rel, layer_path)
     if layer.get(LISTS_KEY) == LISTS_OWN:
         rendered = compose_own_render(
             host_resolved,
@@ -1910,6 +1920,7 @@ def resolve_profile_document(
             provenance_layers=layers,
         )
         _refuse_root_lists(resolved, str(profile_path))
+        refuse_root_login_start(resolved, profile_path)
         return finish(resolved, False)
 
     layer_dir = Path(profile_path).resolve().parent.name
@@ -1960,6 +1971,7 @@ def resolve_profile_document(
         provenance_layers=host_layers,
     )
     _refuse_root_lists(root_resolved, str(root_path))
+    refuse_root_login_start(root_resolved, root_path)
     from .build_profile_load import render_served_models_error
 
     # A served-model list on a target the deployment's container serves is the

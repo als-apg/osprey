@@ -20,7 +20,7 @@ from osprey.bluesky_bridge_connection import SECOND_LANE_KEYS
 from osprey.deployment.compose_generator import TEMPLATE_FILENAME
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
-from osprey_connectors.standin import LIVE_STANDIN_PORT_KEY
+from osprey_connectors.standin import STANDIN_PORT_KEY
 
 from .build_profile_document import _read_profile_document
 from .profile_root import ProfileKind
@@ -169,14 +169,12 @@ def bundled_services_dir() -> Path:
 
 #: The second instance of the virtual accelerator: an instance, rendered off
 #: another service's shipped template under a service key of its own. Its
-#: block keeps its own manifest rows (``services.live_standin.*``).
-LIVE_STANDIN_SERVICE = LIVE_STANDIN_PORT_KEY.split(".")[1]
+#: block keeps its own manifest rows (``services.standin.*``).
+STANDIN_SERVICE = STANDIN_PORT_KEY.split(".")[1]
 
 #: Every service key that is an instance, rendered off another service's
 #: shipped template: the plan lanes beyond lane one and the live stand-in.
-SERVICE_INSTANCE_KEYS: frozenset[str] = frozenset(SECOND_LANE_KEYS.values()) | {
-    LIVE_STANDIN_SERVICE
-}
+SERVICE_INSTANCE_KEYS: frozenset[str] = frozenset(SECOND_LANE_KEYS.values()) | {STANDIN_SERVICE}
 
 
 def bundled_service_template(template: str) -> str | None:

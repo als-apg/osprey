@@ -133,6 +133,10 @@ exceptions:
       reaches the same address with the same requests; it only stops opening a
       connection for each one. It renders the same under every method and
       carries no account, role or claim.
+  19. **the signed-in person** — ``OSPREY_TERMINAL_PERSON`` on every person's
+      container: the roster ``display_name``, else the login name, which the
+      session is told at start. It renders the same under every method and
+      carries no account, role or claim.
 
 Everything else — every volume, header, ``location`` block, comment and blank
 line, and every port *site* (see the mask below) — must be untouched, with one
@@ -592,6 +596,11 @@ _ALLOWED_COMPOSE_LINES = Counter(
         "      - ./var/settings_changes/changes/bob:/opt/osprey/settings_changes/changes/bob": 1,
         "      - ./var/settings_changes/decisions/bob:"
         "/opt/osprey/settings_changes/decisions/bob:ro": 1,
+        # The person each terminal runs for, which the session is told at
+        # start. From the roster name (no display_name here), rendered the same
+        # under every method; no account, role or claim. Count 1 each.
+        '      - "OSPREY_TERMINAL_PERSON=alice"': 1,
+        '      - "OSPREY_TERMINAL_PERSON=bob"': 1,
     }
 )
 

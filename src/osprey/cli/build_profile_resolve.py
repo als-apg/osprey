@@ -72,6 +72,7 @@ from .build_profile_merge import (
 )
 from .build_profile_model import BuildProfile
 from .build_profile_presets import _load_preset_raw
+from .build_profile_start import refuse_root_login_start
 from .build_sources import ConfigProvenance, ProfileLayer, config_leaves
 
 logger = get_logger("build")
@@ -697,6 +698,7 @@ def resolve_build_document(
         if set_pairs and not is_layer:
             # An edit may not spell on the root what the file may not.
             _refuse_root_lists(raw, str(profile_path))
+            refuse_root_login_start(raw, profile_path)
         # The edit lands after the login's render was sealed, so it is sealed
         # again: no edit drops a host guard, and none arms a shared login or
         # opens a deployment-edit door on it.

@@ -273,19 +273,27 @@ def test_seeded_sources_exist_and_rows_are_whole_generated_osprey_rows():
 def test_seeded_placement_mirrors_today():
     pieces = instruction_pieces()
     # Identity with verify-first, the facility description, the timezone and
-    # the safety rules are everyone's, always.
-    for name in ("identity", "facility", "facility-tools", "timezone", "safety", "opcua-safety"):
+    # the safety rules are everyone's, always: a helper can hold the code
+    # executor, so the control-system core is its text too.
+    for name in (
+        "identity",
+        "facility",
+        "facility-tools",
+        "timezone",
+        "safety",
+        "control-system-safety",
+        "opcua-safety",
+    ):
         piece = pieces.get(name)
         assert piece.readers == piece_readers("everyone", "always", ("claude-md",)), name
     assert pieces.get("identity").condition is None
     assert pieces.get("facility").condition is None
-    # The control-system core, the target roster, the skill pointers, the
-    # helper roster, the directory, the task habits and the context notes are
-    # the main session's alone; the error protocol is everyone's.
+    # The target roster, the skill pointers, the helper roster, the directory,
+    # the task habits and the context notes are the main session's alone; the
+    # error protocol is everyone's.
     assert pieces.get("error-handling").reader("claude-md").reader == "everyone"
     for name in (
         *LOGINS,
-        "control-system-safety",
         "target-roster",
         "error-diagnosis",
         "artifacts",
@@ -432,7 +440,7 @@ def test_rule_conditions_follow_todays_guards():
     assert holds("workflows", LOGBOOK)
     assert not holds("context-management", KNOWLEDGE)
     assert holds("context-management", CONTROL)
-    served = {"facility_facts": {"models": [{"name": "LTB", "served": True, "periodic": False}]}}
+    served = {"facility_facts": {"models": [{"name": "LTB", "simulated": True, "periodic": False}]}}
     assert holds("single-pass-models", {**CONTROL, **served})
     assert not holds("single-pass-models", CONTROL)
     assert not holds("single-pass-models", {**CHANNEL_FINDER, **served})

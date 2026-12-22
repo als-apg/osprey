@@ -24,7 +24,12 @@ from tests.cli._lifecycle_build import STUB_CONFIG, stub_build
 # project declares no stored archive, so the rebuild has nothing to report, and
 # no identity gets a sidebar history, so no session seed is written.
 _FAKE_RESULT = SimpleNamespace(
-    active=["nominal"], logbook_seeded=0, ingested_entries=0, archiver=None, session_seeds=()
+    active=["nominal"],
+    logbook_seeded=0,
+    ingested_entries=0,
+    archiver=None,
+    session_seeds=(),
+    no_effect=(),
 )
 
 
@@ -312,3 +317,36 @@ def test_apply_that_stops_after_activation_says_so(deployment):
     assert "applied in part" in result.output
     assert "Changed: the active set." in result.output
     assert "osprey sim apply burst --target va" in result.output
+
+
+def test_apply_names_what_has_no_effect_one_line_each(deployment):
+    from osprey.simulation.no_effect import NoEffect
+
+    items = (
+        NoEffect("line-gone", "errors", "LINE", "model not simulated", ("devices.LINE/Q1",)),
+        NoEffect(
+            "line-gone",
+            "channel_faults",
+            "LINE",
+            "model not simulated",
+            ("LINE:Q1:SP", "LINE:Q2:SP"),
+            fault="unreachable",
+        ),
+    )
+    done = SimpleNamespace(**{**vars(_FAKE_RESULT), "no_effect": items})
+    with (
+        patch("osprey.cli.sim.load_config", return_value={}),
+        patch("osprey.simulation.apply.apply_scenarios", return_value=done),
+    ):
+        result = CliRunner().invoke(
+            sim_group, ["apply", "nominal", "--yes", "--repo", str(deployment)]
+        )
+
+    assert result.exit_code == 0, result.output
+    lines = [line.strip() for line in result.output.splitlines()]
+    assert lines[lines.index("✓ Active scenarios: nominal") + 1 :][:2] == [
+        "(line-gone: errors at 1 location have no effect (model LINE not simulated): "
+        "devices.LINE/Q1)",
+        "(line-gone: 2 unreachable channel faults have no effect (model LINE not simulated): "
+        "LINE:Q1:SP, LINE:Q2:SP)",
+    ]

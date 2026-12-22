@@ -37,9 +37,9 @@ from osprey_connectors.simulation.values import _real
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
+        BehaviourRecord,
         NoiseRecord,
         ResolvedCoupling,
-        SeedRecord,
     )
 
 __all__ = [
@@ -156,7 +156,7 @@ def _term(noise: NoiseRecord | None) -> float:
     return float(noise.get(_ABSOLUTE) or noise.get(_RELATIVE) or 0.0)
 
 
-def declares_motion(seed: SeedRecord | None) -> bool:
+def declares_motion(seed: BehaviourRecord | None) -> bool:
     """Whether a seed states motion: a non-zero noise term, ``drift``, or ``topoff``."""
     if not seed:
         return False
@@ -166,7 +166,7 @@ def declares_motion(seed: SeedRecord | None) -> bool:
 
 
 def motion_envelope(
-    seed: SeedRecord | None,
+    seed: BehaviourRecord | None,
     *,
     noise: NoiseRecord | None = None,
     couplings: Iterable[ResolvedCoupling] = (),
@@ -200,7 +200,7 @@ def motion_envelope(
 
 
 def _envelope(
-    seed: SeedRecord | None,
+    seed: BehaviourRecord | None,
     noise: object,
     couplings: Iterable[tuple[object, object, object]],
     still: bool,
@@ -227,7 +227,7 @@ def _envelope(
 
 
 def active_envelopes(
-    seeds: Mapping[str, SeedRecord],
+    seeds: Mapping[str, BehaviourRecord],
     scenarios: Mapping[str, Mapping[str, object]],
     active: Sequence[str],
 ) -> dict[str, float]:

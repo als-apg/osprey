@@ -65,7 +65,7 @@ def phrase(reason: str) -> str:
     return refusal_phrase(reason, "virtual")
 
 
-STANDIN_ONLY_SECTION = {"type": types.LIVE_STANDIN, "connector": {types.LIVE_STANDIN: {}}}
+STANDIN_ONLY_SECTION = {"type": types.STANDIN, "connector": {types.STANDIN: {}}}
 
 CHANNEL = "SR:QF:01:SP"
 ORIGIN = {"screen": "sr/overview", "rev": "r7"}

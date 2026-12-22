@@ -132,7 +132,7 @@ _KIND_FILES: Mapping[str, str] = MappingProxyType(
 SPAN_STAND_IN: Mapping[str, str] = MappingProxyType({"SR/QF05": "SR/SECT3", "SR/BPM13": "SR/SECT3"})
 
 _STUB_PLACES = [
-    {"id": "SR", "level": "machine"},
+    {"id": "SR", "level": "system"},
     {"id": "SR/SECT3", "level": "sector"},
     {"id": "SR/SECT4", "level": "sector"},
 ]

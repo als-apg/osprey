@@ -77,7 +77,7 @@ if importlib.util.find_spec("aioca") is None:
 
 #: The served views, each in a process of its own: the three below, and the
 #: stub view again for a start-up pass that fails. ``stop`` and ``fleet`` are
-#: the servers of ``test_stopped_servers_live.py`` and ``test_server_fleet_live.py``,
+#: the servers of ``test_unreachable_channels_live.py`` and ``test_server_fleet_live.py``,
 #: which serve through this harness.
 SERVERS = ("names", "demo", "stub", "first_pass", "stop", "fleet", "ca_only")
 
@@ -156,7 +156,7 @@ SAFETY = {
     "update_rate": 0.0,
     "echo_unconfirmed_writes": False,
     "alarm_on_refused_write": True,
-    "clamp_writes": True,
+    "clamp_writes": False,
     "control_pvs": False,
 }
 
@@ -381,21 +381,21 @@ def _write_stub_view(root: Path) -> Path:
         },
     }
     models: list[dict[str, Any]] = [
-        {"name": name, "engine": STUB_ENGINE, "served": True, "deck": None, **model}
+        {"name": name, "engine": STUB_ENGINE, "simulated": True, "deck": None, **model}
         for name, model in sorted(stub_models.items())
     ]
     models.append(
         {
             "name": "texture",
             "engine": "texture",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
         }
     )
     documents = {
-        "served_models.json": {"models": ["F", "M", "texture"]},
+        "simulated_models.json": {"models": ["F", "M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [f"{STUB_CODE}:SIM:F:STATUS", f"{STUB_CODE}:SIM:M:STATUS"],
@@ -1421,6 +1421,26 @@ class TestDemoComposite:
         assert (refused["severity"], refused["status"]) == CA_WRITE
         assert restated["value"] == held
         assert (restated["severity"], restated["status"]) == NO_ALARM
+
+    @pytest.mark.usefixtures("demo_server")
+    def test_an_out_of_band_ca_put_is_refused_and_not_clamped(self) -> None:
+        held = _ca(CORRECTOR)["value"]
+
+        _caput(CORRECTOR, 20.0)
+        refused = _ca(CORRECTOR)
+
+        assert refused["value"] == held
+        assert (refused["severity"], refused["status"]) == CA_WRITE
+
+    def test_an_out_of_band_pva_put_is_refused_and_not_clamped(self, demo_server: _Server) -> None:
+        from p4p.client.thread import RemoteError
+
+        held = _ca(CORRECTOR)["value"]
+
+        with pytest.raises(RemoteError):
+            demo_server.pva.put(CORRECTOR, {"value": -20.0}, timeout=CA_TIMEOUT_S)
+
+        assert _ca(CORRECTOR)["value"] == held
 
     def test_a_tick_waited_for_behind_a_put_still_ending_its_cycle_restates_the_setpoint(
         self, demo_server: _Server

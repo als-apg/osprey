@@ -15,6 +15,7 @@ from jinja2 import TemplateRuntimeError
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.cli.init_cmd import init
 from osprey.cli.templates.manager import TemplateManager
+from osprey.cli.templates.person_text import person_text_deny
 from osprey.facility.views.facts import zero_source_facts
 from osprey.utils.workspace import CHAT_UPLOADS_SUBDIR
 from osprey_connectors.errors import BuildProfileError
@@ -1309,7 +1310,7 @@ class TestProtocolAwareSafetyRules:
         manager = TemplateManager()
         from osprey.cli.templates import claude_code
 
-        for protocol in ["epics", "doocs", "tango", "opcua", "virtual_accelerator", "live_standin"]:
+        for protocol in ["epics", "doocs", "tango", "opcua", "virtual_accelerator", "standin"]:
             project_dir = create_project_with_manifest(
                 manager,
                 project_name=f"safety-{protocol}",
@@ -1575,11 +1576,13 @@ class TestFacilityPermissions:
 
         data = json.loads((project_dir / ".claude" / "settings.json").read_text())
         deny = data["permissions"]["deny"]
-        # The framework defaults, then the control-context store's two file-tool
-        # rules (absolute and relative), which every render carries and no
-        # permissions config adds or lifts.
+        # The framework defaults, then the person texts' and the control-context
+        # store's file-tool rules (absolute and relative each), which every
+        # render carries and no permissions config adds or lifts.
         assert deny[: len(self.DEFAULT_DENY)] == self.DEFAULT_DENY
-        store_rules = deny[len(self.DEFAULT_DENY) :]
+        person_rules = deny[len(self.DEFAULT_DENY) : len(self.DEFAULT_DENY) + 2]
+        assert person_rules == person_text_deny()
+        store_rules = deny[len(self.DEFAULT_DENY) + 2 :]
         assert len(store_rules) == 2
         assert all(
             rule.startswith("Edit(") and rule.endswith(f"/{STATE_DIR_NAME}/**)")

@@ -35,12 +35,12 @@ from osprey_connectors.types import (
     LIMITS_CHECKING_LEAF,
     LIMITS_LEAVES,
     LIMITS_MODES,
-    LIVE_STANDIN,
     RETIRED_CONTROL_SYSTEM_TYPES,
     SERVING_KEY,
     SERVING_LEAF,
     SERVING_MODES,
     SET_CONTROL_SYSTEM_TYPES,
+    STANDIN,
     VIRTUAL_ACCELERATOR,
     retired_type_message,
     serving_value_error,
@@ -1037,7 +1037,7 @@ def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
                 f"The profile's config: block writes `{spelling}` as {value!r}. "
                 f"{serving_value_error(value)}"
             )
-    standin_serving = f"{_CONNECTOR_PREFIX}.{LIVE_STANDIN}.{SERVING_LEAF}"
+    standin_serving = f"{_CONNECTOR_PREFIX}.{STANDIN}.{SERVING_LEAF}"
     for spelling, _value in spelled_values(config, standin_serving):
         errors.append(
             f"The profile's config: block writes `{spelling}`. The stand-in always runs "

@@ -32,7 +32,14 @@ def _view(tmp_path: Path, schema: str, models: list[dict[str, Any]]) -> Simulato
 
 
 def _model(name: str, **extra: Any) -> dict[str, Any]:
-    return {"name": name, "engine": "pyat", "served": True, "settings": {}, "wiring": [], **extra}
+    return {
+        "name": name,
+        "engine": "pyat",
+        "simulated": True,
+        "settings": {},
+        "wiring": [],
+        **extra,
+    }
 
 
 def test_the_writer_identifier_is_four() -> None:

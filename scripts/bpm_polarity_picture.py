@@ -216,7 +216,7 @@ def bump_test(view: SimulatorView, scenario: str = SCENARIO) -> BumpTest:
             )
         metres = METRES_PER_UNIT[unit]
         slope = float(matrix[rows.index(monitor), 0] / rad_per_unit) * metres  # m/rad == um/urad
-        noise = (view.seed(monitor) or {}).get("noise") or {}
+        noise = (view.behaviour(monitor) or {}).get("noise") or {}
         if "relative" in noise:
             raise ValueError(f"{monitor} carries relative noise; the picture needs absolute")
         noise_um = float(noise.get("absolute", 0.0)) * metres * 1e6

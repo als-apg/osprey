@@ -14,6 +14,9 @@ remedy — and never retry an unreachable store.
 - Lead with the fact, then the evidence: counts as numbers, positions in meters,
   addresses verbatim from `fullPv` — never assembled by hand.
 - When a list came back truncated, say so instead of presenting it as complete.
+- When you report the rows of a query, give each row with every column the
+  query returned. A list of names alone is not a report of a query that
+  returned more.
 - Distinguish scope explicitly when it matters: "36 dipoles in one machine,
   44 facility-wide" are different answers to different questions.
 - Every word of the user's question is a filter, not a hint: a signal-kind token

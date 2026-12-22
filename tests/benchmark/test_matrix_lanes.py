@@ -485,7 +485,7 @@ def test_the_board_collects_every_in_scope_agentic_test_and_nothing_else(tmp_pat
     assert set(selected) == agentic
     assert all(selected[n]["tier"] in (1, 2) for n in selected)
     switch = {n for n in selected if "test_target_switch_agentic.py" in n}
-    assert len(switch) == 4, "the machine-switch tests are on the board"
+    assert len(switch) == 3, "the machine-switch tests are on the board"
 
 
 # ---------------------------------------------------------------------------

@@ -195,3 +195,24 @@ def test_an_unset_image_tag_variable_is_refused(
     result = CliRunner().invoke(profile, ["renders", "--json", "--repo", str(root)])
     assert result.exit_code != 0
     assert "TAG" in result.output
+
+
+def test_a_shared_login_written_as_a_mapping_is_listed_as_shared(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """A ``shared:`` entry may be ``{name, access}``; its render is still a shared row."""
+    root = _repo(tmp_path_factory.mktemp("renders-shared-mapping"))
+    _append(root / "profile.yml", {"apps": {APP: LINE}})
+    profile_path = root / "profile.yml"
+    text = profile_path.read_text("utf-8")
+    plain = "      - logbook "
+    assert text.count(plain) == 1
+    profile_path.write_text(
+        text.replace(plain, "      - name: logbook\n        access: [tier:admin]\n       ", 1),
+        encoding="utf-8",
+    )
+
+    renders = _by_name(_list(root))
+
+    assert renders["logbook"]["kind"] == "shared"
+    assert renders["logbook"]["cards"] == ["logbook"]

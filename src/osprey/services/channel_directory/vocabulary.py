@@ -27,7 +27,7 @@ from osprey_connectors.types import (
     CONTROL_TARGETS,
     DOOCS,
     EPICS,
-    LIVE_STANDIN,
+    STANDIN,
     TANGO,
     VIRTUAL_ACCELERATOR,
     resolve_target,
@@ -126,7 +126,7 @@ _DOOCS_WORDS = Vocabulary(
 _BUILTIN_WORDS: dict[str, Vocabulary] = {
     EPICS: EPICS_WORDS,
     VIRTUAL_ACCELERATOR: EPICS_WORDS,
-    LIVE_STANDIN: EPICS_WORDS,
+    STANDIN: EPICS_WORDS,
     TANGO: _TANGO_WORDS,
     DOOCS: _DOOCS_WORDS,
 }

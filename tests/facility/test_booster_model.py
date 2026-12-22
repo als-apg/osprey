@@ -530,7 +530,7 @@ def test_no_seed_outlives_a_removed_channel() -> None:
 def test_the_booster_place_spans_its_deck() -> None:
     places = {record["id"]: record for record in _committed("records/places.yaml")}
     assert places["BR"]["span"] == {"model": "BR", "from_marker": "START"}
-    assert places["BR"]["level"] == "machine"
+    assert places["BR"]["level"] == "system"
 
 
 def test_every_lattice_device_takes_its_s_from_the_deck(built: Any) -> None:
