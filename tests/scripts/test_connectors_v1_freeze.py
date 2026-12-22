@@ -238,8 +238,8 @@ def test_the_changes_the_guard_cannot_see_are_recorded() -> None:
     """The guard does not report a value changed inside a ``Literal`` annotation, nor a
     refusal added to a reader, so each is recorded by hand: the behaviours document's
     file name and its refusal of the retired spellings; and the composite's start-state
-    reset and its refusal of an out-of-band client write. Each is named, and each is
-    public API of the tree."""
+    reset and its refusal of an out-of-band client write; and the refusal of the apply
+    time's retired spelling. Each is named, and each is public API of the tree."""
     behaviours = {
         "osprey_connectors.simulation.view.SimulatorView",
         "osprey_connectors.simulation.view.SimulatorView.document",
@@ -250,7 +250,9 @@ def test_the_changes_the_guard_cannot_see_are_recorded() -> None:
         "osprey_connectors.simulation.composite.Composite.set",
         "osprey_connectors.simulation.composite.Composite.write",
     }
-    assert set(guard.ACCEPTED_UNSEEN_CHANGES) == behaviours | composite
+    apply_time = {"osprey_connectors.simulation.state.parse_active_state"}
+    assert set(guard.ACCEPTED_UNSEEN_CHANGES) == behaviours | composite | apply_time
+    assert all("applied_at=" in guard.ACCEPTED_UNSEEN_CHANGES[path] for path in apply_time)
     assert all("behaviours" in guard.ACCEPTED_UNSEEN_CHANGES[path] for path in behaviours)
     assert (
         "rebuilds"

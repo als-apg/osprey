@@ -319,7 +319,7 @@ def test_the_rewrite_reports_an_unseeded_store_without_solving_a_model(
         store=lambda: store,
     )
 
-    assert "not been seeded" in ArchiverSeedResult.from_report(report).skipped
+    assert "holds no history yet" in ArchiverSeedResult.from_report(report).skipped
 
 
 @STORE_BACKED
@@ -614,7 +614,7 @@ def test_the_rebuild_reports_an_unseeded_store_without_solving_a_model(
         _rebuild_request(["burst"], T0), project_dir=root, config=config, store=lambda: store
     )
 
-    assert "not been seeded" in ArchiverSeedResult.from_report(report).skipped
+    assert "holds no history yet" in ArchiverSeedResult.from_report(report).skipped
     assert _documents(store) == before
 
 
@@ -652,7 +652,7 @@ def test_an_apply_keeps_every_document_of_a_store_no_deploy_seeded(
     result = apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T0)
 
     assert result.archiver is not None
-    assert "not been seeded" in (result.archiver.skipped or "")
+    assert "holds no history yet" in (result.archiver.skipped or "")
     assert _documents(store) == before
 
 
