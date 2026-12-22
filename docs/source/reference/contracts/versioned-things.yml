@@ -10,45 +10,19 @@
 rows:
   # --- format stamps -------------------------------------------------------
   - name: deployment-format
-    value: 2
+    value: 3
     written_by: deployment stamp (.osprey/format)
     defined: {entries: src/osprey/upgrade/entries, row: deployment}
     readers: osprey upgrade --check compares the stamp with the number the shipped entries reach
     mismatch: older lists the entries `osprey upgrade` applies; newer asks to install a newer release
   - name: facility-format
-    value: 2
+    value: 3
     written_by: facility stamp (.osprey-format at the root of the facility tree)
     defined: {entries: packages/osprey-facility/src/osprey_facility/entries, row: facility}
     readers: osprey upgrade --check compares the stamp with the number the shipped entries reach
     mismatch: older lists the entries `osprey upgrade` applies; newer asks to install a newer release
 
   # --- facility-authored -----------------------------------------------------
-  - name: profile-requires-osprey-version
-    value: "2026.10.0"
-    written_by: facility (profile.yml requires_osprey_version)
-    defined: {file: src/osprey/cli/build_profile_load.py, constant: _PROFILE_SCHEMA_MIN_OSPREY}
-    readers: the build and revalidation compare it as a floor
-    mismatch: the build refuses; revalidation raises; staleness is flagged
-  - name: facility-source-header
-    value: null
-    unchecked: any osprey.facility.<doc>/<N> header passes; N is never read
-    written_by: facility (source file schema header)
-    defined: {file: packages/osprey-facility/src/osprey_facility/sources.py, constant: _HEADER}
-    readers: the source reader checks the shape only
-    mismatch: a header of another shape is refused
-    not_mirrors:
-      src/osprey/deployment/compose_merge.py: an unrelated compose file banner
-      src/osprey/deployment/build_progress.py: an unrelated build progress line parser
-      src/osprey/templates/claude_code/claude/hooks/osprey_focus_validate.py: an unrelated gallery focus banner
-      src/osprey/interfaces/channel_finder/directory_values_ipc.py: an unrelated frame length struct
-      src/osprey/interfaces/design_system/generator/emit_css.py: an unrelated generated CSS banner
-      packages/osprey-facility/src/osprey_facility/layers/mml/generate.py: an unrelated generated file banner
-  - name: fixes-header
-    value: osprey.facility.fixes/1
-    written_by: facility (fixes.yaml)
-    defined: {file: packages/osprey-facility/src/osprey_facility/combine.py, constant: FIXES_HEADER}
-    readers: the combine step compares it exactly
-    mismatch: refuse
   - name: okf-version
     value: "0.3"
     written_by: facility (knowledge/index.md okf_version)
@@ -75,6 +49,12 @@ rows:
     defined: {file: src/osprey/cli/templates/manifest.py, constant: MANIFEST_SCHEMA_VERSION}
     readers: none compare it
     mismatch: never compared
+  - name: login-vocabulary-release
+    value: "2026.10.0"
+    written_by: framework (the first release that speaks the login vocabulary)
+    defined: {file: src/osprey/deployment/staleness.py, constant: LOGIN_VOCABULARY_RELEASE}
+    readers: the staleness check compares a render's stamped release with it
+    mismatch: a render stamped by an older release is refused as made before the login vocabulary
   - name: facility-json-schema
     value: osprey.facility.facility/5
     written_by: build (facility.json schema, the readers' contract)

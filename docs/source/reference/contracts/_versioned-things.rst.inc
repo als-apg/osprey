@@ -12,39 +12,18 @@
      - ``On mismatch``
      - ``Mirrors``
    * - ``deployment-format``
-     - ``2``
+     - ``3``
      - ``deployment stamp (.osprey/format)``
      - ``src/osprey/upgrade/entries/ (the deployment ledger)``
      - ``osprey upgrade --check compares the stamp with the number the shipped entries reach``
      - ``older lists the entries `osprey upgrade` applies; newer asks to install a newer release``
      - ``none``
    * - ``facility-format``
-     - ``2``
+     - ``3``
      - ``facility stamp (.osprey-format at the root of the facility tree)``
      - ``packages/osprey-facility/src/osprey_facility/entries/ (the facility ledger)``
      - ``osprey upgrade --check compares the stamp with the number the shipped entries reach``
      - ``older lists the entries `osprey upgrade` applies; newer asks to install a newer release``
-     - ``none``
-   * - ``profile-requires-osprey-version``
-     - ``2026.10.0``
-     - ``facility (profile.yml requires_osprey_version)``
-     - ``src/osprey/cli/build_profile_load.py _PROFILE_SCHEMA_MIN_OSPREY``
-     - ``the build and revalidation compare it as a floor``
-     - ``the build refuses; revalidation raises; staleness is flagged``
-     - ``none``
-   * - ``facility-source-header``
-     - ``unchecked: any osprey.facility.<doc>/<N> header passes; N is never read``
-     - ``facility (source file schema header)``
-     - ``packages/osprey-facility/src/osprey_facility/sources.py _HEADER``
-     - ``the source reader checks the shape only``
-     - ``a header of another shape is refused``
-     - ``none``
-   * - ``fixes-header``
-     - ``osprey.facility.fixes/1``
-     - ``facility (fixes.yaml)``
-     - ``packages/osprey-facility/src/osprey_facility/combine.py FIXES_HEADER``
-     - ``the combine step compares it exactly``
-     - ``refuse``
      - ``none``
    * - ``okf-version``
      - ``0.3``
@@ -73,6 +52,13 @@
      - ``src/osprey/cli/templates/manifest.py MANIFEST_SCHEMA_VERSION``
      - ``none compare it``
      - ``never compared``
+     - ``none``
+   * - ``login-vocabulary-release``
+     - ``2026.10.0``
+     - ``framework (the first release that speaks the login vocabulary)``
+     - ``src/osprey/deployment/staleness.py LOGIN_VOCABULARY_RELEASE``
+     - ``the staleness check compares a render's stamped release with it``
+     - ``a render stamped by an older release is refused as made before the login vocabulary``
      - ``none``
    * - ``facility-json-schema``
      - ``osprey.facility.facility/5``

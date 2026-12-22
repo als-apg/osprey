@@ -6,10 +6,9 @@ Everything OSPREY Versions
 
 OSPREY keeps many numbers that say which version of something a file, a
 package or a reader expects: the format a deployment's files are written in,
-the header of ``facility.json``, the contract an application declares, the
-version a profile requires. This page lists every one of them in one table, so
-you can look up what a number means, where it is set, what reads it and what
-happens when the two disagree.
+the header of ``facility.json``, the contract an application declares. This
+page lists every one of them in one table, so you can look up what a number
+means, where it is set, what reads it and what happens when the two disagree.
 
 Is my repository current?
 =========================
@@ -25,6 +24,13 @@ upgrade can change for you. Together they form the **format stamp**:
 
 A missing stamp, or a missing row in it, reads as format 1. The stamp is not a
 facility source: it never changes ``facility.json``.
+
+``.osprey/format`` also records ``osprey_release``, the OSPREY release the
+deployment's CI installs. It is not a row and not a format number. A released
+OSPREY writes it: ``osprey init`` when it creates the repository, and
+``osprey upgrade`` each time it leaves the deployment row current. The pipeline
+``osprey scaffold ci`` writes reads it. Commit ``.osprey/format``; CI installs a
+new release only once the file that records it is committed.
 
 To see where your repository stands against the OSPREY you have installed, run:
 

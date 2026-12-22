@@ -26,14 +26,12 @@ EXPECTED_ROWS = frozenset(
         "deployment-format",
         "facility-format",
         # facility-authored
-        "profile-requires-osprey-version",
-        "facility-source-header",
-        "fixes-header",
         "okf-version",
         "app-contract",
         "panel-manifest-version",
         # build-written
         "deployment-manifest-schema",
+        "login-vocabulary-release",
         "facility-json-schema",
         "simulator-served-models-schema",
         "simulator-addresses-schema",
