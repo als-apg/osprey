@@ -1075,6 +1075,9 @@ class TestEnvironments:
                 deployment.root / "agent-data" / "alice" / "canopy" / "drafts"
             ),
             "CANOPY_PUSH_DIR": str(deployment.root / "agent-data" / "alice" / "canopy" / "push"),
+            "CANOPY_CAPTURES_DIR": str(
+                deployment.root / "agent-data" / "alice" / "canopy" / "captures"
+            ),
             "CANOPY_CACHE_DIR": str(deployment.root / "agent-data" / "alice" / "canopy" / ".cache"),
             "CANOPY_COLLECTIONS_DIR": str(
                 deployment.root / "agent-data" / "alice" / "canopy" / "collections"

@@ -212,15 +212,18 @@ SIDECAR_PANELS: dict[str, SidecarPanel] = {
         mcp_path="/mcp",
         agent_hop=True,
         # The read tools: what a screen is, what it shows and whether it holds,
-        # and which collections group the panels. Then the workspace tools: the
-        # tabs and tiles inside this user's own CANOPY panel, which the agent
-        # reads and rearranges without a prompt; they write no PV and no file.
+        # the record of a screen (rendered headless or captured from the
+        # operator's window), and which collections group the panels. Then the
+        # workspace tools: the tabs and tiles inside this user's own CANOPY
+        # panel, which the agent reads and rearranges without a prompt; they
+        # write no PV and no file.
         mcp_allow=(
             "check",
             "read_pv",
             "search_pvs",
             "screenshot",
             "get_screen",
+            "get_screen_record",
             "list_drafts",
             "list_widgets",
             "get_widget",
