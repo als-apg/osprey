@@ -19,12 +19,12 @@ import pytest
 from click.testing import CliRunner, Result
 
 from osprey.cli.main import cli
-from osprey.cli.upgrade_cmd import CHECK_ONLY
-from osprey_facility.format_stamp import FORMAT_STAMP_NAME
+from osprey.upgrade.stamp import write_deployment_stamp
+from osprey_facility.format_stamp import FORMAT_STAMP_NAME, write_facility_stamp
 from osprey_facility.reading import FACILITY_HEADER
 from tests.upgrade.stamp_files import (
-    write_deployment_stamp,
-    write_facility_stamp,
+    write_deployment_stamp_text,
+    write_facility_stamp_text,
     write_stamp_text,
 )
 
@@ -45,9 +45,10 @@ def _write_entry(directory: Path, row: str, number: int, kind: str, slug: str) -
     lines.append(f"note: Note of {slug}.")
     (folder / "entry.yml").write_text("\n".join(lines) + "\n", encoding="utf-8")
     if kind == "automatic":
-        (folder / "step.py").write_text("def run(root):\n    pass\n", encoding="utf-8")
+        (folder / "step.py").write_text("def plan(_root):\n    return {}\n", encoding="utf-8")
     if kind == "guided":
         (folder / "guide.md").write_text("Do it by hand.\n", encoding="utf-8")
+        (folder / "check.py").write_text("def remaining(_root):\n    return []\n", encoding="utf-8")
     if kind != "notice":
         for side in ("before", "after"):
             (folder / "example" / side).mkdir(parents=True)
@@ -159,8 +160,8 @@ def test_an_absent_stamp_reads_older_in_both_rows_and_says_absent(repo: Path) ->
 
 
 def test_both_rows_current_exit_zero(repo: Path) -> None:
-    write_deployment_stamp(repo, "deployment: 3\n")
-    write_facility_stamp(repo / "facility", "facility: 3\n")
+    write_deployment_stamp(repo, 3)
+    write_facility_stamp(repo / "facility", 3)
     document, code = _document(repo)
     assert code == 0
     assert document["ok"] is True
@@ -171,8 +172,8 @@ def test_both_rows_current_exit_zero(repo: Path) -> None:
 
 
 def test_older_lists_only_the_entries_between(repo: Path) -> None:
-    write_deployment_stamp(repo, "deployment: 2\n")
-    write_facility_stamp(repo / "facility", "facility: 3\n")
+    write_deployment_stamp(repo, 2)
+    write_facility_stamp(repo / "facility", 3)
     document, code = _document(repo)
     assert code == 1
     deployment = _row(document, "deployment")
@@ -184,7 +185,7 @@ def test_older_lists_only_the_entries_between(repo: Path) -> None:
 
 
 def test_a_stamp_without_its_row_reads_as_format_one(repo: Path) -> None:
-    write_deployment_stamp(repo, "{}\n")
+    write_deployment_stamp_text(repo, "{}\n")
     document, _ = _document(repo)
     row = _row(document, "deployment")
     assert row["state"] == "older"
@@ -197,8 +198,8 @@ def test_a_stamp_without_its_row_reads_as_format_one(repo: Path) -> None:
     ("row", "package"), [("deployment", "osprey-framework"), ("facility", "osprey-facility")]
 )
 def test_newer_says_install_a_newer_package(repo: Path, row: str, package: str) -> None:
-    write_deployment_stamp(repo, f"deployment: {9 if row == 'deployment' else 3}\n")
-    write_facility_stamp(repo / "facility", f"facility: {9 if row == 'facility' else 3}\n")
+    write_deployment_stamp_text(repo, f"deployment: {9 if row == 'deployment' else 3}\n")
+    write_facility_stamp_text(repo / "facility", f"facility: {9 if row == 'facility' else 3}\n")
     document, code = _document(repo)
     assert code == 1
     found = _row(document, row)
@@ -209,8 +210,8 @@ def test_newer_says_install_a_newer_package(repo: Path, row: str, package: str) 
 
 
 def test_an_unknown_key_beside_a_current_row_is_its_own_row(repo: Path) -> None:
-    write_deployment_stamp(repo, "deployment: 3\ntool_names: 1\n")
-    write_facility_stamp(repo / "facility", "facility: 3\n")
+    write_deployment_stamp_text(repo, "deployment: 3\ntool_names: 1\n")
+    write_facility_stamp(repo / "facility", 3)
     document, code = _document(repo)
     assert code == 1
     assert document["ok"] is False
@@ -225,8 +226,8 @@ def test_an_unknown_key_beside_a_current_row_is_its_own_row(repo: Path) -> None:
 
 
 def test_an_unknown_key_in_the_facility_stamp_names_osprey_facility(repo: Path) -> None:
-    write_deployment_stamp(repo, "deployment: 3\n")
-    write_facility_stamp(repo / "facility", "facility: 3\nlattice: 2\n")
+    write_deployment_stamp(repo, 3)
+    write_facility_stamp_text(repo / "facility", "facility: 3\nlattice: 2\n")
     document, code = _document(repo)
     assert code == 1
     unknown = _row(document, "lattice")
@@ -288,7 +289,7 @@ def test_a_content_only_facility_is_no_tree_and_exits_zero(tmp_path: Path) -> No
     root = _repo(tmp_path / "repo", facts=False)
     (root / "facility" / "knowledge").mkdir(parents=True)
     (root / "facility" / "knowledge" / "index.md").write_text("# Knowledge\n")
-    write_deployment_stamp(root, "deployment: 3\n")
+    write_deployment_stamp(root, 3)
     document, code = _document(root)
     assert code == 0
     assert document["ok"] is True
@@ -313,8 +314,8 @@ def test_a_tree_where_the_earlier_release_kept_it_reads_older(tmp_path: Path) ->
     earlier = root.joinpath(*former.split("/"))
     earlier.mkdir(parents=True)
     (earlier / "identity.yaml").write_text("code: OLD\n")
-    write_deployment_stamp(root, "deployment: 3\n")
-    write_facility_stamp(earlier, "facility: 3\n")
+    write_deployment_stamp(root, 3)
+    write_facility_stamp(earlier, 3)
     document, code = _document(root)
     assert code == 1
     row = _row(document, "facility")
@@ -332,7 +333,7 @@ def test_a_mounted_machine_root_is_read_for_the_facility_row(tmp_path: Path) -> 
     machine = tmp_path / "machine-repo" / "facility"
     machine.mkdir(parents=True)
     (machine / "identity.yaml").write_text("code: M\n")
-    write_facility_stamp(machine, "facility: 3\n")
+    write_facility_stamp(machine, 3)
     root = _mounted(tmp_path, "../machine-repo/facility")
     before = _snapshot(machine)
     document, _ = _document(root)
@@ -415,7 +416,7 @@ def test_the_contracts_row_reads_the_last_build_raw(repo: Path) -> None:
 
 
 def test_the_json_document_has_the_c4_shape(repo: Path) -> None:
-    write_deployment_stamp(repo, "deployment: 3\nextra: x\n")
+    write_deployment_stamp_text(repo, "deployment: 3\nextra: x\n")
     document, _ = _document(repo)
     assert set(document) == {"ok", "rows", "contracts"}
     assert isinstance(document["ok"], bool)
@@ -438,10 +439,68 @@ def test_the_human_report_shows_every_row_and_its_entries(repo: Path) -> None:
 
 
 def test_check_finds_the_repo_from_a_nested_directory(repo: Path) -> None:
-    write_deployment_stamp(repo, "deployment: 3\n")
-    write_facility_stamp(repo / "facility", "facility: 3\n")
+    write_deployment_stamp(repo, 3)
+    write_facility_stamp(repo / "facility", 3)
     result = _check(repo, "--check", cwd=repo / "facility")
     assert result.exit_code == 0, result.output
+
+
+def test_check_inside_a_machine_repository_submodule_reports_that_repository(
+    tmp_path: Path,
+) -> None:
+    from tests.fixtures.machine_repository import git_init
+
+    outer = _repo(tmp_path / "outer", "name: outer\nmachine: machines/als/facility\n", facts=False)
+    git_init(outer)
+    machine_repo = _repo(outer / "machines" / "als")
+    git_init(machine_repo)
+    write_facility_stamp(machine_repo / "facility", 3)
+
+    inside = _check(outer, "--check", "--json", cwd=machine_repo / "facility")
+    document = json.loads(inside.stdout)
+    assert _row(document, "facility")["path"] == f"facility/{FORMAT_STAMP_NAME}"
+    assert _row(document, "facility")["state"] == "current"
+
+    from_outer, _ = _document(outer)
+    assert _row(from_outer, "facility")["path"] == f"machines/als/facility/{FORMAT_STAMP_NAME}"
+    assert _row(from_outer, "deployment")["path"] == ".osprey/format"
+    assert [row["row"] for row in document["rows"]] == ["deployment", "facility"]
+    assert _row(document, "deployment")["present"] is False
+
+
+def test_a_profile_less_machine_repository_has_no_deployment_row(tmp_path: Path) -> None:
+    top = tmp_path / "machine"
+    (top / "facility").mkdir(parents=True)
+    (top / "facility" / "identity.yaml").write_text("code: M\n")
+    write_facility_stamp(top / "facility", 3)
+    document, code = _document(top)
+    assert [row["row"] for row in document["rows"]] == ["facility"]
+    assert _row(document, "facility")["path"] == FORMAT_STAMP_NAME
+    assert code == 0
+
+
+def test_an_older_foreign_tree_names_the_command_to_run_there(tmp_path: Path) -> None:
+    machine = tmp_path / "machine-repo" / "facility"
+    machine.mkdir(parents=True)
+    (machine / "identity.yaml").write_text("code: M\n")
+    root = _mounted(tmp_path, "../machine-repo/facility")
+    document, code = _document(root)
+    assert code == 1
+    row = _row(document, "facility")
+    assert row["state"] == "older"
+    assert row["remedy"] == f"run `cd {machine.resolve()} && osprey upgrade`"
+
+
+def test_an_unrelated_submodule_of_a_deployment_is_refused(repo: Path) -> None:
+    from tests.fixtures.machine_repository import git_init
+
+    git_init(repo)
+    sub = repo / "vendor" / "tools"
+    git_init(sub)
+    result = _check(repo, "--check", cwd=sub)
+    assert result.exit_code == 1
+    assert "is not an OSPREY deployment or machine repository" in result.output
+    assert f"cd {repo.resolve()} && osprey upgrade" in result.output
 
 
 # --- refusals --------------------------------------------------------------------------
@@ -453,15 +512,6 @@ def test_outside_a_repo_is_refused(tmp_path: Path) -> None:
     result = _check(outside, "--check", cwd=outside)
     assert result.exit_code == 1
     assert "No OSPREY deployment repo found" in result.output
-
-
-def test_bare_upgrade_refuses_naming_check(repo: Path) -> None:
-    result = _check(repo, "--repo", str(repo))
-    assert result.exit_code == 1
-    assert "--check" in result.output
-    assert CHECK_ONLY in result.output
-    result = _check(repo, "--json", "--repo", str(repo))
-    assert result.exit_code == 1
 
 
 def test_a_retired_layout_is_checked_not_refused(tmp_path: Path) -> None:
@@ -494,7 +544,7 @@ FENCED = (
 
 
 def test_check_imports_no_build_pipeline_module(repo: Path) -> None:
-    write_deployment_stamp(repo, "deployment: 1\n")
+    write_deployment_stamp(repo, 1)
     script = textwrap.dedent(
         f"""
         import sys
