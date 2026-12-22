@@ -59,7 +59,6 @@ _ENGINE = "probe_engine"
 _AUTHORED_MODELS = [{"name": "ring", "engine": _ENGINE}]
 _LAYER_MODELS = [{"name": "transfer", "engine": _ENGINE}]
 _FIXES = {
-    "schema": "osprey.facility.fixes/1",
     "fixes": [
         {
             "op": "set",

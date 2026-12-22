@@ -1,0 +1,6 @@
+row: facility
+format: 3
+kind: automatic
+refuse_from: "2026.12"
+files: ["identity.yaml", "limits.yaml", "seeds.yaml", "simulation/seeds.yaml", "simulation/behaviours.yaml", "fixes.yaml", "provenance/fixes.yaml", "policy.yaml", "provenance/policy.yaml", "scenarios/*.yaml", "simulation/scenarios/*.yaml", "measurement/*.yaml", "simulation/measurement/*.yaml"]
+note: A facility source no longer opens with a `schema:` header; the stamp at the root of the facility tree records the format. The step deletes the top-level `schema:` line from the identity, limits, behaviours, fixes and policy files and from every scenario and measurement file, and keeps every other byte, comments included.

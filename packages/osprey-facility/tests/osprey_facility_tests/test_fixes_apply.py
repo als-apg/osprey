@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey_facility.combine import FIXES_HEADER, CombineResult, combine
+from osprey_facility.combine import CombineResult, combine
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.sources import load_sources
 
@@ -43,7 +43,7 @@ _TREE: dict[str, Any] = {
 
 
 def _fixes(*entries: dict[str, Any]) -> dict[str, Any]:
-    return {"schema": FIXES_HEADER, "fixes": list(entries)}
+    return {"fixes": list(entries)}
 
 
 def _build(tmp_path: Path, fixes: Any = None, **overrides: Any) -> CombineResult:
@@ -331,7 +331,7 @@ class TestFixStops:
     @pytest.mark.parametrize(
         "fixes",
         [
-            {"schema": "osprey.facility.fixes/2", "fixes": []},
+            {"stray": "x", "fixes": []},
             _fixes({"op": "move", "kind": "device", "id": "Q1", "why": "x"}),
             _fixes({"op": "drop", "kind": "device", "id": "Q1"}),
             _fixes({"op": "set", "kind": "device", "id": "Q1", "why": "x"}),

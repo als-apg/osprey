@@ -17,7 +17,7 @@ The tree the loader reads::
                                           logbook?, drivers?, couple?, noise?, start?}
         measurement/<model>.yaml         {kinds, groups?, instruments?, <step/settle keys>}
     provenance/
-        fixes.yaml                       {schema: osprey.facility.fixes/1, fixes: [...]}
+        fixes.yaml                       {fixes: [...]}
         documents.yaml                   [{id, title?, kind?, system?}]
         policy.yaml                      {relations?: {precedence?, stated_over_inferred?}}
     imported/<layer>/                    places, devices, channels, groups, relations and
@@ -49,6 +49,7 @@ import yaml
 from osprey_connectors import yaml_loader
 from osprey_facility import PN_LOCAL, source_tree
 from osprey_facility.errors import FacilityBuildError
+from osprey_facility.format_stamp import read_facility_stamp
 from osprey_facility.retired import refuse_retired
 
 __all__ = [
@@ -61,6 +62,7 @@ __all__ = [
     "LAYER_OWN_FILES",
     "RECORD_FILES",
     "RELATIONS_MARK",
+    "RETIRED_HEADER",
     "SET_VALUED_SLOTS",
     "LoadResult",
     "SourceRecord",
@@ -71,6 +73,7 @@ __all__ = [
     "keyed_clashes",
     "keyed_order",
     "load_sources",
+    "retired_header_remedy",
     "slot_names",
 ]
 
@@ -292,7 +295,31 @@ KIND_CLASS: dict[str, str] = {
 #: The files authored at the facility root; any other root ``*.yaml`` is a stray.
 _TOP_FILES = _top_files()
 
-_HEADER = re.compile(r"^osprey\.facility\.[a-z_]+/[0-9]+$")
+#: The facility format whose ``osprey upgrade`` entry deletes a source's
+#: ``schema:`` header. A tree stamped at it or above has nothing left for
+#: ``osprey upgrade`` to do about a header.
+_HEADER_REMOVED_AT_FORMAT = 3
+
+#: Why a source's top-level ``schema`` key is refused.
+RETIRED_HEADER = (
+    "`schema:` is a retired header: a facility source states no format, the stamp "
+    "at the root of the facility tree records it"
+)
+
+
+def retired_header_remedy(rel: str, *, upgrade_removes_it: bool = False) -> str:
+    """The fix for the source *rel* that still carries a ``schema:`` header.
+
+    Args:
+        rel: The source file, relative to the facility root.
+        upgrade_removes_it: Whether the tree's facility stamp is below the
+            format whose ``osprey upgrade`` entry deletes the header.
+    """
+    fix = f"remove the `schema:` line from {rel}"
+    if upgrade_removes_it:
+        fix += " or run `osprey upgrade`"
+    return fix
+
 
 _CORE_SCHEMA = Path(__file__).parent / "schema" / "core.yaml"
 
@@ -499,20 +526,20 @@ class Sources:
     """Everything stage S1 read, one entry per source file.
 
     Attributes:
-        identity: ``identity.yaml`` without its header, or ``None`` when absent.
+        identity: ``identity.yaml``, or ``None`` when absent.
         classes: ``classes.yaml``'s records, in file order.
         signals: ``signals.yaml``'s records, in file order.
         records: Every layer's records, ordered by layer, file and position.
         seeds: ``behaviours.yaml``, address to behaviour record.
-        limits: ``limits.yaml`` without its header, or ``None`` when absent or
-            holding nothing but a header or comments (limits are opt-in).
+        limits: ``limits.yaml``, or ``None`` when absent or holding nothing
+            but comments (limits are opt-in).
         scenarios: One record per ``simulation/scenarios/<name>.yaml``, with its ``name``,
             sorted by name.
         measurement: ``simulation/measurement/<model>.yaml``, model name to its record.
         fixes: ``fixes.yaml``'s document as parsed, or ``None`` when absent.
         documents: ``documents.yaml``'s records, in file order.
-        policy: ``policy.yaml`` without its header, or ``None`` when absent or
-            holding nothing but a header or comments. Key- and value-checked
+        policy: ``policy.yaml``, or ``None`` when absent or holding nothing
+            but comments. Key- and value-checked
             against the declared document kinds; never written into the facility file.
         relations_layers: The imported layers whose directory holds
             ``relations.csv``, the relations importer's mark.
@@ -614,6 +641,8 @@ class _Reader:
         self._read_measurement()
         fixes = self._parse(self._slot_file("fixes"))
         if fixes is not _ABSENT:
+            if isinstance(fixes, dict):
+                fixes = self._strip_header(fixes, source_tree.path("fixes"))
             self.sources.fixes = fixes
         self._read_documents()
         self._read_policy()
@@ -662,16 +691,26 @@ class _Reader:
         return data
 
     def _strip_header(self, data: dict[str, Any], rel: str) -> dict[str, Any]:
+        """*data* without a top-level ``schema`` key, which is refused by name."""
         if "schema" not in data:
             return data
-        header = data["schema"]
-        if not isinstance(header, str) or not _HEADER.match(header):
-            self._path_error(
-                f"{rel}.schema",
-                f"header {header!r} is not osprey.facility.<doc>/<version>",
-                "fix the header",
-            )
+        self._path_error(
+            f"{rel}.schema",
+            RETIRED_HEADER,
+            retired_header_remedy(rel, upgrade_removes_it=self._upgrade_removes_headers()),
+        )
         return {k: v for k, v in data.items() if k != "schema"}
+
+    def _upgrade_removes_headers(self) -> bool:
+        """Whether the facility stamp is below the format whose entry deletes headers.
+
+        An absent stamp is format 1; an unreadable one gives no ``osprey upgrade``
+        hint, since the upgrade refuses it too.
+        """
+        read = read_facility_stamp(self.root)
+        if read.error is not None:
+            return False
+        return (1 if read.number is None else read.number) < _HEADER_REMOVED_AT_FORMAT
 
     def _read_identity(self) -> None:
         rel = source_tree.path("identity")

@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from osprey_facility.combine import FIXES_HEADER, CombineResult, combine
+from osprey_facility.combine import CombineResult, combine
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.provenance import build_provenance
 from osprey_facility.sources import load_sources
@@ -55,7 +55,7 @@ def _claim(rid: str, supply: str = "Q1-PS", **extra: Any) -> dict[str, Any]:
 
 
 def _fixes(*entries: dict[str, Any]) -> dict[str, Any]:
-    return {"schema": FIXES_HEADER, "fixes": list(entries)}
+    return {"fixes": list(entries)}
 
 
 #: Records a claim can name, beside one imported claim per end kind.

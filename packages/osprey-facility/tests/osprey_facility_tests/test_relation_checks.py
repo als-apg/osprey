@@ -368,7 +368,7 @@ class TestShape:
         tree = _tree(
             **{
                 "imported/mml/relations.yaml": [_claim("a")],
-                "provenance/fixes.yaml": {"schema": "osprey.facility.fixes/1", "fixes": [fix]},
+                "provenance/fixes.yaml": {"fixes": [fix]},
             }
         )
         report = _run(tmp_path, tree)
