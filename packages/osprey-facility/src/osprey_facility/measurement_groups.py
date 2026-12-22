@@ -13,6 +13,7 @@ import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.kinds import SHIPPED_SORTS
 from osprey_facility.records import FacilityRecords
 from osprey_facility.sources import group_families
@@ -61,20 +62,23 @@ def _device_order(records: FacilityRecords, members: Iterable[str]) -> list[str]
 
 
 def wiring(records: FacilityRecords, model: str) -> dict[str, Mapping[str, Any]]:
-    """The wiring records a model states, by address.
+    """What a model's wiring says of each channel it names, by address.
 
     Args:
         records: The facility file's records.
         model: The model's name.
 
     Returns:
-        Address to the model's wiring entry for it.
+        Address to the channel's entry of
+        :func:`~osprey_connectors.simulation.engines.wired_channels`: the
+        fields of the record that names it under ``inputs`` or ``reads`` and
+        those of its own entry there.
 
     Raises:
         KeyError: The facility file has no model ``model``.
     """
-    entries = records.require("model", model).get("wiring", ())
-    return {str(entry["address"]): entry for entry in entries}
+    entries = wired_channels(records.require("model", model).get("wiring", ()))
+    return {str(entry["address"]): entry for entry in entries if not entry.get("mixed")}
 
 
 def measurement_groups(
@@ -165,7 +169,7 @@ def tune_references(records: FacilityRecords, model: str, address: str) -> tuple
     Raises:
         KeyError: The facility file has no model ``model``.
     """
-    entries = records.require("model", model).get("wiring", ())
+    entries = list(wiring(records, model).values())
     entry = next((entry for entry in entries if str(entry["address"]) == address), None)
     if entry is None:
         return None

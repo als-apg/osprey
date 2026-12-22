@@ -231,12 +231,13 @@ def engine_plugin(name: str) -> EnginePlugin | None:
 
 
 def error_roster(
-    model: Mapping[str, Any], channels: Mapping[str, Mapping[str, Any]]
+    model: Mapping[str, Any],
+    channels: Mapping[str, Mapping[str, Any]],  # noqa: ARG001
 ) -> ErrorRoster | None:
     """The errors ``model``'s engine declares for its wiring and settings.
 
-    A wiring record without a ``direction`` takes ``write`` when its channel
-    is a setpoint, else ``read``.
+    A wiring record without a ``direction`` takes ``write`` when it names an
+    input, else ``read``.
 
     Args:
         model: The model record.
@@ -256,7 +257,7 @@ def error_roster(
     if plugin is None:
         return None
     wiring = [
-        {**record, "direction": record.get("direction", _direction(channels, record))}
+        {**record, "direction": record.get("direction", _direction(record))}
         for record in model.get("wiring") or []
         if isinstance(record, dict)
     ]
@@ -275,9 +276,8 @@ def error_roster(
     )
 
 
-def _direction(channels: Mapping[str, Mapping[str, Any]], record: Mapping[str, Any]) -> str:
-    channel = channels.get(str(record.get("address")), {})
-    return "write" if channel.get("role") == "setpoint" else "read"
+def _direction(record: Mapping[str, Any]) -> str:
+    return "write" if record.get("inputs") else "read"
 
 
 def _error(kind: str, name: str, files: list[str], detail: str, remedy: str) -> FacilityBuildError:

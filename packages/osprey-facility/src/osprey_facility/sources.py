@@ -38,7 +38,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -49,12 +49,20 @@ import yaml
 from osprey_connectors import yaml_loader
 from osprey_facility import PN_LOCAL, source_tree
 from osprey_facility.errors import FacilityBuildError
-from osprey_facility.retired import refuse_retired
+from osprey_facility.retired import refuse_retired, refuse_retired_wiring
+from osprey_facility.wiring_records import (
+    channel_entries,
+    node_text,
+    record_channels,
+    shared_node,
+    wiring_id,
+)
 
 __all__ = [
     "AUTHORED",
     "CLAIM_BASES",
     "CLAIM_WORDS",
+    "COMPUTED_ENTRY_SLOTS",
     "COMPUTED_SLOTS",
     "KEYED_SETS",
     "KIND_CLASS",
@@ -73,6 +81,7 @@ __all__ = [
     "keyed_order",
     "load_sources",
     "slot_names",
+    "source_wiring_id",
 ]
 
 #: The layer the hand-edited records merge as.
@@ -125,8 +134,6 @@ COMPUTED_SLOTS: dict[str, frozenset[str]] = {
     "wiring": frozenset(
         {
             "direction",
-            "unit",
-            "default",
             "value_range",
             "engine_role",
             "plane",
@@ -136,6 +143,11 @@ COMPUTED_SLOTS: dict[str, frozenset[str]] = {
         }
     ),
 }
+
+#: The slots the build alone writes on a wiring record's channel entry.
+COMPUTED_ENTRY_SLOTS: frozenset[str] = frozenset({"unit", "default"})
+#: The schema class of a channel entry, per side of a wiring record.
+_ENTRY_CLASS: dict[str, str] = {"inputs": "WiringInput", "reads": "WiringRead"}
 
 #: The multivalued slots that are sets: compared and written sorted by string form,
 #: except the keyed sets of ``KEYED_SETS``.
@@ -483,7 +495,8 @@ class SourceRecord:
     Attributes:
         kind: ``place``, ``device``, ``channel``, ``group``, ``relation``, ``model``
             or ``wiring``.
-        id: The record's id; a model's name; a wiring record's ``<model>/<address>``.
+        id: The record's id; a model's name; a wiring record's
+            ``<model>/<node>/<quantity>`` (:func:`~osprey_facility.wiring_records.wiring_id`).
         layer: The layer that wrote it.
         file: The file it came from, relative to ``facility/``.
         fields: The slots the layer states, without the id and, for a model,
@@ -524,6 +537,11 @@ class Sources:
             against the declared document kinds; never written into the facility file.
         relations_layers: The imported layers whose directory holds
             ``relations.csv``, the relations importer's mark.
+        channel_nodes: The ``on`` each channel states, by address, as the
+            layers and the fixes state it; what a wiring record that states no
+            ``on`` takes its node from.
+        unplaced_wiring: Each wiring record no node was found for, by id, with
+            the reason; its id carries its first channel in the node's place.
     """
 
     identity: dict[str, Any] | None = None
@@ -538,6 +556,8 @@ class Sources:
     documents: list[dict[str, Any]] = field(default_factory=list)
     policy: dict[str, Any] | None = None
     relations_layers: frozenset[str] = frozenset()
+    channel_nodes: dict[str, Any] = field(default_factory=dict)
+    unplaced_wiring: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -570,9 +590,60 @@ def load_sources(facility_dir: Path) -> LoadResult:
     Raises:
         RetiredLayoutRefused: The directory still holds a source at a
             retired path; nothing is read.
+        RetiredWiringRefused: A models file or a wiring fix still states
+            wiring one record per address; nothing is read.
     """
     refuse_retired(facility_dir)
+    refuse_retired_wiring(facility_dir)
     return _Reader(facility_dir).read()
+
+
+def _channel_nodes(records: Iterable[SourceRecord], fixes: Any) -> dict[str, Any]:
+    """The ``on`` each channel states, by address.
+
+    A fix that sets or adds a channel's ``on`` stands over what the layers
+    state; among layers, the first that states one.
+
+    Args:
+        records: The records the layers state.
+        fixes: ``fixes.yaml``'s document as parsed, or ``None``.
+    """
+    nodes: dict[str, Any] = {}
+    for record in records:
+        if record.kind == "channel" and "on" in record.fields:
+            nodes.setdefault(record.id, record.fields["on"])
+    entries = fixes.get("fixes") if isinstance(fixes, dict) else None
+    for fix in entries if isinstance(entries, list) else []:
+        if not isinstance(fix, dict) or fix.get("kind") != "channel":
+            continue
+        stated = fix.get("fields") if fix.get("op") == "set" else fix.get("record")
+        if isinstance(stated, dict) and "on" in stated and isinstance(fix.get("id"), str):
+            nodes[fix["id"]] = stated["on"]
+    return nodes
+
+
+def source_wiring_id(
+    model: str, record: Mapping[str, Any], nodes: Mapping[str, Any]
+) -> tuple[str, str | None]:
+    """The id of a wiring record as a source states it, and why it has no node.
+
+    Args:
+        model: The model the record belongs to.
+        record: The record's fields.
+        nodes: :func:`_channel_nodes`.
+
+    Returns:
+        ``(id, None)``, or for a record with no node ``(id, reason)``: the id
+        then carries the record's first channel in the node's place.
+    """
+    on, reason = shared_node(record, nodes)
+    node = node_text(on)
+    if node is None:
+        channels = record_channels(record)
+        return wiring_id(model, channels[0] if channels else "-", record), (
+            reason or "`on` names no one device or place"
+        )
+    return wiring_id(model, node, record), None
 
 
 def facility_signals(facility_dir: Path) -> list[dict[str, Any]]:
@@ -599,6 +670,9 @@ class _Reader:
         self.root = root
         self.sources = Sources()
         self.errors: list[FacilityBuildError] = []
+        #: Each wiring entry read, as (model, layer, file, entry), in read order;
+        #: its id waits for every layer's channels and the fixes.
+        self._wiring: list[tuple[str, str, str, dict[str, Any]]] = []
 
     def read(self) -> LoadResult:
         root = self.root
@@ -623,6 +697,7 @@ class _Reader:
         fixes = self._parse(self._slot_file("fixes"))
         if fixes is not _ABSENT:
             self.sources.fixes = fixes
+        self._read_wiring()
         self._read_documents()
         self._read_policy()
         self._check_duplicates()
@@ -891,11 +966,28 @@ class _Reader:
             self._path_error(f"{rel}.{index}.wiring", "is not a list", "write it as a list")
             return
         for position, entry in enumerate(wiring):
-            where = f"{rel}.{index}.wiring.{position}"
-            address = self._record_id(entry, "address", where.rsplit(".", 1)[0], position)
-            if address is None:
+            if not isinstance(entry, dict):
+                self._path_error(
+                    f"{rel}.{index}.wiring.{position}", "is not a mapping", "write it as a mapping"
+                )
                 continue
-            wid = f"{name}/{address}"
+            self._wiring.append((name, layer, rel, entry))
+
+    def _read_wiring(self) -> None:
+        """Give every wiring entry read its id and add it to the records.
+
+        A record's node is its own ``on``, else the node its channels share,
+        as every layer and the fixes state the channels. A record with no
+        node keeps its first channel in the node's place and is listed in
+        ``sources.unplaced_wiring``; a later stage reports it.
+        """
+        self.sources.channel_nodes = nodes = _channel_nodes(
+            self.sources.records, self.sources.fixes
+        )
+        for model, layer, rel, entry in self._wiring:
+            wid, reason = source_wiring_id(model, entry, nodes)
+            if reason is not None:
+                self.sources.unplaced_wiring[wid] = reason
             stated = entry.get("id")
             if stated is not None and stated != wid:
                 self._error(
@@ -903,10 +995,14 @@ class _Reader:
                     "wiring",
                     wid,
                     rel,
-                    f"`id` {stated!r} is not <model>/<address>",
+                    f"`id` {stated!r} is not the record's id",
                     f"remove `id` or write {wid}",
                 )
             self._check_keys(entry, "Wiring", COMPUTED_SLOTS["wiring"], "wiring", wid, rel)
+            for side, _position, channel in channel_entries(entry):
+                self._check_keys(
+                    channel, _ENTRY_CLASS[side], COMPUTED_ENTRY_SLOTS, "wiring", wid, rel
+                )
             fields = {k: v for k, v in entry.items() if k != "id"}
             self.sources.records.append(SourceRecord("wiring", wid, layer, rel, fields))
 

@@ -79,6 +79,7 @@ import _transfer
 import _tree
 
 from osprey_facility import source_tree
+from osprey_facility.wiring_rewrite import records_by_quantity
 
 #: The model's name, the booster's section.
 NAME = "BR"
@@ -536,7 +537,11 @@ def model(deck_document: dict[str, Any]) -> dict[str, Any]:
         "engine": "pyat",
         "deck": _transfer.deck_path(NAME),
         "settings": {"pyat": {"solve": "periodic"}},
-        "wiring": wiring(deck_document),
+        "wiring": records_by_quantity(
+            NAME,
+            wiring(deck_document),
+            {record["id"]: record for record in channels(deck_document)},
+        ),
     }
 
 

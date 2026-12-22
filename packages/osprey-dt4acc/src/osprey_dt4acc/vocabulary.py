@@ -28,6 +28,7 @@ from typing import Any
 
 from osprey_connectors.simulation.engines import field
 from osprey_dt4acc.deck import LoadedDeck, invalid, is_6d
+from osprey_facility.wiring_records import described_channel
 
 __all__ = [
     "AXES",
@@ -128,6 +129,7 @@ def parse(wiring_record: Any) -> WiredRecord:
     Raises:
         ValueError: as :func:`describe`.
     """
+    wiring_record = described_channel(wiring_record)
     address = str(field(wiring_record, "address"))
     record_id = field(wiring_record, "id")
     element = field(wiring_record, "element")
@@ -136,10 +138,15 @@ def parse(wiring_record: Any) -> WiredRecord:
     def refuse(reason: str) -> ValueError:
         return ValueError(f"{address}: {reason}")
 
-    if field(wiring_record, "sum"):
+    if (
+        field(wiring_record, "held")
+        or field(wiring_record, "mixed")
+        or len(field(wiring_record, "inputs") or ()) > 1
+    ):
         raise refuse(
-            "states `sum`; the dt4acc engine sets an element from one record and sums"
-            " no inputs: remove `sum`, or serve the model on an engine that does"
+            "states several inputs; the dt4acc engine sets an element from one channel"
+            " and sums no inputs: give the record one input of weight 1, or serve the"
+            " model on an engine that does"
         )
     block = field(wiring_record, "engine")
     if not isinstance(block, Mapping):

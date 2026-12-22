@@ -1,8 +1,9 @@
 """The computed slots of every wiring record.
 
-A wiring record carries eight slots the build fills and no author states:
-``direction``, ``unit``, ``default``, ``value_range``, ``engine_role``,
-``plane``, ``refresh`` and ``marks``. ``default`` waits for a deck, or for an
+A wiring record carries six slots the build fills and no author states:
+``direction``, ``value_range``, ``engine_role``, ``plane``, ``refresh`` and
+``marks``; each channel entry under its ``inputs`` and ``reads`` carries two
+more, ``unit`` and ``default``. ``default`` waits for a deck, or for an
 engine that sets ``deckless_start_values`` and so starts a deckless model's
 setpoints itself; ``engine_role``, ``plane``,
 ``refresh`` and ``marks`` wait for an engine, and are what the model's engine
@@ -23,7 +24,7 @@ record as its source.
 Once the records are described, the stage marks each command channel
 ``command: true``: a setpoint whose vocabulary signal is a command word
 (:func:`osprey_facility.pairing.is_command_signal`), or a channel some model's
-engine marks ``command``, under each address its record names. A channel whose signal is a command word that an
+engine marks ``command``, under each address its record names for an input. A channel whose signal is a command word that an
 engine describes without the mark stops (``engine-invalid``). Whatever fires or
 judges a command reads this mark and no rule of its own. With every command
 marked, each command's ``timeout_s`` and its status's ``idle``, and each
@@ -40,7 +41,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from osprey_facility import DEFAULT_ROLE, TEXTURE, source_tree, wiring_addresses
+from osprey_facility import DEFAULT_ROLE, TEXTURE, source_tree
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.provenance import add_defaults
 from osprey_facility.validate import (
@@ -52,6 +53,13 @@ from osprey_facility.validate import (
     need,
     record_range,
     stating_files,
+)
+from osprey_facility.wiring_records import (
+    INPUTS,
+    READS,
+    channel_entries,
+    entry_addresses,
+    record_channels,
 )
 
 __all__ = ["element_stop", "fill_wiring_slots"]
@@ -69,14 +77,15 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
 
     The slots are written in place on ``validated.document``:
 
-    * ``default``: the engine's start value for the address, from the deck
-      at ``facility_dir / model.deck``; for a deckless model, only when its
-      engine sets ``deckless_start_values``, which is then asked with no deck
-      and gives a value for each setpoint it starts;
-    * ``direction``: ``write`` for a setpoint channel, else ``read``;
-    * ``unit``: the channel's unit, when the channel states one;
-    * ``value_range``: ``[min_value, max_value]`` of the channel's limits
-      record, when that record states both bounds;
+    * ``default``, on each channel entry: the engine's start value for the
+      address, from the deck at ``facility_dir / model.deck``; for a deckless
+      model, only when its engine sets ``deckless_start_values``, which is
+      then asked with no deck and gives a value for each setpoint it starts;
+    * ``direction``: ``write`` for a record with inputs, else ``read``;
+    * ``unit``, on each channel entry: the channel's unit, when the channel
+      states one;
+    * ``value_range``: ``[min_value, max_value]`` of the limits record of the
+      record's one input, when that record states both bounds;
     * ``engine_role``, ``plane``, ``refresh`` and ``marks``: what the model's engine
       ``describe()`` says the record is; ``plane`` is null for a record that
       steers or reads no plane, and ``marks`` is absent for a record the
@@ -110,9 +119,8 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
     for model in document.get("models", []):
         if model.get("engine") == TEXTURE:
             for record in model.get("wiring", []):
-                if record["address"] in channels:
-                    address = record["address"]
-                    _fill_record(record, channels[address], limits.get(address))
+                if _channels_exist(record, channels):
+                    _fill_record(record, channels, limits)
             continue
         errors.extend(
             _fill_model(model, validated.facility_dir, channels, limits, setpoint_of, pairs)
@@ -159,10 +167,16 @@ def _mark_commands(document: dict[str, Any]) -> list[FacilityBuildError]:
         for record in model.get("wiring", []):
             if "engine_role" not in record:
                 continue
+            written = [
+                address
+                for side, _position, entry in channel_entries(record)
+                if side == INPUTS
+                for address in entry_addresses(entry)
+            ]
             if command in (record.get(_MARKS_KEY) or []):
-                marked.update(wiring_addresses(record))
+                marked.update(written)
             else:
-                for address in wiring_addresses(record):
+                for address in written:
                     unmarked.setdefault(address, model)
     errors: list[FacilityBuildError] = []
     for channel in document.get("channels", []):
@@ -216,34 +230,35 @@ def _fill_model(
                 detail=f"engine {name} states no describe(), so its wiring records carry no engine_role",
             )
         ]
-    records = [r for r in model.get("wiring", []) if r["address"] in channels]
-    wired = _reading_a_setpoint_of_the_whole_model(records, channels)
+    records = [r for r in model.get("wiring", []) if _channels_exist(r, channels)]
+    wired = _reading_a_setpoint_of_the_whole_model(records)
     deckless = "deck" not in model
     if deckless and getattr(engine, "deckless_start_values", False) is not True:
         errors: list[FacilityBuildError] = []
         for record in records:
-            _fill_record(record, channels[record["address"]], limits.get(record["address"]))
+            _fill_record(record, channels, limits)
             errors.extend(_describe_record(describe, model, record, pairs, wired))
         return errors
-    readbacks = {
-        r["address"]: setpoint_of.get(r["address"])
-        for r in records
-        if _role(channels[r["address"]]) != "setpoint"
-    }
+    reads = [
+        str(entry["address"])
+        for record in records
+        for side, _position, entry in channel_entries(record)
+        if side == READS
+    ]
+    named = [address for record in records for address in record_channels(record)]
     try:
         values = engine.start_values(
             None if deckless else facility_dir / model["deck"],
             model.get("wiring", []),
             model.get("settings"),
-            readbacks=readbacks,
+            readbacks={address: setpoint_of.get(address) for address in reads},
             value_types={
-                r["address"]: str(channels[r["address"]].get("value_type", "float"))
-                for r in records
+                address: str(channels[address].get("value_type", "float")) for address in named
             },
             shapes={
-                r["address"]: list(channels[r["address"]]["shape"])
-                for r in records
-                if "shape" in channels[r["address"]]
+                address: list(channels[address]["shape"])
+                for address in named
+                if "shape" in channels[address]
             },
         )
     except FacilityBuildError as stop:
@@ -265,13 +280,9 @@ def _fill_model(
         ]
     errors = []
     for record in records:
-        address = record["address"]
-        if deckless:
+        missing = [a for a in record_channels(record) if a not in values]
+        if missing and not deckless:
             # A deckless engine starts its setpoints only; a reading has no start value.
-            _fill_record(record, channels[address], limits.get(address), values.get(address))
-            errors.extend(_describe_record(describe, model, record, pairs, wired))
-            continue
-        if address not in values:
             errors.append(
                 FacilityBuildError(
                     "engine-invalid",
@@ -279,29 +290,32 @@ def _fill_model(
                     stating_files(record, None, fallback=_MODELS_FILE),
                     "name an element or slices for the record, or leave the channel unwired",
                     record_kind="wiring",
-                    detail=f"{address}: no element to read a start value from",
+                    detail=f"{', '.join(missing)}: no element to read a start value from",
                 )
             )
             continue
-        _fill_record(record, channels[address], limits.get(address), values[address])
+        _fill_record(record, channels, limits)
+        _fill_defaults(record, values)
         errors.extend(_describe_record(describe, model, record, pairs, wired))
     return errors
 
 
-def _reading_a_setpoint_of_the_whole_model(
-    records: Iterable[Mapping[str, Any]], channels: Mapping[str, Mapping[str, Any]]
-) -> frozenset[str]:
-    """The records naming no element that share their engine block with such a setpoint.
+def _channels_exist(record: Mapping[str, Any], channels: Mapping[str, Any]) -> bool:
+    """Whether a record names a channel and each one it names under ``inputs`` and ``reads`` exists."""
+    named = record_channels(record)
+    return bool(named) and all(address in channels for address in named)
+
+
+def _reading_a_setpoint_of_the_whole_model(records: Iterable[Mapping[str, Any]]) -> frozenset[str]:
+    """The ids of the read records naming no element that share their engine block with a setpoint.
 
     An engine may describe one as a readback of that setpoint of the whole
     model (its energy, say) whether or not the channels pair the two; any
     other record naming no element is an output.
     """
     whole = [r for r in records if r.get("element") is None and not r.get("slices")]
-    driven = [
-        r["engine"] for r in whole if "engine" in r and _role(channels[r["address"]]) == "setpoint"
-    ]
-    return frozenset(r["address"] for r in whole if r.get("engine") in driven)
+    driven = [r["engine"] for r in whole if "engine" in r and r.get(INPUTS)]
+    return frozenset(str(r["id"]) for r in whole if r.get("engine") in driven)
 
 
 def _describe_record(
@@ -357,7 +371,8 @@ def _check_description(
     """
     from osprey_facility.schema import core
 
-    address = str(record["address"])
+    address = str(record["id"])
+    reads = record_channels(record)
     words: dict[str, frozenset[Any]] = {
         "engine_role": frozenset(member.value for member in core.EngineRoleEnum),
         "plane": frozenset(member.value for member in core.PlaneEnum) | {None},
@@ -392,7 +407,7 @@ def _check_description(
         )
     if record.get("direction") == "write":
         expected, why = "setpoint", "its direction is write"
-    elif address in pairs:
+    elif pairs.intersection(reads):
         expected, why = "readback", "a setpoint pairs with it"
     elif address in wired and description.get("engine_role") == "readback":
         # No setpoint pairs with it, and it is wired where a setpoint of the
@@ -446,19 +461,45 @@ def element_stop(
 
 def _fill_record(
     record: dict[str, Any],
-    channel: Mapping[str, Any],
-    limit: Mapping[str, Any] | None,
-    default: float | list[float] | None = None,
+    channels: Mapping[str, Mapping[str, Any]],
+    limits: Mapping[str, Mapping[str, Any]],
 ) -> None:
-    """Write a record's computed slots; ``default`` only when the engine gave one."""
-    slots: dict[str, Any] = {"direction": "write" if _role(channel) == "setpoint" else "read"}
-    if default is not None:
-        slots["default"] = default
-    if "unit" in channel:
-        slots["unit"] = channel["unit"]
+    """Write a record's ``direction`` and ``value_range`` and each channel entry's ``unit``."""
+    entries = list(channel_entries(record))
+    inputs = [entry for side, _position, entry in entries if side == INPUTS]
+    slots: dict[str, Any] = {"direction": "write" if inputs else "read"}
+    limit = limits.get(str(inputs[0]["address"])) if len(inputs) == 1 else None
     if limit is not None and (span := record_range(limit)) is not None:
         slots["value_range"] = list(span)
     _write_slots(record, slots)
+    filled: set[str] = set()
+    for side, _position, entry in entries:
+        channel = channels[str(entry["address"])]
+        if "unit" in channel:
+            _write_entry(record, entry, "unit", channel["unit"])
+            filled.add(f"{side}.unit")
+    record["provenance"] = add_defaults(record.get("provenance", {}), sorted(filled))
+
+
+def _fill_defaults(
+    record: dict[str, Any], values: Mapping[str, float | list[float] | None]
+) -> None:
+    """Write each channel entry's ``default`` where the engine gave a start value."""
+    filled: set[str] = set()
+    for side, _position, entry in channel_entries(record):
+        value = values.get(str(entry["address"]))
+        if value is not None:
+            _write_entry(record, entry, "default", value)
+            filled.add(f"{side}.default")
+    record["provenance"] = add_defaults(record.get("provenance", {}), sorted(filled))
+
+
+def _write_entry(record: Mapping[str, Any], entry: dict[str, Any], slot: str, value: Any) -> None:
+    if slot in entry:
+        raise RuntimeError(
+            f"wiring {record['id']} already carries the computed slot {slot} on {entry['address']}"
+        )
+    entry[slot] = value
 
 
 def _write_slots(record: dict[str, Any], slots: Mapping[str, Any]) -> None:

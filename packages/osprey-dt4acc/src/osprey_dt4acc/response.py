@@ -28,6 +28,7 @@ from osprey_dt4acc.model import (
     refuse_settings,
 )
 from osprey_dt4acc.vocabulary import AXES, WiredRecord, parse
+from osprey_facility.wiring_records import one_input_channels
 
 __all__ = ["ORBIT", "RESPONSE_KINDS", "ResponseMatrix", "response_matrix"]
 
@@ -133,7 +134,7 @@ def response_matrix(
         raise RequestRefused(
             f"response kind {kind!r} is not one this engine answers; ask for {ORBIT}"
         )
-    records = list(wiring)
+    records = one_input_channels(wiring, engine="dt4acc")
     by_address = {str(field(record, "address")): record for record in records}
     widths: dict[str, float] = {}
     for address in correctors:

@@ -60,6 +60,7 @@ import numpy as np
 
 from osprey_connectors.simulation.engines import NoInverse, curve_from_record, field, to_hardware
 from osprey_facility.errors import FacilityBuildError
+from osprey_facility.wiring_records import described_channel, one_input_channels
 from osprey_pyorbit import defaults
 from osprey_pyorbit.deck import (
     BPM,
@@ -574,9 +575,9 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
 
     Every record refreshes ``pass``, with each write's re-track.
 
-    A record that states ``sum`` is refused: this engine sets an element from
-    one record's value and sums no inputs, so the record would be served
-    without its sum.
+    A record with more than one input, or a weighted one, is refused: this
+    engine sets an element from one channel's value and sums no inputs, so the
+    record would be served without its sum.
 
     Args:
         wiring_record: One wiring record, read by key or by attribute.
@@ -586,17 +587,23 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
 
     Raises:
         ValueError: naming the record's address, for a record none of the
-            rules describes or one that states ``sum``.
+            rules describes or one with more than one input.
     """
-    if field(wiring_record, "sum"):
-        raise ValueError(
-            f"{field(wiring_record, 'address')} states `sum`; the pyorbit engine sums no"
-            " inputs: remove `sum`, or serve the model on an engine that does"
-        )
     block = field(wiring_record, "engine")
     attribute = field(block, "attribute")
     axis = field(block, "axis")
     names_element = field(wiring_record, "element") is not None
+    wiring_record = described_channel(wiring_record)
+    if (
+        field(wiring_record, "held")
+        or field(wiring_record, "mixed")
+        or len(field(wiring_record, "inputs") or ()) > 1
+    ):
+        raise ValueError(
+            f"{field(wiring_record, 'address')} is one of several inputs; the pyorbit engine"
+            " sums no inputs: give the record one input of weight 1, or serve the model on"
+            " an engine that does"
+        )
     writes = field(wiring_record, "direction") == "write"
     if names_element and attribute in (*CAVITY_ATTRIBUTES, FIELD) and axis in (None, *PLANES):
         if attribute in CAVITY_ATTRIBUTES:
@@ -740,7 +747,7 @@ def start_values(
     loaded = read_deck(deck)
     prepared: Prepared | None = None
     values: dict[str, float | list[Any]] = {}
-    for record in wiring:
+    for record in one_input_channels(wiring, engine=ENGINE):
         address = str(field(record, "address"))
         record_id = str(field(record, "id") or address)
         role = describe(record)["engine_role"]
@@ -967,7 +974,7 @@ def response_matrix(
         raise _RequestRefused(
             f"response kind {kind!r} is not one this engine answers; ask for {ORBIT}"
         )
-    records = list(wiring)
+    records = one_input_channels(wiring, engine=ENGINE)
     by_address = {field(record, "address"): record for record in records}
     widths: dict[str, float] = {}
     for address in correctors:

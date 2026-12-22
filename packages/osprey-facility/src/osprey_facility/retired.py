@@ -43,7 +43,7 @@ from pathlib import Path
 import yaml
 
 from osprey_facility import source_tree
-from osprey_facility.errors import RetiredLayoutRefused
+from osprey_facility.errors import RetiredLayoutRefused, RetiredWiringRefused
 
 __all__ = [
     "Clash",
@@ -58,6 +58,7 @@ __all__ = [
     "move_script",
     "place_moves",
     "refuse_retired",
+    "refuse_retired_wiring",
     "render_script",
     "repository_root",
 ]
@@ -556,6 +557,29 @@ def refuse_retired(
         move_script(layout),
         (repo if repo is not None else _deployment_of(content or machine_dir)).resolve(),
     )
+
+
+def refuse_retired_wiring(facility_dir: Path, *, repo: Path | None = None) -> None:
+    """Stop when a facility directory still states wiring one record per address.
+
+    Args:
+        facility_dir: The ``facility`` directory.
+        repo: The deployment repo the refusal's closing command migrates;
+            ``None`` means the one :func:`_deployment_of` finds.
+
+    Raises:
+        RetiredWiringRefused: A models file or a wiring fix states the
+            retired form (:func:`osprey_facility.wiring_rewrite.old_form_files`).
+    """
+    from osprey_facility.wiring_rewrite import old_form_files
+
+    files = old_form_files(facility_dir)
+    if files:
+        raise RetiredWiringRefused(
+            facility_dir.resolve(),
+            files,
+            (repo if repo is not None else _deployment_of(facility_dir)).resolve(),
+        )
 
 
 def _deployment_of(content_dir: Path) -> Path:

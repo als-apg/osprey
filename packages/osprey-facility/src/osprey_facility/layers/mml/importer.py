@@ -538,7 +538,9 @@ def _write_records(
     family_ids: dict[str, dict[str, list[str]]] = {system: {} for system in exports.systems}
     for view, slots in zip(views, ids, strict=True):
         family_ids[view.system][view.raw_name] = slots
-    served, lines, wired = _wire(exports, mapping, models, judged, family_ids, owners, channels)
+    served, lines, wired = _wire(
+        exports, mapping, models, judged, family_ids, owners, channels, devices
+    )
     split = split_identities(views, ids, wired)
     if split:
         raise ImportStop("mapping-invalid", split)
@@ -941,12 +943,18 @@ def _wire(
     family_ids: dict[str, dict[str, list[str]]],
     owners: dict[str, list[str]],
     channels: dict[str, dict[str, Any]],
+    devices: dict[str, dict[str, Any]],
 ) -> tuple[list[tuple[str, Any]], list[str], dict[str, str]]:
     """Wire every imported model and name its deck and wiring on its entry.
 
+    A wiring record is a quantity of one device or place. A wired channel
+    several devices share is on none of them, so it is given a device of its
+    own, added to ``devices`` and named by the channel's ``on``.
+
     Each entry of ``models`` that has a deck gains ``deck``, the path its
-    served deck is written to relative to ``facility/``, and ``wiring``,
-    in the order ``name, engine, deck, settings, wiring``; its ``settings``
+    served deck is written to relative to ``facility/``, and ``wiring``
+    (one record per quantity of a node, joined from the pass's entry per
+    address), in the order ``name, engine, deck, settings, wiring``; its ``settings``
     are left as they are. Nothing is written here.
 
     Returns:
@@ -959,6 +967,7 @@ def _wire(
             ``mapping-undecided``, as the wiring pass states them.
     """
     from osprey_facility.layers.mml.wiring import wire_model
+    from osprey_facility.wiring_rewrite import records_by_quantity
 
     served: list[tuple[str, Any]] = []
     lines: list[str] = []
@@ -983,11 +992,47 @@ def _wire(
         entry["deck"] = f"{DECKS_DIR}/{model.name}.json"
         if settings is not None:
             entry["settings"] = settings
-        entry["wiring"] = wired.records
+        placed: dict[str, str] = {}
+        try:
+            entry["wiring"] = records_by_quantity(
+                model.name, wired.records, channels, placed=placed
+            )
+        except ValueError as error:
+            raise ImportStop("mapping-undecided", str(error).split("; ")) from error
+        _place_shared(placed, channels, devices, model.name)
         served.append((model.name, wired.deck))
         lines.extend(wired.lines)
         wired_by.update(wired.families)
     return served, lines, wired_by
+
+
+def _place_shared(
+    placed: dict[str, str],
+    channels: dict[str, dict[str, Any]],
+    devices: dict[str, dict[str, Any]],
+    root: str,
+) -> None:
+    """Add the device of each wired channel no single device holds, and put the channel on it.
+
+    Where the devices sharing the channel are placed, the added device is too:
+    in their place when they share one, else in ``root``, the model's own place.
+    """
+    held: dict[str, list[str]] = {}
+    for address, device in sorted(placed.items()):
+        held.setdefault(device, []).append(address)
+        channel = {**channels[address], "on": {"device": device}}
+        channels[address] = {key: channel[key] for key in _CHANNEL_KEYS if key in channel}
+    for device, addresses in held.items():
+        devices[device] = {
+            "id": device,
+            "description": f"Holds {', '.join(addresses)}, which several devices share.",
+        }
+        sharing = {
+            owner for address in addresses for owner in channels[address].get("endpoint_of", ())
+        }
+        places = {devices[owner].get("place") for owner in sharing if owner in devices}
+        if places and None not in places:
+            devices[device]["place"] = places.pop() if len(places) == 1 else root
 
 
 def _twiss_field(data: Any, name: str) -> Any:

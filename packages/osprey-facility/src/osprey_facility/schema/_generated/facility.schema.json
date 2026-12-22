@@ -3222,7 +3222,7 @@
             }
           ],
           "default": null,
-          "description": "Absent means the channel's device.",
+          "description": "Absent means the record's node, when that is a device.",
           "title": "Device"
         },
         "element": {
@@ -3329,32 +3329,6 @@
         "rate_hz"
       ],
       "title": "Stream",
-      "type": "object"
-    },
-    "SumInput": {
-      "description": "One further input of a sum input and its weight.",
-      "properties": {
-        "address": {
-          "description": "A written record of the same model, in the record's unit.",
-          "title": "Address",
-          "type": "string"
-        },
-        "weight": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "A finite number, or the address of a written record of the same model whose value is the weight; absent means 1.",
-          "title": "Weight"
-        }
-      },
-      "required": [
-        "address"
-      ],
-      "title": "SumInput",
       "type": "object"
     },
     "TableCurve": {
@@ -3472,28 +3446,8 @@
       "type": "string"
     },
     "Wiring": {
-      "description": "One model variable: a channel's address driven by or read from `element` or `slices`, never both.",
+      "description": "One model quantity of a node: what `element` or `slices` (never both) take from the written channels under `inputs` and give to the channels under `reads`. A record states at least one of `inputs` and `reads`; a model wires one quantity of one node once.",
       "properties": {
-        "address": {
-          "title": "Address",
-          "type": "string"
-        },
-        "also": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Further channel addresses of the same variable. Each serves what `address` serves, and a write to a settable one writes the variable.",
-          "title": "Also"
-        },
         "calibration": {
           "anyOf": [
             {
@@ -3505,17 +3459,6 @@
           ],
           "default": null
         },
-        "default": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Computed; the operating point from the deck.",
-          "title": "Default"
-        },
         "direction": {
           "anyOf": [
             {
@@ -3526,7 +3469,7 @@
             }
           ],
           "default": null,
-          "description": "Computed from the channel's role.",
+          "description": "Computed: `write` for a record with inputs, else `read`.",
           "title": "Direction"
         },
         "element": {
@@ -3549,7 +3492,7 @@
             }
           ],
           "default": null,
-          "description": "The engine's own words for the variable.",
+          "description": "The engine's own words for the quantity.",
           "title": "Engine"
         },
         "engine_role": {
@@ -3565,9 +3508,25 @@
           "description": "Computed; what the model's engine says the record is."
         },
         "id": {
-          "description": "`<model>/<address>`, split at the first `/`.",
+          "description": "Computed: `<model>/<node>/<quantity>`, the node's id and the quantity as `<element>.<attribute>[<index>]`, `.<axis>` or the engine's other words. Fixes and refusals name a record by it.",
           "title": "Id",
           "type": "string"
+        },
+        "inputs": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/WiringInput"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The written channels the quantity is set from: its value is the sum of each input's written value times its weight. Every input is a served, written channel of the model, in one unit. An input may feed several records of one model.",
+          "title": "Inputs"
         },
         "marks": {
           "anyOf": [
@@ -3584,6 +3543,18 @@
           "default": null,
           "description": "Computed; the marks the engine sets on the record, absent for none.",
           "title": "Marks"
+        },
+        "on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OnTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The device or place whose quantity this is. Absent in a source means the node every channel of the record is on."
         },
         "plane": {
           "anyOf": [
@@ -3607,6 +3578,22 @@
             }
           ],
           "default": null
+        },
+        "reads": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/WiringRead"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The channels the quantity is read back on.",
+          "title": "Reads"
         },
         "refresh": {
           "anyOf": [
@@ -3636,11 +3623,11 @@
           "description": "The first slice is the element read from.",
           "title": "Slices"
         },
-        "sum": {
+        "value_range": {
           "anyOf": [
             {
               "items": {
-                "$ref": "#/$defs/SumInput"
+                "type": "number"
               },
               "type": "array"
             },
@@ -3649,8 +3636,50 @@
             }
           ],
           "default": null,
-          "description": "A sum input: the record's elements take its own written value plus each listed address's written value times its weight. The record serves what is written to it; the readback paired with it reads the sum. Each address is a written record of the same model, other than this one, that states no sum of its own.",
-          "title": "Sum"
+          "description": "Computed from the limits record of the one input; absent on a record with several inputs, where each input has its own limits.",
+          "title": "Value Range"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Wiring",
+      "type": "object"
+    },
+    "WiringInput": {
+      "description": "One written channel of a wiring record and its weight.",
+      "properties": {
+        "address": {
+          "description": "A channel of the facility, in the unit of the record's other inputs.",
+          "title": "Address",
+          "type": "string"
+        },
+        "also": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Further addresses of this channel. Each serves what `address` serves, and a write to a settable one writes the input.",
+          "title": "Also"
+        },
+        "default": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Computed; the value the channel starts at.",
+          "title": "Default"
         },
         "unit": {
           "anyOf": [
@@ -3665,28 +3694,22 @@
           "description": "Computed from the channel.",
           "title": "Unit"
         },
-        "value_range": {
+        "weight": {
           "anyOf": [
-            {
-              "items": {
-                "type": "number"
-              },
-              "type": "array"
-            },
+            {},
             {
               "type": "null"
             }
           ],
           "default": null,
-          "description": "Computed from the channel's limits record.",
-          "title": "Value Range"
+          "description": "A finite number other than 0, or the address of a written channel whose value is the weight; absent means 1.",
+          "title": "Weight"
         }
       },
       "required": [
-        "id",
         "address"
       ],
-      "title": "Wiring",
+      "title": "WiringInput",
       "type": "object"
     },
     "WiringMarkEnum": {
@@ -3696,9 +3719,75 @@
       ],
       "title": "WiringMarkEnum",
       "type": "string"
+    },
+    "WiringRead": {
+      "description": "One channel a wiring record is read back on.",
+      "properties": {
+        "address": {
+          "title": "Address",
+          "type": "string"
+        },
+        "also": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Further addresses of this channel. Each serves what `address` serves.",
+          "title": "Also"
+        },
+        "calibration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Calibration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "This channel's own conversion; absent means the record's `calibration`."
+        },
+        "default": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Computed; the value the channel starts at.",
+          "title": "Default"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Computed from the channel.",
+          "title": "Unit"
+        }
+      },
+      "required": [
+        "address"
+      ],
+      "title": "WiringRead",
+      "type": "object"
     }
   },
-  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/5.schema.json",
+  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/6.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The whole facility file.",
   "properties": {
@@ -3861,7 +3950,7 @@
       "title": "Scenarios"
     },
     "schema": {
-      "const": "osprey.facility.facility/5",
+      "const": "osprey.facility.facility/6",
       "description": "The file header, `osprey.facility.<doc>/<version>`.",
       "title": "Schema",
       "type": "string"

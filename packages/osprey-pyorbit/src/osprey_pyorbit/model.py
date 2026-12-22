@@ -67,6 +67,7 @@ from osprey_connectors.simulation.engines import (
     to_hardware,
     to_physics,
 )
+from osprey_facility.wiring_records import one_input_channels
 from osprey_pyorbit.deck import BPM, QUADRUPOLE, Deck, read_deck
 from osprey_pyorbit.engine import (
     _S_OUTPUT,
@@ -292,7 +293,7 @@ def build_model(
         BeamSolveError: the start state's beam has no solve.
     """
     path = deck.path if isinstance(deck, Deck) else deck
-    records = list(wiring)
+    records = one_input_channels(wiring, engine="pyorbit")
     loaded = read_deck(path)
     prepared = prepare(path, settings, model=model)
     value_types = {
@@ -303,7 +304,7 @@ def build_model(
         for r in records
         if field(r, "shape") is not None
     }
-    hardware_starts = start_values(path, records, settings, value_types=value_types, shapes=shapes)
+    hardware_starts = start_values(path, wiring, settings, value_types=value_types, shapes=shapes)
 
     scalars: dict[str, _Scalar] = {}
     waveforms: dict[str, _Waveform] = {}

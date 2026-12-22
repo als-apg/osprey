@@ -51,6 +51,7 @@ from osprey_connectors.simulation.engines import (
 from osprey_dt4acc import library
 from osprey_dt4acc.deck import LoadedDeck, invalid
 from osprey_dt4acc.vocabulary import WiredRecord, check_record
+from osprey_facility.wiring_records import one_input_channels
 
 __all__ = [
     "Channel",
@@ -165,7 +166,7 @@ def channels(wiring: Iterable[Any], deck: LoadedDeck) -> tuple[Channel, ...]:
     """
     resolve = _library_resolution(deck.lattice)
     checked: list[Channel] = []
-    for wiring_record in wiring or ():
+    for wiring_record in one_input_channels(wiring, engine="dt4acc"):
         record = check_record(wiring_record, deck)
         record_id = record.record_id or record.address
         if record.element is not None and record.index is not None:

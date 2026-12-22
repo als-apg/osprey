@@ -149,7 +149,7 @@ def bump_test(view: SimulatorView, scenario: str = SCENARIO) -> BumpTest:
         raise ValueError(f"{model_name} names no deck")
     deck = model.deck
     settings = model.settings
-    wiring = [binding.record for binding in model.bindings]
+    wiring = list(model.wiring)
     by_address = {binding.address: binding for binding in model.bindings}
 
     lattice = at.load_lattice(str(deck))

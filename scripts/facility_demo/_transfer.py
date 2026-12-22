@@ -105,6 +105,7 @@ import _standin
 import _tree
 
 from osprey_facility import source_tree
+from osprey_facility.wiring_rewrite import records_by_quantity
 
 #: The transfer lines this module builds, in beam order.
 SECTIONS = ("LTB", "BTS")
@@ -607,7 +608,9 @@ def _row_calibration(
 def wiring(
     section: str, deck_document: dict[str, Any], table: list[_elements.ElementRow] | None = None
 ) -> list[dict[str, Any]]:
-    """The wiring of ``section``'s model, sorted by address.
+    """What each wired address of ``section`` sets or reads, sorted by address.
+
+    :func:`model` joins these into the model's wiring records, one per quantity.
 
     ``table`` defaults to the section's table rows. Every deck corrector,
     quadrupole, monitor and bend must be wired by a row or listed in
@@ -656,6 +659,21 @@ def wiring(
     return sorted(out, key=lambda record: record["address"])
 
 
+def _roles_and_nodes() -> dict[str, dict[str, Any]]:
+    """Each table address with what joins it to a wiring record: its role and its device.
+
+    The frozen channels are in the table too, so their records are joined like
+    the others although this module emits no channel record for them.
+    """
+    return {
+        row.demo_name: {
+            "role": "setpoint" if row.template.writable else "readback",
+            "on": {"device": _standin.device_id(row)},
+        }
+        for row in table_rows()
+    }
+
+
 def model(section: str, deck_document: dict[str, Any]) -> dict[str, Any]:
     """``section``'s model: its deck solved single-pass from the launch Twiss, and its wiring."""
     return {
@@ -663,7 +681,11 @@ def model(section: str, deck_document: dict[str, Any]) -> dict[str, Any]:
         "engine": "pyat",
         "deck": deck_path(section),
         "settings": {"pyat": {"solve": "single_pass", "twiss_in": twiss_in(section)}},
-        "wiring": wiring(section, deck_document),
+        "wiring": records_by_quantity(
+            section,
+            wiring(section, deck_document),
+            _roles_and_nodes(),
+        ),
     }
 
 

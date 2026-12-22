@@ -122,6 +122,7 @@ import hashlib
 import io
 import json
 import re
+import shlex
 import shutil
 import subprocess
 from collections.abc import Iterable, Iterator, Sequence
@@ -171,6 +172,7 @@ from osprey_facility.retired import (
     repository_root,
 )
 from osprey_facility.roots import FacilityRoots
+from osprey_facility.wiring_rewrite import Rewrite, old_form_files, rewrite_wiring
 
 from .build_profile_document import (
     _WEB_TERMINALS,
@@ -1897,6 +1899,8 @@ class _FacilityPlan:
         moves: The moves made here, in the deployment's own repository.
         deck_edits: The ``deck:`` values rewritten here, after the moves.
         key_edits: The behaviour keys renamed here, after the moves and deck edits.
+        wiring: The facility directories whose wiring is rewritten here, one
+            record per quantity, after everything else.
         trees: Each facility root the moves or edits touch, relative to the
             deployment, whose files the diff covers.
         manual_steps: The commands for every tree in another repository.
@@ -1907,6 +1911,7 @@ class _FacilityPlan:
     key_edits: tuple[KeyRename, ...] = ()
     trees: tuple[str, ...] = ()
     manual_steps: tuple[str, ...] = ()
+    wiring: tuple[Path, ...] = ()
 
 
 def _facility_roots(root: Path, documents: dict[str, Any]) -> list[FacilityRoots]:
@@ -1985,8 +1990,28 @@ def _plan_facility(
     elsewhere: list[str] = []
     seen_moves: set[tuple[Path, str]] = set()
     seen_edits: set[tuple[Path, int]] = set()
+    wiring_here: list[Path] = []
+    wiring_there: list[Path] = []
+    wiring_problems: list[str] = []
+    wiring_devices: list[str] = []
     for roots, found in facilities:
         clashes.extend(clash for clash in found.clashes if clash not in clashes)
+        for directory in dict.fromkeys((roots.machine.resolve(), roots.content.resolve())):
+            if directory in wiring_here or directory in wiring_there:
+                continue
+            if not old_form_files(now(directory)):
+                continue
+            planned: Rewrite = rewrite_wiring(now(directory), write=False)
+            wiring_problems.extend(f"{now(directory)}: {problem}" for problem in planned.problems)
+            wiring_devices.extend(
+                f"#   {device} holds {', '.join(planned.held[device])}"
+                for device in planned.devices
+            )
+            if is_ours(directory):
+                wiring_here.append(directory)
+                _append_tree(trees, directory, deployment)
+            else:
+                wiring_there.append(directory)
         for move in found.moves:
             key = (move.root.resolve(), move.old)
             if key in seen_moves:
@@ -2030,7 +2055,19 @@ def _plan_facility(
             f"{named}. Keep one of each, delete the other, and run "
             f"`osprey init --revalidate` again."
         )
+    if wiring_problems:
+        raise BuildProfileError(
+            "The wiring of this deployment could not be rewritten to one record per "
+            "quantity; nothing was changed: " + "; ".join(wiring_problems) + ". Rewrite "
+            "those records by hand and run `osprey init --revalidate` again."
+        )
     manual: list[str] = []
+    if wiring_devices:
+        manual.append(
+            "# The wiring rewrite added a device for each wired channel that no layer placed. "
+            "Rename one in records/devices.yaml where the facility has a better name:"
+        )
+        manual.extend(wiring_devices)
     if elsewhere:
         manual.append(
             f"# {', '.join(elsewhere)} lies outside this deployment or in another repository "
@@ -2039,8 +2076,20 @@ def _plan_facility(
         )
         elsewhere_layout = RetiredLayout(tuple(there), tuple(edits_there), (), tuple(keys_there))
         manual.extend(move_script(elsewhere_layout, after=root_elsewhere))
+    for directory in wiring_there:
+        manual.append(
+            f"# {directory} lies outside this deployment or in another repository and still "
+            f"states wiring one record per address; nothing there was rewritten. "
+            f"Run this command to rewrite it:"
+        )
+        manual.append(f"python -m osprey_facility.wiring_rewrite {shlex.quote(str(directory))}")
     return _FacilityPlan(
-        tuple(here), tuple(edits_here), tuple(keys_here), tuple(trees), tuple(manual)
+        tuple(here),
+        tuple(edits_here),
+        tuple(keys_here),
+        tuple(trees),
+        tuple(manual),
+        tuple(wiring_here),
     )
 
 
@@ -2083,6 +2132,14 @@ def _apply_facility(root: Path, plan: _FacilityPlan) -> dict[str, str]:
         rename.file.write_text(
             rename.apply(rename.file.read_text(encoding="utf-8")), encoding="utf-8"
         )
+    for directory in plan.wiring:
+        done = rewrite_wiring(directory)
+        if done.problems:
+            raise BuildProfileError(
+                f"The wiring of {directory} could not be rewritten; nothing there was "
+                f"changed: {'; '.join(done.problems)}. Rewrite those records by hand and "
+                f"run `osprey init --revalidate` again."
+            )
     return renamed
 
 

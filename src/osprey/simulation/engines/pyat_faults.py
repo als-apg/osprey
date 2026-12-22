@@ -95,7 +95,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from osprey_connectors.simulation.engines import Linear, to_hardware, to_physics
+from osprey_connectors.simulation.engines import (
+    Linear,
+    to_hardware,
+    to_physics,
+    wired_channels,
+)
 from osprey_connectors.simulation.engines import field as _slot
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -567,7 +572,9 @@ def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Er
     from osprey.simulation.engines.pyat_turn_settings import MONITOR_SIGNALS, stated_counts
 
     turn_monitors: set[str] = set()
-    for record in wiring:
+    for record in wired_channels(wiring):
+        if _slot(record, "held") or _slot(record, "mixed"):
+            continue
         address = str(_slot(record, "address"))
         addresses.add(address)
         block = _slot(record, "engine")
