@@ -255,8 +255,14 @@ def worker_env(
 ) -> tuple[dict[str, str], list[str]]:
     """The file's entries and the failing references the chain does not set.
 
-    :return: ``(entries, missing)`` — ``missing`` holds every bare reference
-        that is neither excluded, predicate-governed, nor set.
+    Args:
+        config: The deploy config.
+        build_dir: The render to read the worker's config from.
+        chain: The merged env chain.
+
+    Returns:
+        ``(entries, missing)``: ``missing`` holds every bare reference that is
+        neither excluded, predicate-governed, nor set.
     """
     from osprey.deployment.web_terminals.env_production import render_runtime_subset
 
@@ -312,14 +318,20 @@ def ensure_dispatch_worker_env(
     again with the host's chain. ``require_file`` is the start path's demand:
     no chain and no file there means the host never ran ``osprey build``.
 
-    :param config: The deploy config (``deployed_services``, ``services``,
-        ``modules.web_terminals``).
-    :param root: The deployment repo root, where the chain and the file live.
-    :param build_dir: The render to read the worker's config from; the repo's
-        ``build/`` when omitted (a build passes its staged tree).
-    :param require_file: Raise when there is no chain and no file.
-    :raises DispatchWorkerEnvError: A failing reference is unset in local
-        image-source mode, or ``require_file`` finds neither chain nor file.
+    Args:
+        config: The deploy config (``deployed_services``, ``services``,
+            ``modules.web_terminals``).
+        root: The deployment repo root, where the chain and the file live.
+        build_dir: The render to read the worker's config from; the repo's
+            ``build/`` when omitted (a build passes its staged tree).
+        require_file: Raise when there is no chain and no file.
+
+    Returns:
+        The file's path and whether this pass wrote it.
+
+    Raises:
+        DispatchWorkerEnvError: A failing reference is unset in local
+            image-source mode, or ``require_file`` finds neither chain nor file.
     """
     from osprey_connectors.dotenv import chain_files, merge_chain
     from osprey_connectors.workspace import BUILD_DIR_NAME
