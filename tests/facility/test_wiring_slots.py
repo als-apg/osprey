@@ -518,7 +518,10 @@ class TestStops:
             "calibration": table,
         }
         files = _files()
-        _rewire(files["simulation/models.yaml"][0], "Q1:RB", record)
+        sr = files["simulation/models.yaml"][0]
+        # Without the record of ``Q1:SP``, ``K`` is the one record writing A.
+        sr["wiring"] = [r for r in sr["wiring"] if "Q1:SP" not in record_addresses(r)]
+        _rewire(sr, "Q1:RB", record)
         result = _run(tmp_path, files)
         assert [(e.kind, e.record_id, e.sources) for e in result.errors] == [
             ("engine-invalid", "SR/SR/Q1/A.PolynomB[1]", ("simulation/models.yaml",))

@@ -1131,10 +1131,11 @@ they are on different ones, the record states its own, as
 each record the id ``<model>/<device or place>/<quantity>``, here
 ``SR/SR/QF01/QF01.PolynomB[1]``. Its messages name a record by that id, and
 so does a fix. One record of a model writes an element quantity: a second
-record with ``inputs`` on the same element, or on a slice of it, with the
-same ``attribute`` and ``index``, stops the build with ``wiring-conflict``
-on any device or place. Setpoints that add into one
-quantity are the ``inputs`` of one record. A held setting that names no
+record with ``inputs`` on the same element, or on a slice of it, whose
+``engine`` block names the same quantity (here the same ``attribute`` and
+``index``), stops the build with ``wiring-conflict`` on any device or place.
+Setpoints that add into one quantity are the ``inputs`` of one record, and a
+setpoint may be an input of several records. A held setting that names no
 element is a quantity of its own. A
 layer states a record once: a second one of the same id that is no second
 writer stops the build with ``layer-duplicate``.

@@ -46,11 +46,6 @@ INPUTS = "inputs"
 #: The record key listing the channels a quantity is read back on.
 READS = "reads"
 
-#: The words of an engine block that say which quantity of an element a record
-#: writes. Two records naming one element with the same values for these write
-#: the same quantity of it, whatever else their blocks state.
-_WRITTEN_QUANTITY_WORDS: tuple[str, ...] = ("attribute", "index")
-
 
 def channel_entries(record: Mapping[str, Any]) -> Iterator[tuple[str, int, dict[str, Any]]]:
     """Each channel entry of a record as ``(side, position, entry)``.
@@ -110,16 +105,21 @@ def _element_quantity(record: Mapping[str, Any]) -> tuple[frozenset[str], str] |
 
     Returns:
         The names of its ``element`` or of its ``slices``, and what its engine
-        block states for the words that tell the quantities of an element
-        apart (its attribute and index), as text. ``None`` for a record
-        that names no element, and for one whose engine block states a
-        ``signal`` or none of those words: a held setting is a quantity of
-        its own, however many records state the same block.
+        block states beside the words a record id writes bare, as text: those
+        words name a plane or a signal, and the others name the quantity of
+        the element in every engine. ``None`` for a record that names no
+        element, and for one whose engine block states a ``signal`` or no
+        other word: a held setting is a quantity of its own, however many
+        records state the same block.
     """
     block = record.get("engine")
     if not isinstance(block, Mapping) or block.get("signal") is not None:
         return None
-    words = {word: block[word] for word in _WRITTEN_QUANTITY_WORDS if block.get(word) is not None}
+    words = {
+        word: value
+        for word, value in block.items()
+        if word not in BARE_QUANTITY_WORDS and value is not None
+    }
     if not words:
         return None
     slices = record.get("slices")
@@ -137,8 +137,8 @@ def same_element_quantity(first: Mapping[str, Any], second: Mapping[str, Any]) -
     """The element quantity two records both name, as ``<elements>.<quantity>``; ``None`` for none.
 
     Two records name one element quantity when their engine blocks state the
-    same attribute and index and an element one names,
-    alone or as a slice, is an element the other names.
+    same words, a plane aside, and an element one names, alone or as a slice,
+    is an element the other names.
     """
     one, other = _element_quantity(first), _element_quantity(second)
     if one is None or other is None or one[1] != other[1]:

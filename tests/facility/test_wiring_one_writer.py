@@ -119,6 +119,35 @@ def test_two_held_settings_of_one_engine_block_are_two_quantities() -> None:
     assert len({record["id"] for record in held}) == 2
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "same"),
+    [
+        pytest.param(SETTING, SETTING, "QD.PolynomB[1]", id="attribute-and-index"),
+        pytest.param(
+            {"property": "main_strength"},
+            {"property": "main_strength"},
+            "QD.property=main_strength",
+            id="the-word-of-another-engine",
+        ),
+        pytest.param(
+            {"attribute": "field", "axis": "x"},
+            {"attribute": "field"},
+            "QD.field",
+            id="a-plane-names-no-other-quantity",
+        ),
+        pytest.param(SETTING, {**SETTING, "index": 0}, None, id="another-index"),
+        pytest.param({"axis": "x"}, {"axis": "x"}, None, id="a-plane-alone"),
+    ],
+)
+def test_the_engine_block_names_the_quantity_in_every_engine(
+    first: dict[str, Any], second: dict[str, Any], same: str | None
+) -> None:
+    """The words of the block, a plane aside, are the quantity: no engine word is singled out."""
+    one = {"inputs": [{"address": "A:SP"}], "element": "QD", "engine": dict(first)}
+    other = {"inputs": [{"address": "B:SP"}], "element": "QD", "engine": dict(second)}
+    assert same_element_quantity(one, other) == same
+
+
 @pytest.mark.parametrize("second", [QD_DEVICE, OTHER_DEVICE], ids=["one-node", "two-nodes"])
 def test_the_rewrite_reports_two_setpoints_of_one_quantity(second: dict[str, str]) -> None:
     entries = [
@@ -131,6 +160,33 @@ def test_the_rewrite_reports_two_setpoints_of_one_quantity(second: dict[str, str
     }
     joining = join_channels("SR", entries, channels)
     assert joining.problems == [
-        "model SR: setpoints A:SP, B:SP set one quantity (QD.PolynomB[1]); merge them into one "
-        "record with both under `inputs`, or keep one"
+        "model SR: setpoints A:SP, B:SP set one quantity (QD.PolynomB[1]); state that quantity as "
+        "one record with each of them under `inputs` (a setpoint may be an input of several "
+        "records), or keep one"
+    ]
+
+
+def test_the_rewrite_names_the_record_form_of_a_family_supply() -> None:
+    """A family supply beside the supply of each magnet: one record per magnet, both as inputs."""
+    entries = [
+        {"address": "QF:SP", "element": "QF", "engine": dict(SETTING)},
+        {"address": "QD:SP", "element": "QD", "engine": dict(SETTING)},
+        {
+            "address": "Q:FAMILY:SP",
+            "slices": [{"element": "QF"}, {"element": "QD"}],
+            "engine": dict(SETTING),
+        },
+    ]
+    channels = {
+        "QF:SP": {"role": "setpoint", "on": {"device": "SR/QF"}},
+        "QD:SP": {"role": "setpoint", "on": dict(QD_DEVICE)},
+        "Q:FAMILY:SP": {"role": "setpoint", "on": {"place": "SR"}},
+    }
+    fix = (
+        "state that quantity as one record with each of them under `inputs` (a setpoint may be "
+        "an input of several records), or keep one"
+    )
+    assert join_channels("SR", entries, channels).problems == [
+        f"model SR: setpoints QF:SP, Q:FAMILY:SP set one quantity (QF.PolynomB[1]); {fix}",
+        f"model SR: setpoints QD:SP, Q:FAMILY:SP set one quantity (QD.PolynomB[1]); {fix}",
     ]

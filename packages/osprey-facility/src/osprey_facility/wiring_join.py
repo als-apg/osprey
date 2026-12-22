@@ -153,8 +153,9 @@ def join_channels(
             names = ", ".join(address_of(p) for p in [position, *same])
             quantity = same_element_quantity(old[position], old[same[0]])
             out.problems.append(
-                f"model {model}: setpoints {names} set one quantity ({quantity}); merge them "
-                "into one record with both under `inputs`, or keep one"
+                f"model {model}: setpoints {names} set one quantity ({quantity}); state that "
+                "quantity as one record with each of them under `inputs` (a setpoint may be an "
+                "input of several records), or keep one"
             )
     for key, members in groups.items():
         setpoints = [p for p in members if is_setpoint(address_of(p))]

@@ -513,10 +513,12 @@ class Machine:
     @property
     def wired(self) -> dict[str, str | None]:
         """Each address the model wires, with the deck element it names."""
+        from osprey_connectors.simulation.engines import record_addresses
+
         return {
-            str(entry["address"]): entry.get("element")
-            for entry in self.record.get("wiring") or ()
-            if entry.get("address") is not None
+            address: record.get("element")
+            for record in self.record.get("wiring") or ()
+            for address in record_addresses(record)
         }
 
     def addresses(self, *quantities: str) -> dict[str, Mapping[str, Any]]:
