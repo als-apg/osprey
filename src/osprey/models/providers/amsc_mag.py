@@ -42,6 +42,11 @@ class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
     # Used when the config gives no base_url. The fallback applies only because
     # ``requires_base_url`` is True (see ``BaseProvider.effective_base_url``).
     default_base_url = "https://mag.genesis.americansciencecloud.org/v1"
+    # How health checks reach MAG without paying for a model call: they request
+    # MAG's model list (GET /v1/models, key sent as "Authorization: Bearer
+    # <key>") and check that the model is in it. Without this setting they send
+    # a short chat request instead, which MAG bills.
+    models_probe = "bearer"
     default_model_id = "claude-sonnet-5-5"
     health_check_model_id = "claude-haiku-5-5"
 
