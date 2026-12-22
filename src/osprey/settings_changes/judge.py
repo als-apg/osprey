@@ -488,29 +488,13 @@ def _retired(dotted: str, value: Any) -> bool:
 def key_type(reg: SettingsRegistry, dotted: str) -> tuple[str | None, tuple]:
     """The value type and allowed values of config key ``dotted``.
 
-    The key's own row, else the closest ``<placeholder>`` row, else the ``item``
-    spec of the map key above it.
+    The row :meth:`SettingsRegistry.key_row` resolves, else the ``item`` spec
+    of the map key above it.
     """
-    segments = _segments(dotted)
-    exact = reg.keys.get(".".join(segments))
-    if exact is not None:
-        return (None if exact.type is None else exact.type.value), exact.values
-    best: tuple[int, Any] | None = None
-    for dotted, row in reg.keys.items():
-        parts = _segments(dotted)
-        if len(parts) != len(segments):
-            continue
-        if all(
-            p == s or (p.startswith("<") and p.endswith(">"))
-            for p, s in zip(parts, segments, strict=True)
-        ):
-            literal = sum(p == s for p, s in zip(parts, segments, strict=True))
-            if best is None or literal > best[0]:
-                best = (literal, row)
-    if best is not None:
-        row = best[1]
+    row = reg.key_row(dotted)
+    if row is not None:
         return (None if row.type is None else row.type.value), row.values
-    parent = reg.keys.get(".".join(segments[:-1]))
+    parent = reg.keys.get(".".join(_segments(dotted)[:-1]))
     if parent is not None and isinstance(parent.item, Mapping):
         kind = parent.item.get("type")
         values = parent.item.get("values") or ()
