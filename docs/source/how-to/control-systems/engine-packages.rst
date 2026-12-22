@@ -5,8 +5,8 @@ Use an Engine Package
 =======================
 
 An engine package is a simulation engine that lives outside the ``osprey``
-distribution. A machine declares it, and the virtual accelerator serves the
-machine's models on it. The OSPREY repository carries two: a PyORBIT engine
+distribution. A facility declares it, and the virtual accelerator serves the
+facility's models on it. The OSPREY repository carries two: a PyORBIT engine
 for a linac tracked once along its path, and a dt4acc engine for a storage
 ring already modelled in the dt4acc digital-twin framework. A ring with no
 such model needs neither: the shipped ``pyat`` engine serves it with no

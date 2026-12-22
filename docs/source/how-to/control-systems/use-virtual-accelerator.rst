@@ -96,8 +96,8 @@ A channel's role, not its address, says what it is. A channel record with
 setpoint that names none is paired by the build with the one readback on the
 same device whose signal names the same quantity, else it is its own readback. A
 setpoint's ``tolerance``, next to its ``pair``, says how close that readback
-must come before a move counts as done. The build stops when the readback's
-seeded motion is wider than the tolerance. A channel with no role is a readback.
+must come before a move counts as done. The build stops when the motion the
+readback's behaviour states is wider than the tolerance. A channel with no role is a readback.
 The address text is the facility's own and is served as it is written: no token
 inside it means anything to OSPREY.
 
@@ -1830,7 +1830,7 @@ Virtual Accelerator:
   declares is recorded under its own address, an EPICS field name (``.RBV``)
   included, and waveform channels are kept in a sibling collection (see
   `Waveform channels`_);
-- **the recorder** — a small service that reads the running machine on a fixed
+- **the recorder** — a small service that reads the running simulator on a fixed
   cadence and writes what answered into that collection.
 
 The project's archiver connector (``archiver.type: mongodb_archiver``) reads
@@ -1863,7 +1863,7 @@ channels"). When it finishes, it reports the span and the document count. Later
 deploys check the archive against the knobs now in force and skip the seed when
 it already covers them.
 
-Every seeded value is read from the machine's model, and the model's engines
+Every seeded value is read from the simulator's models, and their engines
 are installed in the Virtual Accelerator's image. So ``osprey up`` writes the
 seed in a one-shot job in that image. ``osprey sim apply`` rebuilds the archive
 through the same job, and needs the store up to do it. The rebuild generates

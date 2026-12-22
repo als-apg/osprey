@@ -242,7 +242,7 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
     "ES1:DET:MCA:01:SPECTRUM:WAVEFORM:": (source_path("behaviours"), _update),
     "ES1:MOT:STAGE:01:STOP:SP:": (source_path("behaviours"), _update),
     "- id: ES1:DET:MCA:01:SPECTRUM:WAVEFORM": ("records/channels.yaml", _by("id")),
-    "# the same channel, seeded from an array file": (source_path("behaviours"), _update),
+    "# the same channel, its start value from an array file": (source_path("behaviours"), _update),
     "- id: ES1:DET:MCA:01:FRAMES:RB": ("records/channels.yaml", _by("id")),
     "ES1:DET:MCA:01:FRAMES:RB:": (source_path("behaviours"), _update),
     "- id: ES1:DET:CAM:01:IMAGE:RB": ("records/channels.yaml", _by("id")),

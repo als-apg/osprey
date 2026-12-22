@@ -737,7 +737,7 @@ and its behaviour, which names an array file:
 
 .. code-block:: yaml
 
-   # the same channel, seeded from an array file
+   # the same channel, its start value from an array file
    ES1:DET:MCA:01:SPECTRUM:WAVEFORM:
      start_file: simulation/values/mca_spectrum.npy
 
