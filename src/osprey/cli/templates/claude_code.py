@@ -8,7 +8,7 @@ import re
 import shutil
 import sys
 import warnings
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from fnmatch import fnmatchcase
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
@@ -2105,6 +2105,29 @@ def is_user_owned(rel_path: str, ctx: Mapping[str, Any]) -> bool:
         ownership_name(str(parent), is_directory=True) in user_owned
         for parent in PurePosixPath(rel_path).parents
     )
+
+
+def select_agents(ctx: dict[str, Any], allowed_outputs: Collection[str]) -> None:
+    """Narrow *ctx*'s helpers to the ones this render writes.
+
+    ``agents`` keeps the helpers whose file is among *allowed_outputs*, and
+    ``enabled_agents`` is recomputed from what is left. Before this step both
+    hold every helper the registry enables, which for a login that states its
+    own lists is wider than the login's selection; a template gated on
+    ``enabled_agents`` must see the selection, or it renders for a helper the
+    login does not have. An application's agent is no template output: the
+    build copied its file, so it stays wherever the render carries it.
+
+    Args:
+        ctx: The render context, with ``agents`` resolved by the registry.
+        allowed_outputs: The output paths of the render's artifact selection.
+    """
+    ctx["agents"] = [
+        a
+        for a in ctx["agents"]
+        if f".claude/agents/{a['name']}.md" in allowed_outputs or a.get("app")
+    ]
+    ctx["enabled_agents"] = {a["name"] for a in ctx["agents"] if a["enabled"]}
 
 
 def _installed_hooks(selected: list[str]) -> list[str]:
@@ -4527,14 +4550,8 @@ def regenerate_claude_code(
         manifest_mod.resolve_manifest_outputs(regen_manifest) if regen_manifest else None
     )
 
-    # Filter agents to allowed outputs. An application's agent is no template
-    # output: the build copied its file, so it stays wherever the render carries it.
     if allowed_outputs is not None:
-        ctx["agents"] = [
-            a
-            for a in ctx["agents"]
-            if f".claude/agents/{a['name']}.md" in allowed_outputs or a.get("app")
-        ]
+        select_agents(ctx, allowed_outputs)
 
     # Collect checksums of existing Claude Code files before regeneration.
     # When stored_artifacts are present, derive tracked files from the manifest;
