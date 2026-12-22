@@ -4942,10 +4942,12 @@ def _build_repo(
 
     logger.debug("Building %s", repo_root)
 
-    # A repo holding anything at a retired path stops before the first write
-    # and before the profile is read.
+    # A repo whose stamp rows stop this release, or holding anything at a
+    # retired path, stops before the first write and before the profile is read.
     from osprey.repo_retired import refuse_retired_layout
+    from osprey.upgrade.gate import refuse_pending_upgrade
 
+    refuse_pending_upgrade(repo_root)
     refuse_retired_layout(repo_root)
 
     # The durable zone first: a fresh clone carries no git-ignored directory,
@@ -5138,7 +5140,6 @@ def _build_repo(
                 f"{non_chat_provider_refusal(build_profile.provider)} Name one of "
                 f"{catalog_names} as `provider:`."
             )
-        _check_osprey_version_requirement(build_profile)
 
         # Outside every phase, on purpose. The next thing this build opens is
         # `Preparing the project environment`, the long pole: hung under a
@@ -5645,38 +5646,6 @@ def _build_repo(
     if backup_dir is not None:
         logger.debug("  ✓ Previous Claude Code artifacts saved to %s", backup_dir)
     _warn_if_deployment_running(config, name)
-
-
-def _check_osprey_version_requirement(build_profile: Any) -> None:
-    """Refuse a profile that declares an OSPREY it does not have.
-
-    Compares the release *lineage* rather than the running version: a
-    development checkout carries a post/local segment no release specifier is
-    written against. The schema floor this code ships is also a floor on what it
-    satisfies — between releases a checkout writes the next release's profile
-    schema while its tag still names the previous one, so judging it by tag
-    alone would make it refuse profiles it just wrote.
-    """
-    if not build_profile.requires_osprey_version:
-        return
-
-    from packaging.specifiers import SpecifierSet
-    from packaging.version import Version
-
-    from osprey.version import get_release_version
-
-    from .build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
-
-    spec = SpecifierSet(build_profile.requires_osprey_version, prereleases=True)
-    current = max(Version(get_release_version()), Version(_PROFILE_SCHEMA_MIN_OSPREY))
-    if current not in spec:
-        logger.error(
-            "  ✗ OSPREY %s does not satisfy requires_osprey_version: %s",
-            current,
-            build_profile.requires_osprey_version,
-        )
-        raise click.Abort()
-    logger.debug("  ✓ OSPREY %s satisfies %s", current, build_profile.requires_osprey_version)
 
 
 def _collect_profile_artifacts(

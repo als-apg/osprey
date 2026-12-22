@@ -1,7 +1,9 @@
 """The printed migration block and ``osprey init --revalidate`` leave the same tree.
 
 A repo-scoped verb on a retired-layout repository refuses and prints a block a
-user pastes into a shell. Pasted whole into ``sh``, with the installed
+user pastes into a shell (``osprey build`` stops first at the upgrade gate,
+since the previous release carries no stamp, so the block is read straight
+from :func:`refuse_retired_layout`). Pasted whole into ``sh``, with the installed
 ``osprey`` first on ``PATH``, that block leaves the same tree that
 ``osprey init --revalidate`` leaves on an identical copy: the same bytes in
 every file, the same index (``git ls-files -s``) and the same worktree status,
@@ -46,6 +48,7 @@ from tests.cli.test_init_revalidate import _previous_release_repo
 from tests.cli.test_root_migration_round_trip import (
     GIT_ENV,
     PROJECT,
+    _assert_gated,
     _commit_all,
     _extend,
     _git,
@@ -175,12 +178,15 @@ def _elsewhere_steps(output: str) -> str:
 
 
 def _refused(repo: Path) -> str:
-    """What a build of the retired-layout *repo* prints: the refusal, and nothing built."""
+    """The block a user pastes for the retired-layout *repo*; a build of it wrote nothing.
+
+    The build stops at the upgrade gate, which names ``osprey upgrade``.
+    """
     refused = run_build(repo)
-    assert refused.exit_code == 1, refused.output
-    assert "Traceback" not in refused.output, refused.output
-    assert not (repo / "build").exists()
-    return refused.output
+    _assert_gated(repo, refused.output, refused.exit_code)
+    with pytest.raises(RetiredRootRefused) as refusal:
+        refuse_retired_layout(repo)
+    return refusal.value.format_message().rstrip("\n") + "\n"
 
 
 def _without_closing_command(refusal: str, repo: Path) -> str:

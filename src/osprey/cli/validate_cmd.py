@@ -290,8 +290,12 @@ def check_person_file(person_file: Path) -> None:
     that does not resolve is refused in that lint's words.
 
     Raises:
+        UpgradeRefused: When the deployment needs ``osprey upgrade`` or a
+            newer release first, before anything is read.
         click.UsageError: With every refusal, so the caller exits 2.
     """
+    from osprey.upgrade.gate import refuse_pending_upgrade
+
     from .build_profile import resolve_build_profile
     from .profile_root import PROFILE_FILENAME as ROOT_PROFILE
     from .profile_root import person_name
@@ -301,6 +305,8 @@ def check_person_file(person_file: Path) -> None:
     name = person_name(person_file)
     assert name is not None
     repo_root = person_file.parent.parent
+    if (repo_root / ROOT_PROFILE).is_file():
+        refuse_pending_upgrade(repo_root)
     try:
         variant = resolve_variant_selection(repo_root)
         overlays = (variant.path,) if variant.path is not None else ()
@@ -351,21 +357,19 @@ def _render_groups(repo_root: Path, overlays: tuple[Path, ...]) -> tuple[RenderG
         ) from None
 
 
-def _refuse_retired_layout_around(profile_file: Path) -> None:
-    """Refuse the deployment *profile_file* belongs to if it holds a retired root layout.
+def _deployment_around(profile_file: Path) -> Path | None:
+    """The deployment *profile_file* belongs to, read off where it lies; None when there is none.
 
-    Raises:
-        RetiredRootRefused: When the deployment holds anything at a retired
-            root path.
+    A file in a layer directory (``tiers/``, ``apps/`` or a retired one)
+    belongs to the directory above it, any other file to its own directory;
+    that directory is a deployment when it holds the deployment's profile.
     """
-    from osprey.repo_retired import refuse_retired_layout
     from osprey.utils.workspace import LAYER_DIR_KINDS, RETIRED_LAYER_DIRS
 
     parent = profile_file.resolve().parent
     in_layer_dir = parent.name in LAYER_DIR_KINDS or parent.name in RETIRED_LAYER_DIRS
     root_dir = parent.parent if in_layer_dir else parent
-    if (root_dir / PROFILE_FILENAME).is_file():
-        refuse_retired_layout(root_dir)
+    return root_dir if (root_dir / PROFILE_FILENAME).is_file() else None
 
 
 def check_profile_file(profile_file: Path) -> None:
@@ -392,6 +396,9 @@ def check_profile_file(profile_file: Path) -> None:
         click.UsageError: With every accumulated problem, so the caller exits 2.
         FacilityBuildError: When ``machine:`` names no usable machine root, the
             same stop ``osprey build`` raises.
+        UpgradeRefused: When the deployment the file belongs to needs
+            ``osprey upgrade`` or a newer release first, the same stop
+            ``osprey build`` raises, before the profile is read.
         RetiredRootRefused: When the deployment the file belongs to holds
             anything at a retired root path, the same stop ``osprey build``
             raises, before the profile is read.
@@ -400,6 +407,7 @@ def check_profile_file(profile_file: Path) -> None:
     """
     from osprey.deployment.web_terminals.auth_credentials import retired_password_default_errors
     from osprey.repo_retired import refuse_retired_layout
+    from osprey.upgrade.gate import refuse_pending_upgrade
 
     from .build_profile import resolve_build_profile
     from .build_profile_canopy import (
@@ -423,13 +431,19 @@ def check_profile_file(profile_file: Path) -> None:
     layer_refusal = bundled_layer_file_refusal(profile_file)
     if layer_refusal is not None:
         raise click.UsageError(layer_refusal)
+    # A deployment whose stamp rows stop this release stops here, before the
+    # retired-layout refusal and before any of its profiles is read.
+    deployment_root = _deployment_around(profile_file)
+    if deployment_root is not None:
+        refuse_pending_upgrade(deployment_root)
 
     try:
         root_dir, kind = resolve_profile_root(profile_file)
     except BuildProfileError as e:
         # A deployment at a retired root layout gets that refusal first, as
         # every other command gives it: it is the wider stop.
-        _refuse_retired_layout_around(profile_file)
+        if deployment_root is not None:
+            refuse_retired_layout(deployment_root)
         raise click.UsageError(str(e)) from e
     # The file belongs to a deployment when its profile root holds the
     # deployment's profile; a deployment holding anything at a retired path

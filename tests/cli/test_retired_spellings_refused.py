@@ -238,13 +238,15 @@ def test_the_previous_release_repo_is_refused_then_revalidated_then_loads(
     root = _previous_release_repo(tmp_path / "als-exemplar")
     runner = CliRunner()
 
+    # The previous release carries no stamp, so both stop at the upgrade gate.
+    upgrade = f"run `cd {root.resolve()} && osprey upgrade`"
     refused = runner.invoke(validate, ["--repo", str(root)])
     assert refused.exit_code != 0
-    assert "osprey init --revalidate" in refused.output
+    assert upgrade in refused.output, refused.output
 
     built = runner.invoke(build, ["--repo", str(root), "--skip-deps", "--skip-lifecycle"])
     assert built.exit_code != 0
-    assert "osprey init --revalidate" in built.output
+    assert upgrade in built.output, built.output
 
     assert _revalidate(root).exit_code == 0
 

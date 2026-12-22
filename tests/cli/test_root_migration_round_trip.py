@@ -22,7 +22,11 @@ resolved before; a ``./data/facility/...`` value becomes ``./facility/...``,
 while absolute and ``{project_root}/`` values are listed for the operator and
 left as they are.
 
-Every command that reads the source zone refuses it before writing anything.
+Every command that reads the source zone refuses it before writing anything:
+``osprey build`` and every validate form stop at the upgrade gate, which names
+``osprey upgrade`` because the previous release carries no stamp; every other
+command prints the retired-layout block a user pastes, the block the tests
+here read straight from :func:`refuse_retired_layout`.
 What the migration cannot finish stays refused and is listed: a ``data:``
 outside the repo (nothing of it moves), a clash (the tree is left unchanged)
 and a file left in ``data/``. A merge into a successor that already holds other
@@ -142,6 +146,13 @@ HOME_SCREEN = "  web.panels.canopy.home_screen: facility/overview\n"
 
 #: The first line of the refusal: the block a user pastes starts here.
 REFUSAL_OPENS = "# The deployment repo at "
+
+#: The upgrade gate's refusal of a repository, after the repository's path.
+GATE_SAYS = " needs upgrading before this release reads it; nothing was read."
+
+#: The commands the upgrade gate stops before the retired-layout refusal, by
+#: their key in ``REFUSING``.
+GATED = frozenset({"build", "validate", "profile validate"})
 
 #: The non-default in-repo data root, and the rendered sources it holds.
 DATA_ROOT = "content"
@@ -341,13 +352,32 @@ def _refusal_block(output: str) -> list[str]:
     return lines[start:]
 
 
-def _assert_refused(repo: Path, output: str, exit_code: int) -> None:
+def _assert_gated(repo: Path, output: str, exit_code: int, *, unbuilt: bool = True) -> None:
+    """*output* is the upgrade gate's one refusal of *repo*.
+
+    With *unbuilt*, *repo* was never built, and the refusal built nothing either.
+    """
+    root = repo.resolve()
     assert exit_code == 1, output
-    assert REFUSAL_OPENS + str(repo.resolve()) in output, output
-    assert f"# So does the facility tree at {(repo / FACILITY).resolve()}." in output, output
-    assert _refusal_block(output)[-1] == _revalidate_command(repo.resolve()), output
+    assert output.count(GATE_SAYS) == 1, output
+    assert f"The repository at {root}{GATE_SAYS}" in output, output
+    assert "002-regroup-deployment-root (guided)" in output, output
+    assert f"run `cd {root} && osprey upgrade`" in output, output
+    assert REFUSAL_OPENS not in output, output
     assert "Traceback" not in output, output
-    assert not (repo / "build").exists()
+    if unbuilt:
+        assert not (repo / "build").exists()
+
+
+def _refused(repo: Path) -> str:
+    """The block a user pastes for *repo*, once a build of it stopped at the upgrade gate."""
+    built = run_build(repo)
+    _assert_gated(repo, built.output, built.exit_code)
+    block = _refusal_message(repo)
+    assert block.startswith(REFUSAL_OPENS + str(repo.resolve())), block
+    assert f"# So does the facility tree at {(repo / FACILITY).resolve()}." in block, block
+    assert _refusal_block(block)[-1] == _revalidate_command(repo.resolve()), block
+    return block
 
 
 def _revalidate(repo: Path) -> str:
@@ -455,7 +485,7 @@ class Migrated:
 
     Attributes:
         repo: The deployment.
-        refusal: What the build before the migration printed.
+        refusal: The retired-layout block for the deployment before the migration.
         revalidate: What ``--revalidate`` printed.
         sources: The deployment's files just after the migration.
         tracked: ``git status`` just after the migration.
@@ -478,9 +508,8 @@ def revalidated(
 ) -> Migrated:
     """A copy migrated by ``osprey init --revalidate``, then built."""
     repo = _copy(retired, tmp_path_factory.mktemp("revalidated"))
-    refused = run_build(repo)
-    _assert_refused(repo, refused.output, refused.exit_code)
-    return _migrated(repo, refused.output, _revalidate(repo))
+    refusal = _refused(repo)
+    return _migrated(repo, refusal, _revalidate(repo))
 
 
 def _migrated(repo: Path, refusal: str, revalidate: str) -> Migrated:
@@ -503,15 +532,15 @@ def _migrated(repo: Path, refusal: str, revalidate: str) -> Migrated:
 
 
 _CASES = [
-    pytest.param(args, id=" ".join(args[:4]))
-    for invocations in REFUSING.values()
+    pytest.param(command, args, id=" ".join(args[:4]))
+    for command, invocations in REFUSING.items()
     for args in invocations
 ]
 
 
-@pytest.mark.parametrize("args", _CASES)
+@pytest.mark.parametrize(("command", "args"), _CASES)
 def test_every_command_refuses_before_any_write(
-    retired: Path, tmp_path: Path, args: list[str]
+    retired: Path, tmp_path: Path, command: str, args: list[str]
 ) -> None:
     repo = _copy(retired, tmp_path)
     invocation = _invocation(repo, tmp_path, args)
@@ -520,8 +549,11 @@ def test_every_command_refuses_before_any_write(
 
     result = CliRunner().invoke(cli, invocation)
 
-    assert result.exit_code == 1, result.output
-    assert result.output.count(expected) == 1, result.output
+    if command in GATED:
+        _assert_gated(repo, result.output, result.exit_code)
+    else:
+        assert result.exit_code == 1, result.output
+        assert result.output.count(expected) == 1, result.output
     assert "Traceback" not in result.output
     assert _snapshot(repo) == before
     assert not (tmp_path / "render").exists()
@@ -650,14 +682,13 @@ def pasted(
     """A copy with part of the printed block pasted, then migrated by ``--revalidate``."""
     parent = tmp_path_factory.mktemp(request.param)
     repo = _copy(retired, parent)
-    refused = run_build(repo)
-    _assert_refused(repo, refused.output, refused.exit_code)
-    block = _refusal_block(refused.output)
-    assert block[2] == PASTE_HEADER, refused.output
+    refusal = _refused(repo)
+    block = _refusal_block(refusal)
+    assert block[2] == PASTE_HEADER, refusal
     part = PARTIAL_PASTES[request.param](block)
     assert len(part) < len(block), part
     _sh("\n".join(part) + "\n", parent / "elsewhere")
-    return _migrated(repo, refused.output, _revalidate(repo))
+    return _migrated(repo, refusal, _revalidate(repo))
 
 
 def test_a_partial_paste_then_revalidate_leaves_the_revalidated_tree(
@@ -722,9 +753,8 @@ def in_repo_data_migrated(
 ) -> Migrated:
     """A copy of the in-repo ``data:`` tree migrated by ``--revalidate``, then built."""
     repo = _copy(in_repo_data, tmp_path_factory.mktemp("in-repo-data-migrated"))
-    refused = run_build(repo)
-    _assert_refused(repo, refused.output, refused.exit_code)
-    return _migrated(repo, refused.output, _revalidate(repo))
+    refusal = _refused(repo)
+    return _migrated(repo, refusal, _revalidate(repo))
 
 
 def test_an_in_repo_data_root_reaches_the_fresh_init_layout(
@@ -860,15 +890,19 @@ def test_an_out_of_repo_data_root_stays_refused_and_nothing_of_it_moves(
     listed = f"{data_line}: names no single directory inside the repo"
 
     refused = run_build(repo)
+    block_before = _refusal_message(repo)
     revalidate = CliRunner().invoke(init, [str(repo), "--revalidate"], catch_exceptions=False)
     again = run_build(repo)
+    block_after = _refusal_message(repo)
 
-    for output in (refused.output, again.output):
+    for built in (refused, again):
+        _assert_gated(repo, built.output, built.exit_code)
+    assert "holds `data:`; delete the line" in again.output, again.output
+    for output in (block_before, block_after):
         block = _refusal_block(output)
         assert block[-1] == _PLACE_THESE, output
         assert not any(line.startswith("osprey init") for line in block), output
         assert any(listed in line for line in block), output
-    assert refused.exit_code == again.exit_code == 1
     assert revalidate.exit_code == 0, revalidate.output
     assert any(listed in line for line in _left_by_hand(revalidate.output)), revalidate.output
     assert data_line in profile.read_text(encoding="utf-8").splitlines()
@@ -891,11 +925,12 @@ def test_a_note_left_in_data_is_refused_and_listed(
     ]
 
     refused = run_build(repo)
+    block = _refusal_block(_refusal_message(repo))
     revalidate = CliRunner().invoke(init, [str(repo), "--revalidate"], catch_exceptions=False)
 
-    assert refused.exit_code == 1, refused.output
-    block = _refusal_block(refused.output)
-    assert block[-len(listing) - 1 :] == [*listing, _PLACE_THESE], refused.output
+    _assert_gated(repo, refused.output, refused.exit_code, unbuilt=False)
+    assert f"{DISSOLVED}/notes.md" in refused.output, refused.output
+    assert block[-len(listing) - 1 :] == [*listing, _PLACE_THESE], block
     assert revalidate.exit_code == 0, revalidate.output
     assert _left_by_hand(revalidate.output) == listing, revalidate.output
     assert note.read_text(encoding="utf-8") == "the operator's notes\n"
@@ -925,12 +960,12 @@ def test_a_clash_refuses_by_both_routes_naming_every_file(
     built = run_build(repo)
     revalidate = CliRunner().invoke(init, [str(repo), "--revalidate"])
 
-    assert built.exit_code == 1, built.output
+    _assert_gated(repo, built.output, built.exit_code)
     assert revalidate.exit_code != 0, revalidate.output
     assert isinstance(revalidate.exception, SystemExit), revalidate.exception
-    assert "Traceback" not in built.output + revalidate.output
+    assert "Traceback" not in revalidate.output
     root = repo.resolve()
-    refusal = _refusal_block(built.output)
+    refusal = _refusal_block(_refusal_message(repo))
     assert refusal[-1] == _PLACE_THESE, built.output
     named = " ".join(revalidate.output.split())
     for old, new in clashes:
