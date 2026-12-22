@@ -304,7 +304,7 @@ def test_a_start_outside_the_login_s_targets_is_refused():
 
 
 def test_several_targets_without_the_default_need_a_start():
-    connectors = {**_CONNECTORS, "live_standin": {"gateways": {}}}
+    connectors = {**_CONNECTORS, "standin": {"gateways": {}}}
     rendered = _rendered_targets(["live", "standin"])
     rendered["control_system"]["connector"] = connectors
 

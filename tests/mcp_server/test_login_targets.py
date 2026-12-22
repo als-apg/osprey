@@ -24,7 +24,7 @@ from tests.mcp_server._report_root import state_root as state_root
 
 _CONNECTORS = {
     "virtual_accelerator": {"gateways": {"read_only": {"address": "localhost", "port": 5074}}},
-    "live_standin": {"gateways": {"read_only": {"address": "127.0.0.1", "port": 5094}}},
+    "standin": {"gateways": {"read_only": {"address": "127.0.0.1", "port": 5094}}},
     "epics": {"gateways": {"read_only": {"address": "gw.example.org", "port": 5064}}},
 }
 

@@ -131,6 +131,11 @@ targets: live
 
 ``start: live  asked`` while the start has not been answered yet.
 
+The record itself says when the login is on no target (schema 2, ``target``
+null), and the block is then read from it: the target line reads ``none``, the
+``start`` and ``targets`` lines come from the record, and every target's write
+word is ``refused:no_control_target``.
+
 ## The machine words
 
 ``machines`` names each target by the words the operator sees for it, keyed by
@@ -372,6 +377,44 @@ def _no_target_start(hook_input, section, targets):
     return f"{start}  {START_ASKED}"
 
 
+#: The write word for every target while the login has no control target.
+_NO_CONTROL_TARGET = "no_control_target"
+
+
+def _stated_start(stated):
+    """The start line for a record that states its login has no target, or ``None``."""
+    start = stated.get("start")
+    if not start:
+        return None
+    last = stated.get("last_switch") or {}
+    if last.get("status") == WRITES_REFUSED and last.get("target") == start:
+        return f"{start}  {WRITES_REFUSED}:{last.get('reason') or UNKNOWN}"
+    return f"{start}  {START_ASKED}"
+
+
+def _stated_no_target(hook_input, section, stated):
+    """The state of a login whose record says it has no control target.
+
+    Read from the record alone, so it holds whatever the render says: the
+    record names the login's own targets and its start, and no target of them
+    takes a write while the login is on none.
+    """
+    targets = _login_targets(section)
+    if targets is None:
+        targets = tuple(stated["targets"])
+    state = {
+        "target": NO_TARGET,
+        "generation": stated["generation"],
+        "writes": dict.fromkeys(targets, f"{WRITES_REFUSED}:{_NO_CONTROL_TARGET}"),
+        "machines": {t: _machine_words(hook_input, t, None) for t in targets},
+        "targets": " ".join(targets),
+    }
+    start = _stated_start(stated)
+    if start is not None:
+        state["start"] = start
+    return state
+
+
 def current_state(hook_input):
     """``{target, generation, writes, machines}`` (and ``start``), or ``None`` with no record.
 
@@ -387,6 +430,9 @@ def current_state(hook_input):
         return None
     config = load_osprey_config(hook_input)
     section = config.get("control_system") if isinstance(config, dict) else None
+    stated = _target_state.read_no_target(hook_input) if record is None else None
+    if stated is not None:
+        return _stated_no_target(hook_input, section, stated)
     login = _target_state.acting_identity()
     targets = _login_targets(section)
     writes = {}
