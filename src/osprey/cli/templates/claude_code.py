@@ -1168,24 +1168,6 @@ def settings_draft_offered(
     )
 
 
-def held_back_rule_outputs(ctx: Mapping[str, Any]) -> frozenset[str]:
-    """The bundled rule outputs whose instruction piece's condition fails for *ctx*.
-
-    A bundled rule is placed by condition alone: what the login enables decides
-    it, and no profile list selects or subtracts it.
-    """
-    pieces = instruction_pieces()
-    held: set[str] = set()
-    for artifact in BuildArtifactCatalog.default().all_artifacts():
-        category, _, name = artifact.canonical_name.partition("/")
-        if category != "rules":
-            continue
-        piece = pieces.get(name)
-        if piece is not None and not pieces.holds(piece, ctx):
-            held.add(artifact.output_path)
-    return frozenset(held)
-
-
 #: Who reads ``CLAUDE.md``: the main session, so its everyone and main pieces.
 _ALWAYS_ON_AUDIENCES = frozenset({"everyone", "main"})
 #: The bundled sources of the rule pieces: composed into the instructions,
@@ -3922,7 +3904,6 @@ def render_skills(
     jinja_env,
     ctx: Mapping[str, Any],
     allowed_outputs: set[str] | None = None,
-    held_back: frozenset[str] = frozenset(),
     catalog: InstructionPieceCatalog | None = None,
     sources: Mapping[str, str] | None = None,
     texts: Mapping[str, Any] | None = None,
@@ -3930,7 +3911,7 @@ def render_skills(
     """Write each bundled skill's ``SKILL.md`` from its ``skill:<name>`` pieces.
 
     A user-owned skill file is left as it is. A skill the manifest leaves out,
-    that is held back, or whose text is empty has no file: a copy an earlier
+    or whose text is empty has no file: a copy an earlier
     render wrote is removed, with its directory when nothing else is in it.
 
     A deployment piece read on demand is a skill of its own: its name and
@@ -3942,7 +3923,6 @@ def render_skills(
         jinja_env: The environment whose loader serves ``claude_code/<source>``.
         ctx: The render context.
         allowed_outputs: The manifest's outputs; ``None`` filters nothing.
-        held_back: Outputs this login's conditions leave out.
         catalog: The piece catalog; the bundled one when omitted.
         sources: Skill name to its row's source; :func:`skill_sources` when omitted.
         texts: The deployment's piece texts by name (:func:`render_piece`).
@@ -3960,7 +3940,7 @@ def render_skills(
             continue
         dst = skills_dir / name / _SKILL_FILE
         text = ""
-        if (allowed_outputs is None or rel in allowed_outputs) and rel not in held_back:
+        if allowed_outputs is None or rel in allowed_outputs:
             text = render_skill_text(
                 jinja_env, source, pieces.placed(f"skill:{name}", ctx), ctx, texts
             )
@@ -4198,9 +4178,6 @@ def create_claude_code_integration(
     refuse_owned_rule_files(project_dir, ctx)
 
     files_created = 0
-    # The bundled rules this login's condition leaves out: never rendered, and
-    # a copy an earlier render left is removed.
-    held_back = held_back_rule_outputs(ctx)
 
     # 1. Render mcp.json.j2 -> .mcp.json
     mcp_template = claude_code_dir / "mcp.json.j2"
@@ -4276,9 +4253,7 @@ def create_claude_code_integration(
                 # file left by an earlier render pass with a wider manifest
                 # (e.g. an agent dropped from the profile's artifact
                 # selection) instead of orphaning it on disk.
-                if (
-                    allowed_outputs is not None and dst_rel not in allowed_outputs
-                ) or dst_rel in held_back:
+                if allowed_outputs is not None and dst_rel not in allowed_outputs:
                     if dst_file.exists():
                         dst_file.unlink()
                         if dst_file.parent != project_dir and not any(dst_file.parent.iterdir()):
@@ -4313,7 +4288,6 @@ def create_claude_code_integration(
                 selected = ctx.get("selected_hooks") or []
                 if (
                     (allowed_outputs is not None and dst_rel not in allowed_outputs)
-                    or dst_rel in held_back
                     or (
                         dst_rel == _WATCHDOG_TRIGGER_OUTPUT
                         and WATCHDOG_TRIGGER_HOOK not in selected
@@ -4331,7 +4305,7 @@ def create_claude_code_integration(
     # 3a. Every bundled skill: its row's frontmatter, then its skill:<name>
     #     pieces; a skill whose pieces are all blank leaves no file behind.
     files_created += render_skills(
-        project_dir, jinja_env, ctx, allowed_outputs, held_back, catalog, texts=texts
+        project_dir, jinja_env, ctx, allowed_outputs, catalog, texts=texts
     )
 
     # 3b. Every helper the render carries reads its own prompt and nothing else;
