@@ -320,7 +320,7 @@ def test_an_external_worker_serves_the_target_it_declares(
 #: Deployments whose own wiring would name a machine for a lane in compose:
 #: an external worker is judged by none of them.
 _EXTERNAL_BESIDE = [
-    pytest.param("live_standin", VAConfig(standin=default_port("va_standin")), id="stand-in"),
+    pytest.param("standin", VAConfig(standin=default_port("va_standin")), id="stand-in"),
     pytest.param(IN_PROCESS, None, id="in-process"),
     pytest.param("epics", VAConfig(), id="simulator"),
 ]
@@ -362,7 +362,7 @@ def test_an_external_worker_on_any_deployment_serves_what_it_declares(
     [
         pytest.param("epics", VAConfig(), "va", "live", id="simulator"),
         pytest.param(
-            "live_standin",
+            "standin",
             VAConfig(standin=default_port("va_standin")),
             "standin",
             "va",
@@ -408,11 +408,11 @@ def test_a_declared_target_that_contradicts_the_wiring_is_refused(
             id="external-beside-a-simulator",
         ),
         pytest.param(
-            "live_standin",
+            "standin",
             BlueskyConfig(),
             VAConfig(standin=default_port("va_standin")),
             "bluesky",
-            f"live-standin:{default_port('va_standin')}",
+            f"standin:{default_port('va_standin')}",
             id="stand-in",
         ),
         pytest.param(
