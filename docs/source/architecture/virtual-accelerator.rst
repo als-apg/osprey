@@ -217,8 +217,8 @@ what a model had pending. In process nothing advances the model: it serves its
 start values and a write starts nothing. A connector that states
 ``evolve: true`` is the exception: its composite is built to evolve, advances
 on every read and write, and runs the timed passes as the container does.
-Time-driven behaviour is what the container venue is for; the build refuses
-``evolve`` on a deployment whose ``va`` runs in its container.
+The container always advances its models, which is what it is for, so the
+build refuses ``evolve`` on a deployment whose ``va`` runs there.
 Connectors share the setpoints written and nothing a model reached in time,
 so that state is the one connector's, and a connector taking up another's
 writes restores them without a client write: a request among them starts

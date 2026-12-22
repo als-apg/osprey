@@ -805,9 +805,9 @@ and the two behaviours state the stream and what counts it:
 The counter, the ``uniqueId`` of the array PVAccess carries and the monitor
 events a client receives after its first are the same number. Posts fall on a
 grid of the rate counted from the epoch, so a stream switched on between two
-grid points first posts at the next one. A served virtual accelerator posts
-streams; the in-process connector does not, and there the waveform holds its
-value and the counter reads 0. A channel that ``counts`` is left out of the
+grid points first posts at the next one. The simulator in a container posts
+streams, and in process only with ``evolve: true``; without it the waveform
+holds its value and the counter reads 0. A channel that ``counts`` is left out of the
 seeded archive history, which records no posts; the archive recorder samples
 it like any other int channel.
 
@@ -903,9 +903,9 @@ and the pixel alone: the same post in another run is the same picture.
 Without noise, a post whose background and spot are those of the post before
 is the same array again, and the spot is computed on the pixels within five
 sizes of its centre alone. While the stream is switched off the channel shows
-its last picture. In process, where nothing posts the stream, a read shows
-the picture of the grid point before it. The rate limit on a large waveform
-holds for a ``frame`` as for any stream.
+its last picture. In process without ``evolve``, where nothing posts the
+stream, a read shows the picture of the grid point before it. The rate limit
+on a large waveform holds for a ``frame`` as for any stream.
 
 The build stops with ``value-invalid`` when ``frame`` sits on a channel that
 is no waveform of two dimensions and an integer type, a background file is

@@ -212,7 +212,6 @@ points it reads.
      - The fast period, at which the served model publishes its ``fast``
        channels, in seconds, greater than zero. Set by
        ``simulation.fast_tick_s``; a project ``.env`` value is not read.
-       The simulator in process reads ``simulation.fast_tick_s`` itself.
    * - ``VA_STATE_DIR``
      - The directory holding the active scenarios ``osprey sim apply``
        writes; the container re-reads them when they change. Unset serves
