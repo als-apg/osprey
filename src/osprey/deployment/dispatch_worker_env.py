@@ -44,7 +44,7 @@ import contextlib
 import json
 import re
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -103,11 +103,10 @@ class DispatchWorkerEnvError(DeploymentPreconditionError):
 
 @dataclass
 class DispatchWorkerEnvReport:
-    """What one pass did: whether it wrote, and the references it could not fill."""
+    """What one pass did: the file it names and whether it wrote it."""
 
     path: Path | None = None
     written: bool = False
-    missing: list[str] = field(default_factory=list)
 
 
 def worker_deployed(config: Mapping[str, Any] | None) -> bool:
@@ -344,7 +343,6 @@ def ensure_dispatch_worker_env(
     chain = merge_chain(repo_root)
     render = Path(build_dir) if build_dir is not None else repo_root / BUILD_DIR_NAME
     entries, missing = worker_env(config, render, chain)
-    report.missing = missing
     if missing:
         named = ", ".join(missing)
         if chain_is_authoritative(config):
