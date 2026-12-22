@@ -3327,7 +3327,7 @@ UNPRIVILEGED_TIER_EXAMPLE = "readonly"
 #: other spelling of the same path is reached by :func:`_declared_values`.
 _DENY_KEY = "claude_code.permissions.deny"
 _REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
-_CONFIG_PANEL_KEY = "web.config_panel.enabled"
+CONFIG_PANEL_KEY = "web.config_panel.enabled"
 _RAW_TERMINAL_KEY = "web.terminal"
 
 
@@ -3371,7 +3371,7 @@ class DeploymentEditDoor:
 #: (:func:`osprey.cli.build_profile_schema.headless_refused_flags`).
 DEPLOYMENT_EDIT_DOORS: tuple[DeploymentEditDoor, ...] = (
     DeploymentEditDoor(_DENY_KEY, SETUP_PATCH_TOOL, PRIVILEGE_SETUP_TOOL),
-    DeploymentEditDoor(_CONFIG_PANEL_KEY, False, PRIVILEGE_CONFIG_PANEL, edits=False),
+    DeploymentEditDoor(CONFIG_PANEL_KEY, False, PRIVILEGE_CONFIG_PANEL, edits=False),
     DeploymentEditDoor(_RAW_TERMINAL_KEY, False, PRIVILEGE_RAW_TERMINAL),
 )
 
