@@ -2510,6 +2510,9 @@ E2E_OFF_CI: dict[str, str] = {
     "tests/e2e/test_watchdog_live.py": "spends a direct-route key per call; run by hand",
     "tests/e2e/tier2/test_chart_value_reading.py": "deploys a full stack; benchmark board only",
     "tests/e2e/tier2/test_channel_directory_agentic.py": "deploys a full stack; benchmark board only",
+    "tests/e2e/browser/test_screen_record_tools.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
 }
 
 

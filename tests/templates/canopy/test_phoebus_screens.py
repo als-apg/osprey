@@ -115,7 +115,10 @@ def test_an_edited_source_no_longer_gives_the_committed_screen(tmp_path: Path) -
 @pytest.mark.parametrize("screen_id", [TOP, EMBEDDED])
 def test_the_converter_left_no_warning_and_the_semantic_check_passes(screen_id: str) -> None:
     doc = json.loads(_screen(screen_id).read_text(encoding="utf-8"))
-    assert doc["metadata"]["source"] == {"type": "bob-converter"}
+    assert doc["metadata"]["source"] == {
+        "type": "bob-converter",
+        "sourceFile": f"{screen_id}.bob",
+    }
     assert [n["id"] for n in _nodes(doc["root"]) if n.get("meta")] == []
     findings = check_semantic(doc)
     assert [f for f in findings if f.severity == "error"] == []
