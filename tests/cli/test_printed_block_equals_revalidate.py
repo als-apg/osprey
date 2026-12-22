@@ -25,6 +25,7 @@ files to place by hand prints no command to run.
 
 from __future__ import annotations
 
+import difflib
 import os
 import shutil
 import subprocess
@@ -39,6 +40,7 @@ from click.testing import CliRunner
 from osprey import repo_layout
 from osprey.cli.init_cmd import init
 from osprey.repo_retired import RetiredRootRefused, find_retired_root, refuse_retired_layout
+from osprey.version import get_running_version
 from osprey_facility.errors import _PLACE_THESE, _revalidate_command
 from osprey_facility.retired import find_retired
 from tests._builds import run_build
@@ -120,6 +122,7 @@ class Routes:
         refusal: What the refusing verb printed on the block's copy.
         revalidate: What ``--revalidate`` printed.
         others: Paths, relative to each copy, of the other repositories inside it.
+        state: What this process held when ``--revalidate`` ran in it.
     """
 
     block: Path
@@ -128,6 +131,7 @@ class Routes:
     refusal: str
     revalidate: str
     others: tuple[str, ...]
+    state: str = ""
 
 
 def _shell_env() -> dict[str, str]:
@@ -190,6 +194,58 @@ def _without_closing_command(refusal: str, repo: Path) -> str:
     return "\n".join(lines[:-1]) + "\n"
 
 
+def _process_state() -> str:
+    """What the in-process route can read that the pasted block's own process cannot.
+
+    The block runs ``osprey`` in a fresh process and ``--revalidate`` runs in
+    this one, so a difference between the two trees is first looked for here:
+    the worker, the working directory, the version this process stamps, the
+    environment OSPREY reads, and every filled ``functools`` cache of an ``osprey`` module.
+    """
+    lines = [
+        f"worker: {os.environ.get('PYTEST_XDIST_WORKER', 'main')} (pid {os.getpid()})",
+        f"cwd: {os.getcwd()}",
+        f"osprey version: {get_running_version()}",
+    ]
+    lines += [
+        f"env {name}={value}"
+        for name, value in sorted(os.environ.items())
+        if name.startswith(("OSPREY", "CLAUDE", "PYTEST_CURRENT_TEST", "XDG_", "HOME", "TZ"))
+    ]
+    for module_name, module in sorted(sys.modules.items()):
+        if not module_name.startswith(("osprey", "osprey_facility")):
+            continue
+        for name, value in sorted(vars(module).items()):
+            info = getattr(value, "cache_info", None)
+            if getattr(value, "__module__", None) != module_name or not callable(info):
+                continue
+            filled = info().currsize
+            if filled:
+                lines.append(f"cache {module_name}.{name}: {filled} entries")
+    return "\n".join(lines)
+
+
+def _difference(path: str, by_block: bytes | str | None, by_revalidate: bytes | str | None) -> str:
+    """How *path* differs between the two routes, as a unified diff where it is text."""
+
+    def lines(content: bytes | str | None) -> list[str]:
+        if content is None:
+            return []
+        if isinstance(content, str):
+            return [f"-> {content}\n"]
+        return content.decode("utf-8", errors="backslashreplace").splitlines(keepends=True)
+
+    absent = [
+        f"{path}: absent by {route}\n"
+        for route, content in (("the block", by_block), ("revalidate", by_revalidate))
+        if content is None
+    ]
+    diff = difflib.unified_diff(
+        lines(by_block), lines(by_revalidate), f"block/{path}", f"revalidated/{path}"
+    )
+    return "".join([*absent, *diff])
+
+
 def _by_both_routes(source: Path, parent: Path, others: tuple[str, ...] = ()) -> Routes:
     """Take a copy of *source* through each route, and one through the block's lines alone."""
     block = _copy(source, parent / "block")
@@ -200,13 +256,14 @@ def _by_both_routes(source: Path, parent: Path, others: tuple[str, ...] = ()) ->
     _sh(refusal, parent / "elsewhere")
     _sh(_without_closing_command(_refused(moved), moved), parent / "elsewhere")
 
+    state = _process_state()
     result = CliRunner().invoke(init, [str(revalidated), "--revalidate"], catch_exceptions=False)
     assert result.exit_code == 0, result.output
     steps = _elsewhere_steps(result.output)
     assert bool(steps) == bool(others), result.output
     if steps:
         _sh(steps, parent / "elsewhere")
-    return Routes(block, moved, revalidated, refusal, result.output, others)
+    return Routes(block, moved, revalidated, refusal, result.output, others, state)
 
 
 def _files(repo: Path) -> dict[str, bytes | str]:
@@ -310,7 +367,14 @@ def test_both_routes_leave_the_same_files(routes: Routes) -> None:
             for path in by_block.keys() | by_revalidate.keys()
             if by_block.get(path) != by_revalidate.get(path)
         )
-        assert not differing, (block, differing)
+        assert not differing, "\n".join(
+            [
+                f"{block} and {revalidated} differ in {differing}",
+                *(_difference(p, by_block.get(p), by_revalidate.get(p)) for p in differing),
+                "the process `--revalidate` ran in:",
+                routes.state,
+            ]
+        )
 
 
 def test_both_routes_leave_the_same_index_and_status(routes: Routes) -> None:
