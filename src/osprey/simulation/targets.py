@@ -1,6 +1,6 @@
 """The simulator targets of a deployment and where each keeps its scenario state.
 
-A deployment serves one simulator instance, ``va``, or two: the second stands
+A deployment serves one simulator target, ``va``, or two: the second stands
 in for the live machine and is the ``standin`` target. Each instance has an
 active scenario set of its own, so one can run the clean model while the other
 runs a set of errors. :data:`SIMULATOR_TARGETS` names the two, and everything
@@ -43,7 +43,7 @@ __all__ = [
     "target_state_dir",
 ]
 
-#: The targets a deployment serves from a simulator instance of its own, in
+#: The targets a deployment serves from a simulator target of its own, in
 #: instance order.
 SIMULATOR_TARGETS: tuple[str, ...] = (TARGET_VA, TARGET_STANDIN)
 
@@ -54,7 +54,7 @@ SIMULATOR_SERVICES: Mapping[str, str] = {
 }
 
 #: The simulator target whose scenario set the deployment's stored data follows.
-#: The logbook, the stored archive, the synthesized history and the session
+#: The logbook, the stored archive, the generated history and the session
 #: history exist once per deployment, so they narrate one target's set. That is
 #: ``va`` on every deployment: the archive is the simulator's own past, and the
 #: stand-in is shown the facility's archive, never that store.

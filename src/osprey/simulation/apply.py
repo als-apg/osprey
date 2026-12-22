@@ -235,7 +235,7 @@ def apply_scenarios(
     The set is judged against the scenarios of the render's simulator view and
     written to the target's scenario state file (see
     :func:`~osprey_connectors.simulation.state.write_active_state`). Each
-    simulator instance has a set of its own, and the stores a deployment holds
+    simulator target has a set of its own, and the stores a deployment holds
     once follow one target's set (:data:`~osprey.simulation.targets.HISTORY_TARGET`):
     on any other target the set changes telemetry only and nothing stored is
     touched.
@@ -564,7 +564,7 @@ def resolve_default_scenarios(
 ) -> tuple[str, ...]:
     """The scenario names ``simulation.default_scenarios`` states, in order, once each.
 
-    The key holds a list, the start set of every simulator instance, or a
+    The key holds a list, the start set of every simulator target, or a
     mapping of simulator target to list, each instance's own; a target the
     mapping leaves out starts none. Absent, null or empty states none. The
     names are resolved when the set is activated, exactly as ``osprey sim
@@ -602,7 +602,7 @@ def resolve_default_scenarios(
 
 
 def started_default_scenarios(config: Mapping[str, Any]) -> tuple[str, ...]:
-    """The scenario names a simulator instance of this deployment starts in.
+    """The scenario names a simulator target of this deployment starts in.
 
     The start sets of ``va``, which every deployment has in process or as a
     service, and of the stand-in when the deployment runs one. A scenario
@@ -693,7 +693,7 @@ def reset_target(config: Mapping[str, Any], project_dir: Path | str, target: str
     modification time moves on
     (:func:`~osprey_connectors.simulation.state.signal_reset`), so the set and
     its apply time stay and an apply that lands meanwhile is never overwritten.
-    Every simulator instance that reads the file -- the container's runner and
+    Every simulator target that reads the file -- the container's runner and
     every in-process connector -- rebuilds each model at the active set on its
     next look, as after an apply, and drops every client write; the in-process
     connectors empty their journal. Nothing stored is touched.

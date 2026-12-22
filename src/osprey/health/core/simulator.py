@@ -17,7 +17,7 @@ target here would repoint the connector the rest of the suite reads through.
 * ``ok`` -- the model names no deck and wires no channel, so it is not built,
   by design; the message says so, so it is never mistaken for a served model;
 * ``error`` -- the model failed; the message names it and its error. Its
-  readbacks serve NaN while every other model and the texture serve on, which
+  readbacks serve NaN while every other model and the behaviour model serve on, which
   is why the container's own healthcheck stays green and only this row says
   so;
 * ``warning`` -- the target's status channels could not be read (the server
@@ -160,7 +160,7 @@ async def _probe(
                     probed=True,
                     details=(
                         f"{status}\nIts readbacks serve NaN; every other model and the "
-                        "texture serve on. 'osprey sim status --target "
+                        "behaviour model serve on. 'osprey sim status --target "
                         f"{target}' names the model log."
                     ),
                 )
@@ -176,7 +176,7 @@ async def _probe(
                     latency_ms=latency_ms,
                     probed=True,
                     details="The model names no deck and wires no channel; "
-                    "its channels are served by the texture.",
+                    "its channels are served by the behaviour model.",
                 )
             )
         else:

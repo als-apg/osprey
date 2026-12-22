@@ -1327,12 +1327,12 @@ def _refuse_invented_history(config: dict) -> None:
     The refused machine is *named* in the message rather than assumed: the
     pairing covers every type in
     :data:`~osprey_connectors.types.INVENTED_HISTORY_TYPES`, so a deployment
-    baselined on the live stand-in must be told about the stand-in and not about
+    baselined on the stand-in must be told about the stand-in and not about
     a virtual accelerator it does not run.
 
     :param config: Raw deploy config (the rendered project's ``config.yml``).
     :raises RuntimeError: if the config pairs a machine this deployment stands up
-        for itself — a virtual accelerator or the live stand-in — with the mock
+        for itself — a virtual accelerator or the stand-in — with the mock
         archiver, an unset ``archiver.type`` included.
     """
     from osprey_connectors.honesty import VA_MOCK_ARCHIVER_WHY, pairing_in_rendered_config
@@ -2359,7 +2359,7 @@ def _check_engine_images(
     A deployment that declares engine packages runs them in the virtual
     accelerator's image alone, and its build records the engines in
     ``build/engine-packages.json``. Every service whose rendered ``image:`` reads
-    ``OSPREY_VA_IMAGE`` — the virtual accelerator and live stand-in instances, the
+    ``OSPREY_VA_IMAGE`` — the virtual accelerator and stand-in instances, the
     archiver recorder, ``model_solver`` — runs that image or an override of it,
     resolved here as compose resolves it: the start environment first, then the
     ``.env`` chain, an empty value counting as unset.
@@ -4816,7 +4816,7 @@ _MONGO_AUTHENTICATION_FAILED = 18
 # healthcheck's start_period and this has to move with it.
 _ARCHIVER_AUTH_GRACE_S = 45.0
 
-# Minimum gap between seed progress lines. A base seed writes thousands of
+# Minimum gap between progress lines. Generating the history writes thousands of
 # chunks; reporting each one would bury the deploy log, and reporting none would
 # leave a multi-minute step looking like a hang.
 _ARCHIVER_PROGRESS_INTERVAL_S = 15.0
@@ -4879,10 +4879,10 @@ def _preflight_archiver_pymongo(config: dict) -> None:
 def _archive_seed_state(
     config: dict, project_dir: Path
 ) -> tuple[list[str], list[str], float | None]:
-    """What a base seed is decided and requested from, read without a model.
+    """What generating the history is decided and requested from, read without a model.
 
     The channel set is the render's simulator view's, the same view the Virtual
-    Accelerator serves, so the seeded history covers precisely the channels the
+    Accelerator serves, so the generated history covers precisely the channels the
     live half serves; it is the set the archive composite archives, read here
     from the view alone. The active set and apply time are the ones the scenario
     state file records. That file lives outside the render the archive job
@@ -5353,7 +5353,7 @@ def _wait_for_archiver_store(
 
 
 def _seed_progress_reporter():
-    """A callback for the progress events of the archive job's base seed.
+    """A callback for the progress events of the archive job's history run.
 
     Each firing becomes a step line under the verb's open phase, so a first
     deploy's multi-minute seed reports as it goes instead of stalling silently.
@@ -5371,7 +5371,7 @@ def _seed_progress_reporter():
             return
         last[0] = now
         _report_step(
-            f"seeding archive: {int(event['documents']):,} documents written "
+            f"generating history: {int(event['documents']):,} documents written "
             f"across {int(event['channels']):,} channels"
         )
 
@@ -5547,7 +5547,7 @@ def _stage_archiver_store(
         comparison = compare_fingerprint(collection, fingerprint)
 
     if comparison.state is SeedState.MATCH:
-        _report_step("archive already seeded, skipping the base seed")
+        _report_step("archive history already generated, skipping it")
         if scenarios_activated:
             _reapply_active_scenarios(config, project_dir, archive_job)
         return
@@ -5556,13 +5556,13 @@ def _stage_archiver_store(
         _report_knob_diff(comparison)
         if keep_base:
             logger.warning(
-                "Keeping the existing base (--keep-archiver-base). The stored history "
+                "Keeping the existing history (--keep-archiver-base). The stored history "
                 "still describes the OLD knobs, so archiver reads will not match what "
                 "this profile declares."
             )
             return
         _report_fact(
-            "Rebuilding the base series. Recorded history is discarded with it. The "
+            "Rebuilding the generated history. Recorded history is discarded with it. The "
             "recorder's samples share the collection being dropped. Pass "
             "--keep-archiver-base to skip this."
         )
@@ -5591,13 +5591,13 @@ def _stage_archiver_store(
                 f"Could not stop `{_ARCHIVER_RECORDER_SERVICE}` (exit "
                 f"{quiesce.returncode}). If it is still running it may write "
                 "samples into the collection being rebuilt; check "
-                "`osprey status` if the reseeded archive looks wrong."
+                "`osprey status` if the rebuilt archive looks wrong."
             )
 
     # Before the work, not after it: this is the only warning an operator
     # gets that the next thing to happen is measured in minutes.
     _report_step(
-        f"seeding the archive base: {len(addresses):,} channels over "
+        f"generating the archive history: {len(addresses):,} channels over "
         f"{knobs.retention_days} days (minutes on a first deploy)"
     )
     # Still inside the quiesce: the job drops both collections, the samples and
@@ -5620,7 +5620,7 @@ def _stage_archiver_store(
         elapsed_s=float(seeded["elapsed_s"]),
         chunks=int(seeded["chunks"]),
     )
-    _report_step(f"archive base: {report.describe()}")
+    _report_step(f"archive history: {report.describe()}")
 
     _reapply_active_scenarios(config, project_dir, archive_job)
 
@@ -5880,7 +5880,7 @@ def _activate_default_scenarios(
     """Activate ``simulation.default_scenarios`` when the deployment never chose a set.
 
     Run before the archiver and ARIEL stages, which then seed the history and the
-    narrative of the set written here. A second simulator instance the
+    narrative of the set written here. A second simulator target the
     deployment runs is given its own start set after it
     (:func:`_activate_instance_scenarios`). A deployment whose defaults cannot be
     activated still comes up on ``nominal``, and the warning names the command
@@ -5946,8 +5946,8 @@ def _activate_default_scenarios(
         if shared:
             _report_step(
                 f"{target} follows the {HISTORY_TARGET} scenario set: this render mounts one "
-                "scenario state into both simulator instances. Run `osprey build`, then "
-                "`osprey up`, to give each instance a set of its own"
+                "scenario state into both simulator targets. Run `osprey build`, then "
+                "`osprey up`, to give each a set of its own"
             )
             continue
         ran_before = _instance_ran_before(project_dir, target)
@@ -5956,7 +5956,7 @@ def _activate_default_scenarios(
 
 
 def _instance_ran_before(project_dir: Path, target: str) -> bool:
-    """Whether a second simulator instance has served on this deployment before.
+    """Whether a second simulator target has served on this deployment before.
 
     The record is the instance's own model-log directory: its container
     appends a log per model there, and nothing else writes to it. An instance
@@ -5977,9 +5977,9 @@ def _instance_ran_before(project_dir: Path, target: str) -> bool:
 def _activate_instance_scenarios(
     config: dict, project_dir: Path, target: str, followed: list[str] | None
 ) -> None:
-    """Give a second simulator instance its own start set when it holds no set yet.
+    """Give a second simulator target its own start set when it holds no set yet.
 
-    Each simulator instance has an active scenario set of its own. An instance
+    Each simulator target has an active scenario set of its own. An instance
     with no state file starts in the set ``simulation.default_scenarios`` names
     for it, telemetry only: the stored data follows the history target. On a
     deployment that was already running, the instance read the history target's

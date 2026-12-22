@@ -2,7 +2,7 @@
 
 The command moves the modification time of the target's ``active_scenarios``
 file and writes nothing into it: the set and its apply time stay, and an apply that
-lands meanwhile is never overwritten. Every simulator instance that reads the
+lands meanwhile is never overwritten. Every simulator target that reads the
 file rebuilds each model at the active set on its next look and drops every
 client write, as after an apply. It takes
 ``--target`` and resolves it as ``osprey sim apply`` does.
@@ -150,7 +150,7 @@ def test_reset_of_the_standin_where_none_runs_is_refused(lifecycle_repo: Path) -
     result = _sim(lifecycle_repo, "reset", "--target", "standin")
 
     assert result.exit_code == 1, result.output
-    assert "runs no live stand-in" in result.output
+    assert "runs no stand-in" in result.output
 
 
 def test_on_a_shared_render_reset_says_both_instances_follow_the_set(
@@ -179,7 +179,7 @@ def test_on_a_shared_render_reset_says_both_instances_follow_the_set(
     assert result.exit_code == 0, result.output
     lines = result.output.splitlines()
     assert "✓ Reset: nominal, warm" in lines
-    assert any("both simulator instances follow this set" in line for line in lines)
+    assert any("both simulator targets follow this set" in line for line in lines)
     assert _state(config, lifecycle_repo, "va").is_file()
 
 

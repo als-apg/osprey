@@ -11,7 +11,7 @@ archive composite (:func:`build`), the simulator view's composite at the start
 state of the active scenario set, evaluated at each document's own absolute
 timestamp. Every sample is a pure function of ``(channel, epoch seconds)``
 under that set, so a document written here at time T holds exactly what the
-composite serves at T: seeded history and the served machine are one world
+composite serves at T: generated history and the served machine are one world
 rather than two plausible ones.
 
 Three pieces of the design are worth stating outright:
@@ -773,7 +773,7 @@ class SeedReport:
             else "empty window"
         )
         return (
-            f"seeded {self.documents:,} documents x {self.channels:,} channels "
+            f"wrote {self.documents:,} documents x {self.channels:,} channels "
             f"({span}) in {self.elapsed_s:.1f}s"
         )
 
@@ -1122,7 +1122,7 @@ def scenario_events(
 
 
 def _archived_addresses(view: SimulatorView) -> list[str]:
-    """The channels of ``view`` the seeded history holds, sorted.
+    """The channels of ``view`` the generated history holds, sorted.
 
     Every channel but one whose seed states ``counts``: the posts it counts
     are of the running simulation, which the history is not a record of.

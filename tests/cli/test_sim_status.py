@@ -119,7 +119,7 @@ def test_a_model_with_no_deck_is_not_built_and_is_no_failure(deployment: Path) -
     lines = result.output.splitlines()
     assert result.exit_code == 0, result.output
     assert "RING2: ok" in lines
-    assert "BR: no_deck (not built by design; its channels are the texture's)" in lines
+    assert "BR: no_deck (not built by design; its channels are the behaviour model's)" in lines
     records = [
         json.loads(line)
         for line in (deployment / "var" / "simulator" / "BR.log")
@@ -160,7 +160,7 @@ def test_a_failed_model_on_a_va_target_is_named_with_its_error(
     lines = result.output.splitlines()
     assert result.exit_code == 1, result.output
     assert f"RING2: FAILED: {ring2_error}" in lines
-    assert "BR: no_deck (not built by design; its channels are the texture's)" in lines
+    assert "BR: no_deck (not built by design; its channels are the behaviour model's)" in lines
     assert "SR: ok" in lines
 
 

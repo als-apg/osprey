@@ -431,7 +431,7 @@ class TestBuildIntegration:
 
         ``control_system.type`` is the un-named key here — the overlay says
         nothing about it, so it stays whatever the tracked profile baselined,
-        which for the exemplar is the live stand-in."""
+        which for the exemplar is the stand-in."""
         write_setting(variant_repo, f"{VARIANT_SETTING_KEY}=teststand\n")
 
         assert invoke_build_in(variant_repo).exit_code == 0

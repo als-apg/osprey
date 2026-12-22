@@ -98,7 +98,7 @@ VA_INSTANCES = ("virtual_accelerator", "standin")
 
 #: The directory the model logs are appended in: the mount target of every
 #: virtual accelerator compose block, whose host side is ``var/simulator/`` for
-#: the virtual accelerator and ``var/simulator/standin/`` for the live stand-in.
+#: the virtual accelerator and ``var/simulator/standin/`` for the stand-in.
 LOG_DIR = Path("/var/simulator")
 
 #: The health record the runner rewrites after every publishing pass: the one

@@ -156,7 +156,7 @@ resource count) — cite it when the user has run it.
 ### 2e. Simulator Models (when the login is on a simulator target)
 
 If the failure involves channels served by a simulator — the `va` target, the
-`standin` target (the live stand-in) or the in-process mock — and readings came
+`standin` target (the stand-in) or the in-process mock — and readings came
 back NaN or INVALID, check each served physics model:
 
 1. **Status addresses** — `Read` `data/simulator/addresses.json`. Its `status`

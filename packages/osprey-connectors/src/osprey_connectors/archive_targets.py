@@ -34,7 +34,7 @@ configured ``myquery_server``, the facility's name service), so their block
 always names one.
 
 **The mongodb store belongs to the virtual accelerator.** The deployment seeds
-it with the simulator's synthesized history and the recorder samples the
+it with the simulator's generated history and the recorder samples the
 simulator into it (``osprey.services.archiver_recorder``); the stand-in is
 never recorded there and its offsets are never seeded there. So the store is
 the ``va`` target's exactly when the deployment built a simulator — read

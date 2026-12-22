@@ -443,7 +443,7 @@ class TestSubStepRows:
             {"deployed_services": ["archiver_store"]}, ["compose.yml"], {}, tmp_path
         )
 
-        assert_sub_step(printed, "archive already seeded, skipping the base seed")
+        assert_sub_step(printed, "archive history already generated, skipping it")
 
     @pytest.mark.usefixtures("default_altitude", "archiver_stubs")
     def test_the_base_seed_sets_the_expectation_before_it_starts(self, printed, tmp_path):
@@ -453,7 +453,7 @@ class TestSubStepRows:
             {"deployed_services": ["archiver_store"]}, ["compose.yml"], {}, tmp_path
         )
 
-        assert_sub_step(printed, "seeding the archive base: 2 channels over 7 days")
+        assert_sub_step(printed, "generating the archive history: 2 channels over 7 days")
         assert "(minutes on a first deploy)" in printed.flowed
 
     @pytest.mark.usefixtures("default_altitude", "archiver_stubs")
@@ -464,7 +464,7 @@ class TestSubStepRows:
             {"deployed_services": ["archiver_store"]}, ["compose.yml"], {}, tmp_path
         )
 
-        assert_sub_step(printed, "archive base: seeded 10 documents")
+        assert_sub_step(printed, "archive history: wrote 10 documents")
 
     @pytest.mark.usefixtures("default_altitude")
     def test_the_reseed_closes_on_the_scenarios_it_put_back(self, printed, tmp_path, monkeypatch):

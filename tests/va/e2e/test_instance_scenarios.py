@@ -1,6 +1,6 @@
-"""Two simulator instances of one render, each on a scenario set of its own.
+"""Two simulator targets of one render, each on a scenario set of its own.
 
-A deployment that runs the live stand-in serves one simulator view from two
+A deployment that runs the stand-in serves one simulator view from two
 containers. Each mounts its own scenario state directory at the one container
 path, so the two machines can run different sets: here the first boots on the
 clean model and the stand-in with a corrector kick. This module is the

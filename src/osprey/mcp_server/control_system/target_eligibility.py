@@ -292,7 +292,7 @@ def _resolved_writes(config: Any, target: str, writes_enabled: bool | None) -> b
 
 
 def endpoint_is_standin(config: Any, endpoint: Endpoint | None) -> bool:
-    """Whether a derived *endpoint* is this deployment's own live stand-in.
+    """Whether a derived *endpoint* is this deployment's own stand-in.
 
     The step between :func:`derive_endpoints` — which says where a session would
     land — and :func:`~osprey_connectors.standin.standin_active`, which says

@@ -13,7 +13,7 @@ One ``osprey up --dev`` of a ``demo`` render, trimmed to one
 roster user (``alice``) on one render that keeps the preset's write gate armed
 and inherits the preset's panel set — which is what selects the JUPYTER
 panel. The control system is the virtual accelerator, baselined as the ``va``
-target, with the live stand-in deployed beside it as the ``standin`` target,
+target, with the stand-in deployed beside it as the ``standin`` target,
 because a switch needs two targets.
 
 Everything is reached at the per-user web port directly, carrying the operator

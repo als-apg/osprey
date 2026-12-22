@@ -1142,7 +1142,7 @@ def service_family(name: str) -> str:
     A plan lane beyond lane one (``bluesky_va``, ``bluesky_live``,
     ``bluesky_standin``) is an instance of the bluesky service, rendered off its
     template, so it is closed against ``services.bluesky.*``. Every other
-    service — the live stand-in included — is its own family.
+    service — the stand-in included — is its own family.
     """
     return LANE_ONE if name in SECOND_LANE_KEYS.values() else name
 

@@ -100,7 +100,7 @@ def init_project(
     deploys — and the override file, rather than ``--set``, is what the
     preset's dotted ``archiver.type`` spelling requires. The same file nulls
     ``virtual_accelerator.standin`` for the third time the same reason
-    holds: the preset ships a live stand-in on, and the build points the
+    holds: the preset ships a stand-in on, and the build points the
     ``epics`` gateways at that never-started container and turns limits
     checking strict to meet it. The channel finder is pinned to the
     hierarchical database for the fourth: the preset's graph mode answers

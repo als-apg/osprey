@@ -1,4 +1,4 @@
-"""The live stand-in, as an operator meets it: a third machine on the wire.
+"""The stand-in, as an operator meets it: a third machine on the wire.
 
 ``virtual_accelerator.standin`` stands a **second** virtual accelerator up
 and wires it in as the deployment's own ``standin`` control target — its own

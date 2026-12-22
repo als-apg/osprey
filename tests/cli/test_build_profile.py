@@ -433,7 +433,7 @@ class TestDemoTurnkeyPlanControlSystem:
     """The preset's config overrides land: simulator baseline + subprocess execution.
 
     The VA soft-IOC ships and is deployed unconditionally as part of the
-    turn-key plan stack, together with the live stand-in derived from it, and
+    turn-key plan stack, together with the stand-in derived from it, and
     control_system.type is pinned to "virtual_accelerator" so a fresh session
     opens on the sandbox simulator, the one machine here where a write is
     harmless -- serving the simulator in process is the documented

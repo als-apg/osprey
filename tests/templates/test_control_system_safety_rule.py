@@ -572,7 +572,7 @@ def test_no_rule_names_a_protocol_without_a_connector(cs_type):
 )
 def test_the_heading_follows_the_wire(cs_type, heading):
     """The heading names the protocol the connector speaks, the served
-    simulator and the live stand-in included."""
+    simulator and the stand-in included."""
     content = _render_template_directly(cs_type, set())
 
     assert content.lstrip().startswith(f"# Control System Connections — {heading}\n")

@@ -525,7 +525,7 @@ def test_a_lane_line_names_a_machine_the_same_way_the_target_line_does(approval,
     A two-lane deployment names the target each lane serves, and it must be the
     same name the ``Target:`` line above it uses: one machine described two ways
     on one prompt is the ambiguity the shared phrasing exists to remove. The
-    live stand-in reads as the rehearsal on its lane; ``live`` stays the real
+    stand-in reads as the rehearsal on its lane; ``live`` stays the real
     machine whatever its label says.
     """
     targets = published_targets(standin=dict(STANDIN_META))
@@ -915,7 +915,7 @@ def test_end_to_end_switch_prompt_previews_the_destination(tmp_path, hook_runner
 # DRA: the rehearsal asks exactly when the real machine would
 # ---------------------------------------------------------------------------
 
-#: A facility deployment with its live stand-in beside the real machine, whose
+#: A facility deployment with its stand-in beside the real machine, whose
 #: tier allows writes.
 STANDIN_SECTION = {
     "type": "epics",
