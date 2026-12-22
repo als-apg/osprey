@@ -1277,11 +1277,21 @@ like any other.</p></li>
 <h2>Bluesky plans while switched<a class="headerlink" href="#bluesky-plans-while-switched" title="Link to this heading">#</a></h2>
 <p>A Bluesky <strong>plan lane</strong> is a whole plan stack (bridge, queue manager, worker)
 wired at build time to one target. Every deployment renders one.</p>
-<p>By default every deployment has a single lane. On a single-lane deployment,
-queueing or starting a plan is <strong>refused</strong> while the deployment is pointed
-somewhere the lane does not serve. The refusal says which target the lane
-serves. It also says that adding a second lane is a deployment change rather
-than something to retry.</p>
+<p>By default every deployment has a single lane, and the build writes its target
+from the machine its wiring reaches:</p>
+<ul class="simple">
+<li><p>on a <code class="docutils literal notranslate"><span class="pre">standin</span></code> default target, <code class="docutils literal notranslate"><span class="pre">standin</span></code>;</p></li>
+<li><p>otherwise, beside a deployed virtual accelerator, <code class="docutils literal notranslate"><span class="pre">va</span></code>, whatever the
+default target is. On a <code class="docutils literal notranslate"><span class="pre">live</span></code> default target, plans are then refused
+until you switch to <code class="docutils literal notranslate"><span class="pre">va</span></code> or add a second lane;</p></li>
+<li><p>where the build cannot see the machine (a Channel Access address passed in
+from the host, or an externally-run RE Manager), the target you declare as
+<code class="docutils literal notranslate"><span class="pre">services.bluesky.target</span></code> (<a class="reference internal" href="../../reference/configuration/profile.html#profile-bluesky"><span class="std std-ref">bluesky</span></a>).</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">queue_status</span></code> reports the lane’s target. Queueing or starting a plan is
+<strong>refused</strong> while the deployment is pointed somewhere the lane does not serve,
+and the refusal names the lane’s target. Adding a second lane is a deployment
+change rather than something to retry.</p>
 <p>Setting <code class="docutils literal notranslate"><span class="pre">bluesky.second_lane:</span> <span class="pre">true</span></code> in the build profile renders a second
 complete lane. Which machine each lane serves is <strong>derived</strong>, never authored:</p>
 <ul class="simple">

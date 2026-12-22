@@ -2585,6 +2585,24 @@ rendered for the lane; exclusive with <code class="docutils literal notranslate"
 <p>Whether a deployment can execute plans at all is not set here: it follows from
 the control system the deployment runs. See <a class="reference internal" href="../../how-to/bluesky/queue.html"><span class="doc">Plans and the Queue</span></a> for
 what the stack looks like when it is up.</p>
+<p><strong>The machine a plan lane runs on.</strong> The build writes it as
+<code class="docutils literal notranslate"><span class="pre">services.bluesky.target</span></code> from the lane’s wiring: <code class="docutils literal notranslate"><span class="pre">va</span></code> beside a deployed
+virtual accelerator, <code class="docutils literal notranslate"><span class="pre">standin</span></code> on a stand-in deployment. Two shapes are
+wired outside the build:</p>
+<ul class="simple">
+<li><p>a lane whose Channel Access address comes from the host
+(<code class="docutils literal notranslate"><span class="pre">services.bluesky.env</span></code> lists <code class="docutils literal notranslate"><span class="pre">EPICS_CA_NAME_SERVERS</span></code> or
+<code class="docutils literal notranslate"><span class="pre">EPICS_CA_ADDR_LIST</span></code>);</p></li>
+<li><p>a lane fronting an external queue server (<code class="docutils literal notranslate"><span class="pre">external</span></code> above).</p></li>
+</ul>
+<p>There you declare it under <code class="docutils literal notranslate"><span class="pre">config:</span></code>, as <code class="docutils literal notranslate"><span class="pre">live</span></code>, <code class="docutils literal notranslate"><span class="pre">va</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">services.bluesky.target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">live</span>
+</pre></div>
+</div>
+<p>The build refuses either shape without the key, a declaration that
+contradicts the wiring it knows, a Channel Access lane with no address at all,
+and a host address passed through to a lane the build already addresses.</p>
 </section>
 <section id="optimizer">
 <span id="profile-optimizer"></span><h2>optimizer<a class="headerlink" href="#optimizer" title="Link to this heading">#</a></h2>
