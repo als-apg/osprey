@@ -138,6 +138,8 @@ SEEDED_AUTHORED = {
     "output-style-control-operator",
     "safety",
     "control-system-safety",
+    "control-system-safety-connections",
+    "control-system-safety-write-switch",
     "opcua-safety",
     "error-handling",
     "error-diagnosis",
@@ -200,6 +202,8 @@ RULE_PARTS = {
     "logbook-assistant-tools-workspace": "logbook-assistant",
     "facility-tools-structure": "facility-tools",
     "facility-tools-as-built": "facility-tools",
+    "control-system-safety-connections": "control-system-safety",
+    "control-system-safety-write-switch": "control-system-safety",
     "helper-roster-list": "helper-roster",
     "target-roster-machines": "target-roster",
     "control-system-directory-curated": "control-system-directory",
@@ -282,6 +286,7 @@ def test_seeded_placement_mirrors_today():
         "timezone",
         "safety",
         "control-system-safety",
+        "control-system-safety-write-switch",
         "opcua-safety",
     ):
         piece = pieces.get(name)
@@ -303,6 +308,9 @@ def test_seeded_placement_mirrors_today():
         "context-management",
         "measurements",
         "single-pass-models",
+        "facility-tools-structure",
+        "facility-tools-as-built",
+        "control-system-safety-connections",
     ):
         piece = pieces.get(name)
         assert piece.readers == piece_readers("main", "always", ("claude-md",)), name
@@ -385,13 +393,15 @@ def test_safety_flag_marks_the_safety_pieces():
     assert flagged == {
         "safety",
         "control-system-safety",
+        "control-system-safety-connections",
+        "control-system-safety-write-switch",
         "target-roster",
         "target-roster-machines",
         "opcua-safety",
     }
 
 
-def test_a_rule_part_follows_its_rule_and_is_read_where_the_rule_is():
+def test_a_rule_part_follows_its_rule_and_is_read_where_and_when_the_rule_is():
     pieces = instruction_pieces()
     names = pieces.names()
     for name, rule in RULE_PARTS.items():
@@ -401,7 +411,9 @@ def test_a_rule_part_follows_its_rule_and_is_read_where_the_rule_is():
             n in RULE_PARTS and RULE_PARTS[n] == rule
             for n in names[names.index(rule) + 1 : names.index(name)]
         ), name
-        assert (part.readers, part.safety) == (head.readers, head.safety), name
+        placed = [(r.home, r.read, r.after) for r in part.readers]
+        assert placed == [(r.home, r.read, r.after) for r in head.readers], name
+        assert part.safety == head.safety, name
 
 
 # ── Tier predicates ──────────────────────────────────────────────────────

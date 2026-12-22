@@ -191,6 +191,8 @@ _CONTROL_RULES = (
     | _STRUCTURE
     | {
         "control-system-safety",
+        "control-system-safety-connections",
+        "control-system-safety-write-switch",
         "target-roster",
         "target-roster-machines",
         "measurements",

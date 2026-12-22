@@ -1986,15 +1986,17 @@ _SEED_AUTHORED = frozenset(
 class _SeedPart:
     """A further piece of a seeded rule, placed straight after the rule's own piece.
 
-    It is read where and by whom the rule is, and is a safety piece when the
-    rule is one. ``condition`` replaces the rule's; ``continues`` makes its text
-    follow the rule's with nothing between, or, when it names a part, that part's.
+    It is read where the rule is, and is a safety piece when the rule is one.
+    ``audience`` replaces the rule's readers when set; ``condition`` replaces the
+    rule's; ``continues`` makes its text follow the rule's with nothing between,
+    or, when it names a part, that part's.
     """
 
     name: str
     source: str
     description: str
     kind: str = "authored"
+    audience: str | None = None
     condition: str | None = None
     settings: tuple[str, ...] = ()
     continues: bool | str = False
@@ -2011,12 +2013,29 @@ _SEED_PARTS: Mapping[str, tuple[_SeedPart, ...]] = MappingProxyType(
                 "facility-tools-structure",
                 f"{_PARTS_DIR}/facility-tools-structure.md",
                 "Sends questions about the machine's structure to the facility-knowledge-graph helper.",
+                audience="main",
                 condition="facility-knowledge-graph-helper",
             ),
             _SeedPart(
                 "facility-tools-as-built",
                 f"{_PARTS_DIR}/facility-tools-as-built.md",
                 "Retrieve facility knowledge on demand, and read the facts the build generated.",
+                audience="main",
+            ),
+        ),
+        "rules/control-system-safety": (
+            _SeedPart(
+                "control-system-safety-connections",
+                f"{_PARTS_DIR}/control-system-safety-connections.md",
+                "Each connection's detail and exception are in the control-system-connections skill.",
+                audience="main",
+                condition="controls-server",
+            ),
+            _SeedPart(
+                "control-system-safety-write-switch",
+                f"{_PARTS_DIR}/control-system-safety-write-switch.md",
+                "The login's write switch and the tier that caps it.",
+                condition="controls-server",
             ),
         ),
         "rules/helper-roster": (
@@ -2316,6 +2335,11 @@ def _seed_pieces(artifacts: Iterable[BuildArtifact]) -> list[InstructionPiece]:
                 head,
                 name=part.name,
                 kind=part.kind,
+                readers=(
+                    tuple(replace(r, reader=part.audience) for r in head.readers)
+                    if part.audience
+                    else head.readers
+                ),
                 condition=part.condition,
                 source=part.source,
                 description=part.description,

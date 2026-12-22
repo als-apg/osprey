@@ -154,7 +154,10 @@ def test_killswitch_still_pulls_mixed_tools_from_ask(tmp_path):
 # Agent-facing words for the three-position switch (D7, template half)
 # ---------------------------------------------------------------------------
 
-_SAFETY_CORE = "claude_code/claude/rules/control-system-safety.md"
+_SAFETY_CORE = (
+    "claude_code/claude/rules/control-system-safety.md",
+    "claude_code/claude/rules/_parts/control-system-safety-write-switch.md",
+)
 _TARGET_ROSTER = "claude_code/claude/rules/target-roster.md.j2"
 _CONNECTIONS_SKILL = "claude_code/claude/skills/control-system-connections/SKILL.md.j2"
 _BLUESKY_SKILL = "claude_code/claude/skills/operating-bluesky-plans/SKILL.md"
@@ -213,7 +216,7 @@ def test_safety_rule_names_who_approves_each_write(tmp_path, tier):
     """Human approval is the switch position's, not a per-tool policy's: a person at
     asked, the login's position at allowed, and the limits check either way. The
     core names the three positions; the connection skill names who approves."""
-    core = _flat(_render_at_tier(tmp_path, tier, _SAFETY_CORE))
+    core = _flat(" ".join(_render_at_tier(tmp_path, tier, part) for part in _SAFETY_CORE))
     skill = _flat(_render_at_tier(tmp_path, tier, _CONNECTIONS_SKILL))
     assert _APPROVAL_SENTENCE in skill
     for text in (core, skill):
