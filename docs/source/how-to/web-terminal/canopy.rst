@@ -565,8 +565,9 @@ What the agent can do in the panel
 The agent reaches your CANOPY and nobody else's. Its CANOPY tools fall into
 three groups:
 
-- **Look** --- read a screen, take a screenshot, read a channel, search channel
-  names, check a screen for errors. No prompt.
+- **Look** --- read a screen, including the one you have open, take a
+  screenshot, read a channel, search channel names, check a screen for errors.
+  No prompt.
 - **Arrange** --- open, close, split and zoom tabs, open a collection, set
   Trace's channels (``get_workspace``, ``set_workspace``). No prompt, because
   none of it touches the machine. What changed is highlighted, each batch is a
@@ -582,6 +583,17 @@ three groups:
   library review ask on every call. A deployment sets
   ``approval.tools.<tool>: always`` to have a draft tool ask every time, or
   ``skip`` to have it never ask.
+
+When the agent reads a screen it gets what the screen shows as data, not only
+as a picture: the widgets, each channel with its value, units, alarm severity
+and limits, the open tab pages, and the writes sent from the screen since it
+was opened. A screenshot carries the same data beside the image. Ask about
+the screen in front of you ("what is off on this screen?") and the agent
+reads the screen on view in your active CANOPY window, without asking you
+first. Each such read is a row in the activity log, naming the screen, or
+saying why there was none to read, such as no CANOPY window open. Look there
+to see what the agent read and when. A screenshot, or a read of a screen by
+name, renders the screen away from your window and adds no row.
 
 The agent never writes a channel through CANOPY: its writes stay on OSPREY's
 own write tools and their approval. Your own actions win: if you change the
