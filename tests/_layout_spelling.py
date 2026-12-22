@@ -301,6 +301,24 @@ def _is_path_call(func: ast.expr) -> bool:
     return False
 
 
+def ledger_entry_files(repo_root: Path) -> frozenset[str]:
+    """The Python of every shipped ledger entry, POSIX, relative to *repo_root*.
+
+    An entry's ``step.py`` and ``check.py`` are frozen with the format they
+    move a tree to: they spell the layout before the move and the layout after
+    it, and a later move leaves them as they are. They read no declaration, so
+    a guard over the current layout exempts them as whole files.
+    """
+    from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
+    from osprey_facility.format_stamp import FACILITY_ENTRIES
+
+    return frozenset(
+        path.relative_to(repo_root).as_posix()
+        for ledger in (DEPLOYMENT_ENTRIES, FACILITY_ENTRIES)
+        for path in sorted(Path(ledger).resolve().glob("*/*.py"))
+    )
+
+
 def scan_source(
     source: str, file: str, guarded: Collection[str], keys: Collection[str] = ()
 ) -> list[Site]:

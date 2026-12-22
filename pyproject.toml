@@ -697,6 +697,9 @@ exclude = [
     "_agent_data/",
     "__pycache__/",
     "^packages/osprey-facility/src/osprey_facility/schema/_generated/",
+    # Ledger entry folders are data, not packages: each holds its own `step.py`
+    # or `check.py`, which would otherwise collide as duplicate modules.
+    "/entries/\\d{3}-[^/]+/",
 ]
 
 # The connectors package is held to mypy's strict checks, plus the error codes
@@ -1399,7 +1402,7 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.build` | framework job: `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views`
 #   `osprey_facility.engine_packages` | framework job: `osprey.cli`, `osprey.deployment`
 #   `osprey_facility.errors` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`, `osprey.integrations.canopy`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.runtime`, `osprey.services.ariel_search`, `osprey.simulation`, `osprey.utils.facility`
-#   `osprey_facility.format_stamp` | framework job: `osprey.cli`, `osprey.upgrade`
+#   `osprey_facility.format_stamp` | framework job: `osprey.apps.sdk`, `osprey.cli`, `osprey.upgrade`
 #   `osprey_facility.frontmatter` | framework job: `osprey.services.facility_knowledge`
 #   `osprey_facility.kinds` | kind plug-in
 #   `osprey_facility.layers` | framework job: `osprey.cli.facility_cmd`, `osprey.facility.bundled`
@@ -1416,7 +1419,7 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.layers.mml.state` | fork/tool
 #   `osprey_facility.layers.pyaml.importer` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.relations` | framework job: `osprey.cli.facility_cmd`
-#   `osprey_facility.ledger` | framework job: `osprey.cli`
+#   `osprey_facility.ledger` | framework job: `osprey.cli`, `osprey.upgrade`
 #   `osprey_facility.measurement_groups` | framework job: `osprey.facility.views`
 #   `osprey_facility.pairing` | framework job: `osprey.facility.views`
 #   `osprey_facility.plan_names` | framework job: `osprey.facility.views`, `osprey.services.bluesky_bridge`
@@ -1424,9 +1427,9 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.records` | framework job: `osprey.apps.sdk`, `osprey.channel_roster`, `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`, `osprey.interfaces`, `osprey.mcp_server`, `osprey.runtime`, `osprey.services.ariel_search`
 #   `osprey_facility.references` | framework job: `osprey.interfaces.ariel`, `osprey.interfaces.okf_panel`, `osprey.mcp_server.ariel`, `osprey.services.ariel_search`
 #   `osprey_facility.relations` | framework job: `osprey.cli.facility_cmd`, `osprey.facility.views`
-#   `osprey_facility.retired` | framework job: `osprey.cli`, `osprey.repo_retired`
+#   `osprey_facility.retired` | framework job: `osprey.cli`, `osprey.repo_retired`, `osprey.upgrade`
 #   `osprey_facility.render` | framework job: `osprey.apps.sdk`, `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views`
-#   `osprey_facility.roots` | framework job: `osprey.cli`, `osprey.facility.bundled`
+#   `osprey_facility.roots` | framework job: `osprey.apps.sdk`, `osprey.cli`, `osprey.facility.bundled`, `osprey.upgrade`
 #   `osprey_facility.scenario_errors` | framework job: `osprey.facility.views`
 #   `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply`
 #   `osprey_facility.schema` | fork/tool

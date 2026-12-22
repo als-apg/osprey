@@ -34,7 +34,9 @@ root of a machine repository).
 `imported/` stay where they are. Each authored `deck:` value changes from
 `decks/<model>.json` to `simulation/decks/<model>.json`. The benchmark query
 move (`benchmarks/cross_paradigm/queries/` to `benchmarks/channel_finder/`) is
-recorded by the deployment's format-2 entry.
+recorded by the deployment's format-2 entry. A later facility entry renames
+`simulation/seeds.yaml` to `simulation/behaviours.yaml`; this entry stops at
+`simulation/seeds.yaml`.
 
 `example/before/` and `example/after/` show the smallest tree before and after.
 

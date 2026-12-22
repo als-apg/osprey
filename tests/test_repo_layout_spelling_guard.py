@@ -9,7 +9,9 @@ unless the site is listed in :data:`ALLOWED` with its count and the reason it
 may stay. :data:`ALLOWED` is therefore the inventory of the Python sites that
 change by hand when those paths move. What counts as a spelling is
 :mod:`tests._layout_spelling`'s rule; a declared key passed to a lookup, or
-keying a table, is an identity and not a spelling.
+keying a table, is an identity and not a spelling. The ledger entries' Python
+is exempt as whole files: an entry is frozen with the layouts it moves between
+(:func:`tests._layout_spelling.ledger_entry_files`).
 
 The copies the declaration cannot reach (a package or shipped file that cannot
 import it) are each held equal to it here or by the test named beside them.
@@ -35,6 +37,7 @@ from tests._layout_spelling import (
     _division_operands,
     _is_path_call,
     compare,
+    ledger_entry_files,
     scan,
     scan_source,
 )
@@ -95,7 +98,8 @@ ALLOWED: Mapping[tuple[str, str], tuple[int, str]] = {
 @functools.cache
 def _sites() -> tuple[Site, ...]:
     """Every guarded spelling in the shipped Python, read once per process."""
-    return tuple(scan(REPO_ROOT, GUARDED, exempt={DECLARATION}, keys=_keys()))
+    exempt = {DECLARATION, *ledger_entry_files(REPO_ROOT)}
+    return tuple(scan(REPO_ROOT, GUARDED, exempt=exempt, keys=_keys()))
 
 
 def test_no_root_path_is_spelt_by_hand() -> None:
@@ -104,6 +108,13 @@ def test_no_root_path_is_spelt_by_hand() -> None:
         f"read these paths from {DECLARATION} instead of spelling them; a site that "
         "may keep its spelling goes in ALLOWED with its count and category:\n" + "\n".join(problems)
     )
+
+
+def test_the_exempt_entry_files_are_the_ledgers_entry_code() -> None:
+    """The exemption holds the entries' ``step.py`` and ``check.py`` files and nothing else."""
+    files = ledger_entry_files(REPO_ROOT)
+    assert files
+    assert all(re.search(r"/entries/\d{3}-[^/]+/(step|check)\.py$", file) for file in files), files
 
 
 def test_every_allowed_site_has_a_category() -> None:

@@ -38,6 +38,30 @@ def _notice(directory: Path, row: str, number: int, slug: str = "change") -> Pat
     return folder
 
 
+RENAME_STEP = (
+    "def plan(root):\n"
+    "    text = (root / 'profile.yml').read_text()\n"
+    "    if not text.startswith('ring:'):\n"
+    "        return {}\n"
+    "    return {'profile.yml': text.replace('ring:', 'machine:').encode()}\n"
+)
+
+
+def _automatic(directory: Path, row: str, number: int, step: str, after: str) -> Path:
+    folder = directory / f"{number:03d}-rename"
+    folder.mkdir(parents=True)
+    (folder / "entry.yml").write_text(
+        f'row: {row}\nformat: {number}\nkind: automatic\nrefuse_from: "2026.12"\n'
+        'files: ["profile.yml"]\nnote: The key is renamed.\n',
+        encoding="utf-8",
+    )
+    (folder / "step.py").write_text(step, encoding="utf-8")
+    for side, text in (("before", "ring: SR\n"), ("after", after)):
+        (folder / "example" / side).mkdir(parents=True)
+        (folder / "example" / side / "profile.yml").write_text(text, encoding="utf-8")
+    return folder
+
+
 @pytest.fixture
 def ledgers(tmp_path, monkeypatch):
     facility = tmp_path / "facility"
@@ -101,3 +125,31 @@ def test_no_ledger_path_is_spelled():
     text = CHECKER_PATH.read_text(encoding="utf-8")
     assert 'entries"' not in text and "'entries'" not in text
     assert "FACILITY_ENTRIES" in text and "DEPLOYMENT_ENTRIES" in text
+
+
+def test_an_entry_whose_step_meets_its_examples_holds(ledgers):
+    facility, deployment = ledgers
+    _automatic(facility, "facility", 2, RENAME_STEP, "machine: SR\n")
+    _automatic(deployment, "deployment", 2, RENAME_STEP, "machine: SR\n")
+    assert checker.check() == []
+
+
+def test_an_entry_whose_step_misses_its_examples_is_reported(ledgers, capsys):
+    facility, _ = ledgers
+    folder = _automatic(facility, "facility", 2, RENAME_STEP, "machine: LINAC\n")
+    errors = checker.check()
+    assert len(errors) == 1, errors
+    assert errors[0].startswith(f"{folder}: ")
+    assert "`profile.yml` differs" in errors[0]
+    assert checker.main(["check"]) == 1
+    assert errors[0] in capsys.readouterr().err
+
+
+def test_an_entry_that_fails_to_load_is_never_run(ledgers):
+    facility, _ = ledgers
+    marker = facility.parent / "ran"
+    step = f"open({str(marker)!r}, 'w').close()\n{RENAME_STEP}"
+    _automatic(facility, "deployment", 2, step, "machine: SR\n")  # wrong row
+    errors = checker.check()
+    assert len(errors) == 1 and "`row`" in errors[0], errors
+    assert not marker.exists()

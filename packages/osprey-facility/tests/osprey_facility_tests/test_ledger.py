@@ -9,12 +9,14 @@ to the one change that causes it.
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
 
+import osprey_facility.ledger as ledger
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import LedgerEntry, entries_between, load_ledger
+from osprey_facility.ledger import LedgerEntry, _verify_examples, entries_between, load_ledger
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "ledger"
 GOOD = FIXTURES / "good"
@@ -310,6 +312,7 @@ def test_a_notice_may_list_files(tmp_path: Path) -> None:
     [
         pytest.param(AUTOMATIC, "step.py", "`step.py`; add it", id="automatic-without-step"),
         pytest.param(GUIDED, "guide.md", "`guide.md`; add it", id="guided-without-guide"),
+        pytest.param(GUIDED, "check.py", "`check.py`; add it", id="guided-without-check"),
         pytest.param(AUTOMATIC, "example/after", "`example/after/`", id="automatic-without-after"),
         pytest.param(GUIDED, "example/before", "`example/before/`", id="guided-without-before"),
     ],
@@ -338,6 +341,10 @@ def test_a_missing_slot_is_refused(tmp_path: Path, folder: str, remove: str, say
         pytest.param(
             NOTICE, "example/before/x.yml", "a notice holds no `example/`", id="notice-with-example"
         ),
+        pytest.param(
+            AUTOMATIC, "check.py", "`check.py` belongs only to a guided", id="automatic-with-check"
+        ),
+        pytest.param(NOTICE, "check.py", "`check.py` belongs only", id="notice-with-check"),
     ],
 )
 def test_a_slot_of_another_kind_is_refused(
@@ -358,6 +365,303 @@ def test_an_example_file_deep_in_the_slot_counts(tmp_path: Path) -> None:
     entries, errors = load_ledger(directory, "facility")
     assert errors == []
     assert (directory / GUIDED / "example" / "before" / "prompts" / "system.md").is_file()
+
+
+# --- entry code, read statically --------------------------------------------
+
+
+def _write_code(directory: Path, folder: str, source: str) -> Path:
+    slot = "step.py" if folder == AUTOMATIC else "check.py"
+    path = directory / folder / slot
+    path.write_text(source, encoding="utf-8")
+    return path
+
+
+def _deployment_copy(tmp_path: Path) -> Path:
+    directory = _copy(tmp_path)
+    for folder in (AUTOMATIC, GUIDED, NOTICE):
+        _edit(directory, folder, "row: facility", "row: deployment")
+    return directory
+
+
+PLAN = "def plan(root):\n    return {}\n"
+REMAINING = "def remaining(root):\n    return []\n"
+
+
+@pytest.mark.parametrize(
+    ("folder", "source"),
+    [
+        pytest.param(AUTOMATIC, f"import os.path\nimport json\n{PLAN}", id="stdlib"),
+        pytest.param(AUTOMATIC, f"from __future__ import annotations\n{PLAN}", id="future"),
+        pytest.param(AUTOMATIC, f"import yaml\n{PLAN}", id="yaml"),
+        pytest.param(GUIDED, f"from yaml import safe_load\n{REMAINING}", id="from-yaml"),
+        pytest.param(
+            AUTOMATIC, "def plan(root):\n    import re\n    return {}\n", id="nested-stdlib"
+        ),
+    ],
+)
+def test_entry_code_may_import_the_standard_library_and_yaml(
+    tmp_path: Path, folder: str, source: str
+) -> None:
+    directory = _copy(tmp_path)
+    _write_code(directory, folder, source)
+    assert load_ledger(directory, "facility")[1] == []
+
+
+@pytest.mark.parametrize(
+    ("folder", "source", "says"),
+    [
+        pytest.param(
+            AUTOMATIC, f"import osprey\n{PLAN}", "imports `osprey`; an entry never", id="osprey"
+        ),
+        pytest.param(
+            GUIDED,
+            f"from osprey_facility.ledger import load_ledger\n{REMAINING}",
+            "imports `osprey_facility.ledger`; an entry never",
+            id="osprey-facility",
+        ),
+        pytest.param(
+            AUTOMATIC,
+            "def plan(root):\n    import osprey.cli\n    return {}\n",
+            "imports `osprey.cli`",
+            id="nested-osprey",
+        ),
+        pytest.param(
+            AUTOMATIC,
+            f"import requests\n{PLAN}",
+            "imports only the standard library and `yaml`",
+            id="third-party",
+        ),
+        pytest.param(
+            AUTOMATIC,
+            f"import ruamel.yaml\n{PLAN}",
+            "a facility entry imports only the standard library and `yaml`",
+            id="ruamel-in-facility",
+        ),
+        pytest.param(AUTOMATIC, f"from . import helper\n{PLAN}", "relative import", id="relative"),
+        pytest.param(AUTOMATIC, "def plan(root:\n", "is not valid Python", id="syntax"),
+        pytest.param(AUTOMATIC, "def run(root):\n    return {}\n", "`plan(root)`", id="no-plan"),
+        pytest.param(
+            AUTOMATIC,
+            "class Step:\n    def plan(self, root):\n        return {}\n",
+            "`plan(root)`",
+            id="plan-in-class",
+        ),
+        pytest.param(AUTOMATIC, "plan = dict\n", "`plan(root)`", id="plan-not-a-def"),
+        pytest.param(GUIDED, PLAN, "`remaining(root)`", id="no-remaining"),
+    ],
+)
+def test_entry_code_breaking_the_static_rules_is_refused(
+    tmp_path: Path, folder: str, source: str, says: str
+) -> None:
+    directory = _copy(tmp_path)
+    path = _write_code(directory, folder, source)
+    error = _only_error(directory)
+    assert error.startswith(f"{directory / folder}: ")
+    assert f"`{path.name}`" in error
+    assert says in error
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(f"import ruamel.yaml\n{PLAN}", id="import"),
+        pytest.param(f"from ruamel.yaml import YAML\n{PLAN}", id="from"),
+        pytest.param(f"from ruamel import yaml\n{PLAN}", id="from-ruamel"),
+    ],
+)
+def test_a_deployment_entry_may_also_import_ruamel_yaml(tmp_path: Path, source: str) -> None:
+    directory = _deployment_copy(tmp_path)
+    _write_code(directory, AUTOMATIC, source)
+    assert load_ledger(directory, "deployment")[1] == []
+
+
+def test_a_deployment_entry_imports_no_other_ruamel_module(tmp_path: Path) -> None:
+    directory = _deployment_copy(tmp_path)
+    _write_code(directory, AUTOMATIC, f"import ruamel.other\n{PLAN}")
+    error = _only_error(directory, "deployment")
+    assert "imports `ruamel.other`" in error
+    assert "`yaml` and `ruamel.yaml`" in error
+
+
+def test_every_bad_import_of_one_file_is_reported(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    _write_code(directory, AUTOMATIC, f"import osprey\nimport requests\n{PLAN}")
+    entries, errors = load_ledger(directory, "facility")
+    assert len(errors) == 2, errors
+
+
+def test_loading_never_executes_entry_code(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    marker = tmp_path / "ran"
+    for folder in (AUTOMATIC, GUIDED):
+        path = _write_code(directory, folder, "")
+        slot_function = PLAN if folder == AUTOMATIC else REMAINING
+        path.write_text(f"open({str(marker)!r}, 'w').close()\n{slot_function}", encoding="utf-8")
+    entries, errors = load_ledger(directory, "facility")
+    assert errors == []
+    assert len(entries) == 3
+    assert not marker.exists()
+
+
+# --- _verify_examples: entry code run on its examples ------------------------
+
+
+def _entry(directory: Path, folder: str) -> LedgerEntry:
+    entries, errors = load_ledger(directory, "facility")
+    assert errors == [], errors
+    return next(entry for entry in entries if entry.path == directory / folder)
+
+
+def test_the_good_entries_meet_their_examples() -> None:
+    entries, _ = load_ledger(GOOD, "facility")
+    assert [_verify_examples(entry) for entry in entries] == [[], [], []]
+
+
+def test_verify_examples_stays_out_of_the_public_names() -> None:
+    assert not hasattr(ledger, "verify_examples")
+    assert "_verify_examples" not in ledger.__all__
+
+
+@pytest.mark.parametrize(
+    ("source", "says"),
+    [
+        pytest.param(
+            "def plan(root):\n    return {'profile.yml': b'machine: LINAC\\n'}\n",
+            "`profile.yml` differs",
+            id="wrong-bytes",
+        ),
+        pytest.param(
+            "def plan(root):\n    return {}\n",
+            "`profile.yml` differs",
+            id="does-nothing",
+        ),
+        pytest.param(
+            "def plan(root):\n    return {'profile.yml': None, 'machine.yml': b'machine: SR\\n'}\n",
+            "`profile.yml` is missing; `machine.yml` should not be there",
+            id="wrong-file",
+        ),
+        pytest.param(
+            "def plan(root):\n    return {'profile.yml': b'machine: SR\\n'}\n",
+            "`plan(example/after)` returns `profile.yml`, not `{}`",
+            id="not-idempotent",
+        ),
+        pytest.param(
+            "def plan(root):\n    raise ValueError('no profile')\n",
+            "`plan(example/before)` raises ValueError: no profile",
+            id="raises",
+        ),
+        pytest.param("def plan(root):\n    return []\n", "not a dict", id="not-a-dict"),
+        pytest.param(
+            "def plan(root):\n    return {'/etc/passwd': b''}\n",
+            "`plan` returns `/etc/passwd`",
+            id="absolute",
+        ),
+        pytest.param(
+            "def plan(root):\n    return {'../escape.yml': b''}\n",
+            "`plan` returns `../escape.yml`",
+            id="dot-dot",
+        ),
+        pytest.param(
+            "def plan(root):\n    return {'profile.yml': 'machine: SR'}\n",
+            "give bytes, or None",
+            id="str-value",
+        ),
+        pytest.param(
+            "def plan(root):\n    return {'absent.yml': None}\n",
+            "deletes `absent.yml`",
+            id="delete-absent",
+        ),
+        pytest.param("raise RuntimeError('boom')\n", "fails to load (RuntimeError", id="load"),
+    ],
+)
+def test_a_step_that_misses_its_examples_is_reported(
+    tmp_path: Path, source: str, says: str
+) -> None:
+    directory = _copy(tmp_path)
+    entry = _entry(directory, AUTOMATIC)
+    (entry.path / "step.py").write_text(source, encoding="utf-8")
+    errors = _verify_examples(entry)
+    assert errors, "the step was expected to miss its examples"
+    assert all(error.startswith(f"{entry.path}: ") for error in errors)
+    assert any(says in error for error in errors), errors
+
+
+def test_a_plan_key_through_a_symlink_out_of_the_root_is_refused(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    entry = _entry(directory, AUTOMATIC)
+    (entry.path / "example" / "before" / "out").symlink_to(tmp_path)
+    (entry.path / "step.py").write_text(
+        "def plan(root):\n    return {'out/escape.yml': b''}\n", encoding="utf-8"
+    )
+    errors = _verify_examples(entry)
+    assert any("resolves outside the root" in error for error in errors), errors
+    assert not (tmp_path / "escape.yml").exists()
+
+
+@pytest.mark.parametrize(
+    ("source", "says"),
+    [
+        pytest.param(REMAINING, "`remaining(example/before)` is empty", id="never-lists"),
+        pytest.param(
+            "def remaining(root):\n    return ['Move the prompts.']\n",
+            "`remaining(example/after)` lists ['Move the prompts.']",
+            id="always-lists",
+        ),
+        pytest.param(
+            "def remaining(root):\n    return 'done'\n", "not a list of sentences", id="a-str"
+        ),
+        pytest.param(
+            "def remaining(root):\n    raise OSError('gone')\n",
+            "`remaining(example/before)` raises OSError: gone",
+            id="raises",
+        ),
+    ],
+)
+def test_a_check_that_misses_its_examples_is_reported(
+    tmp_path: Path, source: str, says: str
+) -> None:
+    directory = _copy(tmp_path)
+    entry = _entry(directory, GUIDED)
+    (entry.path / "check.py").write_text(source, encoding="utf-8")
+    errors = _verify_examples(entry)
+    assert all(error.startswith(f"{entry.path}: ") for error in errors)
+    assert any(says in error for error in errors), errors
+
+
+def test_verify_examples_never_touches_the_examples(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    entry = _entry(directory, AUTOMATIC)
+    (entry.path / "step.py").write_text(
+        "def plan(root):\n"
+        "    (root / 'profile.yml').write_text('scribbled')\n"
+        "    (root / 'litter.txt').write_text('x')\n"
+        "    return {}\n",
+        encoding="utf-8",
+    )
+    _verify_examples(entry)
+    before = entry.path / "example" / "before"
+    assert (before / "profile.yml").read_text(encoding="utf-8") == "ring: SR\n"
+    assert sorted(path.name for path in before.iterdir()) == ["profile.yml"]
+
+
+def test_verify_examples_leaves_no_module_and_no_bytecode_behind(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    modules_before = set(sys.modules)
+    for folder in (AUTOMATIC, GUIDED):
+        assert _verify_examples(_entry(directory, folder)) == []
+    assert set(sys.modules) - modules_before == set()
+    assert not list(directory.rglob("__pycache__"))
+
+
+def test_two_entries_with_one_function_name_never_collide(tmp_path: Path) -> None:
+    # Both steps are `step.py` defining `plan`; each runs as its own module.
+    directory = _copy(tmp_path)
+    shutil.copytree(directory / AUTOMATIC, directory / "005-rename-machine-key-again")
+    _edit(directory, "005-rename-machine-key-again", "format: 2", "format: 5")
+    entries, errors = load_ledger(directory, "facility")
+    assert errors == []
+    assert [_verify_examples(entry) for entry in entries] == [[], [], [], []]
 
 
 # --- the directory and the sequence ----------------------------------------
@@ -465,3 +769,4 @@ def test_the_facility_entries_this_package_ships_meet_the_format() -> None:
     entries, errors = load_ledger(FACILITY_ENTRIES, "facility")
     assert errors == []
     assert entries, f"{FACILITY_ENTRIES} holds no entry folder"
+    assert [error for entry in entries for error in _verify_examples(entry)] == []

@@ -81,6 +81,10 @@ EXEMPT_NAMES = frozenset({"CHANGELOG.md"})
 #: path on purpose.
 LINE_ALLOWLIST: Mapping[tuple[str, str], str] = {
     (
+        "packages/osprey-facility/src/osprey_facility/entries/002-regroup-facility-tree/check.py",
+        "``deck:`` value counts while it starts with ``decks/``",
+    ): "the format-2 entry names the deck value it reports",
+    (
         "docs/source/how-to/build-profiles.rst",
         "* - ``models.yaml``, ``scenarios/``, ``measurement/``, ``decks/``",
     ): "the migration table names each retired path",

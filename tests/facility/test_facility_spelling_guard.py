@@ -6,8 +6,10 @@ it. This guard reads the shipped Python for the spellings of the slots a later
 layout moves and fails on one it finds outside the declaration, unless the
 site is listed in :data:`ALLOWED` with its count and the reason it may stay.
 :data:`ALLOWED` is therefore the inventory of the Python sites that change by
-hand when those paths move. What counts as a spelling is
-:mod:`tests._layout_spelling`'s rule.
+hand when those paths move. The ledger entries' Python is exempt as whole
+files: an entry is frozen with the layouts it moves between
+(:func:`tests._layout_spelling.ledger_entry_files`). What counts as a spelling
+is :mod:`tests._layout_spelling`'s rule.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from tests._layout_spelling import (
     PUBLIC_TEST_HELPER,
     Site,
     compare,
+    ledger_entry_files,
     scan,
     scan_source,
 )
@@ -80,7 +83,7 @@ ALLOWED: Mapping[tuple[str, str], tuple[int, str]] = {
 @functools.cache
 def _sites() -> tuple[Site, ...]:
     """Every guarded spelling in the shipped Python, read once per process."""
-    return tuple(scan(REPO_ROOT, GUARDED, exempt={DECLARATION}))
+    return tuple(scan(REPO_ROOT, GUARDED, exempt={DECLARATION, *ledger_entry_files(REPO_ROOT)}))
 
 
 def test_no_facility_path_is_spelt_by_hand() -> None:

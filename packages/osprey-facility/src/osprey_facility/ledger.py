@@ -14,20 +14,37 @@ The folder is named ``<format:03d>-<slug>`` and holds ``entry.yml``::
 
 Dates are quoted strings ``<year>.<month>`` naming framework releases, compared
 as ``(year, month)``. Beside ``entry.yml`` sit the slots its kind needs:
-``step.py`` (automatic only), ``guide.md`` (guided only), and
-``example/before/`` and ``example/after/`` (automatic and guided), each holding
-at least one file. In one directory the formats are unique and run without a
-gap from 2.
+``step.py`` (automatic only), ``guide.md`` and ``check.py`` (guided only),
+and ``example/before/`` and ``example/after/`` (automatic and guided), each holding at least one file. In one directory the
+formats are unique and run without a gap from 2.
+
+``step.py`` defines ``plan(root: Path) -> dict[str, bytes | None]``: keys are
+POSIX paths relative to the row's root, values the new bytes, ``None`` deletes
+the file, and an empty dict means no work. ``check.py`` defines
+``remaining(root: Path) -> list[str]``, one sentence per thing left to do by
+hand, empty when done. Neither ever writes. Each file is self-contained: it
+never imports ``osprey`` or an ``osprey_*`` package, and imports only the
+standard library and ``yaml`` (a deployment entry may also import
+``ruamel.yaml``), never relatively.
 
 :func:`load_ledger` checks a whole directory and never raises on content: it
 returns the entries that hold and every way the others break, each sentence
-naming the entry folder and the rule.
+naming the entry folder and the rule. It reads entry code only as a syntax tree
+(the import rule and the required function) and never executes it.
+:func:`_verify_examples` is the one place entry code runs: it checks an entry's
+code against its examples, for the ledger check and the ledger tests.
 """
 
 from __future__ import annotations
 
+import ast
 import re
-from collections.abc import Iterable
+import shutil
+import sys
+import tempfile
+import types
+import uuid
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,6 +61,16 @@ _ENTRY_FILE = "entry.yml"
 _REQUIRED = ("row", "format", "kind", "refuse_from", "note")
 _KNOWN = (*_REQUIRED, "warn_from", "files")
 _FIRST_FORMAT = 2
+_STEP = "step.py"
+_CHECK = "check.py"
+_GUIDE = "guide.md"
+_REQUIRED_FUNCTION = {_STEP: "plan", _CHECK: "remaining"}
+# Beyond the standard library, what an entry of each row may import: the
+# dependency set of the package that runs it.
+_ALLOWED_IMPORTS = {
+    "facility": ("yaml",),
+    "deployment": ("yaml", "ruamel.yaml"),
+}
 
 
 @dataclass(frozen=True)
@@ -215,6 +242,7 @@ def _check_folder(
 
     if kind in _KINDS:
         problems.extend(_check_slots(folder, kind))
+        problems.extend(_check_code(folder, kind, row))
 
     if problems or not isinstance(kind, str) or not isinstance(note, str):
         return None, problems
@@ -280,7 +308,11 @@ def _date(document: dict, key: str, problems: list[str]) -> tuple[int, int] | No
 
 def _check_slots(folder: Path, kind: str) -> list[str]:
     problems: list[str] = []
-    for slot, owner, article in (("step.py", "automatic", "an"), ("guide.md", "guided", "a")):
+    for slot, owner, article in (
+        (_STEP, "automatic", "an"),
+        (_GUIDE, "guided", "a"),
+        (_CHECK, "guided", "a"),
+    ):
         present = (folder / slot).exists()
         if kind == owner and not present:
             problems.append(f"the entry is {kind}, so it holds `{slot}`; add it")
@@ -299,6 +331,78 @@ def _check_slots(folder: Path, kind: str) -> list[str]:
     return problems
 
 
+def _check_code(folder: Path, kind: str, row: str) -> list[str]:
+    """The import rule and the required function of the code slots ``kind`` owns."""
+    slots = {"automatic": (_STEP,), "guided": (_CHECK,)}.get(kind, ())
+    problems: list[str] = []
+    for slot in slots:
+        path = folder / slot
+        if path.is_file():
+            problems.extend(_check_source(path, row))
+    return problems
+
+
+def _check_source(path: Path, row: str) -> list[str]:
+    slot = path.name
+    try:
+        source = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return [f"`{slot}` is not UTF-8 text; save it as UTF-8"]
+    except OSError as exc:
+        return [f"`{slot}` cannot be read ({exc.strerror}); make it a readable file"]
+    try:
+        tree = ast.parse(source, filename=str(path))
+    except SyntaxError as exc:
+        return [f"`{slot}` is not valid Python ({exc.msg}, line {exc.lineno}); fix the syntax"]
+    problems = [problem for node in ast.walk(tree) for problem in _check_import(node, slot, row)]
+    function = _REQUIRED_FUNCTION[slot]
+    if not any(isinstance(node, ast.FunctionDef) and node.name == function for node in tree.body):
+        problems.append(f"`{slot}` defines no top-level `{function}(root)`; add it")
+    return problems
+
+
+def _check_import(node: ast.AST, slot: str, row: str) -> list[str]:
+    if isinstance(node, ast.Import):
+        modules = [[alias.name] for alias in node.names]
+    elif isinstance(node, ast.ImportFrom):
+        if node.level:
+            return [
+                f"`{slot}` uses a relative import; an entry is one self-contained file, "
+                "so import only the standard library and its row's libraries"
+            ]
+        module = node.module or ""
+        # `from a import b` may name a module `a.b` as well as an attribute of `a`.
+        modules = [[module, f"{module}.{alias.name}"] for alias in node.names]
+    else:
+        return []
+    problems: list[str] = []
+    for candidates in modules:
+        if any(_allowed(name, row) for name in candidates):
+            continue
+        name = candidates[0]
+        top = name.partition(".")[0]
+        if top == "osprey" or top.startswith("osprey_"):
+            problems.append(
+                f"`{slot}` imports `{name}`; an entry never imports `osprey` or an "
+                "`osprey_*` package, so copy what it needs into the file"
+            )
+        else:
+            libraries = " and ".join(f"`{library}`" for library in _ALLOWED_IMPORTS[row])
+            problems.append(
+                f"`{slot}` imports `{name}`; a {row} entry imports only the standard "
+                f"library and {libraries}; remove the import"
+            )
+    return problems
+
+
+def _allowed(name: str, row: str) -> bool:
+    if name.partition(".")[0] in sys.stdlib_module_names:
+        return True
+    return any(
+        name == library or name.startswith(f"{library}.") for library in _ALLOWED_IMPORTS[row]
+    )
+
+
 def _holds_a_file(directory: Path) -> bool:
     """Whether ``directory`` holds a file that is not hidden, at any depth."""
     if not directory.is_dir():
@@ -308,3 +412,182 @@ def _holds_a_file(directory: Path) -> bool:
         and not any(part.startswith(".") for part in path.relative_to(directory).parts)
         for path in directory.rglob("*")
     )
+
+
+def _verify_examples(entry: LedgerEntry) -> list[str]:
+    """Run ``entry``'s code on its examples; every way it misses them, as errors.
+
+    Automatic: ``plan(example/before)`` applied to a copy of ``example/before``
+    gives ``example/after`` byte for byte, and ``plan(example/after)`` is
+    ``{}``. Guided: ``remaining(example/before)`` lists something and
+    ``remaining(example/after)`` is empty. A notice has nothing to run. The
+    code always runs on temporary copies, so the examples are never touched;
+    hidden files are not part of a tree. Each error starts with the entry folder. Call it on an entry
+    :func:`load_ledger` returned: unlike loading, this executes entry code.
+    """
+    if entry.kind == "automatic":
+        problems = _verify_step(entry.path)
+    elif entry.kind == "guided":
+        problems = _verify_check(entry.path)
+    else:
+        problems = []
+    return [f"{entry.path}: {problem}" for problem in problems]
+
+
+def _verify_step(folder: Path) -> list[str]:
+    plan, failure = _load_function(folder / _STEP, "plan")
+    if plan is None:
+        return [failure]
+    problems: list[str] = []
+    with tempfile.TemporaryDirectory() as scratch:
+        before = _copy_example(folder, "before", Path(scratch))
+        problem = _run_plan(plan, before)
+        if problem is None:
+            differences = _differences(_tree(before), _tree(folder / "example" / "after"))
+            if differences:
+                problem = (
+                    "`plan(example/before)` applied to `example/before/` does not give "
+                    f"`example/after/`: {'; '.join(differences)}; make the step and the "
+                    "example agree"
+                )
+        if problem is not None:
+            problems.append(problem)
+        after = _copy_example(folder, "after", Path(scratch))
+        changes, problem = _call(plan, after, "plan", "example/after")
+        if problem is None and changes != {}:
+            listed = (
+                ", ".join(f"`{key}`" for key in sorted(map(str, changes)))
+                if isinstance(changes, dict)
+                else repr(changes)
+            )
+            problem = (
+                f"`plan(example/after)` returns {listed}, not `{{}}`; a step finds no "
+                "work on a tree it already rewrote"
+            )
+        if problem is not None:
+            problems.append(problem)
+    return problems
+
+
+def _run_plan(plan: Callable[[Path], object], root: Path) -> str | None:
+    """Apply ``plan(root)`` to ``root``; the problem when it cannot be applied."""
+    changes, problem = _call(plan, root, "plan", "example/before")
+    if problem is not None:
+        return problem
+    if not isinstance(changes, dict):
+        return f"`plan` returns {type(changes).__name__}, not a dict of paths to bytes or None"
+    return _check_plan(changes, root) or _apply_plan(changes, root)
+
+
+def _verify_check(folder: Path) -> list[str]:
+    remaining, failure = _load_function(folder / _CHECK, "remaining")
+    if remaining is None:
+        return [failure]
+    problems: list[str] = []
+    with tempfile.TemporaryDirectory() as scratch:
+        for side in ("before", "after"):
+            root = _copy_example(folder, side, Path(scratch))
+            left, problem = _call(remaining, root, "remaining", f"example/{side}")
+            if problem is None:
+                problem = _judge_remaining(left, side)
+            if problem is not None:
+                problems.append(problem)
+    return problems
+
+
+def _judge_remaining(left: object, side: str) -> str | None:
+    if not (isinstance(left, list) and all(isinstance(item, str) for item in left)):
+        return f"`remaining(example/{side})` returns {left!r}, not a list of sentences"
+    if side == "before" and not left:
+        return (
+            "`remaining(example/before)` is empty; on the tree before the entry "
+            "the check lists what is left to do"
+        )
+    if side == "after" and left:
+        return (
+            f"`remaining(example/after)` lists {left!r}; on the tree after the "
+            "entry the check finds nothing left"
+        )
+    return None
+
+
+def _load_function(path: Path, name: str) -> tuple[Callable[[Path], object] | None, str]:
+    """``name`` from the file at ``path``, run as a module no import can see afterwards."""
+    module_name = f"_osprey_ledger_entry_{uuid.uuid4().hex}"
+    module = types.ModuleType(module_name)
+    module.__file__ = str(path)
+    sys.modules[module_name] = module
+    try:
+        exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
+    except Exception as exc:  # entry code may fail any way; report it
+        return None, f"`{path.name}` fails to load ({type(exc).__name__}: {exc}); fix it"
+    finally:
+        sys.modules.pop(module_name, None)
+    function = getattr(module, name, None)
+    if not callable(function):
+        return None, f"`{path.name}` defines no `{name}(root)`; add it"
+    return function, ""
+
+
+def _call(
+    function: Callable[[Path], object], root: Path, name: str, side: str
+) -> tuple[object, str | None]:
+    try:
+        return function(root), None
+    except Exception as exc:  # entry code may fail any way; report it
+        return None, f"`{name}({side})` raises {type(exc).__name__}: {exc}; fix it"
+
+
+def _copy_example(folder: Path, side: str, scratch: Path) -> Path:
+    target = scratch / side
+    shutil.copytree(folder / "example" / side, target, symlinks=True)
+    return target
+
+
+def _check_plan(changes: dict, root: Path) -> str | None:
+    resolved_root = root.resolve()
+    for key, value in changes.items():
+        if not isinstance(key, str) or not key:
+            return f"`plan` returns the key {key!r}; every key is a relative POSIX path"
+        relative = Path(key)
+        if relative.is_absolute() or ".." in relative.parts:
+            return f"`plan` returns `{key}`; every key is a relative path inside the root"
+        if not (root / relative).resolve().is_relative_to(resolved_root):
+            return f"`plan` returns `{key}`, which resolves outside the root"
+        if value is not None and not isinstance(value, bytes):
+            return f"`plan` maps `{key}` to {type(value).__name__}; give bytes, or None to delete"
+    return None
+
+
+def _apply_plan(changes: dict, root: Path) -> str | None:
+    for key, value in changes.items():
+        path = root / key
+        if value is None:
+            if not path.is_file():
+                return f"`plan` deletes `{key}`, which `example/before/` does not hold"
+            path.unlink()
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(value)
+    return None
+
+
+def _tree(directory: Path) -> dict[str, bytes]:
+    """Every file under ``directory`` that is not hidden, by POSIX path, with its bytes."""
+    return {
+        path.relative_to(directory).as_posix(): path.read_bytes()
+        for path in sorted(directory.rglob("*"))
+        if path.is_file()
+        and not any(part.startswith(".") for part in path.relative_to(directory).parts)
+    }
+
+
+def _differences(got: dict[str, bytes], want: dict[str, bytes]) -> list[str]:
+    missing = sorted(want.keys() - got.keys())
+    extra = sorted(got.keys() - want.keys())
+    differ = sorted(key for key in want.keys() & got.keys() if want[key] != got[key])
+    return [
+        *(f"`{key}` is missing" for key in missing),
+        *(f"`{key}` should not be there" for key in extra),
+        *(f"`{key}` differs" for key in differ),
+    ]

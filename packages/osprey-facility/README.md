@@ -65,6 +65,13 @@ retired paths, and its move machinery assumes nothing about the facility tree:
 `osprey_facility.ledger` reads a directory of ledger entry folders and reports
 every way an entry breaks the entry format, so a package checks the entries it
 ships.
+`osprey_facility.format_stamp` reads and writes the format stamps:
+`read_stamp_file` reports what a stamp says without raising, and
+`write_stamp_file` (with `write_facility_stamp` for the facility tree) sets a
+row, never lowers one newer than the running release knows, keeps every other
+key and replaces the file atomically, raising `StampWriteError` with the repair
+sentence when it cannot. The deployment stamp also records the OSPREY release
+that last wrote it, read back as `StampRead.release`.
 
 | Module | Consumer |
 |---|---|
@@ -72,7 +79,7 @@ ships.
 | `osprey_facility.build` | framework job: `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views` |
 | `osprey_facility.engine_packages` | framework job: `osprey.cli`, `osprey.deployment` |
 | `osprey_facility.errors` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`, `osprey.integrations.canopy`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.runtime`, `osprey.services.ariel_search`, `osprey.simulation`, `osprey.utils.facility` |
-| `osprey_facility.format_stamp` | framework job: `osprey.cli`, `osprey.upgrade` |
+| `osprey_facility.format_stamp` | framework job: `osprey.apps.sdk`, `osprey.cli`, `osprey.upgrade` |
 | `osprey_facility.frontmatter` | framework job: `osprey.services.facility_knowledge` |
 | `osprey_facility.kinds` | kind plug-in |
 | `osprey_facility.layers` | framework job: `osprey.cli.facility_cmd`, `osprey.facility.bundled` |
@@ -89,7 +96,7 @@ ships.
 | `osprey_facility.layers.mml.state` | fork/tool |
 | `osprey_facility.layers.pyaml.importer` | framework job: `osprey.cli.facility_cmd` |
 | `osprey_facility.layers.relations` | framework job: `osprey.cli.facility_cmd` |
-| `osprey_facility.ledger` | framework job: `osprey.cli` |
+| `osprey_facility.ledger` | framework job: `osprey.cli`, `osprey.upgrade` |
 | `osprey_facility.measurement_groups` | framework job: `osprey.facility.views` |
 | `osprey_facility.pairing` | framework job: `osprey.facility.views` |
 | `osprey_facility.plan_names` | framework job: `osprey.facility.views`, `osprey.services.bluesky_bridge` |
@@ -97,9 +104,9 @@ ships.
 | `osprey_facility.records` | framework job: `osprey.apps.sdk`, `osprey.channel_roster`, `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`, `osprey.interfaces`, `osprey.mcp_server`, `osprey.runtime`, `osprey.services.ariel_search` |
 | `osprey_facility.references` | framework job: `osprey.interfaces.ariel`, `osprey.interfaces.okf_panel`, `osprey.mcp_server.ariel`, `osprey.services.ariel_search` |
 | `osprey_facility.relations` | framework job: `osprey.cli.facility_cmd`, `osprey.facility.views` |
-| `osprey_facility.retired` | framework job: `osprey.cli`, `osprey.repo_retired` |
+| `osprey_facility.retired` | framework job: `osprey.cli`, `osprey.repo_retired`, `osprey.upgrade` |
 | `osprey_facility.render` | framework job: `osprey.apps.sdk`, `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views` |
-| `osprey_facility.roots` | framework job: `osprey.cli`, `osprey.facility.bundled` |
+| `osprey_facility.roots` | framework job: `osprey.apps.sdk`, `osprey.cli`, `osprey.facility.bundled`, `osprey.upgrade` |
 | `osprey_facility.scenario_errors` | framework job: `osprey.facility.views` |
 | `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply` |
 | `osprey_facility.schema` | fork/tool |
