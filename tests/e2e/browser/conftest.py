@@ -146,7 +146,7 @@ def _runtime(*args: str, timeout: int = 60) -> subprocess.CompletedProcess:
 
 def _web_container(repo: Path) -> str:
     """The operator's web-terminal container, found by this project's compose labels."""
-    config = yaml.safe_load((repo / "config.yml").read_text(encoding="utf-8")) or {}
+    config = yaml.safe_load((repo / "build" / "config.yml").read_text(encoding="utf-8")) or {}
     project = resolve_project_name(config)
     listed = _runtime(
         "ps",
