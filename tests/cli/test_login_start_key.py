@@ -29,7 +29,7 @@ _LOGIN = f"{TIERS_DIRNAME}/operator.yml"
 _HOST = {
     "name": "host",
     "config": {
-        "control_system.type": "live_standin",
+        "control_system.type": "standin",
         "control_system.writes": "never",
     },
 }
@@ -66,7 +66,7 @@ def test_a_login_may_name_its_start(tmp_path, text):
     leaves = config_leaves(rendered["config"])
     assert leaves["control_system.target_switch.start"] == "live"
     # The deployment's default is untouched: health and the plan lanes follow it.
-    assert leaves["control_system.type"] == "live_standin"
+    assert leaves["control_system.type"] == "standin"
 
 
 @pytest.mark.parametrize(

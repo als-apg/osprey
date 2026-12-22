@@ -35,7 +35,7 @@
       {
         "key": "facility/",
         "label": "facility",
-        "digest": "a9443518bff35166a3f1b6d19f889ebcbdeec27015ccf9be215d721d900db3c6"
+        "digest": "b3e3692a0b471e79019d760e7e67a807c3ecfe7c70cbdadd22188064ad10ff27"
       },
       {
         "key": "web/canopy/library/",
@@ -108,7 +108,7 @@
         "digest": "89da7d213c7d2b9fcf3d59c02559d3263be1b618db6c92b794b52019e0ab9e50"
       }
     ],
-    "profile_hash": "sha256:bdaf36ad4bdb1265d4da2453d64e99aaa03534e4699553087a0bd3ea8096b0e1",
+    "profile_hash": "sha256:2cb6eebc77121ad4f15dff9bec0fb52fd4b3d3b2e3f7e70df8efe2e9394e973e",
     "preset_hash": "sha256:f69b3674849e2e8a5b0b52c7b5d64e9dd88c16dda853e5d1d6e8d7c6ea4ea8b3"
   }
 }

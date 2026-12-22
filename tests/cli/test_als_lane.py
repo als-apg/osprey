@@ -14,7 +14,7 @@ The lane is the install a deployer types, on a demo deployment:
 * ``init --preset demo`` -> the reviewed
   ``imported/mml/mapping.yaml`` -> ``facility import mml``, which replaces the
   preset's bundled facility;
-* the isolation settings below -> ``build`` past the ``seed-invalid`` stops the
+* the isolation settings below -> ``build`` past the ``behaviour-invalid`` stops the
   imported tree carries, widening exactly the limits records ``facility
   validate`` names;
 * the isolation preflight over the rendered config -> the virtual accelerator
@@ -265,7 +265,7 @@ pytestmark = [pytest.mark.requires_als_profiles]
 # ===================================================================
 
 #: The connector types the lane accepts a configured target resolving to.
-SIMULATED_TYPES = frozenset({"virtual_accelerator", "live_standin"})
+SIMULATED_TYPES = frozenset({"virtual_accelerator", "standin"})
 
 #: The connector blocks that address a facility's own machine.
 REAL_BLOCKS = ("epics", "tango", "doocs")
@@ -392,7 +392,7 @@ def _isolated_section(port: int = 45000) -> dict[str, Any]:
 
 #: The line a build stage prints for a setpoint that starts outside its band.
 SEED_INVALID = re.compile(
-    r"^facility: seed-invalid: channel (?P<address>.+?) — nominal (?P<nominal>\S+) lies "
+    r"^facility: behaviour-invalid: channel (?P<address>.+?) — nominal (?P<nominal>\S+) lies "
     r"(?P<side>above|below) `(?P<edge>min_value|max_value)` \S+; "
     r"fix: .*widen the limits record$"
 )
@@ -506,7 +506,7 @@ def install(lane: Lane, repo: Path, port: int) -> Install:
             )
             widened.append(match["address"])
         assert widened, (
-            f"the build stopped on something other than a seed-invalid band:\n{first.output}"
+            f"the build stopped on something other than a behaviour-invalid band:\n{first.output}"
         )
         built = _ok(runner, *BUILD, *where)
     else:
@@ -879,7 +879,7 @@ def test_every_model_the_mapping_names_is_in_the_facility_file(installed: Instal
 
 @needs_lane
 def test_every_model_in_the_facility_file_is_served_and_wired(installed: Install) -> None:
-    path = installed.repo / "build" / "data" / "simulator" / "served_models.json"
+    path = installed.repo / "build" / "data" / "simulator" / "simulated_models.json"
     served = json.loads(path.read_text(encoding="utf-8"))["models"]
     models = installed.models()
     assert models, f"{installed.lane.label}: the facility file holds no model"

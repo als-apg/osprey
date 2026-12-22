@@ -284,7 +284,7 @@ def _one_setpoint_view(root: Path) -> Path:
     reach it.
     """
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": [SETPOINT], "status": []},
         "variables.json": {
             "code": "T",
@@ -292,7 +292,7 @@ def _one_setpoint_view(root: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

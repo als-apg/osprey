@@ -1036,7 +1036,7 @@ keys:
       per-instance `svc` alias.
     default: 5075
   # The live stand-in is a SECOND INSTANCE of the virtual accelerator, not a
-  # service of its own. `_inject_va` writes `services.live_standin` beside
+  # service of its own. `_inject_va` writes `services.standin` beside
   # `services.virtual_accelerator` — same `path`, same template directory, same
   # image, its own Channel Access port — whenever a build profile sets
   # `virtual_accelerator.standin`, and appends the key to
@@ -1048,15 +1048,15 @@ keys:
   # and keeps `rendered: false`.
   #
   # The stand-in is recorded where its baseline twin is not, because
-  # `services.live_standin.port` is not a deployment detail: it is the whole
+  # `services.standin.port` is not a deployment detail: it is the whole
   # evidence that a deployment's `live` target is a stand-in rather than a
   # machine. The honesty predicate, the roster label, the archiver recorder's
   # enablement gate, the reach contract and the host-port remedy all decide on
   # that one key, so its disappearance is a real signal in a way the baseline
   # VA's port — read only by the generic compose machinery, and recorded here
   # no more than `services.virtual_accelerator.port` is — would not be.
-  services.live_standin:
-    evidence: '_LIVE_STANDIN_SERVICE_KEY = LIVE_STANDIN_PORT_KEY\.split\("\."\)\[1\]'
+  services.standin:
+    evidence: '_STANDIN_SERVICE_KEY = STANDIN_PORT_KEY\.split\("\."\)\[1\]'
     note: >-
       Evidence anchors on the injector deriving the block's name FROM the
       dotted path its readers walk, rather than on a reader of the block: that
@@ -1065,9 +1065,9 @@ keys:
       cannot avoid. The compose fragment reaches the block as
       `services[instance_key]`, which names no service and would prove nothing.
     default: null
-  services.live_standin.path:
+  services.standin.path:
     path: protect
-    covered-by: services.live_standin
+    covered-by: services.standin
     note: >-
       Always `./services/virtual_accelerator`, the same fragment directory the
       baseline instance declares — one template, two containers. No stand-in
@@ -1077,8 +1077,8 @@ keys:
     default: no-fallback
     default_note: >-
       the compose generator indexes service_config['path'] and raises when absent
-  services.live_standin.port:
-    evidence: 'LIVE_STANDIN_PORT_KEY = "services\.live_standin\.port"'
+  services.standin.port:
+    evidence: 'STANDIN_PORT_KEY = "services\.standin\.port"'
     note: >-
       The stand-in's Channel Access port, and the one fact four independent
       readers decide the stand-in's existence from. Evidence anchors on
@@ -1089,7 +1089,7 @@ keys:
       go through that constant, so the guard watches the spelling itself rather
       than whichever consumer happens to be looked at.
     default: null
-  services.live_standin.image:
+  services.standin.image:
     rendered: false
     evidence: 'OSPREY_VA_IMAGE:-\{\{ svc\.image'
     note: >-
@@ -1681,12 +1681,9 @@ keys:
       has no scenario state. A list is the start set of every simulator
       instance, a mapping of `va` and `standin` each one's own
       (`simulation.apply.resolve_default_scenarios` is the one reader of
-      both). Derived from the facility file: the sorted names
-      of the scenarios marked `start: true`, or the mapping when a scenario is
-      marked `start_on`. A stated value next to a mark is
-      refused (a dotted null cancels a preset's); with no mark, a stated name
-      is an override checked against the file.
-      Listed in `osprey.facility.settings`.
+      both). Never derived: the profile is the one producer, also for a
+      mounted machine root, and each stated name is checked against the
+      facility's scenarios. Listed in `osprey.facility.settings`.
     default: []
 
   # ── Control system ──────────────────────────────────────────────────
@@ -1696,7 +1693,7 @@ keys:
     default: required
     default_note: >-
       The types a project can be built on are `epics`, `virtual_accelerator`,
-      `doocs`, `tango` and `opcua`. `live_standin` is settable on a deployment that has
+      `doocs`, `tango` and `opcua`. `standin` is settable on a deployment that has
       a stand-in, and `osprey init` never offers it, so a fresh project cannot
       start there. A section that states no type is the simulator served in
       process, which dials nothing.
@@ -2044,19 +2041,19 @@ keys:
       Derived from the facility file at build for the VA block; a stated value
       is an override checked against the file. Listed in `osprey.facility.settings`.
     default: ''
-  control_system.connector.live_standin:
+  control_system.connector.standin:
     rendered: false
     covered-by: control_system.connector
     note: >-
       The live stand-in's own connector block. Never authored and never
       rendered by a template: the build derives it from
-      `virtual_accelerator.standin` (see `services.live_standin.*` above,
+      `virtual_accelerator.standin` (see `services.standin.*` above,
       which carries the same `rendered: false` standing), and the factory reads
       it exactly as it reads any other `control_system.connector.<type>` block,
       so the parent carries the evidence the same way the `epics` and
       `virtual_accelerator` entries do.
     default: n/a
-  control_system.connector.live_standin.writes_enabled:
+  control_system.connector.standin.writes_enabled:
     rendered: false
     evidence: 'path\[3\] == RETIRED_WRITES_LEAF'
     note: >-
@@ -2175,7 +2172,7 @@ keys:
       evidence is the line in it that takes this block out of the resolved
       connector block -- disjoint from the deployment-wide read in
       `_global_limits_posture` (`section[...]`), so each entry dies with exactly
-      its own reader. The epics and live_standin entries below cite the same
+      its own reader. The epics and standin entries below cite the same
       site on purpose: one type-keyed resolver serves every connector type, a
       custom connector's dotted module path included. No `doocs` entry,
       because no shipped preset writes that block.
@@ -2308,7 +2305,7 @@ keys:
       for the opcua block.
     default: no-fallback
     default_note: an unstated mode is not optional — the write paths fail closed and refuse a channel with no limits record
-  control_system.connector.live_standin.limits_checking:
+  control_system.connector.standin.limits_checking:
     rendered: false
     evidence: 'limits = block\[LIMITS_CHECKING_LEAF\]'
     note: >-
@@ -2323,7 +2320,7 @@ keys:
       where the posture an operator reads is not the posture that runs.
     default: derived
     default_note: falls through to control_system.limits_checking
-  control_system.connector.live_standin.limits_checking.enabled:
+  control_system.connector.standin.limits_checking.enabled:
     rendered: false
     evidence: '_limits_leaf\(block\.get\(enabled_leaf\)\)'
     note: >-
@@ -2332,12 +2329,12 @@ keys:
       types.
     default: no-fallback
     default_note: an unstated leaf is not False — the write paths fail closed
-  control_system.connector.live_standin.limits_checking.mode:
+  control_system.connector.standin.limits_checking.mode:
     rendered: false
     evidence: '_limits_mode\(block\.get\(mode_leaf\)\)'
     note: >-
       The other leaf of the derived block. Same absent/unreadable reading and
-      the same shared reader; a deployment that writes no live_standin block
+      the same shared reader; a deployment that writes no standin block
       has its stand-in target answer the deployment-wide posture.
     default: no-fallback
     default_note: an unstated mode is not optional — the write paths fail closed and refuse a channel with no limits record
@@ -5893,7 +5890,7 @@ notes:
       `bluesky_live`, `bluesky_standin` (bluesky_bridge_connection.SECOND_LANE_KEYS)
       — by `services.bluesky.*`. The live stand-in, the virtual accelerator's
       second instance, is the one exception: it keeps rows of its own,
-      `services.live_standin.*`, because its port is what tells the instance
+      `services.standin.*`, because its port is what tells the instance
       apart. build_profile_load.service_family is the rule in code; the profile
       parser closes an instance's block with it and the guard maps a rendered
       instance key with it before looking for a row.

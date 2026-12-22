@@ -14,7 +14,7 @@ from osprey_facility.sources import read_yaml
 
 #: The documents of a texture-only view with no channels, by file name.
 _MINIMAL_VIEW: Mapping[str, Mapping[str, Any]] = {
-    "served_models.json": {"models": ["texture"]},
+    "simulated_models.json": {"models": ["texture"]},
     "addresses.json": {
         "channels": [],
         "status": [],
@@ -30,7 +30,7 @@ _MINIMAL_VIEW: Mapping[str, Mapping[str, Any]] = {
             {
                 "name": "texture",
                 "engine": "texture",
-                "served": True,
+                "simulated": True,
                 "settings": {},
                 "deck": None,
                 "wiring": [],
@@ -157,11 +157,11 @@ def write_texture_view(
         seed = {field: spec[field] for field in _SEED_FIELDS if field in spec}
         if seed:
             seeds[address] = seed
-    physics = [{"served": True, **dict(model)} for model in models]
+    physics = [{"simulated": True, **dict(model)} for model in models]
     names = sorted(str(model["name"]) for model in physics)
     view = render / "data" / "simulator"
     documents = {
-        "served_models.json": {"models": [*names, "texture"]},
+        "simulated_models.json": {"models": [*names, "texture"]},
         "addresses.json": {
             "channels": sorted(channels),
             "status": [f"T:SIM:{name}:STATUS" for name in names],

@@ -57,7 +57,7 @@ def standin_config(
 ) -> dict:
     """A deployment that built a simulator and a stand-in beside it."""
     config = va_config(archiver, baseline=baseline)
-    config["services"]["live_standin"] = {"port": STANDIN_PORT}
+    config["services"]["standin"] = {"port": STANDIN_PORT}
     if recorded:
         config["deployed_services"] = ["virtual_accelerator", "mongodb", "archiver_recorder"]
     return config
@@ -183,7 +183,7 @@ class TestTheStore:
         assert archive_targets(standin_config(archiver)) == _STORE_TARGETS
         assert archive_targets(standin_config(archiver, recorded=False)) == _STORE_TARGETS
 
-    @pytest.mark.parametrize("baseline", ["live_standin", "epics", "mock"])
+    @pytest.mark.parametrize("baseline", ["standin", "epics", "mock"])
     def test_whatever_machine_the_sessions_start_on(self, baseline: str) -> None:
         """``control_system.type`` names the session baseline, not the store's
         owner: a deployment opening on its stand-in — or on the facility's
@@ -205,9 +205,7 @@ class TestTheStore:
         """The factory's own default settings: still the store, still ``va``."""
         assert archive_targets(va_config({"type": MONGODB_ARCHIVER})) == _STORE_TARGETS
 
-    @pytest.mark.parametrize(
-        "control_type", ["epics", "mock", "live_standin", "virtual_accelerator"]
-    )
+    @pytest.mark.parametrize("control_type", ["epics", "mock", "standin", "virtual_accelerator"])
     def test_a_deployment_that_built_no_simulator_offers_it_to_nobody(
         self, control_type: str
     ) -> None:
@@ -273,7 +271,7 @@ class TestWithheld:
         assert _STORE_ARCHIVERS == {MONGODB_ARCHIVER}
 
     def test_the_store_is_withheld_from_the_real_machine_and_its_rehearsal(self) -> None:
-        config = standin_config(block(MONGODB_ARCHIVER, MONGO_SETTINGS), baseline="live_standin")
+        config = standin_config(block(MONGODB_ARCHIVER, MONGO_SETTINGS), baseline="standin")
         assert archive_withheld(config, TARGET_LIVE)
         assert archive_withheld(config, TARGET_STANDIN)
         assert not archive_withheld(config, TARGET_VA)

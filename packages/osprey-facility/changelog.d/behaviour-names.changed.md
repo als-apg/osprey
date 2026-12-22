@@ -1,0 +1,1 @@
+**Breaking change:** A channel's simulation is its behaviour: the error kinds `seed-invalid` and `seed-missing` are `behaviour-invalid` and `behaviour-missing`, the schema class `Seed` is `Behaviour`, and the module `osprey_facility.seed_files` is `osprey_facility.behaviour_files`.

@@ -22,7 +22,7 @@ solved orbit and the two instances, on one model and one kick, read the same
 number.
 
 Every Channel Access read happens in a subprocess pointed at one container's
-port, for the reason ``test_live_standin`` gives. The containers are plain
+port, for the reason ``test_standin`` gives. The containers are plain
 ``docker run`` over one data root, each mounting the state directory the
 compose generator names for its service, so the directory a command writes
 and the one a container reads are tied here end to end. Rendering the two
@@ -46,7 +46,7 @@ import yaml
 from osprey.deployment import container_lifecycle
 from osprey.simulation.targets import target_state_dir
 from osprey_connectors.simulation.state import ACTIVE_SCENARIOS_FILENAME
-from osprey_connectors.types import LIVE_STANDIN, TARGET_STANDIN, TARGET_VA, VIRTUAL_ACCELERATOR
+from osprey_connectors.types import STANDIN, TARGET_STANDIN, TARGET_VA, VIRTUAL_ACCELERATOR
 from osprey_connectors_tests._harness._ports import reserved_ports
 from tests._live import wait_until
 from tests.va._collection import assert_module_collected
@@ -64,7 +64,7 @@ CONTAINER_PREFIX = {
 }
 
 #: The instance each target's container serves as.
-INSTANCE = {TARGET_VA: VIRTUAL_ACCELERATOR, TARGET_STANDIN: LIVE_STANDIN}
+INSTANCE = {TARGET_VA: VIRTUAL_ACCELERATOR, TARGET_STANDIN: STANDIN}
 
 #: Two emulated containers on a laptop boot slowly.
 BOOT_TIMEOUT_S = 180.0
@@ -80,7 +80,7 @@ SUITE = list(e2e_conftest.SUITE_SCENARIOS)
 #: own target, and a start set each. Only the stand-in starts kicked.
 CONFIG = {
     "control_system": {"type": VIRTUAL_ACCELERATOR},
-    "deployed_services": [VIRTUAL_ACCELERATOR, LIVE_STANDIN],
+    "deployed_services": [VIRTUAL_ACCELERATOR, STANDIN],
     "simulation": {
         "default_scenarios": {TARGET_VA: SUITE, TARGET_STANDIN: [*SUITE, KICK]},
     },
@@ -166,7 +166,7 @@ def _rendered_state_mounts(root: Path) -> dict[str, Path]:
             "build_dir": "./build",
             "system": {"timezone": "UTC"},
             "deployment": {},
-            "services": {VIRTUAL_ACCELERATOR: {}, LIVE_STANDIN: {}},
+            "services": {VIRTUAL_ACCELERATOR: {}, STANDIN: {}},
             **CONFIG,
         }
     )

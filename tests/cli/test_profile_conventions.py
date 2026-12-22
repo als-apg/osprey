@@ -1088,7 +1088,7 @@ def test_reserved_exact_table_is_unchanged_by_the_pattern_table():
         ("facility.json", "`facility/`"),
         ("data/facility/records/devices.yaml", "`facility/`"),
         ("data/facility/simulation/decks/SR.json", "`facility/`"),
-        ("data/simulator/served_models.json", "`facility/`"),
+        ("data/simulator/simulated_models.json", "`facility/`"),
         ("data/simulator/decks/SR.json", "`facility/`"),
         ("data/facility_facts.json", "`facility/`"),
         ("data/facility_facts.md", "`facility/`"),

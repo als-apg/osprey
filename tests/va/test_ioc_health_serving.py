@@ -54,7 +54,7 @@ def _view(path: Path, *, health: bool = True) -> SimulatorView:
     if health:
         addresses["server_health"] = list(HEALTH)
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": addresses,
         "variables.json": {
             "code": "T",
@@ -62,7 +62,7 @@ def _view(path: Path, *, health: bool = True) -> SimulatorView:
                 {
                     "name": name,
                     "engine": engine,
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -206,7 +206,7 @@ def test_get_on_a_view_without_the_field_refuses_a_health_address(tmp_path: Path
     view = _view(tmp_path, health=False)
     surface = _surface(view, _composite(tmp_path, view, _Clock()))
 
-    assert surface.get([STATUS]) == {STATUS: "no deck"}
+    assert surface.get([STATUS]) == {STATUS: "no_deck"}
     with pytest.raises(ModelRpcError):
         surface.get([HEARTBEAT])
 

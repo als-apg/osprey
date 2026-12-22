@@ -381,21 +381,21 @@ def _write_stub_view(root: Path) -> Path:
         },
     }
     models: list[dict[str, Any]] = [
-        {"name": name, "engine": STUB_ENGINE, "served": True, "deck": None, **model}
+        {"name": name, "engine": STUB_ENGINE, "simulated": True, "deck": None, **model}
         for name, model in sorted(stub_models.items())
     ]
     models.append(
         {
             "name": "texture",
             "engine": "texture",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
         }
     )
     documents = {
-        "served_models.json": {"models": ["F", "M", "texture"]},
+        "simulated_models.json": {"models": ["F", "M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [f"{STUB_CODE}:SIM:F:STATUS", f"{STUB_CODE}:SIM:M:STATUS"],

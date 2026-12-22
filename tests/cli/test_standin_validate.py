@@ -27,11 +27,11 @@ from osprey.cli.build_profile import BuildProfile, _parse_profile
 from tests.cli._profiles import validation_errors
 
 
-def _standin_profile(live_standin: int = 5074, **extra: Any) -> BuildProfile:
+def _standin_profile(standin: int = 5074, **extra: Any) -> BuildProfile:
     """A minimal profile whose VA block asks for a live stand-in."""
     raw: dict[str, Any] = {
         "name": "standin",
-        "virtual_accelerator": {"port": 5064, "standin": live_standin},
+        "virtual_accelerator": {"port": 5064, "standin": standin},
         **extra,
     }
     return _parse_profile(raw)
@@ -53,13 +53,11 @@ def _standin_profile(live_standin: int = 5074, **extra: Any) -> BuildProfile:
     ],
     ids=["out-of-range", "baseline-ioc-port"],
 )
-def test_live_standin_validate_rejects_an_unusable_port(
-    tmp_path: Path, port: int, message: str
-) -> None:
+def test_standin_validate_rejects_an_unusable_port(tmp_path: Path, port: int, message: str) -> None:
     assert validation_errors(_standin_profile(port), tmp_path) == [message]
 
 
-def test_live_standin_validate_rejects_a_port_another_block_claims(tmp_path: Path) -> None:
+def test_standin_validate_rejects_a_port_another_block_claims(tmp_path: Path) -> None:
     """A collision names the block key that has to move, not just the number."""
     profile = _standin_profile(5074, bluesky={"port": 5074})
     assert validation_errors(profile, tmp_path) == [
@@ -85,7 +83,7 @@ def test_live_standin_validate_rejects_a_port_another_block_claims(tmp_path: Pat
     ],
     ids=["config-service", "dotted-gateway"],
 )
-def test_live_standin_validate_rejects_a_port_the_config_block_claims(
+def test_standin_validate_rejects_a_port_the_config_block_claims(
     tmp_path: Path, config: dict[str, int], message: str
 ) -> None:
     profile = _standin_profile(5074, config=config)
@@ -95,7 +93,7 @@ def test_live_standin_validate_rejects_a_port_the_config_block_claims(
 # --- the VA gateways the simulation is dialed through ----------------------
 
 
-def test_live_standin_validate_reads_a_nested_gateway_port_the_same(tmp_path: Path) -> None:
+def test_standin_validate_reads_a_nested_gateway_port_the_same(tmp_path: Path) -> None:
     """Same refusal through the nested spelling — either one reaches the same leaf."""
     profile = _standin_profile(
         5074,
@@ -115,7 +113,7 @@ def test_live_standin_validate_reads_a_nested_gateway_port_the_same(tmp_path: Pa
 # --- the third target, beside the facility's own machine -------------------
 
 
-def test_live_standin_validate_accepts_an_epics_baseline(tmp_path: Path) -> None:
+def test_standin_validate_accepts_an_epics_baseline(tmp_path: Path) -> None:
     """A deployment on its own machine may stand the rehearsal up beside it.
 
     The refusal this replaces read the stand-in as a claim on ``live``. It is
@@ -125,7 +123,7 @@ def test_live_standin_validate_accepts_an_epics_baseline(tmp_path: Path) -> None
     _standin_profile(5074, config={"control_system.type": "epics"}).validate(tmp_path)
 
 
-def test_live_standin_validate_refuses_a_standin_baseline_with_no_standin(
+def test_standin_validate_refuses_a_standin_baseline_with_no_standin(
     tmp_path: Path,
 ) -> None:
     """A baseline naming the stand-in on a build that stands none up."""
@@ -134,7 +132,7 @@ def test_live_standin_validate_refuses_a_standin_baseline_with_no_standin(
             "name": "standin",
             "virtual_accelerator": {"port": 5064},
             "config": {
-                "control_system.type": "live_standin",
+                "control_system.type": "standin",
                 # An honest pairing, so the one thing reported is the missing
                 # stand-in: a baseline the deployment stands up for itself with
                 # the synthesizing archiver is its own refusal.
@@ -143,7 +141,7 @@ def test_live_standin_validate_refuses_a_standin_baseline_with_no_standin(
         }
     )
     assert validation_errors(profile, tmp_path) == [
-        "control_system.type: live_standin with no virtual_accelerator.standin — "
+        "control_system.type: standin with no virtual_accelerator.standin — "
         "the baseline names a machine this deployment does not stand up, so every "
         "session would dial a port nothing serves. Set "
         "`virtual_accelerator.standin` to the port the stand-in should serve, or "
@@ -152,7 +150,7 @@ def test_live_standin_validate_refuses_a_standin_baseline_with_no_standin(
     ]
 
 
-def test_live_standin_validate_refuses_a_standin_baseline_with_no_va_block(
+def test_standin_validate_refuses_a_standin_baseline_with_no_va_block(
     tmp_path: Path,
 ) -> None:
     """No ``virtual_accelerator:`` block at all is the same fault, reached differently."""
@@ -160,24 +158,24 @@ def test_live_standin_validate_refuses_a_standin_baseline_with_no_va_block(
         {
             "name": "standin",
             "config": {
-                "control_system.type": "live_standin",
+                "control_system.type": "standin",
                 "archiver.type": "mongodb_archiver",
             },
         }
     )
     reported = validation_errors(profile, tmp_path)
     assert len(reported) == 1
-    assert reported[0].startswith("control_system.type: live_standin with no ")
+    assert reported[0].startswith("control_system.type: standin with no ")
 
 
-def test_live_standin_validate_accepts_a_standin_baseline_that_builds_one(
+def test_standin_validate_accepts_a_standin_baseline_that_builds_one(
     tmp_path: Path,
 ) -> None:
     """Baselined on the stand-in, with the stand-in built: the shape the key is for."""
     _standin_profile(
         5074,
         config={
-            "control_system.type": "live_standin",
+            "control_system.type": "standin",
             "archiver.type": "mongodb_archiver",
         },
     ).validate(tmp_path)
@@ -195,12 +193,12 @@ def test_live_standin_validate_accepts_a_standin_baseline_that_builds_one(
             id="virtual_accelerator",
         ),
         pytest.param(
-            {"control_system.type": "live_standin", "archiver.type": "mongodb_archiver"},
-            id="live_standin",
+            {"control_system.type": "standin", "archiver.type": "mongodb_archiver"},
+            id="standin",
         ),
     ],
 )
-def test_live_standin_validate_accepts_a_recorded_archive_on_any_baseline(
+def test_standin_validate_accepts_a_recorded_archive_on_any_baseline(
     tmp_path: Path, config: dict[str, Any]
 ) -> None:
     """A stand-in beside a ``va_archiver`` block is no fault on any baseline.
@@ -218,7 +216,7 @@ def test_live_standin_validate_accepts_a_recorded_archive_on_any_baseline(
 # --- the lattice -----------------------------------------------------------
 
 
-def test_live_standin_validate_accepts_a_fault_set_with_no_lattice(
+def test_standin_validate_accepts_a_fault_set_with_no_lattice(
     tmp_path: Path,
 ) -> None:
     """A stand-in serving no lattice is a legal stand-in, whatever its chain sets.
@@ -233,7 +231,7 @@ def test_live_standin_validate_accepts_a_fault_set_with_no_lattice(
 # --- accumulation, and the clean case --------------------------------------
 
 
-def test_live_standin_validate_reports_every_violation_in_one_error(tmp_path: Path) -> None:
+def test_standin_validate_reports_every_violation_in_one_error(tmp_path: Path) -> None:
     """Two unrelated stand-in faults arrive in one raise, not one rebuild each."""
     profile = _standin_profile(
         5074,
@@ -254,11 +252,11 @@ def test_live_standin_validate_reports_every_violation_in_one_error(tmp_path: Pa
     )
 
 
-def test_live_standin_validate_accepts_a_clean_profile(tmp_path: Path) -> None:
+def test_standin_validate_accepts_a_clean_profile(tmp_path: Path) -> None:
     """The shipped shape — a stand-in on its own port, nothing else claiming it."""
     _standin_profile(5074).validate(tmp_path)
 
 
-def test_live_standin_validate_leaves_a_profile_without_the_key_alone(tmp_path: Path) -> None:
+def test_standin_validate_leaves_a_profile_without_the_key_alone(tmp_path: Path) -> None:
     """Absent means no stand-in, and none of these rules have anything to say."""
     _parse_profile({"name": "x", "virtual_accelerator": {"port": 5064}}).validate(tmp_path)

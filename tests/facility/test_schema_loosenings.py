@@ -187,9 +187,7 @@ def test_scenario_record_shape(core: dict) -> None:
         "description",
         "overrides",
         "errors",
-        "faults",
         "channel_faults",
-        "stopped_servers",
         "archiver",
         "logbook",
         "sessions",
@@ -197,8 +195,6 @@ def test_scenario_record_shape(core: dict) -> None:
         "drivers",
         "couple",
         "noise",
-        "start",
-        "start_on",
         "still",
         "clock",
         "writes_per_step",
@@ -213,17 +209,10 @@ def test_scenario_record_shape(core: dict) -> None:
     ):
         assert part in errors["description"]
     assert "stuck" not in errors["description"]
-    faults = scenario["faults"]
-    assert faults["range"] == "Any" and not faults.get("multivalued")
-    assert "Retired" in faults["description"] and "`errors`" in faults["description"]
     channel_faults = scenario["channel_faults"]
     assert channel_faults["range"] == "Any" and not channel_faults.get("multivalued")
     for word in ("stuck", "frozen", "disconnected", "unreachable"):
         assert f"`{word}`" in channel_faults["description"]
-    stopped_servers = scenario["stopped_servers"]
-    assert stopped_servers["range"] == "string" and stopped_servers.get("multivalued")
-    assert "Retired" in stopped_servers["description"]
-    assert "`channel_faults.unreachable`" in stopped_servers["description"]
 
 
 def test_measurement_block(core: dict) -> None:
@@ -284,7 +273,7 @@ def test_every_multivalued_slot_but_the_sets_keeps_source_order(core: dict) -> N
 
 
 def test_seed_declares_pulse_and_gate(core: dict) -> None:
-    seed = _attrs(core, "Seed")
+    seed = _attrs(core, "Behaviour")
     assert seed["pulse"]["range"] == "Pulse" and seed["pulse"]["inlined"]
     assert seed["gate"]["range"] == "Gate" and seed["gate"]["inlined"]
     assert set(_attrs(core, "Pulse")) == {"driver", "enable"}
@@ -298,7 +287,7 @@ def test_seed_declares_pulse_and_gate(core: dict) -> None:
 def _seed(**keys: object):
     from osprey_facility.schema import core as model
 
-    return model.Seed.model_validate(keys)
+    return model.Behaviour.model_validate(keys)
 
 
 def test_a_seed_with_a_pulse_loads() -> None:

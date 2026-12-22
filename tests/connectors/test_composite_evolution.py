@@ -167,7 +167,7 @@ def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] 
         view_channel("T:SP", role="setpoint", writable=True),
     ]
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": ["T:SIM:M:STATUS"],
@@ -178,7 +178,7 @@ def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] 
                 {
                     "name": "M",
                     "engine": engine,
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": wiring,
@@ -186,7 +186,7 @@ def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] 
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

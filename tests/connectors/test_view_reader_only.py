@@ -27,7 +27,7 @@ SCAN_PATHS: tuple[str, ...] = ("src", "packages", "scripts", "tests/e2e", "tests
 #: A view file's name as a string literal or as the last part of a path.
 FILE_LITERAL = r"[\"'/](served_models|addresses|variables|behaviours|scenarios)\.json[\"']"
 #: A view file's name constant joined onto a path.
-FILE_JOIN = r"/\s*(SERVED_MODELS|ADDRESSES|VARIABLES|BEHAVIOURS|SCENARIOS)_FILE\b"
+FILE_JOIN = r"/\s*(SIMULATED_MODELS|ADDRESSES|VARIABLES|BEHAVIOURS|SCENARIOS)_FILE\b"
 #: The view's directory joined onto a data root, by ``/`` or as path parts.
 DIR_JOIN = r"/\s*[\"']simulator[\"']|[\"']data[\"']\s*,\s*[\"']simulator[\"']"
 

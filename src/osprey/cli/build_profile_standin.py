@@ -5,7 +5,7 @@ and dressed as the facility's machine, so an operator can rehearse the warnings,
 the acknowledgments and the write refusals against something that cannot move a
 magnet. It is a **third control target**, ``standin``, and not a mode of the
 first: it gets a connector block of its own,
-``control_system.connector.live_standin``, which
+``control_system.connector.standin``, which
 :func:`osprey_connectors.types.resolve_target` hands to the EPICS connector when
 a session asks for ``standin``.
 
@@ -40,7 +40,7 @@ describe how the *deployment* is run, not where one of its targets lives, and a
 build that derived them would be answering a question the profile had already
 answered. The one thing the build does own is the stand-in's own block, which is
 why a profile spelling any of those leaves itself is refused
-(:func:`live_standin_duplicate_key_errors`) rather than overridden.
+(:func:`standin_duplicate_key_errors`) rather than overridden.
 """
 
 from __future__ import annotations
@@ -55,9 +55,9 @@ from .build_profile_schema import VAConfig
 
 #: Rendered subtree the ``standin`` target is configured from — the stand-in's
 #: own connector block, keyed by the connector type
-#: :data:`osprey_connectors.types.LIVE_STANDIN` that
+#: :data:`osprey_connectors.types.STANDIN` that
 #: :func:`osprey_connectors.types.resolve_target` answers ``standin`` with.
-_STANDIN_PREFIX = "control_system.connector.live_standin"
+_STANDIN_PREFIX = "control_system.connector.standin"
 
 #: Rendered subtree of the sandbox virtual accelerator — read, never written:
 #: it is where the probe channel below is copied *from*.
@@ -78,7 +78,7 @@ PROBE_CHANNEL_KEY = f"{_STANDIN_PREFIX}.probe_channel"
 #: and *what proves it reachable* are these keys; whether a given login may
 #: write to it is the render's tier (``control_system.writes``), exactly as it
 #: is for the ``epics`` block beside it.
-LIVE_STANDIN_DERIVED_KEYS: tuple[str, ...] = (
+STANDIN_DERIVED_KEYS: tuple[str, ...] = (
     f"{_STANDIN_PREFIX}.gateways.read_only.address",
     f"{_STANDIN_PREFIX}.gateways.read_only.port",
     f"{_STANDIN_PREFIX}.gateways.read_only.use_name_server",
@@ -89,7 +89,7 @@ LIVE_STANDIN_DERIVED_KEYS: tuple[str, ...] = (
 )
 
 
-def live_standin_config_overrides(
+def standin_config_overrides(
     virtual_accelerator: VAConfig | None,
     config: Any,
     rendered_config: Any,
@@ -116,7 +116,7 @@ def live_standin_config_overrides(
     Returns:
         Dotted config keys to apply after the profile's own, empty when the
         profile asks for no stand-in. Every key is under
-        ``control_system.connector.live_standin``: the facility's own ``epics``
+        ``control_system.connector.standin``: the facility's own ``epics``
         block is never among them.
     """
     if virtual_accelerator is None or virtual_accelerator.standin is None:
@@ -133,9 +133,7 @@ def live_standin_config_overrides(
     return overrides
 
 
-def live_standin_duplicate_key_errors(
-    virtual_accelerator: VAConfig | None, config: Any
-) -> list[str]:
+def standin_duplicate_key_errors(virtual_accelerator: VAConfig | None, config: Any) -> list[str]:
     """Refuse a profile that states the stand-in's address in both homes.
 
     The build derives these keys from ``virtual_accelerator.standin``, so a ``config:`` entry
@@ -153,7 +151,7 @@ def live_standin_duplicate_key_errors(
     Checked spelling-independently (the dotted key, a mapping under any dotted
     prefix, a fully nested ``control_system:`` subtree all reach the same
     rendered leaf), and leaf by leaf rather than by prefix — see
-    :data:`LIVE_STANDIN_DERIVED_KEYS`.
+    :data:`STANDIN_DERIVED_KEYS`.
 
     Args:
         virtual_accelerator: The parsed ``virtual_accelerator:`` block, or
@@ -178,7 +176,7 @@ def live_standin_duplicate_key_errors(
         f"yourself, address the one your facility runs: "
         f"`control_system.connector.epics` is the `live` target and this build "
         f"never touches it."
-        for key in LIVE_STANDIN_DERIVED_KEYS
+        for key in STANDIN_DERIVED_KEYS
         if _addresses(addressed, key)
     ]
 

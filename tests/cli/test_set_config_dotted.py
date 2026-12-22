@@ -294,10 +294,10 @@ def test_a_literal_key_inherited_from_a_parent_is_shadowed_too(tmp_path: Path) -
     profile, _dir = resolve_build_profile(
         child,
         None,
-        set_pairs=("config.control_system={type: live_standin}",),
+        set_pairs=("config.control_system={type: standin}",),
     )
 
-    assert profile.config["control_system"] == {"type": "live_standin"}
+    assert profile.config["control_system"] == {"type": "standin"}
     assert CONNECTOR_CONFIG_KEY not in profile.config
 
 
@@ -353,16 +353,16 @@ def test_the_conflict_is_caught_when_the_edit_is_parsed() -> None:
     "pair",
     [
         # The preset's own literal key is what the shorthand exists to override.
-        "connector=live_standin",
+        "connector=standin",
         # No shorthand needed: the dotted key replaces the preset's own entry.
-        "config.control_system.type=live_standin",
+        "config.control_system.type=standin",
     ],
     ids=["shorthand-alone", "literal-type-key"],
 )
 def test_a_set_pair_for_the_connector_reaches_the_render(pair: str) -> None:
     profile, _dir = resolve_build_profile(None, "demo", set_pairs=(pair,))
 
-    assert profile.config[CONNECTOR_CONFIG_KEY] == "live_standin"
+    assert profile.config[CONNECTOR_CONFIG_KEY] == "standin"
 
 
 # ── the CLI surface: init, set, and the render they feed ─────────────────────

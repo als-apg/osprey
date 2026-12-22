@@ -11,7 +11,7 @@ they are.
 
 Two projections are asserted here, all on a real build of the exemplar:
 
-* ``services.live_standin.port`` — ungated, alone among the service ports,
+* ``services.standin.port`` — ungated, alone among the service ports,
   because it is the whole evidence the ``standin`` slot's label is derived
   from. The stand-in is its own target now: the rehearsal words belong to the
   ``standin`` slot, and ``live`` stays the real machine's banner — it names the
@@ -103,7 +103,7 @@ def _build_exemplar(dest: Path, *, standin: int | None) -> Path:
         profile.pop("apps", None)
     else:
         block["standin"] = standin
-        profile["config"]["control_system.type"] = "live_standin"
+        profile["config"]["control_system.type"] = "standin"
     ruamel.dump(profile, profile_path)
 
     with preserved_environ():
@@ -134,7 +134,7 @@ def _host_config(repo: Path) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("render", RENDERS)
-def test_live_standin_render_projects_the_port_and_nothing_else(standin_repo, render: str) -> None:
+def test_standin_render_projects_the_port_and_nothing_else(standin_repo, render: str) -> None:
     """The stand-in reaches a render as one key: where to dial it.
 
     ``path`` is the deployment's own business — a render runs no containers
@@ -144,7 +144,7 @@ def test_live_standin_render_projects_the_port_and_nothing_else(standin_repo, re
     """
     config = _render_config(standin_repo, render)
 
-    assert config["services"]["live_standin"] == {"port": STANDIN_PORT}
+    assert config["services"]["standin"] == {"port": STANDIN_PORT}
     assert not config.get("deployed_services")
     for name, block in config["services"].items():
         assert "path" not in block, f"{name}: {block}"
@@ -155,7 +155,7 @@ def test_the_standin_slot_is_labelled_a_stand_in(standin_repo, render: str) -> N
     """The roster says stand-in on the ``standin`` slot, from the render's
     own reduced config.
 
-    ``real_machine`` follows the target kind: the stand-in this deployment
+    ``target_kind`` is the target kind: the stand-in this deployment
     runs for itself is ``rehearsal``, so it is not the real machine. Limits
     and approval prompts do not read it; they are one set for every target.
     """
@@ -163,8 +163,8 @@ def test_the_standin_slot_is_labelled_a_stand_in(standin_repo, render: str) -> N
 
     assert metadata["label"] == STANDIN_LABEL
     assert LIVE_LABEL not in metadata["label"]
-    assert metadata["machine_kind"] == "rehearsal"
-    assert metadata["real_machine"] is False
+    assert metadata["target_kind"] == "rehearsal"
+    assert metadata["target_kind"] != "real"
     assert metadata["endpoint"] == f"localhost:{STANDIN_PORT}"
 
 
@@ -183,13 +183,13 @@ def test_the_live_slot_is_never_renamed_a_stand_in(standin_repo, render: str) ->
 
     assert metadata["label"] == LIVE_LABEL
     assert NOTHING_MOVES not in metadata["label"].lower()
-    assert metadata["real_machine"] is True
+    assert metadata["target_kind"] == "real"
     host, _, port = metadata["endpoint"].rpartition(":")
     assert host not in ("localhost", "127.0.0.1"), metadata["endpoint"]
     assert port != str(STANDIN_PORT), metadata["endpoint"]
 
 
-def test_live_standin_render_tells_every_render_the_same_thing(standin_repo) -> None:
+def test_standin_render_tells_every_render_the_same_thing(standin_repo) -> None:
     """Two machines, two labels, the same pair whatever the login may do.
 
     The tier decides which gateway role a session selects, never which machine
@@ -272,14 +272,14 @@ def test_a_render_of_a_deployment_with_no_stand_in_is_told_of_none(plain_repo, r
     the ``standin`` slot to dial, and neither slot carries the parenthesis.
     """
     config = _render_config(plain_repo, render)
-    assert "live_standin" not in config["services"]
+    assert "standin" not in config["services"]
 
     metadata = target_display_metadata(config)
     assert metadata["live"]["label"] == LIVE_LABEL
-    assert metadata["live"]["real_machine"] is True
+    assert metadata["live"]["target_kind"] == "real"
     assert metadata["standin"]["label"] != STANDIN_LABEL
     assert NOTHING_MOVES not in metadata["standin"]["label"].lower()
-    assert metadata["standin"]["machine_kind"] == "real"
+    assert metadata["standin"]["target_kind"] == "real"
     assert metadata["standin"]["endpoint"] == ""
 
 
@@ -300,7 +300,7 @@ _NOW = datetime(2026, 10, 26, 12, 0, tzinfo=UTC)
 def _write_report(state_dir: Path, pid: int, *, kind: str | None, age_s: float) -> None:
     """A controls server's report naming *standin*'s *kind*, written *age_s* before now."""
     state_dir.mkdir(parents=True, exist_ok=True)
-    targets = {} if kind is None else {"standin": {"machine_kind": kind}}
+    targets = {} if kind is None else {"standin": {"target_kind": kind}}
     payload = {
         "server_pid": pid,
         "targets": targets,

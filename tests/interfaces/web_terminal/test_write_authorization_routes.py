@@ -67,11 +67,11 @@ LIMITS = {
 def render(tmp_path: Path, *, writes: str = "allowed", limits: Any = LIMITS) -> Path:
     gateway = {"address": "localhost", "port": 5074, "use_name_server": True}
     section: dict[str, Any] = {
-        "type": "live_standin",
+        "type": "standin",
         "writes": writes,
         "limits_checking": {"enabled": True, "mode": "exclusive"},
         "connector": {
-            "live_standin": {
+            "standin": {
                 "probe_channel": "SR:PROBE",
                 "gateways": {"read_only": dict(gateway), "write_access": dict(gateway)},
             },
@@ -88,8 +88,8 @@ def render(tmp_path: Path, *, writes: str = "allowed", limits: Any = LIMITS) -> 
             {
                 "control_system": section,
                 "archiver": {"type": "epics_archiver"},
-                "services": {"live_standin": {"port": 5074}},
-                "deployed_services": ["virtual_accelerator", "live_standin"],
+                "services": {"standin": {"port": 5074}},
+                "deployed_services": ["virtual_accelerator", "standin"],
             }
         ),
         encoding="utf-8",

@@ -429,7 +429,7 @@ class TestCardTarget:
         directory = state_dir_under(root)
         directory.mkdir(parents=True, exist_ok=True)
         pid = os.getpid()
-        payload = {"server_pid": pid, "targets": {"standin": {"machine_kind": kind}}}
+        payload = {"server_pid": pid, "targets": {"standin": {"target_kind": kind}}}
         (directory / f"server_{pid}.json").write_text(json.dumps(payload), encoding="utf-8")
 
     async def _card(self, project: Path, tool: str, tool_input: dict) -> dict:
@@ -445,7 +445,7 @@ class TestCardTarget:
                 None,
                 {
                     "key": "live",
-                    "machine_kind": "real",
+                    "target_kind": "real",
                     "kind_words": "Live — writes move hardware",
                 },
                 id="real",
@@ -455,7 +455,7 @@ class TestCardTarget:
                 "rehearsal",
                 {
                     "key": "standin",
-                    "machine_kind": "rehearsal",
+                    "target_kind": "rehearsal",
                     "kind_words": "Rehearsal — nothing moves",
                 },
                 id="rehearsal",
@@ -465,7 +465,7 @@ class TestCardTarget:
                 None,
                 {
                     "key": "standin",
-                    "machine_kind": "real",
+                    "target_kind": "real",
                     "kind_words": "Live — writes move hardware",
                 },
                 id="standin-not-vouched-for",
@@ -475,7 +475,7 @@ class TestCardTarget:
                 None,
                 {
                     "key": "va",
-                    "machine_kind": "virtual",
+                    "target_kind": "virtual",
                     "kind_words": "Virtual — nothing moves",
                 },
                 id="virtual",
@@ -501,7 +501,7 @@ class TestCardTarget:
         card = await self._card(tmp_path, "mcp__magnets__set_current", {})
 
         assert card["target"]["key"] == "live"
-        assert card["target"]["machine_kind"] == "real"
+        assert card["target"]["target_kind"] == "real"
 
     async def test_an_unplaceable_write_still_asks_and_names_no_machine(self, tmp_path, root):
         directory = state_dir_under(root)

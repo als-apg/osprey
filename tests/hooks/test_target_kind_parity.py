@@ -1,7 +1,7 @@
 """The published machine kind: one reader in the package, one in the hook twin.
 
-C-KIND: the controls server publishes ``machine_kind`` per target in its
-report, and :func:`osprey_connectors.types.published_machine_kind` reads it
+C-KIND: the controls server publishes ``target_kind`` per target in its
+report, and :func:`osprey_connectors.types.published_target_kind` reads it
 back. The stdlib-only hook restates that reader; both are driven here over the
 same report fixtures, so a ``standin`` reads ``rehearsal`` on one side exactly
 when it does on the other.
@@ -24,7 +24,7 @@ import osprey.templates.claude_code.claude.hooks.osprey_target_state as reader
 from osprey.mcp_server.control_system import target_state
 from osprey.mcp_server.control_system.connector_host_manager import target_display_metadata
 from osprey_connectors import posture_store
-from osprey_connectors.types import published_machine_kind
+from osprey_connectors.types import RETIRED_CONTROL_SYSTEM_TYPES, published_target_kind
 from osprey_connectors.write_target import KIND_BANNERS
 from tests.mcp_server.test_control_target_roster import standin_config
 
@@ -34,18 +34,18 @@ DEAD_PID = 2_147_483_646
 #: PID 1 is alive on every host this suite runs on.
 INIT_PID = 1
 
-_REHEARSAL = {"standin": {"machine_kind": "rehearsal"}}
+_REHEARSAL = {"standin": {"target_kind": "rehearsal"}}
 
 #: (id, reports as (pid, payload-or-raw-text), expected kind of ``standin``).
 #: ``None`` as the pid means this test process, which is alive.
 REPORT_FIXTURES: list[tuple[str, list[tuple[int | None, Any]], str]] = [
-    ("live-standin", [(None, {"targets": _REHEARSAL})], "rehearsal"),
-    ("standin-elsewhere", [(None, {"targets": {"standin": {"machine_kind": "real"}}})], "real"),
+    ("standin", [(None, {"targets": _REHEARSAL})], "rehearsal"),
+    ("standin-elsewhere", [(None, {"targets": {"standin": {"target_kind": "real"}}})], "real"),
     ("no-report", [], "real"),
     # A label that claims the rehearsal is display text, not a kind (C-KIND).
     ("no-key", [(None, {"targets": {"standin": {"label": "Rehearsal — nothing moves"}}})], "real"),
     ("dead-server", [(DEAD_PID, {"targets": _REHEARSAL})], "real"),
-    ("odd-value", [(None, {"targets": {"standin": {"machine_kind": "Rehearsal"}}})], "real"),
+    ("odd-value", [(None, {"targets": {"standin": {"target_kind": "Rehearsal"}}})], "real"),
     ("meta-not-object", [(None, {"targets": {"standin": "rehearsal"}})], "real"),
     ("targets-not-object", [(None, {"targets": ["standin"]})], "real"),
     ("corrupt-report", [(None, "{not json")], "real"),
@@ -53,7 +53,7 @@ REPORT_FIXTURES: list[tuple[str, list[tuple[int | None, Any]], str]] = [
         "first-live-with-targets-wins",
         [
             (INIT_PID, {"targets": {}}),
-            (DEAD_PID, {"targets": {"standin": {"machine_kind": "real"}}}),
+            (DEAD_PID, {"targets": {"standin": {"target_kind": "real"}}}),
             (None, {"targets": _REHEARSAL}),
         ],
         "rehearsal",
@@ -61,7 +61,7 @@ REPORT_FIXTURES: list[tuple[str, list[tuple[int | None, Any]], str]] = [
     (
         "name-order-decides",
         [
-            (INIT_PID, {"targets": {"standin": {"machine_kind": "real"}}}),
+            (INIT_PID, {"targets": {"standin": {"target_kind": "real"}}}),
             (None, {"targets": _REHEARSAL}),
         ],
         "real",
@@ -85,18 +85,18 @@ def _write_reports(directory: Path, reports: list[tuple[int | None, Any]]) -> No
 def test_both_readers_agree_over_the_report_fixtures(tmp_path, reports, expected):
     _write_reports(tmp_path, reports)
 
-    package = published_machine_kind("standin", state_dir=tmp_path)
-    twin = reader.published_machine_kind("standin", state_dir=str(tmp_path))
+    package = published_target_kind("standin", state_dir=tmp_path)
+    twin = reader.published_target_kind("standin", state_dir=str(tmp_path))
 
     assert package == twin == expected
 
 
 @pytest.mark.parametrize(("target", "kind"), [("live", "real"), ("va", "virtual"), ("x", "real")])
 def test_no_report_makes_any_other_target_a_rehearsal(tmp_path, target, kind):
-    _write_reports(tmp_path, [(None, {"targets": {target: {"machine_kind": "rehearsal"}}})])
+    _write_reports(tmp_path, [(None, {"targets": {target: {"target_kind": "rehearsal"}}})])
 
-    assert published_machine_kind(target, state_dir=tmp_path) == kind
-    assert reader.published_machine_kind(target, state_dir=str(tmp_path)) == kind
+    assert published_target_kind(target, state_dir=tmp_path) == kind
+    assert reader.published_target_kind(target, state_dir=str(tmp_path)) == kind
 
 
 def test_both_readers_resolve_the_same_directory_by_default(tmp_path, monkeypatch):
@@ -104,19 +104,35 @@ def test_both_readers_resolve_the_same_directory_by_default(tmp_path, monkeypatc
     monkeypatch.setenv(posture_store.CONTROL_CONTEXT_DIR_ENV_VAR, str(tmp_path))
     _write_reports(tmp_path, [(None, {"targets": _REHEARSAL})])
 
-    assert published_machine_kind("standin") == reader.published_machine_kind("standin")
-    assert reader.published_machine_kind("standin") == "rehearsal"
+    assert published_target_kind("standin") == reader.published_target_kind("standin")
+    assert reader.published_target_kind("standin") == "rehearsal"
 
 
 def test_the_name_tables_match():
-    assert reader._MACHINE_KINDS == {
-        target: posture_store.machine_kind(
-            {"type": "epics", "connector": {"live_standin": {}}}, target
+    assert reader._KINDS_BY_NAME == {
+        target: posture_store.target_kind_by_name(
+            {"type": "epics", "connector": {"standin": {}}}, target
         )
         for target in ("live", "standin", "va")
     }
-    assert reader._MACHINE_KINDS["standin"] == "real"
-    assert "published_machine_kind" in reader.__all__
+    assert reader._KINDS_BY_NAME["standin"] == "real"
+    assert "published_target_kind" in reader.__all__
+
+
+@pytest.mark.parametrize("retired", ["live_standin", "mock"])
+@pytest.mark.parametrize("target", ["live", "standin", "va"])
+def test_a_retired_connector_block_resolves_no_target_on_either_side(retired, target):
+    """A section still carrying a block under a retired type name resolves no
+    target: the package's ``resolve_target`` raises, and the twin agrees."""
+    section = {"type": "epics", "connector": {"epics": {"host": "x"}, retired: {"host": "y"}}}
+
+    assert posture_store.target_kind_by_name(section, target) is None
+    assert reader.target_kind_by_name(section, target) is None
+    assert reader.target_type(section, target) is None
+
+
+def test_the_retired_type_names_match():
+    assert set(reader.RETIRED_CONTROL_SYSTEM_TYPES) == set(RETIRED_CONTROL_SYSTEM_TYPES)
 
 
 # -- round trip: the server writes, both readers read ------------------------
@@ -142,12 +158,12 @@ def report_dir(tmp_path, monkeypatch) -> Path:
 def test_a_round_trip_keeps_the_key(report_dir, config_kwargs, expected):
     config = standin_config(**config_kwargs)
     metadata = target_display_metadata(config)
-    assert metadata["standin"]["machine_kind"] == expected
-    assert metadata["va"]["machine_kind"] == "virtual"
-    assert metadata["live"]["machine_kind"] == "real"
+    assert metadata["standin"]["target_kind"] == expected
+    assert metadata["va"]["target_kind"] == "virtual"
+    assert metadata["live"]["target_kind"] == "real"
     # The label is the kind's banner (D4), so the two cannot disagree.
     for target in ("live", "standin", "va"):
-        assert metadata[target]["label"] == KIND_BANNERS[metadata[target]["machine_kind"]]
+        assert metadata[target]["label"] == KIND_BANNERS[metadata[target]["target_kind"]]
     assert (metadata["standin"]["label"] == "Rehearsal — nothing moves") is (
         expected == "rehearsal"
     )
@@ -155,10 +171,10 @@ def test_a_round_trip_keeps_the_key(report_dir, config_kwargs, expected):
     target_state.write_server_record(metadata)
 
     written = json.loads(target_state.report_file_path().read_text(encoding="utf-8"))
-    assert written["targets"]["standin"]["machine_kind"] == expected
-    assert published_machine_kind("standin") == expected
-    assert reader.published_machine_kind("standin") == expected
-    assert reader.published_machine_kind("standin", state_dir=str(report_dir)) == expected
+    assert written["targets"]["standin"]["target_kind"] == expected
+    assert published_target_kind("standin") == expected
+    assert reader.published_target_kind("standin") == expected
+    assert reader.published_target_kind("standin", state_dir=str(report_dir)) == expected
 
 
 # -- no report: both readers fall back to the configuration -----------------
@@ -198,7 +214,7 @@ CONFIG_FIXTURES: list[tuple[str, Any, dict[str, Any] | None, str, str]] = [
     (
         "own-standin-report-says-real",
         standin_config(),
-        {"standin": {"machine_kind": "real"}},
+        {"standin": {"target_kind": "real"}},
         "standin",
         "real",
     ),
@@ -243,14 +259,14 @@ def test_both_readers_agree_over_the_configurations(
     if targets is not None:
         _write_reports(tmp_path, [(None, {"targets": targets})])
 
-    package = published_machine_kind(target, state_dir=tmp_path)
-    twin = reader.published_machine_kind(target, state_dir=str(tmp_path))
+    package = published_target_kind(target, state_dir=tmp_path)
+    twin = reader.published_target_kind(target, state_dir=str(tmp_path))
 
     assert package == twin == expected
 
 
 def test_the_hook_reads_the_configuration_a_caller_hands_it(tmp_path):
     """A caller that already loaded the config passes it, and that one decides."""
-    kind = reader.published_machine_kind
+    kind = reader.published_target_kind
     assert kind("standin", state_dir=str(tmp_path), config=standin_config()) == "rehearsal"
     assert kind("standin", state_dir=str(tmp_path), config={}) == "real"

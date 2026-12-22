@@ -303,7 +303,7 @@ def _value_errors(
             return
         listing = ", ".join(f"{o:g}" for o in options)
         yield _error(
-            "seed-invalid",
+            "behaviour-invalid",
             name,
             files,
             f"`{slot}` {number:g} is not one of {listing}",
@@ -317,7 +317,7 @@ def _value_errors(
     if low <= number <= high:
         return
     yield _error(
-        "seed-invalid",
+        "behaviour-invalid",
         name,
         files,
         f"`{slot}` {exact_number(number)} lies {'below' if number < low else 'above'} its range "

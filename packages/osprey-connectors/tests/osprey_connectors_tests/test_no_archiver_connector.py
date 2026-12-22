@@ -42,7 +42,7 @@ def served(archiver: object, *, baseline: str = "virtual_accelerator") -> dict:
     """A deployment that built a simulator and a stand-in, with *archiver*."""
     return {
         "control_system": {"type": baseline},
-        "services": {"virtual_accelerator": {"port": 5064}, "live_standin": {"port": 5074}},
+        "services": {"virtual_accelerator": {"port": 5064}, "standin": {"port": 5074}},
         "archiver": archiver,
     }
 
@@ -150,7 +150,7 @@ async def test_a_disconnected_one_answers_nothing() -> None:
 # -- whose past it holds: nobody's ------------------------------------------------
 
 
-@pytest.mark.parametrize("baseline", ["virtual_accelerator", "live_standin", "epics"])
+@pytest.mark.parametrize("baseline", ["virtual_accelerator", "standin", "epics"])
 @pytest.mark.parametrize(
     "archiver",
     [
@@ -171,7 +171,7 @@ def test_it_serves_no_target_and_every_target_is_told_so(archiver: dict, baselin
 # -- the pairing rule: nothing is invented ----------------------------------------
 
 
-@pytest.mark.parametrize("machine", ["virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("machine", ["virtual_accelerator", "standin"])
 def test_a_profile_pairing_a_simulated_machine_with_it_is_honest(machine: str) -> None:
     flat = {"control_system.type": machine, "archiver.type": NO_ARCHIVER}
     nested = {"control_system": {"type": machine}, "archiver": {"type": NO_ARCHIVER}}
@@ -181,7 +181,7 @@ def test_a_profile_pairing_a_simulated_machine_with_it_is_honest(machine: str) -
     assert pairing_in_profile(flat).archiver_phrase == repr(NO_ARCHIVER)
 
 
-@pytest.mark.parametrize("machine", ["virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("machine", ["virtual_accelerator", "standin"])
 def test_a_rendered_config_pairing_a_simulated_machine_with_it_is_honest(machine: str) -> None:
     config = {"control_system": {"type": machine}, "archiver": {"type": NO_ARCHIVER}}
 

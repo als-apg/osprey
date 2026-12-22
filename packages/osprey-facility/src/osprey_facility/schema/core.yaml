@@ -591,7 +591,7 @@ classes:
         range: integer
         description: The decimals a display shows, 0 to 17; only on a float channel.
       simulation:
-        range: Seed
+        range: Behaviour
         inlined: true
       command:
         range: boolean
@@ -618,7 +618,7 @@ classes:
         range: Provenance
         inlined: true
 
-  Seed:
+  Behaviour:
     description: How an unwired channel behaves when simulated.
     attributes:
       start:
@@ -1391,11 +1391,6 @@ classes:
           `{<device>: {<field>: <value>}}`, `elements`
           `{<place>: {<element>: {<field>: <value>}}}` and `places`
           `{<place>: {<field>: <value>}}`. The build resolves each to a model.
-      faults:
-        range: Any
-        description: >-
-          Retired: the build refuses it and names `errors`, which replaced it.
-          Kept in the schema so a reader of version 4 keeps its key set.
       channel_faults:
         range: Any
         description: >-
@@ -1406,14 +1401,6 @@ classes:
           value it served when the scenario became active; `disconnected`
           reads not-a-number with an undefined alarm and holds writes;
           `unreachable` gives no answer to a read or a write.
-      stopped_servers:
-        range: string
-        multivalued: true
-        list_elements_ordered: true
-        description: >-
-          Retired: the build refuses it and names `channel_faults.unreachable`,
-          which replaced it. Kept in the schema because the version 5 floor
-          states it, and current only adds to its floor.
       archiver:
         range: Any
         multivalued: true
@@ -1483,20 +1470,6 @@ classes:
         description: >-
           `{<address>: {absolute: <sigma>} | {relative: <fraction>}}`, the
           channel's noise while the scenario is active, in place of its seed's.
-      start:
-        range: boolean
-        description: >-
-          True puts the scenario in the start set of every simulator instance
-          the deployment runs, the scenarios an instance activates when it
-          first comes up; absent means false.
-      start_on:
-        range: string
-        multivalued: true
-        list_elements_ordered: true
-        description: >-
-          The simulator targets (`va`, `standin`) whose instances start in the
-          scenario, for a scenario that starts on some instances and not on
-          others; stated in place of `start: true`.
       still:
         range: Any
         description: >-

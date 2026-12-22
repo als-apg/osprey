@@ -173,7 +173,7 @@ async def test_an_unset_lane_env_is_the_historical_service_key(deployment) -> No
     ("control_system_type", "expected"),
     [
         ("virtual_accelerator", "va"),
-        ("live_standin", "standin"),
+        ("standin", "standin"),
         ("epics", "live"),
         (IN_PROCESS, "va"),
     ],
@@ -193,7 +193,7 @@ async def test_a_legacy_lane_derives_the_deployment_baseline(
 
 
 @pytest.mark.parametrize(
-    "control_system_type", ["virtual_accelerator", "live_standin", "epics", IN_PROCESS, "doocs"]
+    "control_system_type", ["virtual_accelerator", "standin", "epics", IN_PROCESS, "doocs"]
 )
 async def test_the_legacy_fallback_agrees_with_the_host_side_baseline(
     deployment, control_system_type

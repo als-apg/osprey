@@ -1875,13 +1875,13 @@ class TestConfigDerivedFacts:
         metadata = target_display_metadata(raw_config())
 
         assert metadata["va"]["probe_channel"] == VA_PROBE
-        assert metadata["va"]["real_machine"] is False
+        assert metadata["va"]["target_kind"] != "real"
         assert metadata["va"]["label"] == "Virtual — nothing moves"
         assert metadata["live"]["probe_channel"] == LIVE_PROBE
         # A deployment whose control_system.type names a connector class is a
         # deployment that has said what its real machine is, whatever that
         # class turns out to do.
-        assert metadata["live"]["real_machine"] is True
+        assert metadata["live"]["target_kind"] == "real"
         assert metadata["live"]["label"] == "Live — writes move hardware"
 
     def test_display_metadata_still_describes_a_target_it_cannot_derive(self):
@@ -1892,9 +1892,8 @@ class TestConfigDerivedFacts:
             "display_name": "Live",
             "endpoint": "",
             "selected_role": "",
-            "real_machine": False,
             "probe_channel": "",
-            "machine_kind": "real",
+            "target_kind": "real",
         }
 
     async def test_the_drain_timeout_comes_from_config_and_falls_back(self, make_manager):

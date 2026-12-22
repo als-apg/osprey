@@ -2,8 +2,8 @@
 
 ``virtual_accelerator.standin`` stands a **second** virtual accelerator up
 and wires it in as the deployment's own ``standin`` control target — its own
-connector type (``live_standin``, served by the EPICS connector), its own
-``control_system.connector.live_standin`` block, its own name in the roster.
+connector type (``standin``, served by the EPICS connector), its own
+``control_system.connector.standin`` block, its own name in the roster.
 It is not a relabelled ``live``: ``live`` keeps meaning the machine the facility
 authored, and a deployment that stands a stand-in up beside it gains a target
 rather than losing one.
@@ -12,7 +12,7 @@ Three claims make the feature worth having, and this module is the acceptance
 gate for all three (SC-10):
 
 * the ``standin`` slot is a *rehearsal*: its endpoint is the deployment's own
-  stand-in, so its kind is ``rehearsal`` and ``real_machine`` is false, and
+  stand-in, so its kind is ``rehearsal``, and
   standing it up never invents a ``live`` row on a deployment that never named
   its facility's machine;
 * the machine behind that label is genuinely a different one from the sandbox,
@@ -35,14 +35,14 @@ its own to tell them apart by. Two things do. A setpoint written on the sandbox
 there and is untouched on the stand-in (container S, the ``standin`` target),
 read through a connector-host child after a real switch. And each container's
 model RPC ``status`` reply names the instance it serves: ``VA_INSTANCE`` is
-``virtual_accelerator`` on V and ``live_standin`` on S, which is also the
+``virtual_accelerator`` on V and ``standin`` on S, which is also the
 instance the stand-in's model log records carry.
 
 Which targets this deployment has, and which it deliberately has not
 --------------------------------------------------------------------
 The scratch deployment is baselined on the sandbox (``control_system.type:
 virtual_accelerator``) and carries exactly two connector blocks:
-``virtual_accelerator`` and ``live_standin``. Neither is the facility's own
+``virtual_accelerator`` and ``standin``. Neither is the facility's own
 machine, so ``live`` stays *underivable* here — and that is the point rather
 than a gap in the fixture. A stand-in must never be the answer to "where is the
 real machine", so the roster below is asserted to offer ``va`` and ``standin``
@@ -141,7 +141,7 @@ from osprey.mcp_server.control_system.tools.control_target import target_rows
 from osprey_connectors import control_context
 from osprey_connectors.control_system._base import ChannelValue
 from osprey_connectors.errors import ChannelLimitsViolationError
-from osprey_connectors.types import LIVE_STANDIN, TARGET_LIVE, TARGET_STANDIN, TARGET_VA
+from osprey_connectors.types import STANDIN, TARGET_LIVE, TARGET_STANDIN, TARGET_VA
 from osprey_connectors.write_target import KIND_BANNERS
 from osprey_connectors_tests._harness import write_control_context
 from osprey_connectors_tests._harness._ports import reserved_ports
@@ -180,7 +180,7 @@ WRITTEN_VALUE = 2.5
 
 #: The instance each container serves as, and the name its model RPC reports.
 SANDBOX_INSTANCE = "virtual_accelerator"
-STANDIN_INSTANCE = "live_standin"
+STANDIN_INSTANCE = "standin"
 
 #: The physics model whose log the stand-in appends on the demo tree.
 DEMO_PHYSICS_MODEL = e2e_conftest.LANE_MODEL
@@ -391,10 +391,10 @@ def raw_config(
 
     ``control_system.type`` is ``virtual_accelerator``, so ``va`` is the
     deployment baseline, and ``standin`` resolves through the target table to
-    the ``live_standin`` block — which dials the stand-in container. That is the
+    the ``standin`` block — which dials the stand-in container. That is the
     shape the build produces for ``virtual_accelerator.standin``: a
     connector block of the stand-in's own, pointed at loopback on the port
-    ``services.live_standin.port`` states.
+    ``services.standin.port`` states.
 
     Neither connector block describes the facility's own machine, so ``live``
     stays underivable here — deliberately, since a stand-in must never be the
@@ -414,7 +414,7 @@ def raw_config(
     Args:
         sandbox_port: The sandbox instance's Channel Access port.
         standin_port: The stand-in instance's Channel Access port.
-        with_standin_service: When false, the ``services.live_standin`` block is
+        with_standin_service: When false, the ``services.standin`` block is
             omitted and *everything else* is left identical — including the
             ``deployed_services`` entry, so the one conjunct the predicate
             actually reads is the only thing that moved. That is the negative
@@ -445,7 +445,7 @@ def raw_config(
         "virtual_accelerator": {"path": "./services/virtual_accelerator", "port": sandbox_port}
     }
     if with_standin_service:
-        services["live_standin"] = {
+        services["standin"] = {
             "path": "./services/virtual_accelerator",
             "port": standin_port,
         }
@@ -463,7 +463,7 @@ def raw_config(
                 "database_path": str(e2e_conftest.LIMITS_DB_PATH),
             },
             "connector": {
-                "live_standin": block(standin_port),
+                "standin": block(standin_port),
                 "virtual_accelerator": block(sandbox_port),
             },
         },
@@ -471,8 +471,8 @@ def raw_config(
         # Both instance keys, in both configs. The predicate deliberately reads
         # no ``deployed_services`` conjunct (a render carries only the
         # keys its reach contract projects), so leaving this list alone in the
-        # negative control keeps ``services.live_standin`` the single variable.
-        "deployed_services": ["virtual_accelerator", "live_standin"],
+        # negative control keeps ``services.standin`` the single variable.
+        "deployed_services": ["virtual_accelerator", "standin"],
         # Not the mock: pointing a session at a machine the deployment stands up
         # for itself while the archiver synthesises history is the pairing
         # eligibility refuses. Nothing in this module builds an archiver
@@ -708,14 +708,14 @@ class TestTheRosterNamesTheStandIn:
     def test_the_own_stand_in_is_a_rehearsal_not_the_real_machine(self, deployment) -> None:
         """Its endpoint is the deployment's own stand-in, so its kind is ``rehearsal``.
 
-        Every reader takes the one kind, and ``real_machine`` follows it. The
+        Every reader takes the one kind. The
         write rules do not: limits, approval prompts and the deny list are one
         set for every target, which the exclusive-limits test below holds.
         """
         rows = target_rows(deployment, control_target=TARGET_VA, baseline=TARGET_VA)
 
-        assert rows[TARGET_STANDIN]["real_machine"] is False
-        assert rows[TARGET_VA]["real_machine"] is False
+        assert rows[TARGET_STANDIN]["target_kind"] != "real"
+        assert rows[TARGET_VA]["target_kind"] != "real"
 
     def test_standing_a_stand_in_up_invents_no_live_machine(self, deployment) -> None:
         """The third target is a third target, not a renamed ``live``.
@@ -735,7 +735,7 @@ class TestTheRosterNamesTheStandIn:
         metadata = target_display_metadata(deployment)
         assert metadata[TARGET_LIVE]["label"] == f"{KIND_BANNERS['real']} (not configured)"
         assert metadata[TARGET_LIVE]["endpoint"] == ""
-        assert metadata[TARGET_LIVE]["real_machine"] is False
+        assert metadata[TARGET_LIVE]["target_kind"] == "real"
 
     def test_the_standin_row_names_the_stand_ins_endpoint(self, deployment, endpoints) -> None:
         metadata = target_display_metadata(deployment)
@@ -749,7 +749,7 @@ class TestTheRosterNamesTheStandIn:
 
         assert rows[TARGET_STANDIN]["available_now"] is True
         assert rows[TARGET_STANDIN]["reason"] is None
-        assert rows[TARGET_STANDIN]["connector_type"] == LIVE_STANDIN
+        assert rows[TARGET_STANDIN]["connector_type"] == STANDIN
 
     def test_the_sandbox_is_the_baseline_the_session_stands_on(self, deployment) -> None:
         rows = target_rows(deployment, control_target=TARGET_VA, baseline=TARGET_VA)
@@ -801,7 +801,7 @@ class TestTheRosterNamesTheStandIn:
         """The negative control for the parenthesis, and the SSH-tunnel case.
 
         Identical gateways, identical loopback host, identical port, identical
-        ``deployed_services`` — and no ``services.live_standin`` block, which is
+        ``deployed_services`` — and no ``services.standin`` block, which is
         the single conjunct the predicate reads. A deployment that forwards a
         real gateway to loopback looks exactly like this, and the honest answer
         is the real machine's banner: the operator would be one hop from hardware. So the
@@ -818,7 +818,7 @@ class TestTheRosterNamesTheStandIn:
         rows = target_rows(plain, control_target=TARGET_VA, baseline=TARGET_VA)
 
         assert rows[TARGET_STANDIN]["label"] == KIND_BANNERS["real"]
-        assert rows[TARGET_STANDIN]["real_machine"] is True
+        assert rows[TARGET_STANDIN]["target_kind"] == "real"
         assert rows[TARGET_STANDIN]["available_now"] is False
         assert rows[TARGET_STANDIN]["reason"] == REASON_STANDIN_NOT_DEPLOYED
 
@@ -854,7 +854,7 @@ class TestTheStandInIsADifferentMachine:
         assert instances == {TARGET_VA: SANDBOX_INSTANCE, TARGET_STANDIN: STANDIN_INSTANCE}
 
     def test_the_stand_in_appends_its_model_log_as_the_stand_in(self, endpoints) -> None:
-        """The file a diagnosis of the ``live_standin`` target reads.
+        """The file a diagnosis of the ``standin`` target reads.
 
         Mounted at ``/var/simulator`` the way the stand-in's compose block mounts
         ``var/simulator/standin/``; the composite appends a ``built`` record per
@@ -872,7 +872,7 @@ class TestTheStandInIsADifferentMachine:
         self, round_trip: RoundTrip, endpoints
     ) -> None:
         assert round_trip.outbound["target"] == TARGET_STANDIN
-        assert round_trip.outbound["connector_type"] == LIVE_STANDIN
+        assert round_trip.outbound["connector_type"] == STANDIN
         assert round_trip.outbound["endpoint"]["port"] == endpoints.standin
 
     def test_the_session_can_come_home_to_the_sandbox(

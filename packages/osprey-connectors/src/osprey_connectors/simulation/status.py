@@ -28,7 +28,7 @@ STATUS_OK = "ok"
 #: The status of a model that names no deck and wires no channel. Nothing is
 #: built for it, by design: the facility describes the machine, and every
 #: channel of it is the texture's.
-STATUS_NO_DECK = "no deck"
+STATUS_NO_DECK = "no_deck"
 
 _COMPOSITE_ATTRIBUTE = "_composite"
 
@@ -78,7 +78,7 @@ def model_status(connector: object, model: str) -> str:
         model: The name of a served physics model.
 
     Returns:
-        ``ok`` while the model's engine serves it, ``no deck`` for a model
+        ``ok`` while the model's engine serves it, ``no_deck`` for a model
         built on purpose from nothing; otherwise the engine's error text,
         capped by the composite.
 

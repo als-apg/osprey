@@ -22,7 +22,7 @@ from tests._simulator_view import write_scenarios_view
 from tests.cli._lifecycle_build import STUB_CONFIG, stub_build
 
 ONE_INSTANCE = STUB_CONFIG + "deployed_services:\n  - virtual_accelerator\n"
-TWO_INSTANCES = ONE_INSTANCE + "  - live_standin\n"
+TWO_INSTANCES = ONE_INSTANCE + "  - standin\n"
 SHARED_RENDER = (
     TWO_INSTANCES + "services:\n  virtual_accelerator:\n    path: services/virtual_accelerator\n"
 )
@@ -118,8 +118,8 @@ def test_on_a_shared_render_reset_says_both_instances_follow_the_set(
         yaml.safe_dump(
             {
                 "services": {
-                    "live-standin": {
-                        "environment": {"VA_INSTANCE": "live_standin"},
+                    "standin": {
+                        "environment": {"VA_INSTANCE": "standin"},
                         "volumes": ["./var/agent_data/simulation:/state/simulation:ro"],
                     }
                 }

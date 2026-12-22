@@ -222,7 +222,7 @@ def test_injected_standin_carries_the_moved_port(tmp_path: Path) -> None:
 
     services = _services(project_path)
     assert services["virtual_accelerator"]["port"] == 5064
-    assert services["live_standin"]["port"] == EXPECTED["va_standin"]
+    assert services["standin"]["port"] == EXPECTED["va_standin"]
 
 
 def test_injected_archiver_store_carries_the_moved_host_port(tmp_path: Path) -> None:

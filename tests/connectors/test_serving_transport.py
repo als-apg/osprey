@@ -21,7 +21,7 @@ from osprey_connectors.types import (
     DOOCS,
     EPICS,
     IN_PROCESS,
-    LIVE_STANDIN,
+    STANDIN,
     TANGO,
     TARGET_LIVE,
     TARGET_VA,
@@ -65,7 +65,7 @@ ROWS = [
     ),
     pytest.param(_va(CONTAINER), CONTAINER, TRANSPORT_CA, True, True, id="va-container"),
     pytest.param({"type": EPICS}, CONTAINER, TRANSPORT_CA, True, True, id="epics"),
-    pytest.param({"type": LIVE_STANDIN}, CONTAINER, TRANSPORT_CA, True, True, id="live-standin"),
+    pytest.param({"type": STANDIN}, CONTAINER, TRANSPORT_CA, True, True, id="standin"),
     pytest.param({"type": DOOCS}, CONTAINER, "doocs", False, True, id="doocs"),
     pytest.param({"type": TANGO}, CONTAINER, "tango", False, True, id="tango"),
     pytest.param(
@@ -121,7 +121,10 @@ def test_retired_message_names_the_new_spelling():
         "osprey set connector=virtual_accelerator "
         "config.control_system.connector.virtual_accelerator.serving=in_process"
     ) in message
-    assert types.RETIRED_CONTROL_SYSTEM_TYPES == {"mock": VIRTUAL_ACCELERATOR}
+    assert types.RETIRED_CONTROL_SYSTEM_TYPES == {
+        "mock": VIRTUAL_ACCELERATOR,
+        "live_standin": STANDIN,
+    }
 
 
 # ---------------------------------------------------------------------------

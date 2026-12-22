@@ -34,7 +34,7 @@ A connector is built by `ConnectorFactory` from its registered type name, after
 | --- | --- | --- |
 | control system | `epics` | EPICS IOCs over Channel Access, and pvAccess for the channels listed under `pva_channels` |
 | control system | `virtual_accelerator` | OSPREY's simulated machine, in process or served over Channel Access (needs a facility built by `osprey build`) |
-| control system | `live_standin` | The facility-shaped soft IOC a deployment runs for itself, over Channel Access |
+| control system | `standin` | The facility-shaped soft IOC a deployment runs for itself, over Channel Access |
 | control system | `doocs` | DOOCS servers (needs `doocs4py`) |
 | control system | `tango` | Tango device servers (needs `pytango`) |
 | control system | `opcua` | The Variable nodes of one OPC UA server (needs `asyncua`) |

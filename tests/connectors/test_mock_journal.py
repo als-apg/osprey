@@ -608,16 +608,16 @@ def _with_physics_model(view: Path, name: str) -> Path:
         {
             "name": name,
             "engine": "journal-stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
         }
     )
     (view / "variables.json").write_text(json.dumps(variables))
-    served = json.loads((view / "served_models.json").read_text())
+    served = json.loads((view / "simulated_models.json").read_text())
     served["models"] = sorted([*served["models"], name])
-    (view / "served_models.json").write_text(json.dumps(served))
+    (view / "simulated_models.json").write_text(json.dumps(served))
     return view
 
 

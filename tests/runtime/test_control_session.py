@@ -49,21 +49,21 @@ VA_SECTION = {
 
 #: A deployment whose baseline is the stand-in, with a virtual accelerator beside it.
 STANDIN_WITH_VA_SECTION = {
-    "type": types.LIVE_STANDIN,
+    "type": types.STANDIN,
     "connector": {
-        types.LIVE_STANDIN: {},
+        types.STANDIN: {},
         types.VIRTUAL_ACCELERATOR: {"response_delay_ms": 0},
     },
 }
 
 #: A stand-in baseline with one real machine and no virtual accelerator.
 STANDIN_WITH_LIVE_SECTION = {
-    "type": types.LIVE_STANDIN,
-    "connector": {types.LIVE_STANDIN: {}, types.EPICS: {"response_delay_ms": 0}},
+    "type": types.STANDIN,
+    "connector": {types.STANDIN: {}, types.EPICS: {"response_delay_ms": 0}},
 }
 
 #: A stand-in with no simulator beside it and no real machine named: ``live`` has no answer.
-STANDIN_ONLY_SECTION = {"type": types.LIVE_STANDIN, "connector": {types.LIVE_STANDIN: {}}}
+STANDIN_ONLY_SECTION = {"type": types.STANDIN, "connector": {types.STANDIN: {}}}
 
 
 class _CountingFake(FakeConnector):

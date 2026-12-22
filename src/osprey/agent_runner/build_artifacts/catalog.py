@@ -1149,7 +1149,7 @@ def _ticked(names: Any) -> str:
 
 def _served_models(ctx: Mapping[str, Any]) -> list[Any]:
     """The models the facility serves, in its order."""
-    return [model for model in _facts(ctx, "models") or () if _truthy(_value(model, "served"))]
+    return [model for model in _facts(ctx, "models") or () if _truthy(_value(model, "simulated"))]
 
 
 def _single_pass_models(ctx: Mapping[str, Any]) -> list[Any]:

@@ -291,12 +291,12 @@ def test_a_scenario_seeds_element_errors(tmp_path: Path, errors: dict[str, Any])
     [
         (
             {"devices": {"SR/Q1": {"dx": 0.5}}},
-            "seed-invalid",
+            "behaviour-invalid",
             "`errors.devices.SR/Q1.dx` 0.5 lies above",
         ),
         (
             {"elements": {"SR": {"Q1": {"roll": -1.0}}}},
-            "seed-invalid",
+            "behaviour-invalid",
             "`errors.elements.SR.Q1.roll` -1 lies below",
         ),
         (
@@ -354,7 +354,7 @@ def test_a_scenario_seeds_errors_on_elements_the_settings_declare(tmp_path: Path
     [
         (
             {"BEND_1": {"dx": 0.5}},
-            "seed-invalid",
+            "behaviour-invalid",
             "`errors.elements.SR.BEND_1.dx` 0.5 lies above",
         ),
         (

@@ -84,16 +84,16 @@ def test_the_composite_reads_the_state_file_through_the_state_parser():
 def test_overlap_record_prints_its_log_origin():
     overlap = state.Overlap(target="SR:BPM1:X", first="a", second="b")
 
-    record = state.overlap_record(overlap, instance="live_standin", pid=4242)
+    record = state.overlap_record(overlap, instance="standin", pid=4242)
     line = state.format_overlap_record("SR", record)
 
     assert record == {
-        "instance": "live_standin",
+        "instance": "standin",
         "pid": 4242,
         "event": state.OVERLAP_EVENT,
         "target": "SR:BPM1:X",
     }
-    assert line.startswith("SR (log, instance live_standin, pid 4242): ")
+    assert line.startswith("SR (log, instance standin, pid 4242): ")
     assert "SR:BPM1:X" in line
 
 

@@ -14,7 +14,7 @@
  * what it is for — never by how it is wired. The deployment may override the
  * name per target (`control_system.target_display_names`, published by the
  * route as `display_name`); the defaults live in {@link KIND_WORDS}, keyed on
- * the `machine_kind` GET publishes (`real` | `rehearsal` | `virtual`). The
+ * the `target_kind` GET publishes (`real` | `rehearsal` | `virtual`). The
  * server's own label stays on tooltips, where the implementation vocabulary
  * belongs.
  *
@@ -87,7 +87,7 @@ export function isPosition(value) {
 }
 
 /**
- * The machine kinds, as GET publishes them in each row's `machine_kind`
+ * The machine kinds, as GET publishes them in each row's `target_kind`
  * (C-KIND) and as the stylesheet keys `data-target-kind` on. One vocabulary
  * for the wire, the tables below and the CSS, so no surface translates.
  */
@@ -96,15 +96,15 @@ export const KIND_REHEARSAL = 'rehearsal';
 export const KIND_VIRTUAL = 'virtual';
 
 /**
- * A row's machine kind: its published `machine_kind` when it is one of the
+ * A row's machine kind: its published `target_kind` when it is one of the
  * three, the real machine otherwise — never derived from the target name or
  * the label, and failing toward the loud answer. The one normalisation;
  * {@link module:control-target-chip.kindAttr} is this, said for the CSS.
  * @param {any} row
  * @returns {string}
  */
-export function machineKind(row) {
-  const published = String(row?.machine_kind || '')
+export function targetKind(row) {
+  const published = String(row?.target_kind || '')
     .trim()
     .toLowerCase();
   return published === KIND_REHEARSAL || published === KIND_VIRTUAL ? published : KIND_REAL;

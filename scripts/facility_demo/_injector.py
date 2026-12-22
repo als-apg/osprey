@@ -399,7 +399,7 @@ def booster_seeds() -> dict[str, dict[str, Any]]:
 
 # --- descriptions ------------------------------------------------------------------
 
-#: The injector's machine places in beam order: each one's description and
+#: The injector's system places in beam order: each one's description and
 #: names. The stand-ins emit GTL and LN and the transfer lines LTB; these texts
 #: replace theirs. BTS predates the table and is emitted here, its span kept and
 #: its text grown to the line it holds.
@@ -688,11 +688,11 @@ def _described(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def places() -> list[dict[str, Any]]:
-    """The injector's machine places in beam order, with ``PLACE_TEXT``'s text."""
+    """The injector's system places in beam order, with ``PLACE_TEXT``'s text."""
     emitted = {record["id"]: record for line in (_standin, _transfer) for record in line.places()}
     emitted["BTS"] = {
         "id": "BTS",
-        "level": "machine",
+        "level": "system",
         "span": {"model": "BTS", "from_marker": _transfer.START_MARKER},
     }
     out = []

@@ -105,7 +105,7 @@ CONFIGS: dict[str, dict[str, Any]] = {
     },
     "simulator-only": {"control_system": {"type": "virtual_accelerator", "writes": "allowed"}},
     "standin-baseline": {
-        "control_system": {"type": "epics", "connector": {"live_standin": {}}},
+        "control_system": {"type": "epics", "connector": {"standin": {}}},
     },
 }
 
