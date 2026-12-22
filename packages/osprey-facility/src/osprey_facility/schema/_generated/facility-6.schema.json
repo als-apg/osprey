@@ -102,6 +102,232 @@
       "title": "BasisEnum",
       "type": "string"
     },
+    "Behaviour": {
+      "description": "How an unwired channel behaves when simulated.",
+      "properties": {
+        "alarm_limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AlarmLimits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The limits a float channel's reading is held against: each read carries the alarm severity that follows from its value."
+        },
+        "clamp": {
+          "anyOf": [
+            {
+              "items": {},
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "[low, high]; either side may be null.",
+          "title": "Clamp"
+        },
+        "counts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On an int channel: the address of the waveform channel whose `stream` posts this channel counts. It starts at 0, so it carries no `start`.",
+          "title": "Counts"
+        },
+        "drift": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Drift"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "follows": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a readback a setpoint names as its `pair`: the setpoint the simulation copies a write from into this readback, or `none` for no setpoint. Without it the simulation follows the readback when exactly one setpoint names it and the two hold values of one type.",
+          "title": "Follows"
+        },
+        "frame": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Frame"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a waveform channel of two dimensions and an integer `element_type` that states `stream`: each post is a frame computed at the post, a background plus a spot plus noise, in place of a held value. The channel carries no `start` and no `start_file`."
+        },
+        "gate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Gate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the channel does while any of `inputs` reads its blocking label, beside `start`."
+        },
+        "linear": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "$ref": "#/$defs/LinearTerm"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The value as a weighted sum of other channels, `{<address>: <coefficient>}`.",
+          "title": "Linear"
+        },
+        "momentary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Momentary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a command: after each write the simulated channel reads the written value for `for_s` seconds, then its `start`."
+        },
+        "noise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Noise"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pulse": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Pulse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The trace of a waveform channel, shaped in code and scaled by a driving channel."
+        },
+        "responds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Responds"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a status: after each write to the command `to` the simulated channel reads `value` for `for_s` seconds, then its `idle`."
+        },
+        "start": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The value at start, of the channel's value_type.",
+          "title": "Start"
+        },
+        "start_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a waveform channel, in place of `start`: a text file of the value at start, relative to the facility tree. Its numbers are separated by commas or white space, in the order of an inline list.",
+          "title": "Start File"
+        },
+        "stream": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Stream"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a waveform channel: the simulated channel is posted again at `rate_hz` at an unchanged value, as a detector posts each frame it acquires."
+        },
+        "topoff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Topoff"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A stored current refilled every `period_s` and decaying between refills with lifetime `lifetime_h`; it holds the level the decay averages to, so it carries no `start`."
+        },
+        "topoff_lifetime": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TopoffLifetime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The lifetime of a `topoff` channel, read as a constant."
+        }
+      },
+      "title": "Behaviour",
+      "type": "object"
+    },
     "Calibration": {
       "properties": {
         "curve": {
@@ -372,7 +598,7 @@
         "simulation": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Seed"
+              "$ref": "#/$defs/Behaviour"
             },
             {
               "type": "null"
@@ -2863,17 +3089,6 @@
           "description": "What is physically wrong in the simulated facility, by where it sits: `channels` `{<address>: {<field>: <value>}}`, `devices` `{<device>: {<field>: <value>}}`, `elements` `{<place>: {<element>: {<field>: <value>}}}` and `places` `{<place>: {<field>: <value>}}`. The build resolves each to a model.",
           "title": "Errors"
         },
-        "faults": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Retired: the build refuses it and names `errors`, which replaced it. Kept in the schema so a reader of version 4 keeps its key set.",
-          "title": "Faults"
-        },
         "logbook": {
           "anyOf": [
             {
@@ -2942,35 +3157,6 @@
           "description": "`[{slug, title, when, parts: [{title, turns: [{prompt, at_offset_s, channels, logbook_ids, steps, artifacts?}]}]}]`, past conversations with the agent. A step is `{tool: {server, name}, input, result, approved?}` or `{answer}`. `channels` lists every channel a turn names, `logbook_ids` every logbook entry it cites, from `nominal` or this scenario.",
           "title": "Sessions"
         },
-        "start": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "True puts the scenario in the start set of every simulator instance the deployment runs, the scenarios an instance activates when it first comes up; absent means false.",
-          "title": "Start"
-        },
-        "start_on": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The simulator targets (`va`, `standin`) whose instances start in the scenario, for a scenario that starts on some instances and not on others; stated in place of `start: true`.",
-          "title": "Start On"
-        },
         "still": {
           "anyOf": [
             {},
@@ -2981,22 +3167,6 @@
           "default": null,
           "description": "`all`, or a list of addresses and selections: while the scenario is active, those readings serve without drift, couplings or noise. A selection is `{place, group, signal, engine_role, plane}`, names a place or a group, and never a model.",
           "title": "Still"
-        },
-        "stopped_servers": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Retired: the build refuses it and names `channel_faults.unreachable`, which replaced it. Kept in the schema because the version 5 floor states it, and current only adds to its floor.",
-          "title": "Stopped Servers"
         },
         "writes_per_step": {
           "anyOf": [
@@ -3027,232 +3197,6 @@
       ],
       "title": "ScenarioClockEnum",
       "type": "string"
-    },
-    "Seed": {
-      "description": "How an unwired channel behaves when simulated.",
-      "properties": {
-        "alarm_limits": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/AlarmLimits"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The limits a float channel's reading is held against: each read carries the alarm severity that follows from its value."
-        },
-        "clamp": {
-          "anyOf": [
-            {
-              "items": {},
-              "maxItems": 2,
-              "minItems": 2,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "[low, high]; either side may be null.",
-          "title": "Clamp"
-        },
-        "counts": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "On an int channel: the address of the waveform channel whose `stream` posts this channel counts. It starts at 0, so it carries no `start`.",
-          "title": "Counts"
-        },
-        "drift": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Drift"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "follows": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "On a readback a setpoint names as its `pair`: the setpoint the simulation copies a write from into this readback, or `none` for no setpoint. Without it the simulation follows the readback when exactly one setpoint names it and the two hold values of one type.",
-          "title": "Follows"
-        },
-        "frame": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Frame"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "On a waveform channel of two dimensions and an integer `element_type` that states `stream`: each post is a frame computed at the post, a background plus a spot plus noise, in place of a held value. The channel carries no `start` and no `start_file`."
-        },
-        "gate": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Gate"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "What the channel does while any of `inputs` reads its blocking label, beside `start`."
-        },
-        "linear": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "$ref": "#/$defs/LinearTerm"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The value as a weighted sum of other channels, `{<address>: <coefficient>}`.",
-          "title": "Linear"
-        },
-        "momentary": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Momentary"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "On a command: after each write the simulated channel reads the written value for `for_s` seconds, then its `start`."
-        },
-        "noise": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Noise"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "pulse": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Pulse"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The trace of a waveform channel, shaped in code and scaled by a driving channel."
-        },
-        "responds": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Responds"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "On a status: after each write to the command `to` the simulated channel reads `value` for `for_s` seconds, then its `idle`."
-        },
-        "start": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The value at start, of the channel's value_type.",
-          "title": "Start"
-        },
-        "start_file": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "On a waveform channel, in place of `start`: a text file of the value at start, relative to the facility tree. Its numbers are separated by commas or white space, in the order of an inline list.",
-          "title": "Start File"
-        },
-        "stream": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Stream"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "On a waveform channel: the simulated channel is posted again at `rate_hz` at an unchanged value, as a detector posts each frame it acquires."
-        },
-        "topoff": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Topoff"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "A stored current refilled every `period_s` and decaying between refills with lifetime `lifetime_h`; it holds the level the decay averages to, so it carries no `start`."
-        },
-        "topoff_lifetime": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TopoffLifetime"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The lifetime of a `topoff` channel, read as a constant."
-        }
-      },
-      "title": "Seed",
-      "type": "object"
     },
     "Slice": {
       "properties": {
@@ -3692,7 +3636,7 @@
             }
           ],
           "default": null,
-          "description": "Computed from the limits record of the one input; absent on a record with several inputs, where each input has its own limits.",
+          "description": "Computed from the limits record of the one input of weight 1; absent on a record with several inputs or a weighted one, where each input carries its own.",
           "title": "Value Range"
         }
       },
@@ -3749,6 +3693,22 @@
           "default": null,
           "description": "Computed from the channel.",
           "title": "Unit"
+        },
+        "value_range": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Computed from the channel's limits record, on a record with several inputs or a weighted one: the range a write to this channel is held to.",
+          "title": "Value Range"
         },
         "weight": {
           "anyOf": [
