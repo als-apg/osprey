@@ -905,7 +905,8 @@ def test_the_already_a_repo_message_lists_the_replaced_entries_in_table_order() 
         "which replaces profile.yml, facility/, web/, tiers/, apps/, triggers.yml, "
         "agent/context/, .env.example, agent/watchdogs/ and agent/code_review/, losing any "
         "edit to them, "
-        "and rewrites .osprey/. In providers.yml the entries OSPREY ships are reset"
+        "and rewrites .osprey/ except .osprey/format, which it keeps byte for byte. "
+        "In providers.yml the entries OSPREY ships are reset"
     ) in _ALREADY_A_REPO
 
 
@@ -916,7 +917,8 @@ def test_the_force_help_lists_the_replaced_entries_in_table_order() -> None:
     assert option_help["force"].startswith(
         "Re-materialize the source zone of an existing deployment repo, discarding edits to "
         "profile.yml, facility/, web/, tiers/, apps/, triggers.yml, agent/context/, "
-        ".env.example, agent/watchdogs/, and agent/code_review/, and rewriting .osprey/. In providers.yml the entries "
+        ".env.example, agent/watchdogs/, and agent/code_review/, and rewriting .osprey/ except "
+        ".osprey/format, which it keeps byte for byte. In providers.yml the entries "
         "OSPREY ships are reset"
     )
 

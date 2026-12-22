@@ -41,7 +41,7 @@ import re
 import shutil
 from fnmatch import fnmatchcase
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Any, Literal, NamedTuple
 
@@ -73,6 +73,7 @@ from osprey_facility import sources
 from osprey_facility.knowledge_links import KNOWLEDGE_DIR
 from osprey_facility.records import FacilityRecords
 from osprey_facility.references import LINK_SCHEME, find_facility_links
+from osprey_facility.roots import is_tree_metadata
 from tests._builds import BuiltProject
 from tests._by_path import load_module
 
@@ -510,7 +511,10 @@ def test_facility_tree_is_what_init_writes(built_demo: BuiltProject) -> None:
     assert "ships all of them except ``provenance/fixes.yaml`` and ``imported/``" in sentence
 
     drawn_top = {rel.split("/")[0] for rel in paths}
-    on_disk_top = {path.name for path in facility.iterdir()}
+    # The tree's own bookkeeping (its format stamp) is not an entry the page draws.
+    on_disk_top = {
+        path.name for path in facility.iterdir() if not is_tree_metadata(PurePosixPath(path.name))
+    }
     assert {name + "/" for name in on_disk_top - drawn_top} == _stale(FACILITY_PAGE, "missing")
     shipped_records = {
         Path(rel).name

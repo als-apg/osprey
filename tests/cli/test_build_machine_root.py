@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, NoReturn
 
 import pytest
@@ -24,7 +24,7 @@ import yaml
 from osprey.cli.build_profile_resolve import resolve_build_document
 from osprey.cli.build_protected_paths import emit_protected_paths, root_entry_names
 from osprey_connectors.workspace import BUILD_DIR_NAME
-from osprey_facility.roots import DEPLOYMENT_CONTENT_DIRS
+from osprey_facility.roots import DEPLOYMENT_CONTENT_DIRS, is_tree_metadata
 from tests._builds import init_project, run_build
 
 pytestmark = [pytest.mark.slow]
@@ -132,7 +132,8 @@ def test_the_render_holds_the_machine_files_and_the_deployment_knowledge(
     machine_facts = {
         rel
         for rel in _files(machine)
-        if not rel.startswith(".git/") and rel.split("/", 1)[0] not in DEPLOYMENT_CONTENT_DIRS
+        if not is_tree_metadata(PurePosixPath(rel))
+        and rel.split("/", 1)[0] not in DEPLOYMENT_CONTENT_DIRS
     }
     knowledge = {rel for rel in _files(repo / "facility") if rel.split("/", 1)[0] == "knowledge"}
 

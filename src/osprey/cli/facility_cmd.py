@@ -829,6 +829,72 @@ def _shown(path: Path, repo_root: Path) -> str:
         return path.as_posix()
 
 
+def facility_held_facts(repo_root: Path) -> bool:
+    """Whether the facility row of *repo_root* holds machine facts before a write.
+
+    The row is located in the deployment the command already resolved, never
+    by discovery from the working directory. A stamp the write could later
+    have to raise is refused here when it cannot be read, so the refusal comes
+    before any byte of the write. A ``foreign`` root is never stamped, so its
+    stamp is not this command's to judge.
+
+    Raises:
+        click.ClickException: When the facility row's stamp cannot be read;
+            the message is the reader's repair sentence.
+    """
+    from osprey.repo_layout import entry
+    from osprey.upgrade.locate import locate_rows
+    from osprey.upgrade.stamp import RowState
+    from osprey_facility.format_stamp import read_facility_stamp
+    from osprey_facility.roots import holds_machine_facts
+
+    location = locate_rows(repo_root, repo_root=repo_root).row("facility")
+    if location is None:
+        return False
+    read = location.read
+    if location.state is RowState.NO_TREE:
+        # A single tree holding no facts yet: the stamp lands there once it does.
+        read = read_facility_stamp(repo_root / entry("facility").path)
+    elif location.foreign:
+        return location.root is not None and holds_machine_facts(location.root)
+    if read is not None and read.error is not None:
+        raise click.ClickException(read.error)
+    return location.root is not None and holds_machine_facts(location.root)
+
+
+def stamp_new_facility(repo_root: Path, *, held_facts: bool) -> None:
+    """Stamp the facility row of *repo_root* current when a write gave it its first facts.
+
+    *held_facts* is :func:`facility_held_facts` from before the write. The
+    stamp goes where the row lives: a single ``facility/`` tree, or a mounted
+    machine root, never the deployment's ``facility/`` under a mount. A
+    ``foreign`` root is never stamped.
+
+    Raises:
+        click.ClickException: When the stamp cannot be written; the message is
+            the stamp writer's repair sentence.
+    """
+    if held_facts:
+        return
+    from osprey.upgrade.locate import locate_rows
+    from osprey_facility.format_stamp import (
+        StampWriteError,
+        current_facility_format,
+        write_facility_stamp,
+    )
+    from osprey_facility.roots import holds_machine_facts
+
+    location = locate_rows(repo_root, repo_root=repo_root).row("facility")
+    if location is None or location.root is None or location.foreign:
+        return
+    if not holds_machine_facts(location.root):
+        return
+    try:
+        write_facility_stamp(location.root, current_facility_format())
+    except StampWriteError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
 #: The line an import prints when it seeds the blank knowledge index.
 KNOWLEDGE_PLACEHOLDER_LINE = "Put your facility's documentation here: one page per topic."
 
@@ -1111,6 +1177,7 @@ def import_mml(ctx: click.Context, exports: tuple[Path, ...], repo: Path | None)
         fail("The profile does not resolve.", str(error))
         ctx.exit(1)
     facility_dir = roots.machine
+    held_facts = facility_held_facts(repo_root)
 
     # The seeds reach a declared engine in the image the last build recorded;
     # it is bound before the tree is touched, so a refusal changes nothing.
@@ -1119,6 +1186,7 @@ def import_mml(ctx: click.Context, exports: tuple[Path, ...], repo: Path | None)
             _replace_or_refuse(ctx, "mml", roots, repo_root)
             for path in run_import(list(exports), facility_dir, echo=click.echo):
                 report(f"wrote {_shown(path, repo_root)}")
+        stamp_new_facility(repo_root, held_facts=held_facts)
     except MappingProblems as stop:
         raise MappingProblems(Path(_shown(stop.path, repo_root)), stop.problems) from None
     except FacilityUsageError as error:
@@ -1171,6 +1239,7 @@ def import_pyaml(
         fail("The profile does not resolve.", str(error))
         ctx.exit(1)
     facility_dir = roots.machine
+    held_facts = facility_held_facts(repo_root)
 
     with _recorded_engines(ctx, repo_root, resolved, roots):
         written = run_import(
@@ -1182,6 +1251,7 @@ def import_pyaml(
         )
         for path in written:
             report(f"wrote {_shown(path, repo_root)}")
+    stamp_new_facility(repo_root, held_facts=held_facts)
 
 
 @import_group.command("list")
@@ -1237,12 +1307,14 @@ def import_list(ctx: click.Context, listing: Path, repo: Path | None) -> None:
         fail("The profile does not resolve.", str(error))
         ctx.exit(1)
 
+    held_facts = facility_held_facts(repo_root)
     _replace_or_refuse(ctx, "list", roots, repo_root)
 
     written, lines = run_import(listing, roots.machine)
     report_lines(lines)
     for path in written:
         report(f"wrote {_shown(path, repo_root)}")
+    stamp_new_facility(repo_root, held_facts=held_facts)
 
 
 _TABLE_PATH = click.Path(exists=True, dir_okay=False, resolve_path=True, path_type=Path)
@@ -1307,6 +1379,7 @@ def import_relations(
         fail("The profile does not resolve.", str(error))
         ctx.exit(1)
 
+    held_facts = facility_held_facts(repo_root)
     written = run_import(
         table,
         roots.machine,
@@ -1318,6 +1391,7 @@ def import_relations(
     )
     for path in written:
         report(f"wrote {_shown(path, repo_root)}")
+    stamp_new_facility(repo_root, held_facts=held_facts)
 
 
 @facility.group("export")

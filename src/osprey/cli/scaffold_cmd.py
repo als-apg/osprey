@@ -1136,6 +1136,7 @@ def pull(spec: str, repo: Path | None, list_only: bool, force: bool, with_conten
     # Imported here for the same reason `ci` and `tiers` do it: the
     # build-profile chain behind a preset is not loaded for any of the
     # ownership verbs in this group.
+    from .facility_cmd import facility_held_facts, stamp_new_facility
     from .profile_cmd import _preset_data, _resolve_preset_bundle
     from .scaffold_pull import (
         PullAction,
@@ -1189,7 +1190,12 @@ def pull(spec: str, repo: Path | None, list_only: bool, force: bool, with_conten
         # The reasons above name the flag that overrides each one.
         raise SystemExit(1)
 
+    # The facility stamp is judged before the copy, so an unreadable one stops
+    # the pull with nothing written; a tree the pull gives its first machine
+    # facts is stamped at the format this release writes.
+    held_facts = facility_held_facts(repo_root)
     applied = apply_pull(actions, repo_root=repo_root, with_content=with_content)
+    stamp_new_facility(repo_root, held_facts=held_facts)
 
     for action in applied:
         if action.action == "updated":

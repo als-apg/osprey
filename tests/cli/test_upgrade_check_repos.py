@@ -1,6 +1,7 @@
 """``osprey upgrade --check`` end to end on real-shaped repositories.
 
 The repositories are the ones OSPREY makes or meets: a fresh ``osprey init``,
+which stamps both rows current,
 the previous release's repo, deployments mounting one machine repository and
 a deployment with no facility tree. The entry ledgers are the shipped ones, so
 the numbers asserted are this release's. Every run goes through
@@ -19,12 +20,19 @@ from click.testing import CliRunner, Result
 
 from osprey import repo_layout
 from osprey.cli.main import cli
-from osprey.upgrade.stamp import DEPLOYMENT_STAMP, current_deployment_format
-from osprey_facility.format_stamp import FORMAT_STAMP_NAME, current_facility_format
+from osprey.upgrade.stamp import (
+    DEPLOYMENT_STAMP,
+    current_deployment_format,
+    write_deployment_stamp,
+)
+from osprey_facility.format_stamp import (
+    FORMAT_STAMP_NAME,
+    current_facility_format,
+    write_facility_stamp,
+)
 from tests._builds import init_project
 from tests.cli.test_init_revalidate import _previous_release_repo
 from tests.fixtures.machine_repository import FACILITY_PATH, make_machine_repository
-from tests.upgrade.stamp_files import write_deployment_stamp, write_facility_stamp
 
 pytestmark = [pytest.mark.slow]
 
@@ -33,7 +41,9 @@ FACILITY = repo_layout.entry("facility").path
 
 #: The format-break entries this release ships, one per row.
 DEPLOYMENT_ENTRY = "regroup-deployment-root"
+FLOOR_ENTRY = "retire-requires-osprey-version"
 FACILITY_ENTRY = "regroup-facility-tree"
+HEADERS_ENTRY = "retire-source-headers"
 
 
 def _snapshot(root: Path) -> dict[str, bytes | None]:
@@ -75,12 +85,6 @@ def _row(document: dict, name: str) -> dict:
     return row
 
 
-def _stamp_current(repo: Path) -> None:
-    """Write both stamp files of ``repo`` at this release's numbers."""
-    write_deployment_stamp(repo, f"deployment: {current_deployment_format()}\n")
-    write_facility_stamp(repo / FACILITY, f"facility: {current_facility_format()}\n")
-
-
 @pytest.fixture
 def fresh(tmp_path: Path) -> Path:
     """A fresh hello-world deployment, as ``osprey init`` writes it."""
@@ -90,35 +94,22 @@ def fresh(tmp_path: Path) -> Path:
 # --- a fresh init --------------------------------------------------------------------
 
 
-def test_a_fresh_init_reports_the_stamp_absent_and_both_rows_older(fresh: Path) -> None:
-    document, code = _document(fresh)
-    assert code == 1
-    assert document["ok"] is False
-    deployment = _row(document, "deployment")
-    facility = _row(document, "facility")
-    for row in (deployment, facility):
-        assert row["state"] == "older"
-        assert row["stamp"] is None
-        assert row["present"] is False
-    assert deployment["current"] == current_deployment_format()
-    assert facility["current"] == current_facility_format()
-    assert deployment["path"] == DEPLOYMENT_STAMP
-    assert facility["path"] == f"{FACILITY}/{FORMAT_STAMP_NAME}"
-
-
-def test_a_fresh_init_stamped_current_exits_0_showing_every_row(fresh: Path) -> None:
-    _stamp_current(fresh)
+def test_a_fresh_init_is_stamped_current_and_exits_0_showing_every_row(fresh: Path) -> None:
     document, code = _document(fresh)
     assert code == 0
     assert document["ok"] is True
-    for name, current in (
-        ("deployment", current_deployment_format()),
-        ("facility", current_facility_format()),
+    deployment = _row(document, "deployment")
+    facility = _row(document, "facility")
+    for row, current in (
+        (deployment, current_deployment_format()),
+        (facility, current_facility_format()),
     ):
-        row = _row(document, name)
         assert row["state"] == "current"
+        assert row["present"] is True
         assert row["stamp"] == current == row["current"]
         assert row["entries"] == []
+    assert deployment["path"] == DEPLOYMENT_STAMP
+    assert facility["path"] == f"{FACILITY}/{FORMAT_STAMP_NAME}"
 
     result = _check([fresh], "--check", "--repo", str(fresh))
     assert result.exit_code == 0, result.output
@@ -146,8 +137,8 @@ def test_a_2026_11_repo_with_a_retired_profile_key_lists_both_format_breaks(
     facility = _row(document, "facility")
     assert deployment["state"] == facility["state"] == "older"
     assert facility["path"] == f"{former}/{FORMAT_STAMP_NAME}"
-    assert [entry["slug"] for entry in deployment["entries"]] == [DEPLOYMENT_ENTRY]
-    assert [entry["slug"] for entry in facility["entries"]] == [FACILITY_ENTRY]
+    assert [entry["slug"] for entry in deployment["entries"]] == [DEPLOYMENT_ENTRY, FLOOR_ENTRY]
+    assert [entry["slug"] for entry in facility["entries"]] == [FACILITY_ENTRY, HEADERS_ENTRY]
 
     result = _check([repo], "--check", "--repo", str(repo))
     assert result.exit_code == 1
@@ -177,7 +168,7 @@ def test_two_deployments_mounting_one_machine_read_the_same_facility_number(
 ) -> None:
     top = make_machine_repository(tmp_path / "machine-repo")
     machine_root = top / FACILITY_PATH
-    write_facility_stamp(machine_root, f"facility: {current_facility_format()}\n")
+    write_facility_stamp(machine_root, current_facility_format())
     first = _mounting(tmp_path, "first", machine_root)
     second = _mounting(tmp_path, "second", machine_root)
 
@@ -208,7 +199,7 @@ def test_a_deployment_with_no_facility_and_no_machine_is_no_tree(tmp_path: Path)
     assert facility["path"] is None
     assert code == 1  # the deployment row is still older
 
-    write_deployment_stamp(repo, f"deployment: {current_deployment_format()}\n")
+    write_deployment_stamp(repo, current_deployment_format())
     document, code = _document(repo)
     assert _row(document, "facility")["state"] == "no_tree"
     assert code == 0

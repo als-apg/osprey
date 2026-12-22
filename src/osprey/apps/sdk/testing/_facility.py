@@ -24,6 +24,8 @@ from typing import Any
 import yaml
 
 from osprey_facility import source_tree
+from osprey_facility.format_stamp import current_facility_format, write_facility_stamp
+from osprey_facility.roots import holds_machine_facts
 
 __all__ = [
     "BPM",
@@ -204,6 +206,10 @@ def model(tree: Mapping[str, Any], name: str, file: str = _MODELS) -> dict[str, 
 def write_tree(root: Path, tree: Mapping[str, Any]) -> Path:
     """Write a tree under ``root``.
 
+    A ``root`` this call creates is stamped at the current facility format
+    when the written tree holds machine facts, as ``osprey init`` stamps the
+    tree it makes. A ``root`` that already existed is never stamped.
+
     Args:
         root: The ``facility/`` directory to create.
         tree: Path to content.
@@ -211,6 +217,7 @@ def write_tree(root: Path, tree: Mapping[str, Any]) -> Path:
     Returns:
         ``root``.
     """
+    created = not root.exists()
     for rel, data in tree.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -221,4 +228,6 @@ def write_tree(root: Path, tree: Mapping[str, Any]) -> Path:
         else:
             path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     root.mkdir(parents=True, exist_ok=True)
+    if created and holds_machine_facts(root):
+        write_facility_stamp(root, current_facility_format())
     return root
