@@ -122,5 +122,24 @@ def target_state_dir(config: Mapping[str, Any] | None, project_root: Path, targe
 def active_scenarios(
     config: Mapping[str, Any] | None, project_root: Path, target: str
 ) -> list[str]:
-    """The names a simulator target's state file records; empty when it has none."""
+    """The names a simulator target's state file records; empty when it has none.
+
+    Raises:
+        ValueError: The file is one an older OSPREY wrote; the message names the
+            file and the line to change.
+    """
     return read_active_state(target_state_dir(config, project_root, target))[0]
+
+
+def scenario_state_refusal(config: Mapping[str, Any] | None, project_root: Path) -> str | None:
+    """Why a simulator target's state file cannot be read, or ``None`` when each can.
+
+    Asked before anything is started or reported, so a file an older OSPREY
+    wrote is refused with its fix instead of stopping a simulator half way up.
+    """
+    for target in SIMULATOR_TARGETS:
+        try:
+            active_scenarios(config, project_root, target)
+        except ValueError as exc:
+            return str(exc)
+    return None

@@ -163,6 +163,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.engines.BARE_QUANTITY_WORDS",
         "osprey_connectors.simulation.engines.wired_channels",
         "osprey_connectors.simulation.view.Model.wiring",
+        # Renamed apply time: an instant placed on the apply time (was anchored_instant).
+        "osprey_connectors.simulation.series.placed_instant",
     }
 )
 
@@ -214,6 +216,8 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.simulation.view.IOC_HEALTH_SIGNALS",
         "osprey_connectors.simulation.view.PERIODIC_IOC_HEALTH",
         "osprey_connectors.simulation.view.SimulatorView.ioc_health_by_model",
+        # Renamed placed_instant: a scenario's instants sit on its apply time.
+        "osprey_connectors.simulation.series.anchored_instant",
     }
 )
 
@@ -363,6 +367,29 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "Parameter was removed: [positional or keyword] served: bool = None -> None",
         "Parameter was added as required: None -> [positional or keyword] simulated: bool = None",
     ),
+    # Renamed apply time: what an apply records is its apply time (was its anchor).
+    "osprey_connectors.simulation.archive.ArchiveComposite.__init__": (
+        "Parameter was removed: [keyword-only] anchor_s: float = None -> None",
+        "Parameter was added as required: None -> [keyword-only] applied_at_s: float = None",
+    ),
+    "osprey_connectors.simulation.archive.build": (
+        "Parameter was removed: [keyword-only] anchor_s: float | None = None -> None",
+    ),
+    "osprey_connectors.simulation.state.write_active_state": (
+        "Parameter was removed: [keyword-only] anchor: datetime | None = None -> None",
+    ),
+    "osprey_connectors.simulation.series.apply_events": (
+        "Parameter was removed: [positional or keyword] anchor: float = None -> None",
+        "Parameter was added as required: None -> [positional or keyword] applied_at: float = None",
+    ),
+    "osprey_connectors.simulation.series.event_positions": (
+        "Parameter was removed: [positional or keyword] anchor: float = None -> None",
+        "Parameter was added as required: None -> [positional or keyword] applied_at: float = None",
+    ),
+    "osprey_connectors.simulation.series.step_end": (
+        "Parameter was removed: [positional or keyword] anchor: float = None -> None",
+        "Parameter was added as required: None -> [positional or keyword] applied_at: float = None",
+    ),
     # The view's wiring records are one per quantity of a node.
     "osprey_connectors.simulation.view.VARIABLES_SCHEMA": (
         "Attribute value was changed: 'osprey.facility.simulator/4' -> "
@@ -386,6 +413,10 @@ ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
     "osprey_connectors.simulation.view.SimulatorView": (
         "refuses a behaviours.json that states `seeds`, or a record that states `nominal` "
         "or `nominal_array`, naming the new key, where the tag read them as absent"
+    ),
+    "osprey_connectors.simulation.state.parse_active_state": (
+        "refuses a state file that states `anchor=`, naming `applied_at=`, where the tag "
+        "read it as the apply time"
     ),
     "osprey_connectors.simulation.composite.Composite.reset": (
         "rebuilds every model at the active scenarios, as an apply does, where the tag "

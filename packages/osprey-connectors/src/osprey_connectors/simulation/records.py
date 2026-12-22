@@ -248,7 +248,7 @@ class ArchiverEvent(TypedDict, total=False):
 
     * ``shape`` is one of the five shapes, and the event states exactly one
       position key: ``at`` (a window fraction from 0 to 1), ``at_offset``
-      (seconds from the activation anchor), ``at_time`` (an ``HH:MM[:SS]``
+      (seconds from the activation applied_at), ``at_time`` (an ``HH:MM[:SS]``
       time of day) or ``at_when``.
     * A ``step`` or ``ramp`` states ``to``; a ``spike`` ``amplitude`` and
       ``width``; a ``burst`` ``amplitude`` and ``decay_s``, and ``tail_share``

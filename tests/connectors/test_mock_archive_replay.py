@@ -194,10 +194,10 @@ def test_an_opened_view_archives_as_its_path_does(tmp_path: Path, engine: Simple
     del engine
     view = _view(tmp_path)
 
-    opened = build(SimulatorView.open(view), [], anchor_s=T0)
+    opened = build(SimulatorView.open(view), [], applied_at_s=T0)
 
-    assert opened.addresses == build(view, [], anchor_s=T0).addresses
-    assert opened.series("T:NOISY", HOUR[:5]) == build(view, [], anchor_s=T0).series(
+    assert opened.addresses == build(view, [], applied_at_s=T0).addresses
+    assert opened.series("T:NOISY", HOUR[:5]) == build(view, [], applied_at_s=T0).series(
         "T:NOISY", HOUR[:5]
     )
 
@@ -304,7 +304,7 @@ def test_an_archiver_event_moves_the_level_the_motion_rides_on(
         scenarios=[{"name": "burst", "archiver": [{"channel": "T:RB", "events": [spike]}]}],
     )
 
-    archive = build(view, ["burst"], anchor_s=T0 + 3600.0)
+    archive = build(view, ["burst"], applied_at_s=T0 + 3600.0)
     samples = np.asarray(archive.series("T:RB", HOUR))
 
     assert samples[1800] == pytest.approx(55.0)
@@ -322,7 +322,7 @@ def test_a_step_event_on_an_enum_channel_archives_option_indices(
         scenarios=[{"name": "trip", "archiver": [{"channel": "T:MODE", "events": [step]}]}],
     )
 
-    archive = build(view, ["trip"], anchor_s=T0 + 20.0)
+    archive = build(view, ["trip"], applied_at_s=T0 + 20.0)
 
     assert archive.series("T:MODE", HOUR[:12]) == [2] * 10 + [1] * 2
     assert archive.series("T:FLAG", HOUR[:2]) == [1, 1]
@@ -345,7 +345,7 @@ def test_scenarios_writing_one_target_twice_are_archived_without_them(
         ],
     )
 
-    archive = build(view, ["a", "b"], anchor_s=T0)
+    archive = build(view, ["a", "b"], applied_at_s=T0)
 
     assert archive.series("T:RB", [T0]) == [5.0]
 

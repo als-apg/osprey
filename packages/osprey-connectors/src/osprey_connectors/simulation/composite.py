@@ -980,18 +980,23 @@ class Composite(LUMEModel):
         signature = self._state_signature()
         if signature == self._signature:
             return
-        self._signature = signature
         names: list[str] = []
         if signature is not None and self._state_path is not None:
             try:
                 text = self._state_path.read_text(encoding="utf-8")
             except FileNotFoundError:
                 text = ""
-            for name in parse_active_state(text)[0]:
+            try:
+                stated = parse_active_state(text)[0]
+            except ValueError as exc:
+                raise ValueError(f"{self._state_path}: {exc}") from None
+            for name in stated:
                 if name in self._scenarios:
                     names.append(name)
                 else:
                     logger.warning(f"Unknown scenario {name!r} in {self._state_path}; ignoring")
+        # Taken only once the file was read, so a refused file is refused again.
+        self._signature = signature
         self._rebuild(resolve_active_scenarios(names))
 
     def _rebuild(self, active: Sequence[str]) -> None:

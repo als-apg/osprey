@@ -783,7 +783,7 @@ def _stub_reapply(
     monkeypatch.setattr(apply_mod, "view_scenarios", lambda project_dir: {})
     monkeypatch.setattr(state_mod, "read_active_state", lambda state_dir: (list(active), None))
     monkeypatch.setattr(apply_mod, "apply_scenarios", lambda *a, **k: result)
-    monkeypatch.setattr(apply_mod, "persisted_scenario_anchor", lambda config, project_dir: None)
+    monkeypatch.setattr(apply_mod, "persisted_apply_time", lambda config, project_dir: None)
 
 
 def _stub_ariel_stage(monkeypatch: pytest.MonkeyPatch, *, seeded: int) -> None:

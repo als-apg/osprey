@@ -413,7 +413,7 @@ def test_a_view_without_a_stream_archives_every_channel_under_the_same_fingerpri
     view = SimulatorView.open(_write_view(tmp_path / "simulator", channels, seeds))
     knobs = SeedKnobs()
 
-    with build(view, [], anchor_s=T0) as archive:
+    with build(view, [], applied_at_s=T0) as archive:
         archived = archive.addresses
 
     assert archived == sorted(view.channels())
@@ -428,7 +428,7 @@ def test_a_view_without_a_stream_archives_every_channel_under_the_same_fingerpri
 def test_a_counter_is_left_out_of_the_seeded_history(tmp_path: Path) -> None:
     view = SimulatorView.open(_write_view(tmp_path / "simulator", *_camera(1.0)))
 
-    with build(view, [], anchor_s=T0) as archive:
+    with build(view, [], applied_at_s=T0) as archive:
         assert archive.addresses == sorted([ACQUIRE, FRAME])
         assert COUNTER not in archive.scalar_addresses
         assert archive.waveform_addresses == [FRAME]

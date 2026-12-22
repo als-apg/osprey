@@ -9,7 +9,7 @@ history to look back on. This module owns that block's shape:
   :class:`ScenarioSession` records and refuses a malformed block with a
   :class:`ValueError` naming the offending path.
 * :func:`resolve` places every session, turn and artifact at an aware instant
-  against an anchor, through :func:`~osprey_connectors.relative_time.resolve_relative_timestamp`
+  against an apply time, through :func:`~osprey_connectors.relative_time.resolve_relative_timestamp`
   (the logbook's ``{days_ago, time}`` grammar).
 * :func:`to_dict` / :func:`from_dict` carry a :class:`ResolvedSession` through
   the JSON seed file losslessly.
@@ -160,7 +160,7 @@ class ScenarioSession:
     Attributes:
         slug: Stable name of the session within its scenario.
         title: Sidebar title.
-        when: When the session started, relative to the anchor.
+        when: When the session started, relative to the apply time.
         parts: The session's transcripts, in order.
     """
 
@@ -197,7 +197,7 @@ class ResolvedPart:
 
 @dataclass(frozen=True)
 class ResolvedSession:
-    """A session placed against an anchor: every instant is timezone-aware."""
+    """A session placed against an apply time: every instant is timezone-aware."""
 
     session: ScenarioSession
     at: datetime
@@ -509,22 +509,24 @@ def _seconds_of_day(value: dtime) -> float:
 # ---------------------------------------------------------------------------
 
 
-def resolve(sessions: Sequence[ScenarioSession], anchor: datetime) -> tuple[ResolvedSession, ...]:
+def resolve(
+    sessions: Sequence[ScenarioSession], applied_at: datetime
+) -> tuple[ResolvedSession, ...]:
     """Place every session, turn and artifact at an aware instant.
 
-    A session starts at its ``when`` resolved against ``anchor`` (calendar days
-    back, wall-clock ``time`` in the anchor's timezone); a turn is placed
+    A session starts at its ``when`` resolved against ``applied_at`` (calendar days
+    back, wall-clock ``time`` in the apply time's timezone); a turn is placed
     ``at_offset_s`` seconds after that, and a turn's artifacts at the turn's
     instant.
 
     Raises:
-        ValueError: ``anchor`` is naive.
+        ValueError: ``applied_at`` is naive.
     """
-    if anchor.tzinfo is None or anchor.utcoffset() is None:
-        raise ValueError(f"resolve: the anchor must be timezone-aware, got {anchor!r}")
+    if applied_at.tzinfo is None or applied_at.utcoffset() is None:
+        raise ValueError(f"resolve: the apply time must be timezone-aware, got {applied_at!r}")
     resolved: list[ResolvedSession] = []
     for session in sessions:
-        start = resolve_relative_timestamp(session.when, anchor)
+        start = resolve_relative_timestamp(session.when, applied_at)
         parts = tuple(
             ResolvedPart(part=part, turns=tuple(_resolve_turn(t, start) for t in part.turns))
             for part in session.parts

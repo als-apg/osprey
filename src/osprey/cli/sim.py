@@ -52,7 +52,7 @@ _STORE_DEADLINE_S = 30.0
 
 
 def _parse_now(now_iso: str) -> datetime:
-    """Parse an ISO-8601 ``--now`` anchor into an aware datetime.
+    """Parse an ISO-8601 ``--now`` apply time into an aware datetime.
 
     A naive value takes the facility timezone — the same zone
     :func:`osprey.simulation.apply.apply_scenarios` resolves seeded logbook
@@ -60,18 +60,18 @@ def _parse_now(now_iso: str) -> datetime:
     on the facility clock rather than silently landing in UTC.
     """
     try:
-        anchor = datetime.fromisoformat(now_iso)
+        applied_at = datetime.fromisoformat(now_iso)
     except ValueError:
         output.fail(
             f"The --now value {now_iso!r} is not valid ISO-8601",
             "An instant looks like 2024-03-18T12:00:00.",
         )
         raise SystemExit(1) from None
-    if anchor.tzinfo is None:
+    if applied_at.tzinfo is None:
         from osprey_connectors.config import get_facility_timezone
 
-        anchor = anchor.replace(tzinfo=get_facility_timezone())
-    return anchor
+        applied_at = applied_at.replace(tzinfo=get_facility_timezone())
+    return applied_at
 
 
 # ---------------------------------------------------------------------------
@@ -205,6 +205,16 @@ _SHARED_SET_NOTE = (
 )
 
 
+def _require_readable_state(config: dict, repo_root: Path) -> None:
+    """Exit with the fix when an active-scenario file is one an older OSPREY wrote."""
+    from osprey.simulation.targets import scenario_state_refusal
+
+    refusal = scenario_state_refusal(config, repo_root)
+    if refusal is not None:
+        output.fail("The active scenarios cannot be read", refusal)
+        raise SystemExit(1)
+
+
 def _require_simulator_view(repo_root: Path) -> SimulatorView:
     """The simulator view of the repo's render, ``<render>/data/simulator``.
 
@@ -335,6 +345,7 @@ def list_command(repo: Path | None, target: str | None) -> None:
 
     repo_root, config = _resolve_deployment(repo)
     view = _require_simulator_view(repo_root)
+    _require_readable_state(config, repo_root)
     target, named, shared = _resolve_sim_target(config, repo_root, target)
     active = resolve_active_scenarios(active_scenarios(config, repo_root, target))
     scenarios = _view_scenarios(view)
@@ -393,6 +404,7 @@ def status_command(repo: Path | None, target: str | None) -> None:
             output.fail(f"The {target} target is not configured", str(exc))
             raise SystemExit(1) from None
     view = _require_simulator_view(repo_root)
+    _require_readable_state(config, repo_root)
     models = [model.name for model in view.physics_models()]
     addresses = (
         None
@@ -482,13 +494,14 @@ def reset_command(repo: Path | None, target: str | None) -> None:
 
     Every model is rebuilt at the active scenarios and every client write is
     dropped, as after 'osprey sim apply' of the same set; the in-process
-    simulator drops the writes it journalled too. The set and its anchor stay,
+    simulator drops the writes it journalled too. The set and its apply time stay,
     and nothing stored is touched. --target names the instance.
     """
     from osprey.simulation.apply import NoActiveSetError, reset_target
 
     repo_root, config = _resolve_deployment(repo)
     _require_simulator_view(repo_root)
+    _require_readable_state(config, repo_root)
     target, named, shared = _resolve_sim_target(config, repo_root, target)
     try:
         active = reset_target(config, repo_root, target)
@@ -527,7 +540,7 @@ def reset_command(repo: Path | None, target: str | None) -> None:
     envvar="OSPREY_SIM_NOW",
     metavar="ISO8601",
     help=(
-        "Freeze the apply-time anchor T0 to an ISO-8601 instant "
+        "Set the apply time to an ISO-8601 instant "
         "(e.g. 2024-03-18T12:00:00) so seeded logbook dates are reproducible. "
         "A naive value takes the facility timezone. Defaults to wall-clock now. "
         "Falls back to the OSPREY_SIM_NOW environment variable."

@@ -2,8 +2,8 @@
 
 :func:`apply_scenarios` is the one entry point that composes a set of the
 render's scenarios and makes everything live at once. It computes a
-single apply-time anchor T0 and uses it for both the simulator state (so
-``at_offset`` telemetry anchors against it) and logbook timestamp resolution, so
+single apply time T0 and uses it for both the simulator state (so
+``at_offset`` telemetry is placed against it) and logbook timestamp resolution, so
 the narrative the agent searches always matches the telemetry it reads, against
 one clock. For simulation-backed projects it purges and reseeds the ARIEL
 logbook from the active scenarios' own entries.
@@ -264,7 +264,7 @@ def apply_scenarios(
             recomputed up to ``now``, which becomes the generated-until
             instant, and recorded history is deleted. Off by default: it
             deletes recorded data.
-        now: Apply-time anchor T0 (injectable for tests). Defaults to the
+        now: apply time T0 (injectable for tests). Defaults to the
             current time in the facility timezone, so seeded logbook entries
             resolve their time-of-day on the same clock as the telemetry.
         store_deadline_s: Seconds the caller gives the ARIEL store to answer
@@ -309,7 +309,7 @@ def apply_scenarios(
         )
     scenarios = _scenarios(view)
 
-    # Default anchor in the FACILITY zone (not UTC): the anchor's tzinfo is the
+    # Default apply time in the FACILITY zone (not UTC): the apply time's tzinfo is the
     # zone each seeded logbook entry's relative time-of-day resolves into, and it
     # must match where the simulator places the telemetry it narrates (daily
     # ``at_time`` events are facility-local). A UTC default silently shifts the
@@ -333,13 +333,13 @@ def apply_scenarios(
     # The writer validates composition and raises on collisions/unknowns before
     # anything is written. Not announced here. Both callers already say it:
     # `osprey sim apply` echoes `✓ Active scenarios: …`, and the deploy-time
-    # reseed closes with a step naming the same scenarios. The anchor is
+    # reseed closes with a step naming the same scenarios. The apply time is
     # internal -- the reseed reuses the persisted one precisely so nothing slides.
     active = write_active_state(
         target_state_dir(config, project_dir, target) / ACTIVE_SCENARIOS_FILENAME,
         targets_view,
         names,
-        anchor=t0,
+        applied_at=t0,
     )
 
     requested = [
@@ -363,7 +363,7 @@ def apply_scenarios(
                 done.append(step)
 
         # After activation, never before: the rewrite reads the set and the
-        # anchor the state file now records (see :func:`seed_archiver`).
+        # apply time the state file now records (see :func:`seed_archiver`).
         step = "archive"
         archiver = None
         if seed_archive:
@@ -555,7 +555,7 @@ def require_view_scenarios(project_dir: Path) -> dict[str, Any]:
 
 
 def _active_state(config: dict, project_dir: Path) -> tuple[list[str], float | None]:
-    """The scenario names and anchor the state file of the history target records."""
+    """The scenario names and apply time the state file of the history target records."""
     return read_active_state(target_state_dir(config, project_dir, HISTORY_TARGET))
 
 
@@ -631,7 +631,7 @@ def activate_default_scenarios(
 
     A target with no scenario state has never been told which world to run,
     and the deployment's profile names the one it should start in. That set is
-    activated exactly as ``osprey sim apply`` would, anchor included, but without
+    activated exactly as ``osprey sim apply`` would, apply time included, but without
     seeding: the deploy seeds the archive and the logbook in their
     own stages, each of which reads the set written here. Once any set has been
     activated on the target -- by this, or by ``osprey sim apply`` naming any
@@ -692,7 +692,7 @@ def reset_target(config: Mapping[str, Any], project_dir: Path | str, target: str
     Nothing is written into the target's ``active_scenarios`` file: its
     modification time moves on
     (:func:`~osprey_connectors.simulation.state.signal_reset`), so the set and
-    its anchor stay and an apply that lands meanwhile is never overwritten.
+    its apply time stay and an apply that lands meanwhile is never overwritten.
     Every simulator instance that reads the file -- the container's runner and
     every in-process connector -- rebuilds each model at the active set on its
     next look, as after an apply, and drops every client write; the in-process
@@ -715,11 +715,12 @@ def reset_target(config: Mapping[str, Any], project_dir: Path | str, target: str
     target = require_simulator_target(target)
     path = target_state_dir(config, Path(project_dir), target) / ACTIVE_SCENARIOS_FILENAME
     try:
-        text = path.read_text(encoding="utf-8")
+        # Read first: a file that is refused is never signalled.
+        names = parse_active_state(path.read_text(encoding="utf-8"))[0]
         signal_reset(path)
     except FileNotFoundError:
         raise NoActiveSetError(f"no scenario set was ever applied to {target}") from None
-    return resolve_active_scenarios(parse_active_state(text)[0])
+    return resolve_active_scenarios(names)
 
 
 def default_set_draws_plots(config: Mapping[str, Any], project_dir: Path | str) -> bool:
@@ -781,7 +782,7 @@ def _seed_scenario_sessions(
 ) -> None:
     """Write the seed file for a freshly activated set that holds sessions; never raise.
 
-    The anchor is the one :func:`apply_scenarios` just persisted, read back from
+    The apply time is the one :func:`apply_scenarios` just persisted, read back from
     the state file, so the history lands on the same clock as the archive and
     the logbook the deploy seeds from that state. A failure is logged and
     swallowed: the set IS active, and a missing sidebar history must not turn
@@ -793,10 +794,10 @@ def _seed_scenario_sessions(
             return
         _, epoch = _active_state(config, project_dir)
         if epoch is None:
-            logger.warning("Scenario sessions not seeded: the scenario state records no anchor")
+            logger.warning("Scenario sessions not seeded: the scenario state records no apply time")
             return
-        anchor = datetime.fromtimestamp(epoch, UTC).astimezone(get_facility_timezone())
-        write_scenario_sessions(config, project_dir, active, anchor, archive_job=archive_job)
+        applied_at = datetime.fromtimestamp(epoch, UTC).astimezone(get_facility_timezone())
+        write_scenario_sessions(config, project_dir, active, applied_at, archive_job=archive_job)
     except Exception as e:
         logger.warning(f"Scenario sessions not seeded: {type(e).__name__}: {e}")
 
@@ -866,19 +867,19 @@ def scenario_sessions_dir(config: Mapping[str, Any], project_dir: Path, identity
 
 
 def _stable_id(
-    anchor: datetime, identity: str, scenario: str, slug: str, leaf: str | int
+    applied_at: datetime, identity: str, scenario: str, slug: str, leaf: str | int
 ) -> uuid.UUID:
-    """The id of one seeded item: the same for the same anchor, fresh for another.
+    """The id of one seeded item: the same for the same apply time, fresh for another.
 
     The hub only fills what is absent, so a session laid down again at a new
-    anchor must not carry the id of the one it replaces.
+    apply time must not carry the id of the one it replaces.
     """
-    instant = anchor.astimezone(UTC).isoformat()
+    instant = applied_at.astimezone(UTC).isoformat()
     return uuid.uuid5(DEMO_HISTORY_NS, f"{instant}/{identity}/{scenario}/{slug}/{leaf}")
 
 
 def _seed_session(
-    anchor: datetime,
+    applied_at: datetime,
     identity: str,
     scenario: str,
     rs: ResolvedSession,
@@ -892,11 +893,11 @@ def _seed_session(
     parts: list[dict[str, Any]] = []
     artifacts: list[dict[str, Any]] = []
     for index, (rp, part) in enumerate(zip(rs.parts, plain.pop("parts"), strict=True)):
-        transcript_id = str(_stable_id(anchor, identity, scenario, slug, index))
+        transcript_id = str(_stable_id(applied_at, identity, scenario, slug, index))
         parts.append({"transcript_id": transcript_id, **part})
         artifacts.extend(
             {
-                "entry_id": _stable_id(anchor, identity, scenario, slug, ra.spec.slug).hex[:12],
+                "entry_id": _stable_id(applied_at, identity, scenario, slug, ra.spec.slug).hex[:12],
                 "transcript_id": transcript_id,
                 "at": ra.at.isoformat(),
                 **payloads[(slug, ra.spec.slug)].fields(),
@@ -917,15 +918,15 @@ def write_scenario_sessions(
     config: dict,
     project_dir: Path | str,
     active: Sequence[str],
-    anchor: datetime,
+    applied_at: datetime,
     *,
     archive_job: ArchiveJob | None = None,
 ) -> list[Path]:
     """Write ``scenario-sessions.json`` for every identity of :func:`history_identities`.
 
-    Each active scenario's ``sessions`` block is resolved against ``anchor`` and
-    its artifacts rendered; ids are derived stably from anchor, identity,
-    scenario and slug. A ``plot`` is drawn from the archive that anchor writes,
+    Each active scenario's ``sessions`` block is resolved against ``applied_at`` and
+    its artifacts rendered; ids are derived stably from the apply time, identity,
+    scenario and slug. A ``plot`` is drawn from the archive that apply time gives,
     which takes the machine's model, so the plots of every scenario are rendered
     by one archive job (:mod:`osprey.simulation.archive_job`); a ``note`` and a
     ``data`` record state their own content and are rendered here.
@@ -938,7 +939,7 @@ def write_scenario_sessions(
         config: The project's loaded ``config.yml``.
         project_dir: The deployment repo root.
         active: The activated set, as :func:`apply_scenarios` returned it.
-        anchor: The persisted apply-time anchor; must be timezone-aware.
+        applied_at: The persisted apply time; must be timezone-aware.
         archive_job: How the plots' job is run; ``None`` starts it through the
             built project's own compose invocation. Not run when no session
             holds a plot.
@@ -950,7 +951,7 @@ def write_scenario_sessions(
         RuntimeError: A session holds a plot and the job could not be run.
     """
     rendered = _render_scenario_sessions(
-        config, project_dir, active, anchor, archive_job=archive_job
+        config, project_dir, active, applied_at, archive_job=archive_job
     )
     return _write_session_seeds(config, project_dir, rendered)
 
@@ -959,7 +960,7 @@ def write_scenario_sessions(
 class _RenderedSessions:
     """The set's sessions, resolved and with every artifact rendered; nothing written."""
 
-    anchor: datetime
+    applied_at: datetime
     held: list[tuple[str, Any, dict]]
 
 
@@ -967,7 +968,7 @@ def _render_scenario_sessions(
     config: dict,
     project_dir: Path | str,
     active: Sequence[str],
-    anchor: datetime,
+    applied_at: datetime,
     *,
     archive_job: ArchiveJob | None = None,
 ) -> _RenderedSessions:
@@ -982,17 +983,17 @@ def _render_scenario_sessions(
     from osprey_facility.sessions import parse_sessions, resolve
 
     project_dir = Path(project_dir)
-    if anchor.tzinfo is None or anchor.utcoffset() is None:
-        raise ValueError(f"anchor must be timezone-aware, got {anchor!r}")
+    if applied_at.tzinfo is None or applied_at.utcoffset() is None:
+        raise ValueError(f"applied_at must be timezone-aware, got {applied_at!r}")
     scenarios = view_scenarios(project_dir) or {}
     held = []
     for name in active:
         raw = (scenarios.get(name) or {}).get("sessions")
         if not raw:
             continue
-        resolved = resolve(parse_sessions(raw, prefix=f"{name}.sessions"), anchor)
+        resolved = resolve(parse_sessions(raw, prefix=f"{name}.sessions"), applied_at)
         payloads = render_session_artifacts(
-            project_dir, list(active), resolved, anchor, forms=STATED_FORMS
+            project_dir, list(active), resolved, applied_at, forms=STATED_FORMS
         )
         held.append((name, resolved, payloads))
     plotted = [
@@ -1010,11 +1011,11 @@ def _render_scenario_sessions(
         if archive_job is None:
             archive_job = _project_archive_job(project_dir, config)
         plots = payloads_from_report(
-            archive_job(session_plots_request(list(active), plotted, anchor))
+            archive_job(session_plots_request(list(active), plotted, applied_at))
         )
         for name, _, payloads in held:
             payloads.update(plots.get(name, {}))
-    return _RenderedSessions(anchor=anchor, held=held)
+    return _RenderedSessions(applied_at=applied_at, held=held)
 
 
 def _write_session_seeds(
@@ -1027,11 +1028,11 @@ def _write_session_seeds(
     from osprey_connectors.safety_file import atomic_replace
 
     project_dir = Path(project_dir)
-    anchor, held = rendered.anchor, rendered.held
+    applied_at, held = rendered.applied_at, rendered.held
     written: list[Path] = []
     for identity in history_identities(config):
         sessions = [
-            _seed_session(anchor, identity, name, rs, payloads)
+            _seed_session(applied_at, identity, name, rs, payloads)
             for name, resolved, payloads in held
             for rs in resolved
         ]
@@ -1046,7 +1047,7 @@ def _write_session_seeds(
                 continue
             path = target / SCENARIO_SESSIONS_FILENAME
             data = json.dumps(
-                {"version": 1, "anchor": anchor.isoformat(), "sessions": sessions}, indent=2
+                {"version": 1, "applied_at": applied_at.isoformat(), "sessions": sessions}, indent=2
             ).encode()
             atomic_replace(path, data, mode=_SEED_FILE_MODE)
         except Exception as e:
@@ -1061,9 +1062,9 @@ def active_logbook_entries(config: dict, project_dir: Path) -> list[EnhancedLogb
 
     Read back from the project's own state rather than composed from an argument:
     the caller here (a deploy) is not activating anything, it is writing down what
-    the running world already says it is. The anchor comes from the same state, so
+    the running world already says it is. The apply time comes from the same state, so
     the entries land where the telemetry that accompanies them already is — a
-    fresh anchor would slide the narrative to a T0 nobody asked for.
+    fresh apply time would slide the narrative to a T0 nobody asked for.
 
     The entries are the ``logbook`` blocks of the simulator view's scenarios, in
     active-set order; a state-file name the view does not list is skipped. Their
@@ -1078,27 +1079,27 @@ def active_logbook_entries(config: dict, project_dir: Path) -> list[EnhancedLogb
         project with no simulated scenarios narrates nothing, which is a normal
         configuration and not a fault.
     """
-    logbook, anchor = _active_narrative(config, project_dir)
-    return [_to_enhanced_entry(entry, anchor) for entry in logbook]
+    logbook, applied_at = _active_narrative(config, project_dir)
+    return [_to_enhanced_entry(entry, applied_at) for entry in logbook]
 
 
 def _active_narrative(config: dict, project_dir: Path) -> tuple[list[ScenarioLogEntry], datetime]:
-    """The ALREADY-active scenarios' view entries and the anchor they resolve against.
+    """The ALREADY-active scenarios' view entries and the apply time they resolve against.
 
     See :func:`active_logbook_entries`; the entries are empty when the render
     carries no simulator view.
     """
     from osprey_connectors.simulation.view import SCENARIOS_DIR, SimulatorView
 
-    # Read in the facility zone, as the simulator reads the same anchor: a logbook
+    # Read in the facility zone, as the simulator reads the same apply time: a logbook
     # entry's ``days_ago`` and an ``at_when`` event's count the same calendar days.
     zone = get_facility_timezone()
-    persisted = persisted_scenario_anchor(config, project_dir)
-    anchor = persisted.astimezone(zone) if persisted is not None else datetime.now(zone)
+    persisted = persisted_apply_time(config, project_dir)
+    applied_at = persisted.astimezone(zone) if persisted is not None else datetime.now(zone)
 
     scenarios = view_scenarios(project_dir)
     if scenarios is None:
-        return [], anchor
+        return [], applied_at
 
     names: list[str] = []
     for name in _active_state(config, project_dir)[0]:
@@ -1112,7 +1113,7 @@ def _active_narrative(config: dict, project_dir: Path) -> tuple[list[ScenarioLog
         resolve_active_scenarios(names),
     )
     files = SimulatorView.path_for_project(project_dir) / SCENARIOS_DIR
-    return _view_logbook(scenarios, served, files), anchor
+    return _view_logbook(scenarios, served, files), applied_at
 
 
 def _view_logbook(
@@ -1176,7 +1177,7 @@ async def _export_qmd_mirror(ariel_config: dict, *, store_deadline_s: float | No
 async def seed_narrative_if_empty(
     ariel_config: dict,
     logbook: Sequence[ScenarioLogEntry],
-    anchor: datetime,
+    applied_at: datetime,
     *,
     store_deadline_s: float | None = None,
 ) -> int:
@@ -1190,7 +1191,7 @@ async def seed_narrative_if_empty(
     Args:
         ariel_config: ARIEL config section with its DSN resolved.
         logbook: The entries to seed.
-        anchor: The instant their relative timestamps resolve against.
+        applied_at: The instant their relative timestamps resolve against.
 
     Returns:
         The number of entries seeded; ``0`` when the logbook already held entries.
@@ -1202,7 +1203,7 @@ async def seed_narrative_if_empty(
         > 0
     ):
         return 0
-    with seed_payload(logbook, anchor) as (entries, pictures):
+    with seed_payload(logbook, applied_at) as (entries, pictures):
         seeded = await cli_operations.seed_logbook_entries(
             ariel_config, entries, pictures=pictures, store_deadline_s=store_deadline_s
         )
@@ -1239,12 +1240,12 @@ def seed_active_logbook(
         The number of entries seeded; ``0`` when the project narrates none, or
         when the logbook already holds entries.
     """
-    logbook, anchor = _active_narrative(config, project_dir)
+    logbook, applied_at = _active_narrative(config, project_dir)
     if not logbook:
         return 0
     return _run_coro(
         lambda: seed_narrative_if_empty(
-            ariel_config, logbook, anchor, store_deadline_s=store_deadline_s
+            ariel_config, logbook, applied_at, store_deadline_s=store_deadline_s
         )
     )
 
@@ -1356,12 +1357,12 @@ def archiver_store_parameters(config: Mapping[str, Any]) -> dict | None:
     }
 
 
-def persisted_scenario_anchor(config: dict, project_dir: Path) -> datetime | None:
-    """The apply-time anchor T0 the project's scenario state already records.
+def persisted_apply_time(config: dict, project_dir: Path) -> datetime | None:
+    """The apply time T0 the project's scenario state already records.
 
     A deployment that has to *re-apply* its active set — a reseed after a knob
-    change, say — must anchor that re-apply where the running world already is.
-    Calling :func:`apply_scenarios` with ``now=None`` would mint a fresh anchor
+    change, say — must place that re-apply where the running world already is.
+    Calling :func:`apply_scenarios` with ``now=None`` would mint a fresh apply time
     instead, silently sliding the whole timeline: the live VA's ``at_offset``
     events, the seeded logbook and the archive's event windows would all move to
     a T0 nobody asked for, as a side effect of a deploy that was supposed to
@@ -1372,17 +1373,17 @@ def persisted_scenario_anchor(config: dict, project_dir: Path) -> datetime | Non
         project_dir: Root of the built project.
 
     Returns:
-        The anchor as a timezone-aware datetime, or ``None`` when no set has
-        been activated yet or the state file records no ``anchor=`` line — in
+        The apply time as a timezone-aware datetime, or ``None`` when no set has
+        been activated yet or the state file records no ``applied_at=`` line — in
         which case there is no established timeline to preserve and a fresh
-        anchor is the right answer.
+        apply time is the right answer.
     """
     # The state file's one parser, shared with every reader of the active set,
-    # so the anchor line's format and its naive-value timezone rule cannot
-    # differ between the file the simulator reads and the anchor read here.
-    _names, anchor_epoch = _active_state(config, project_dir)
-    if anchor_epoch is not None:
-        return datetime.fromtimestamp(anchor_epoch, UTC)
+    # so the apply time line's format and its naive-value timezone rule cannot
+    # differ between the file the simulator reads and the apply time read here.
+    _names, applied_epoch = _active_state(config, project_dir)
+    if applied_epoch is not None:
+        return datetime.fromtimestamp(applied_epoch, UTC)
     return None
 
 
@@ -1465,7 +1466,7 @@ def _refuse_window_fraction(event: Mapping[str, object]) -> None:
             f"Archiver event {event!r} is positioned by window fraction ('at'), which "
             f"has no place in stored history — a fraction names a position in the "
             f"reader's window, not an instant. Use 'at_offset' (seconds relative to "
-            f"the activation anchor) or 'at_when' (days and time of day before it) "
+            f"the apply time) or 'at_when' (days and time of day before it) "
             f"instead."
         )
 
@@ -1482,7 +1483,7 @@ def _require_events(events: Sequence[Mapping[str, object]]) -> None:
 
 def event_window(
     events: Sequence[Mapping[str, object]],
-    anchor: float,
+    applied_at: float,
     horizon_start: float,
     *,
     tz: ZoneInfo | None = None,
@@ -1495,9 +1496,9 @@ def event_window(
     position onward, so its span runs to the end of the archive, unless the step
     states an end, in which case its span stops there; a daily
     ``at_time`` event recurs on every date the archive covers, so its span is
-    the whole archive. Both are measured against ``anchor`` — the apply-time T0
+    the whole archive. Both are measured against ``applied_at`` — the apply-time T0
     written into the scenario state file, not this process's wall clock (a
-    deploy's post-reseed re-apply passes the anchor the running world is already
+    deploy's post-reseed re-apply passes the apply time the running world is already
     on; see :func:`seed_archiver`).
 
     It is deliberately *not* the span to densify or to protect from retention.
@@ -1508,16 +1509,16 @@ def event_window(
 
     Args:
         events: One channel's event script; must be non-empty.
-        anchor: T0 in epoch seconds.
+        applied_at: T0 in epoch seconds.
         horizon_start: Oldest instant the archive covers; clamps a span whose
-            event is anchored further back than the archive reaches.
+            event is placed further back than the archive reaches.
         tz: Timezone ``at_when`` calendar days are counted in. Defaults to the
             facility zone, matching where the engine places them.
         topoff: The channel's ``topoff`` seed record, which bounds how long a
-            ``loss`` lasts; without one a loss runs to the anchor.
+            ``loss`` lasts; without one a loss runs to the apply time.
 
     Returns:
-        ``(start, end)`` in epoch seconds. ``end`` is ``anchor`` for anything
+        ``(start, end)`` in epoch seconds. ``end`` is ``applied_at`` for anything
         persistent.
 
     Raises:
@@ -1527,23 +1528,23 @@ def event_window(
             there is no honest timestamp to write it at.
     """
     _require_events(events)
-    start = anchor
+    start = applied_at
     end = horizon_start
     for event in events:
         _refuse_window_fraction(event)
         if "at_time" in event:
             # A daily time-of-day recurs on every date the archive covers, so
             # the span its values reach over is the archive.
-            return horizon_start, anchor
-        at = _anchored_instant(event, anchor, tz)
-        low, high = _occurrence_span(event, at, anchor, tz, topoff)
+            return horizon_start, applied_at
+        at = _placed_instant(event, applied_at, tz)
+        low, high = _occurrence_span(event, at, applied_at, tz, topoff)
         start, end = min(start, low), max(end, high)
-    return max(start, horizon_start), min(end, anchor)
+    return max(start, horizon_start), min(end, applied_at)
 
 
 def event_subwindows(
     events: Sequence[Mapping[str, object]],
-    anchor: float,
+    applied_at: float,
     horizon_start: float,
     *,
     tz: ZoneInfo | None = None,
@@ -1554,7 +1555,7 @@ def event_subwindows(
     One entry per occurrence rather than one per script: a spike contributes its
     own bump, a daily spike contributes one bump per date the archive covers,
     a step or a ramp — which genuinely does change every later sample —
-    contributes the stretch from its position to the anchor, and a step with an
+    contributes the stretch from its position to the apply time, and a step with an
     end contributes only its own stretch. Overlapping
     stretches are merged, so the result is disjoint and ascending.
 
@@ -1565,15 +1566,15 @@ def event_subwindows(
 
     Args:
         events: One channel's event script; must be non-empty.
-        anchor: T0 in epoch seconds.
+        applied_at: T0 in epoch seconds.
         horizon_start: Oldest instant the archive covers. Occurrences are
-            clamped to ``[horizon_start, anchor]``, and one that falls entirely
+            clamped to ``[horizon_start, applied_at]``, and one that falls entirely
             outside it contributes nothing.
         tz: Timezone daily ``at_time`` occurrences and ``at_when`` calendar
             days are placed in. Defaults to the facility zone, matching where
             the engine places them.
         topoff: The channel's ``topoff`` seed record, which bounds how long a
-            ``loss`` lasts; without one a loss runs to the anchor.
+            ``loss`` lasts; without one a loss runs to the apply time.
 
     Returns:
         Disjoint ``(start, end)`` pairs, ascending. Empty when every occurrence
@@ -1587,13 +1588,13 @@ def event_subwindows(
     for event in events:
         _refuse_window_fraction(event)
         windows.extend(
-            _occurrence_span(event, at, anchor, tz, topoff)
-            for at in _event_instants(event, anchor, horizon_start, tz)
+            _occurrence_span(event, at, applied_at, tz, topoff)
+            for at in _event_instants(event, applied_at, horizon_start, tz)
         )
     clamped = [
-        (max(start, horizon_start), min(end, anchor))
+        (max(start, horizon_start), min(end, applied_at))
         for start, end in windows
-        if end >= horizon_start and start <= anchor
+        if end >= horizon_start and start <= applied_at
     ]
     return _merge_intervals(clamped)
 
@@ -1601,7 +1602,7 @@ def event_subwindows(
 def _occurrence_span(
     event: Mapping[str, object],
     at: float,
-    anchor: float,
+    applied_at: float,
     tz: ZoneInfo | None,
     topoff: Mapping[str, object] | None,
 ) -> tuple[float, float]:
@@ -1610,8 +1611,8 @@ def _occurrence_span(
     A spike reaches four sigmas either side of its instant. A burst starts at its
     instant and reaches :data:`BURST_WINDOW_TAUS` of its slowest decay after it. A
     loss starts at its instant and lasts until top-off has surely refilled it, or
-    to the anchor on a channel no top-off refills. A step or a ramp runs from its
-    instant to its end, or to the anchor.
+    to the apply time on a channel no top-off refills. A step or a ramp runs from its
+    instant to its end, or to the apply time.
     """
     from osprey_connectors.simulation.series import BURST_WINDOW_TAUS, loss_refill_bound
 
@@ -1626,9 +1627,9 @@ def _occurrence_span(
         return at, at + BURST_WINDOW_TAUS * slowest
     if shape == "loss":
         bound = loss_refill_bound(event, topoff)
-        return at, anchor if bound is None else at + bound
-    until = _step_end(event, anchor, tz)
-    return at, anchor if until is None else until
+        return at, applied_at if bound is None else at + bound
+    until = _step_end(event, applied_at, tz)
+    return at, applied_at if until is None else until
 
 
 def _event_number(value: object) -> float:
@@ -1649,32 +1650,32 @@ def _event_number(value: object) -> float:
 
 
 def _event_instants(
-    event: Mapping[str, object], anchor: float, horizon_start: float, tz: ZoneInfo | None
+    event: Mapping[str, object], applied_at: float, horizon_start: float, tz: ZoneInfo | None
 ) -> list[float]:
-    """Every instant one event fires at, inside ``[horizon_start, anchor]``."""
+    """Every instant one event fires at, inside ``[horizon_start, applied_at]``."""
     if "at_time" in event:
         from osprey_connectors.simulation.series import daily_occurrences
 
         if tz is None:
             tz = get_facility_timezone()
-        return daily_occurrences(str(event["at_time"]), _np_array([horizon_start, anchor]), tz)
-    return [_anchored_instant(event, anchor, tz)]
+        return daily_occurrences(str(event["at_time"]), _np_array([horizon_start, applied_at]), tz)
+    return [_placed_instant(event, applied_at, tz)]
 
 
-def _anchored_instant(event: Mapping[str, object], anchor: float, tz: ZoneInfo | None) -> float:
+def _placed_instant(event: Mapping[str, object], applied_at: float, tz: ZoneInfo | None) -> float:
     """An ``at_offset`` or ``at_when`` event's instant, in the facility zone by default."""
-    from osprey_connectors.simulation.series import anchored_instant
+    from osprey_connectors.simulation.series import placed_instant
 
-    return anchored_instant(event, anchor, tz if tz is not None else get_facility_timezone())
+    return placed_instant(event, applied_at, tz if tz is not None else get_facility_timezone())
 
 
-def _step_end(event: Mapping[str, object], anchor: float, tz: ZoneInfo | None) -> float | None:
-    """A bounded ``step``'s end instant, or ``None`` for an event that persists to the anchor."""
+def _step_end(event: Mapping[str, object], applied_at: float, tz: ZoneInfo | None) -> float | None:
+    """A bounded ``step``'s end instant, or ``None`` for an event that persists to the apply time."""
     if event["shape"] != "step":
         return None
     from osprey_connectors.simulation.series import step_end
 
-    return step_end(event, anchor, tz if tz is not None else get_facility_timezone())
+    return step_end(event, applied_at, tz if tz is not None else get_facility_timezone())
 
 
 def _merge_intervals(windows: Sequence[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -1697,7 +1698,7 @@ def seed_archiver(
     project_dir: Path,
     config: dict,
     names: Sequence[str],
-    anchor: datetime,
+    applied_at: datetime,
     *,
     archive_job: ArchiveJob | None = None,
 ) -> ArchiverSeedResult:
@@ -1708,7 +1709,7 @@ def seed_archiver(
     so it runs as an archive job in the virtual accelerator's image
     (:func:`rewrite_event_windows` is what the job does). Decided here, on the
     host, is whether there is a stored archive to rewrite at all, and what the
-    job is told: the requested names, the apply-time anchor, and the anchor the
+    job is told: the requested names, the apply time, and the apply time the
     scenario state file records, which lives outside the render the job reads.
 
     Args:
@@ -1716,9 +1717,9 @@ def seed_archiver(
             scenario state.
         config: The project's loaded ``config.yml``.
         names: The requested scenario names.
-        anchor: The apply-time anchor T0 — the *same* instant that was written
+        applied_at: The apply time T0 — the *same* instant that was written
             into the scenario state file. It has to be: the archive composite
-            places ``at_offset`` events from the state file's anchor, so a
+            places ``at_offset`` events from the state file's applied_at, so a
             window computed against any other clock would describe a stretch of
             history the composite is not writing its events into. One clock for
             the telemetry, the narrative and the archive is the whole invariant.
@@ -1743,13 +1744,13 @@ def seed_archiver(
 
     if archive_job is None:
         archive_job = _project_archive_job(project_dir, config)
-    persisted = persisted_scenario_anchor(config, project_dir)
+    persisted = persisted_apply_time(config, project_dir)
     report = archive_job(
         {
             "op": REWRITE_WINDOWS_OP,
             "names": list(names),
-            "anchor_s": anchor.timestamp(),
-            "persisted_anchor_s": None if persisted is None else persisted.timestamp(),
+            "applied_at_s": applied_at.timestamp(),
+            "persisted_applied_at_s": None if persisted is None else persisted.timestamp(),
         }
     )
     result = ArchiverSeedResult.from_report(report)
@@ -1768,7 +1769,7 @@ def rebuild_archive(
     project_dir: Path,
     config: dict,
     names: Sequence[str],
-    anchor: datetime,
+    applied_at: datetime,
     *,
     archive_job: ArchiveJob | None = None,
 ) -> ArchiverSeedResult:
@@ -1776,7 +1777,7 @@ def rebuild_archive(
 
     Call this *after* the set has been activated. The archive job drops the
     store's samples and their waveform sibling, writes the generated history of
-    the set up to ``anchor``, which becomes the generated-until instant (the
+    the set up to ``applied_at``, which becomes the generated-until instant (the
     manifest's ``generated_until``), and then rewrites the set's event windows as
     :func:`rewrite_event_windows` does. Every sample recorded before the apply
     goes with the drop. The archive's shape is the one a deploy seeds, so the
@@ -1786,7 +1787,7 @@ def rebuild_archive(
         project_dir: Root of the built project; supplies ``.env``.
         config: The project's loaded ``config.yml``.
         names: The requested scenario names.
-        anchor: The apply-time anchor T0, the one written into the scenario
+        applied_at: The apply time T0, the one written into the scenario
             state file.
         archive_job: How the job is run; ``None`` starts it through the built
             project's own compose invocation.
@@ -1816,7 +1817,7 @@ def rebuild_archive(
         {
             "op": REBUILD_ARCHIVE_OP,
             "names": list(names),
-            "anchor_s": anchor.timestamp(),
+            "applied_at_s": applied_at.timestamp(),
             "knobs": dataclasses.asdict(knobs),
             "compression": archive_compression(config),
         }
@@ -1864,14 +1865,14 @@ def rewrite_event_windows(
     project_dir: Path,
     config: Mapping[str, Any],
     names: Sequence[str],
-    anchor_s: float,
+    applied_at_s: float,
 ) -> ArchiverSeedResult:
     """Rewrite the stored archive so it tells the active set's story.
 
     What the archive job does for :func:`seed_archiver`, on the collection it
     opened and the archive composite it built
     (:func:`~osprey_connectors.simulation.archive.build`) of the new set at the
-    anchor the state file records. That composite is what the rewrite reads its
+    apply time the state file records. That composite is what the rewrite reads its
     values from, and one recompute under the new set is both the restore and
     the apply.
 
@@ -1905,12 +1906,12 @@ def rewrite_event_windows(
 
     Args:
         collection: The archive's sample collection.
-        archive: The archive composite of ``names`` at the persisted anchor.
+        archive: The archive composite of ``names`` at the persisted apply time.
         manifest: The store's seed manifest.
         project_dir: Root of the built project; supplies the simulator view.
         config: The project's loaded ``config.yml``.
         names: The requested scenario names.
-        anchor_s: The apply-time anchor T0, in epoch seconds.
+        applied_at_s: The apply time T0, in epoch seconds.
 
     Returns:
         What changed.
@@ -1940,15 +1941,17 @@ def rewrite_event_windows(
     archived = set(archive.addresses)
     events = {pv: script for pv, script in events.items() if pv in archived}
 
-    horizon_start = _archive_start(collection, manifest, anchor_s, knobs)
+    horizon_start = _archive_start(collection, manifest, applied_at_s, knobs)
     previous = _ledger_windows(manifest)
     current = {
-        pv: event_window(script, anchor_s, horizon_start, tz=tz, topoff=archive.topoff_record(pv))
+        pv: event_window(
+            script, applied_at_s, horizon_start, tz=tz, topoff=archive.topoff_record(pv)
+        )
         for pv, script in events.items()
     }
     live = {
         pv: event_subwindows(
-            script, anchor_s, horizon_start, tz=tz, topoff=archive.topoff_record(pv)
+            script, applied_at_s, horizon_start, tz=tz, topoff=archive.topoff_record(pv)
         )
         for pv, script in events.items()
     }
@@ -1976,7 +1979,7 @@ def rewrite_event_windows(
     # form is the one that cannot be got wrong, and it costs one small
     # manifest write per eventful apply.
     if spans:
-        _write_ledger(collection, spans, anchor_s)
+        _write_ledger(collection, spans, applied_at_s)
 
     # Dense inserts are keyed to the windows that needed them; a window that
     # is no longer an event window must not keep resolution nothing asked
@@ -1987,7 +1990,7 @@ def rewrite_event_windows(
     result.updated, result.restored = _rewrite_documents(collection, archive, knobs, spans, live)
     result.inserted, result.uncovered = _densify(collection, archive, live, knobs)
 
-    _write_ledger(collection, current, anchor_s)
+    _write_ledger(collection, current, applied_at_s)
     return result
 
 
@@ -2066,16 +2069,16 @@ def archive_seeded(store: dict) -> bool | None:
         return None
 
 
-def _archive_start(collection, manifest: dict, anchor_s: float, knobs: SeedKnobs) -> float:
+def _archive_start(collection, manifest: dict, applied_at_s: float, knobs: SeedKnobs) -> float:
     """The oldest instant this archive actually covers.
 
-    Read from the store rather than computed from the anchor: retention has been
+    Read from the store rather than computed from the apply time: retention has been
     pruning the far end since the day it was seeded, and a horizon derived from
     arithmetic would claim coverage that expired days ago. Falls back to the
     manifest's ``generated_until`` less the retention span when the store is somehow
     empty of dated samples, which is the coverage a fresh seed would have.
 
-    Windows are clamped to this so an event anchored further back than the
+    Windows are clamped to this so an event placed further back than the
     archive reaches writes into the history that exists instead of describing
     history that does not.
     """
@@ -2092,7 +2095,7 @@ def _archive_start(collection, manifest: dict, anchor_s: float, knobs: SeedKnobs
             else generated_until.replace(tzinfo=UTC)
         )
         return float(aware.timestamp()) - knobs.retention_s
-    return anchor_s - knobs.retention_s
+    return applied_at_s - knobs.retention_s
 
 
 def _ledger_windows(manifest: dict) -> dict[str, tuple[float, float]]:
@@ -2119,13 +2122,13 @@ def _ledger_entries(windows: dict[str, tuple[float, float]]) -> list[dict]:
     ]
 
 
-def _write_ledger(collection, windows: dict[str, tuple[float, float]], anchor_s: float) -> None:
+def _write_ledger(collection, windows: dict[str, tuple[float, float]], applied_at_s: float) -> None:
     """Record the windows a later apply has to recompute over."""
     from osprey_connectors.simulation.archive import MANIFEST_ID
 
     collection.update_one(
         {"_id": MANIFEST_ID},
-        {"$set": {"touched_windows": _ledger_entries(windows), "touched_anchor": anchor_s}},
+        {"$set": {"touched_windows": _ledger_entries(windows), "touched_applied_at": applied_at_s}},
     )
 
 
@@ -2563,7 +2566,7 @@ def _to_enhanced_entry(entry: ScenarioLogEntry, now: datetime) -> EnhancedLogboo
 
 @contextmanager
 def seed_payload(
-    logbook: Sequence[ScenarioLogEntry], anchor: datetime
+    logbook: Sequence[ScenarioLogEntry], applied_at: datetime
 ) -> Iterator[tuple[list[EnhancedLogbookEntry], dict[str, tuple[Path, ...]]]]:
     """What seeding writes for bundle entries: the rows, and each row's picture files.
 
@@ -2576,13 +2579,13 @@ def seed_payload(
 
     Args:
         logbook: Bundle entries, in the order they are seeded.
-        anchor: The instant their relative timestamps resolve against.
+        applied_at: The instant their relative timestamps resolve against.
 
     Yields:
         The converted entries, and the picture files keyed by entry id, in each
         entry's own order (entries without pictures are absent from the mapping).
     """
-    entries = [_to_enhanced_entry(entry, anchor) for entry in logbook]
+    entries = [_to_enhanced_entry(entry, applied_at) for entry in logbook]
     with tempfile.TemporaryDirectory(prefix="osprey-seed-pictures-") as scratch:
         pictures: dict[str, tuple[Path, ...]] = {}
         for index, (entry, row) in enumerate(zip(logbook, entries, strict=True)):

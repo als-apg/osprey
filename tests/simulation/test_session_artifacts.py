@@ -25,7 +25,7 @@ from osprey.simulation.session_artifacts import (
     render_session_artifacts,
 )
 from osprey_connectors.config import get_facility_timezone
-from osprey_connectors.simulation.series import anchored_instant
+from osprey_connectors.simulation.series import placed_instant
 from osprey_facility.records import FacilityRecords
 from osprey_facility.sessions import (
     AnswerStep,
@@ -104,7 +104,7 @@ def _figure_layout(html: str) -> dict[str, Any]:
 
 def _event_instant() -> float:
     event = {"at_when": {"days_ago": 1, "time": "14:32:08"}}
-    return anchored_instant(event, ANCHOR.timestamp(), get_facility_timezone())
+    return placed_instant(event, ANCHOR.timestamp(), get_facility_timezone())
 
 
 def _axis_seconds(axis: list[str]) -> list[float]:
@@ -264,7 +264,9 @@ def test_the_plot_samples_are_the_archive_samples(project: Path, payloads) -> No
     }
     seconds = _axis_seconds(traces[DCCT]["x"])
     assert seconds[1] - seconds[0] == PLOT_STEP_S
-    with build(SimulatorView.of_project(project), NAMES, anchor_s=ANCHOR.timestamp()) as archive:
+    with build(
+        SimulatorView.of_project(project), NAMES, applied_at_s=ANCHOR.timestamp()
+    ) as archive:
         archived = archive.samples([DCCT, SR07], seconds)
 
     assert traces[DCCT]["y"] == [float(v) for v in archived[DCCT]]

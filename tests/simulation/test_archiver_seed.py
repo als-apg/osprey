@@ -94,7 +94,7 @@ ADDRESSES = sorted(CHANNELS)
 def archive(tmp_path_factory):
     """The archive composite of a texture-only view, with nominal active."""
     view = write_texture_view(tmp_path_factory.mktemp("render"), CHANNELS)
-    return build(view, [], anchor_s=T0.timestamp())
+    return build(view, [], applied_at_s=T0.timestamp())
 
 
 #: Samples per pulse trace, as the trace function gives them.
@@ -155,14 +155,14 @@ def write_pulse_view(render, *, pulse_seed=True, scenarios=None, driver=DRIVER):
 def pulse_archive(tmp_path_factory):
     """The archive composite of a view holding a pulsed supply, nominal active."""
     view = write_pulse_view(tmp_path_factory.mktemp("pulse"))
-    return build(view, [], anchor_s=T0.timestamp())
+    return build(view, [], applied_at_s=T0.timestamp())
 
 
 @pytest.fixture(scope="module")
 def stepped_pulse_archive(tmp_path_factory):
     """The pulsed supply lowered, then switched off, before the anchor."""
     view = write_pulse_view(tmp_path_factory.mktemp("stepped"), scenarios=PULSE_SCENARIOS)
-    return build(view, ["lower", "off"], anchor_s=T0.timestamp())
+    return build(view, ["lower", "off"], applied_at_s=T0.timestamp())
 
 
 # ---------------------------------------------------------------------------
@@ -441,7 +441,7 @@ class TestSynthesizeDocuments:
         view = write_texture_view(tmp_path, {**CHANNELS, dotted: {"start": 3.0}})
         times, _ = _seed_grid(SMALL, T0)
 
-        documents = _synthesize_documents(build(view, [], anchor_s=T0.timestamp()), times[:4])
+        documents = _synthesize_documents(build(view, [], applied_at_s=T0.timestamp()), times[:4])
 
         for document in documents:
             assert set(document) == {DATE_FIELD, *ADDRESSES, field_name(dotted)}
@@ -457,7 +457,7 @@ class TestSynthesizeDocuments:
         )
         times, _ = _seed_grid(SMALL, T0)
 
-        documents = _synthesize_documents(build(view, [], anchor_s=T0.timestamp()), times[:4])
+        documents = _synthesize_documents(build(view, [], applied_at_s=T0.timestamp()), times[:4])
 
         for document in documents:
             assert set(document) == {DATE_FIELD, *ADDRESSES, "%64ate", "%65xpireAt"}
@@ -869,7 +869,9 @@ class TestWaveformChannels:
         assert all(type(value) is float for value in series[0])
 
     def test_a_waveform_without_a_pulse_archives_its_held_trace(self, tmp_path):
-        archive = build(write_pulse_view(tmp_path, pulse_seed=False), [], anchor_s=T0.timestamp())
+        archive = build(
+            write_pulse_view(tmp_path, pulse_seed=False), [], applied_at_s=T0.timestamp()
+        )
 
         (trace,) = archive.traces(WAVE, [T0.timestamp()])
 
@@ -879,7 +881,7 @@ class TestWaveformChannels:
         view = write_pulse_view(tmp_path, driver="SR:SEK:NOT:A:CHANNEL")
 
         with pytest.raises(ValueError, match="SR:SEK:NOT:A:CHANNEL"):
-            build(view, [], anchor_s=T0.timestamp())
+            build(view, [], applied_at_s=T0.timestamp())
 
     def test_scalar_documents_hold_no_waveform_values(self, pulse_archive):
         times, _ = _seed_grid(SMALL, T0)

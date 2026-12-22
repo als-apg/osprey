@@ -76,6 +76,11 @@ STILL_SCENARIO = "still"
 #: The ``event`` an overlap record carries in a simulator log.
 OVERLAP_EVENT = "scenario-overlap"
 
+#: The key of the state file's line that records when the set was applied, and
+#: the key an older OSPREY wrote it under, which is refused.
+_APPLY_TIME_KEY = "applied_at"
+_RETIRED_APPLY_TIME_KEY = "anchor"
+
 logger = get_logger("simulation_state")
 
 #: Marks a target of the motion namespace, which ``noise``, ``couple`` and
@@ -116,44 +121,58 @@ def _split_target(target: str) -> tuple[str, str, str, str]:
     return _MODEL_MARK, model, variable, field
 
 
+def _retired_apply_time(value: str) -> str:
+    """The refusal of a state file that states its apply time as ``anchor=``."""
+    return (
+        f"the active-scenario file states `{_RETIRED_APPLY_TIME_KEY}={value}`, which is now "
+        f"`{_APPLY_TIME_KEY}=`; write `{_APPLY_TIME_KEY}={value}` in its place"
+    )
+
+
 def parse_active_state(text: str) -> tuple[list[str], float | None]:
-    """The scenario names and the anchor an ``active_scenarios`` file records.
+    """The scenario names and the apply time an ``active_scenarios`` file records.
 
     Blank lines and ``#`` comments are skipped. A ``key=value`` line is
-    metadata, of which only ``anchor=<ISO 8601>`` is read; every other line is
-    a scenario name, kept in file order. A naive anchor is read in the
+    metadata, of which only ``applied_at=<ISO 8601>`` is read; every other line
+    is a scenario name, kept in file order. A naive apply time is read in the
     facility timezone; a malformed one is logged and ignored.
 
     Args:
         text: The file's contents.
 
     Returns:
-        The names, and the anchor as epoch seconds or ``None`` when the file
-        records none.
+        The names, and the apply time as epoch seconds or ``None`` when the
+        file records none.
+
+    Raises:
+        ValueError: The file states the apply time under its retired key,
+            ``anchor``; the message names the new line.
     """
     names: list[str] = []
-    anchor_epoch: float | None = None
+    applied_epoch: float | None = None
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
         if "=" in stripped:
-            key, _, value = stripped.partition("=")
-            if key.strip() == "anchor":
+            key, _, value = (part.strip() for part in stripped.partition("="))
+            if key == _RETIRED_APPLY_TIME_KEY:
+                raise ValueError(_retired_apply_time(value))
+            if key == _APPLY_TIME_KEY:
                 try:
-                    parsed = datetime.fromisoformat(value.strip())
+                    parsed = datetime.fromisoformat(value)
                     if parsed.tzinfo is None:
                         parsed = parsed.replace(tzinfo=get_facility_timezone())
-                    anchor_epoch = parsed.timestamp()
+                    applied_epoch = parsed.timestamp()
                 except ValueError:
-                    logger.warning(f"Ignoring malformed anchor in state file: {stripped!r}")
+                    logger.warning(f"Ignoring malformed apply time in state file: {stripped!r}")
             continue
         names.append(stripped)
-    return names, anchor_epoch
+    return names, applied_epoch
 
 
 def read_active_state(state_dir: Path) -> tuple[list[str], float | None]:
-    """The scenario names and the anchor the ``active_scenarios`` file in *state_dir* records.
+    """The scenario names and the apply time the ``active_scenarios`` file in *state_dir* records.
 
     Args:
         state_dir: The directory holding the file.
@@ -161,11 +180,17 @@ def read_active_state(state_dir: Path) -> tuple[list[str], float | None]:
     Returns:
         What :func:`parse_active_state` reads from the file, or ``([], None)``
         when the file is absent.
+
+    Raises:
+        ValueError: The file states a retired key; the message names the file.
     """
     path = state_dir / ACTIVE_SCENARIOS_FILENAME
     if not path.is_file():
         return [], None
-    return parse_active_state(path.read_text(encoding="utf-8"))
+    try:
+        return parse_active_state(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from None
 
 
 def write_active_state(
@@ -173,11 +198,11 @@ def write_active_state(
     scenarios_view: Mapping[str, Collection[str]],
     names: Sequence[str],
     *,
-    anchor: datetime | None = None,
+    applied_at: datetime | None = None,
 ) -> list[str]:
     """Activate a scenario set by writing the ``active_scenarios`` file.
 
-    The file holds an ``anchor=<ISO 8601>`` line when ``anchor`` is given, then
+    The file holds an ``applied_at=<ISO 8601>`` line when ``applied_at`` is given, then
     the set's scenarios other than ``nominal``, or ``nominal`` alone. It is
     replaced whole through ``safety_file.atomic_replace``, so a reader polling
     it never reads a half-written set.
@@ -186,7 +211,7 @@ def write_active_state(
         path: The state file.
         scenarios_view: Each scenario's name mapped to the targets it writes.
         names: The requested scenario names; ``nominal`` is always active.
-        anchor: The instant the set is applied at.
+        applied_at: The instant the set is applied at.
 
     Returns:
         The resolved set, ``nominal`` first.
@@ -203,7 +228,7 @@ def write_active_state(
     if overlaps:
         raise ValueError("Cannot activate scenarios: " + "; ".join(map(str, overlaps)))
 
-    body = [] if anchor is None else [f"anchor={anchor.isoformat()}"]
+    body = [] if applied_at is None else [f"{_APPLY_TIME_KEY}={applied_at.isoformat()}"]
     body.extend([name for name in resolved if name != DEFAULT_SCENARIO] or [DEFAULT_SCENARIO])
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_replace(path, ("\n".join(body) + "\n").encode("utf-8"), mode=0o644, sync="best_effort")

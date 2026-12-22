@@ -204,7 +204,7 @@ def test_apply_session_seed_file_carries_the_state_files_anchor(activated):
     seed = json.loads(_seed(project, HOST).read_text())
     _, epoch = read_active_state(resolve_simulation_state_dir(config, project))
     assert seed["version"] == 1
-    assert datetime.fromisoformat(seed["anchor"]).timestamp() == epoch
+    assert datetime.fromisoformat(seed["applied_at"]).timestamp() == epoch
     assert seed["sessions"], "a seed file never carries an empty sessions list"
 
 
@@ -266,7 +266,7 @@ def test_apply_session_ids_are_stable_across_calls(make_project, tmp_path):
     project, config = _activate_demo_history(make_project, tmp_path)
     first = json.loads(_seed(project, HOST).read_text())
 
-    anchor = datetime.fromisoformat(first["anchor"])
+    anchor = datetime.fromisoformat(first["applied_at"])
     write_scenario_sessions(config, project, ("nominal", "rf-thermal", "demo-history"), anchor)
     second = json.loads(_seed(project, HOST).read_text())
     assert _ids(first) == _ids(second)
@@ -342,7 +342,7 @@ def test_apply_session_apply_on_va_writes_the_sets_sessions_on_its_anchor(
 
     seed = json.loads(_seed(project, HOST).read_text())
     _, epoch = read_active_state(resolve_simulation_state_dir(config, project))
-    assert datetime.fromisoformat(seed["anchor"]).timestamp() == epoch
+    assert datetime.fromisoformat(seed["applied_at"]).timestamp() == epoch
     assert {s["scenario"] for s in seed["sessions"]} == {"demo-history"}
 
 

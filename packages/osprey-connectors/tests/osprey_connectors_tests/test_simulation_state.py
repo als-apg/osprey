@@ -303,7 +303,7 @@ ANCHOR = datetime(2026, 3, 14, 9, 26, 53, 120000, tzinfo=UTC)
 def test_a_written_set_and_anchor_read_back_through_the_parser(tmp_path: Path) -> None:
     path = tmp_path / "state" / "active_scenarios"
 
-    resolved = write_active_state(path, VIEW, ["thermal", "burst"], anchor=ANCHOR)
+    resolved = write_active_state(path, VIEW, ["thermal", "burst"], applied_at=ANCHOR)
 
     assert resolved == ["nominal", "thermal", "burst"]
     assert parse_active_state(path.read_text(encoding="utf-8")) == (
@@ -343,7 +343,7 @@ def test_a_set_that_cannot_be_activated_is_refused_before_the_file_is_written(
     path.write_text("thermal\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match=message):
-        write_active_state(path, VIEW, names, anchor=ANCHOR)
+        write_active_state(path, VIEW, names, applied_at=ANCHOR)
 
     assert path.read_text(encoding="utf-8") == "thermal\n"
     assert [entry.name for entry in tmp_path.iterdir()] == ["active_scenarios"]

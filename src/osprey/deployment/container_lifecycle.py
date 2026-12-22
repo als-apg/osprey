@@ -1289,6 +1289,23 @@ def _stale_store_report(
     return "\n".join(lines)
 
 
+def _refuse_retired_scenario_state(config: dict, repo_root: Path | str) -> None:
+    """Abort a start whose active-scenario file no simulator of this OSPREY reads.
+
+    The simulator container reads the file as it starts and would stop on it;
+    here the refusal comes before a container is touched, with the line to change.
+
+    :param config: The render's config.
+    :param repo_root: The deployment repo root.
+    :raises RuntimeError: if a simulator target's file states a retired key.
+    """
+    from osprey.simulation.targets import scenario_state_refusal
+
+    refusal = scenario_state_refusal(config, Path(repo_root))
+    if refusal is not None:
+        raise RuntimeError(f"The active scenarios cannot be read: {refusal}")
+
+
 def _refuse_invented_history(config: dict) -> None:
     """Abort a deploy that would stand up a machine with a fabricated past.
 
@@ -4867,7 +4884,7 @@ def _archive_seed_state(
     The channel set is the render's simulator view's, the same view the Virtual
     Accelerator serves, so the seeded history covers precisely the channels the
     live half serves; it is the set the archive composite archives, read here
-    from the view alone. The active set and anchor are the ones the scenario
+    from the view alone. The active set and apply time are the ones the scenario
     state file records. That file lives outside the render the archive job
     reads, so they are resolved here and stated in the job's request.
 
@@ -4876,12 +4893,12 @@ def _archive_seed_state(
     history.
 
     :returns: The archived channel addresses, sorted; the active scenario
-        names; and the anchor in epoch seconds, ``None`` when no set was ever
+        names; and the apply time in epoch seconds, ``None`` when no set was ever
         activated.
     :raises RuntimeError: The render carries no simulator view.
     :raises ViewSchemaError: The render's view is from an older build.
     """
-    from osprey.simulation.apply import persisted_scenario_anchor
+    from osprey.simulation.apply import persisted_apply_time
     from osprey.simulation.targets import HISTORY_TARGET, target_state_dir
     from osprey_connectors.simulation.state import read_active_state
     from osprey_connectors.simulation.view import BEHAVIOURS_FILE, SimulatorView
@@ -4894,14 +4911,14 @@ def _archive_seed_state(
             "Run `osprey build`; the seed never invents a namespace."
         )
     names, _ = read_active_state(target_state_dir(config, project_dir, HISTORY_TARGET))
-    anchor = persisted_scenario_anchor(config, project_dir)
+    applied_at = persisted_apply_time(config, project_dir)
     # The archive composite leaves out a channel whose seed states `counts`:
     # the posts it counts are of the running simulation, not of its history.
     seeds = view.document(BEHAVIOURS_FILE)["behaviours"]
     addresses = sorted(
         address for address in view.channels() if "counts" not in (seeds.get(address) or {})
     )
-    return addresses, list(names), None if anchor is None else anchor.timestamp()
+    return addresses, list(names), None if applied_at is None else applied_at.timestamp()
 
 
 def _va_image_build_services(
@@ -5185,7 +5202,7 @@ def _reapply_active_scenarios(
     back up claiming a fault is active while its history showed a clean machine —
     precisely the divergence the stored archiver exists to remove.
 
-    The set is the one the scenario state file records, re-applied at the anchor
+    The set is the one the scenario state file records, re-applied at the apply time
     it records. A render with no simulator view has no scenarios to re-apply.
 
     The base was just rebuilt here, so only the set's event windows are
@@ -5207,7 +5224,7 @@ def _reapply_active_scenarios(
     """
     from osprey.simulation.apply import (
         apply_scenarios,
-        persisted_scenario_anchor,
+        persisted_apply_time,
         view_scenarios,
     )
     from osprey.simulation.targets import HISTORY_TARGET, target_state_dir
@@ -5220,10 +5237,10 @@ def _reapply_active_scenarios(
     names = resolve_active_scenarios(
         read_active_state(target_state_dir(config, project_dir, HISTORY_TARGET))[0]
     )
-    # The anchor the running world is already on: re-anchoring here would slide
+    # The apply time the running world is already on: a new one here would slide
     # the live VA's events, the logbook and the archive's windows to a T0 nobody
     # asked for, as a side effect of a deploy meant to rebuild only the store.
-    anchor = persisted_scenario_anchor(config, project_dir)
+    applied_at = persisted_apply_time(config, project_dir)
     try:
         result = apply_scenarios(
             project_dir,
@@ -5231,7 +5248,7 @@ def _reapply_active_scenarios(
             seed_logbook=False,
             seed_sessions=False,
             rebuild=False,
-            now=anchor,
+            now=applied_at,
             store_deadline_s=_ARIEL_STORE_DEADLINE_S,
             archive_job=archive_job,
         )
@@ -5487,7 +5504,7 @@ def _stage_archiver_store(
 
     knobs = SeedKnobs.from_config(config)
     compression = archive_compression(config)
-    addresses, names, anchor_s = _archive_seed_state(config, project_dir)
+    addresses, names, applied_at_s = _archive_seed_state(config, project_dir)
     fingerprint = seed_fingerprint(knobs, addresses, compression=compression)
 
     run_env = runtime_env(config, {**env, **compose_provider_env(provider, project_dir)})
@@ -5588,7 +5605,7 @@ def _stage_archiver_store(
     seeded = archive_job(
         seed_base_request(
             names,
-            anchor_s,
+            applied_at_s,
             t0=datetime.now(UTC),
             knobs=dataclasses.asdict(knobs),
             compression=compression,
@@ -8183,6 +8200,7 @@ def _resolve_as_built_inputs(repo_root: Path, *, dev_mode: bool) -> tuple[dict, 
     # both callers — `osprey up` and `osprey restart` — refuse identically,
     # before the restart's `down` has stopped anything.
     _refuse_invented_history(config)
+    _refuse_retired_scenario_state(config, repo_root)
 
     compose_files = as_built_compose_files(config, repo_root)
 

@@ -44,7 +44,7 @@ from osprey.simulation.apply import (
     archiver_store_config,
     event_subwindows,
     event_window,
-    persisted_scenario_anchor,
+    persisted_apply_time,
     preflight_archive_rewrite,
     rewrite_event_windows,
     seed_archiver,
@@ -320,7 +320,7 @@ def _seeded(root: Path, mongo_store: dict):
     # seeded from any other source would disagree with every later recompute,
     # and the disagreement would look exactly like a scenario that failed to
     # restore.
-    with build(root / "data" / "simulator", [], anchor_s=T0.timestamp()) as archive:
+    with build(root / "data" / "simulator", [], applied_at_s=T0.timestamp()) as archive:
         seed_base(collection, archive, KNOBS, t0=T0, chunk_size=256)
     try:
         yield root, collection
@@ -695,11 +695,11 @@ class TestPersistedAnchor:
         root = _write_project(tmp_path / "proj", None, password=None)
         config = yaml.safe_load((root / "config.yml").read_text())
 
-        assert persisted_scenario_anchor(config, root) is None, "nothing activated yet"
+        assert persisted_apply_time(config, root) is None, "nothing activated yet"
 
         _apply(root, ["burst"], at=T0)
 
-        anchor = persisted_scenario_anchor(config, root)
+        anchor = persisted_apply_time(config, root)
         assert anchor is not None
         assert anchor == T0
 
@@ -713,7 +713,7 @@ class TestPersistedAnchor:
         _apply(root, ["burst"], at=T0)
         _apply(root, ["nominal"], at=later)
 
-        assert persisted_scenario_anchor(config, root) == later
+        assert persisted_apply_time(config, root) == later
 
     def test_a_single_name_state_file_is_not_read(self, tmp_path):
         from osprey_connectors.workspace import resolve_simulation_state_dir
@@ -722,9 +722,9 @@ class TestPersistedAnchor:
         config = yaml.safe_load((root / "config.yml").read_text())
         state_dir = resolve_simulation_state_dir(config, root)
         state_dir.mkdir(parents=True, exist_ok=True)
-        (state_dir / "active_scenario").write_text("anchor=2026-01-01T00:00:00+00:00\nburst\n")
+        (state_dir / "active_scenario").write_text("applied_at=2026-01-01T00:00:00+00:00\nburst\n")
 
-        assert persisted_scenario_anchor(config, root) is None
+        assert persisted_apply_time(config, root) is None
 
 
 class TestComposedEvents:
@@ -1398,7 +1398,7 @@ class TestPreflight:
         with pytest.raises(RuntimeError, match="MONGO_ROOT_PASSWORD"):
             preflight_archive_rewrite(root, self._config(root), ["burst"])
 
-        assert persisted_scenario_anchor(self._config(root), root) is None
+        assert persisted_apply_time(self._config(root), root) is None
 
     def test_a_window_fraction_event_is_refused_before_anything_is_written(self, tmp_path):
         root = _write_project(tmp_path / "plain", None, password=None)
@@ -1579,7 +1579,7 @@ def test_a_store_whose_manifest_states_seeded_at_is_refused_with_the_remedy(
             project_dir=tmp_path,
             config={},
             names=[],
-            anchor_s=T0.timestamp(),
+            applied_at_s=T0.timestamp(),
         )
 
     message = str(refused.value)

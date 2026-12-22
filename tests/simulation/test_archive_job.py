@@ -313,7 +313,7 @@ def test_the_rewrite_reports_an_unseeded_store_without_solving_a_model(
 
     monkeypatch.setattr(archive_job, "open_archive", _no_model)
     report = archive_job.execute(
-        {"op": "rewrite-windows", "names": ["burst"], "anchor_s": T0.timestamp()},
+        {"op": "rewrite-windows", "names": ["burst"], "applied_at_s": T0.timestamp()},
         project_dir=root,
         config=config,
         store=lambda: store,
@@ -332,8 +332,8 @@ def test_the_rewrite_writes_the_event_into_the_seeded_store(stored_project) -> N
         {
             "op": "rewrite-windows",
             "names": ["burst"],
-            "anchor_s": T0.timestamp(),
-            "persisted_anchor_s": T0.timestamp(),
+            "applied_at_s": T0.timestamp(),
+            "persisted_applied_at_s": T0.timestamp(),
         },
         project_dir=root,
         config=config,
@@ -357,7 +357,7 @@ def test_an_unreachable_store_is_named_with_what_to_check(tmp_path: Path) -> Non
 
     with pytest.raises(RuntimeError, match=r"(?s)localhost:1 did not accept.*osprey up") as caught:
         archive_job.execute(
-            {"op": "rewrite-windows", "names": [], "anchor_s": T0.timestamp()},
+            {"op": "rewrite-windows", "names": [], "applied_at_s": T0.timestamp()},
             project_dir=root,
             config={},
             store=lambda: store,
@@ -373,7 +373,7 @@ def test_session_plots_open_no_store(tmp_path: Path) -> None:
             "op": "session-plots",
             "names": ["burst"],
             "scenarios": ["burst"],
-            "anchor": T0.isoformat(),
+            "applied_at": T0.isoformat(),
             "zone": None,
         },
         project_dir=_project(tmp_path),
@@ -409,7 +409,7 @@ def test_the_process_answers_one_result_line_on_stdout(tmp_path: Path) -> None:
         "op": "session-plots",
         "names": [],
         "scenarios": [],
-        "anchor": T0.isoformat(),
+        "applied_at": T0.isoformat(),
         "zone": None,
     }
 
@@ -579,7 +579,7 @@ def test_a_scenario_apply_hands_the_rebuild_to_the_job(
         {
             "op": "rebuild-archive",
             "names": ["burst"],
-            "anchor_s": T0.timestamp(),
+            "applied_at_s": T0.timestamp(),
             "knobs": dataclasses.asdict(SeedKnobs()),
             "compression": "zstd",
         }
@@ -593,7 +593,7 @@ def _rebuild_request(names: list[str], at: datetime) -> dict[str, Any]:
     return {
         "op": "rebuild-archive",
         "names": names,
-        "anchor_s": at.timestamp(),
+        "applied_at_s": at.timestamp(),
         "knobs": _seed_request()["knobs"],
         "compression": "zstd",
     }
@@ -727,7 +727,7 @@ def test_the_rewrite_is_refused_before_activation_when_the_render_holds_no_job(
     """A render with a stored archive and no archive job cannot reach the model's
     image. ``osprey sim apply`` says so while the scenario is still inactive,
     and never falls back to solving in its own process."""
-    from osprey.simulation.apply import persisted_scenario_anchor, preflight_archive_rewrite
+    from osprey.simulation.apply import persisted_apply_time, preflight_archive_rewrite
 
     root = _project(tmp_path, HOST_SIDE_STORE)
     (root / ".env").write_text("MONGO_ROOT_PASSWORD=pw\n", encoding="utf-8")
@@ -737,7 +737,7 @@ def test_the_rewrite_is_refused_before_activation_when_the_render_holds_no_job(
         preflight_archive_rewrite(root, config, ["burst"])
 
     assert "`osprey build`" in str(caught.value)
-    assert persisted_scenario_anchor(config, root) is None
+    assert persisted_apply_time(config, root) is None
 
 
 def test_a_session_history_with_no_plot_starts_no_job(tmp_path: Path) -> None:

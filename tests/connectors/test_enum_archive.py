@@ -94,7 +94,7 @@ def view_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def archive(view_dir: Path) -> ArchiveComposite:
-    return build(view_dir, ["mode-change"], anchor_s=ANCHOR_S)
+    return build(view_dir, ["mode-change"], applied_at_s=ANCHOR_S)
 
 
 def test_the_view_carries_the_mode_as_an_enum_of_four_options(view_dir: Path) -> None:
