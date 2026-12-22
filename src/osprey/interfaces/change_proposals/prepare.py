@@ -454,15 +454,6 @@ def text_diff(old: str | None, new: str | None, words: Mapping[str, Any]) -> dic
 # The pull request's words
 
 
-def _copy() -> Mapping[str, Any]:
-    from osprey.settings_registry import packaged_manifest_path
-
-    with open(packaged_manifest_path(), encoding="utf-8") as handle:
-        document = yaml.safe_load(handle)
-    copy: Mapping[str, Any] = document["change_copy"]
-    return copy
-
-
 def _label(reg: SettingsRegistry, handle: str) -> str:
     row = reg.keys.get(handle)
     label = getattr(row, "label", None) if row is not None else None
@@ -522,7 +513,7 @@ def pull_request_text(
     manifest's copy.
     """
     texts = texts or {}
-    copy = _copy()
+    copy = reg.change_copy
     words = copy["pull_request"]
     mark_words = copy["marks"]
     senders = sorted({clean_line(item.sender, 64) for item in located})
