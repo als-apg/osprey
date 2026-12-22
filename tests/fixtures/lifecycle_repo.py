@@ -598,7 +598,7 @@ config:
   # not turn it on; without this line you would deploy a store and not read it.
   # The store's coordinates (`archiver.mongodb_archiver.*`) are derived from
   # that block, so they are not written here. The alternatives are
-  # "mock_archiver" (synthesized history), "epics_archiver" (an Archiver
+  # "mock_archiver" (generated history), "epics_archiver" (an Archiver
   # Appliance, configured below), "doocs_archiver" (DOOCS local history),
   # "mya_archiver" (MYA over the myquery HTTP service) and "no_archiver" (this
   # deployment keeps no history).
