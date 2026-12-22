@@ -1,1 +1,1 @@
-The simulator view reads which unserved model holds each channel once per build, not once per scenario.
+The simulator view reads once per build, not once per scenario, which model that is not simulated holds each channel.

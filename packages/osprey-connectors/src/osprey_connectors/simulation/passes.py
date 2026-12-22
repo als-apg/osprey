@@ -300,21 +300,21 @@ def _refreshing(view: SimulatorView, refresh: str) -> frozenset[str]:
 
 def _stream_addresses(view: SimulatorView) -> tuple[frozenset[str], frozenset[str]]:
     """The waveforms the view's behaviours post at a rate, and the channels that count them."""
-    seeds: Mapping[str, Mapping[str, object]] = (
+    behaviours: Mapping[str, Mapping[str, object]] = (
         view.document(BEHAVIOURS_FILE).get("behaviours") or {}
     )
     channels = frozenset(view.channels())
     streams = frozenset(
         address
-        for address, seed in seeds.items()
-        if seed.get("stream")
+        for address, behaviour in behaviours.items()
+        if behaviour.get("stream")
         and address in channels
         and view.channel(address).value_type == _WAVEFORM
     )
     counters = frozenset(
         address
-        for address, seed in seeds.items()
-        if seed.get("counts") in streams and address in channels
+        for address, behaviour in behaviours.items()
+        if behaviour.get("counts") in streams and address in channels
     )
     return streams, counters
 
