@@ -8,15 +8,16 @@ the wiring (:mod:`osprey_dt4acc.vocabulary`). :func:`build` serves a model's
 wiring as a :class:`~osprey_dt4acc.model.Dt4accModel`, :func:`undefined`
 says when its ring has no closed orbit, and :func:`error_text` reports a
 failed build in one line. :func:`error_variables` declares each element
-wired with a ``main_strength`` setpoint displaceable by ``dx`` and ``dy``
-(:mod:`osprey_dt4acc.faults`). :func:`response_matrix` steps wired correctors
-and reads the closed orbit at every wired monitor
-(:mod:`osprey_dt4acc.response`).
+wired with a strength setpoint displaceable by ``dx`` and ``dy``
+(:mod:`osprey_dt4acc.faults`). :func:`response_matrix` steps every wired kick,
+on a corrector or inside a magnet, and reads the closed orbit at every wired
+monitor (:mod:`osprey_dt4acc.response`).
 
-The deck is a pyAT lattice file that states its energy; the ring is solved
-periodically. The engine takes no settings. dt4acc-lib is imported only by
-the calls that solve: :func:`start_values`, :func:`build` and
-:func:`response_matrix`.
+The deck is a pyAT lattice file that states its energy (:data:`deck_format`
+``pyat``); the ring is solved periodically. :func:`polynomial_kicks` copies it
+with named elements carrying their kicks as dipole polynomials, for the pyAML
+view. The engine takes no settings. dt4acc-lib is imported only by the calls
+that solve: :func:`start_values`, :func:`build` and :func:`response_matrix`.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from typing import Any
 from osprey_dt4acc.deck import (
     Deck,
     deck_length,
+    element_id,
     element_index,
     invalid,
     load_deck,
@@ -46,6 +48,8 @@ from osprey_dt4acc.model import (
 )
 from osprey_dt4acc.response import ResponseMatrix, response_matrix
 from osprey_dt4acc.vocabulary import describe
+from osprey_facility import PYAT_DECK
+from osprey_facility.layers.pyaml.kicks import polynomial_kicks as carry_kicks
 
 __all__ = [
     "ENGINE",
@@ -58,12 +62,14 @@ __all__ = [
     "RequestRefused",
     "ResponseMatrix",
     "build",
+    "deck_format",
     "deck_length",
     "describe",
     "element_index",
     "error_text",
     "error_variables",
     "locate",
+    "polynomial_kicks",
     "prepare",
     "response_matrix",
     "start_values",
@@ -72,6 +78,9 @@ __all__ = [
 
 #: How the engine solves a deck: as a ring, periodically.
 SOLVE = "periodic"
+
+#: The deck is a lattice file ``at.load_lattice`` reads.
+deck_format = PYAT_DECK
 
 # Stand-in until lume-base states SolveError, the base of every LUME engine's no-solve exception.
 #: The exceptions with which this engine says a request has no solve.
@@ -229,3 +238,28 @@ def undefined(model: Any) -> tuple[str, frozenset[str]] | None:
         twiss and tune reading, each NaN until a write brings the solve back.
     """
     return model.undefined() if isinstance(model, Dt4accModel) else None
+
+
+# Stand-in until pyAML reads a dipole kick held in KickAngle; polynomial_kicks and its EnginePlugin row go with it.
+def polynomial_kicks(deck: Deck, elements: Iterable[str]) -> str:
+    """Copy a deck so each named element carries its kick as its dipole polynomials.
+
+    The copy is :func:`osprey_facility.layers.pyaml.kicks.polynomial_kicks`
+    of the deck's lattice, each element named by its dt4acc id (its ``UUID``,
+    else its ``FamName``). A kick inside a magnet, such as a steerer in a
+    sextupole, is folded into the magnet's dipole terms. The deck's file is
+    never written to.
+
+    Args:
+        deck: The lattice file.
+        elements: The ids of the elements whose kick to carry as polynomials.
+
+    Returns:
+        The copy as pyAT's JSON, two-space indented, without pyAT's version
+        key, ending in a newline.
+
+    Raises:
+        FacilityBuildError: ``engine-invalid`` for a deck
+            :func:`~osprey_dt4acc.deck.load_deck` refuses.
+    """
+    return carry_kicks(load_deck(deck).lattice, elements, element_id=element_id)

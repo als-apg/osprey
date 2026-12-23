@@ -21,6 +21,7 @@ __all__ = [
     "DEFAULT_ROLE",
     "FACILITY_FILE",
     "PN_LOCAL",
+    "PYAT_DECK",
     "RECORD_FACTS",
     "STILL_ALL",
     "TEXTURE",
@@ -45,6 +46,9 @@ FACILITY_FILE = "facility.json"
 
 #: The built-in model that holds every channel no other model wires.
 TEXTURE = "texture"
+
+#: The ``deck_format`` of an engine whose deck is a lattice file ``at.load_lattice`` reads.
+PYAT_DECK = "pyat"
 
 #: The role of a channel record that states none, as the schema's ``role`` slot defines it.
 DEFAULT_ROLE = "readback"

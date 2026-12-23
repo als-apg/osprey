@@ -4,9 +4,9 @@
 JSON object stating what this Python registers and exits:
 
 ``{"protocol", "osprey", "connectors", "engines": {name: {"distribution",
-"version", "module", "names": [...], "values": {"deckless_start_values"}}},
-"registrants": {name: [distribution, ...]}, "declared_distributions": [...],
-"declaration_digest"}``
+"version", "module", "names": [...], "values": {"deckless_start_values",
+"deck_format" when stated}}}, "registrants": {name: [distribution, ...]},
+"declared_distributions": [...], "declaration_digest"}``
 
 — read back by :func:`~osprey_connectors.simulation.engine_runtime.parse_inventory`.
 ``registrants`` lists every distribution registering each engine name, so a
@@ -127,6 +127,17 @@ def _declaration(record: Path) -> tuple[list[str], str | None]:
     return distributions, digest
 
 
+def _values(plugin: object) -> dict[str, object]:
+    """The values a plug-in states: ``deckless_start_values`` always, ``deck_format`` when stated."""
+    values: dict[str, object] = {
+        "deckless_start_values": bool(getattr(plugin, "deckless_start_values", False))
+    }
+    deck_format = getattr(plugin, "deck_format", None)
+    if deck_format is not None:
+        values["deck_format"] = str(deck_format)
+    return values
+
+
 def inventory(*, record: Path | None = None) -> dict[str, object]:
     """What this Python registers, as the inventory JSON states it.
 
@@ -157,9 +168,7 @@ def inventory(*, record: Path | None = None) -> dict[str, object]:
             "version": _version(distribution),
             "module": engine_module_name(name) or "",
             "names": [n for n in CONTRACT_NAMES if hasattr(plugin, n)],
-            "values": {
-                "deckless_start_values": bool(getattr(plugin, "deckless_start_values", False))
-            },
+            "values": _values(plugin),
         }
     declared, digest = _declaration(DECLARATION_RECORD if record is None else record)
     return {

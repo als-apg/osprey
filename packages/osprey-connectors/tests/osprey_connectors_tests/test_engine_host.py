@@ -159,6 +159,7 @@ def registered(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("locate", "prepare", "start_values", "describe", "build", "advance"):
         setattr(full, name, lambda *a, **k: None)
     full.deckless_start_values = True  # type: ignore[attr-defined]
+    full.deck_format = "pyat"  # type: ignore[attr-defined]
     full.REFUSAL_ERRORS = (ValueError,)  # type: ignore[attr-defined]
     bare = types.ModuleType("engine_host_stub_bare")
     bare.locate = lambda *a, **k: None  # type: ignore[attr-defined]
@@ -209,10 +210,11 @@ def test_inventory_lists_a_duplicate_registration_under_both_distributions(tmp_p
             "describe",
             "build",
             "advance",
+            "deck_format",
             "deckless_start_values",
             "REFUSAL_ERRORS",
         ],
-        "values": {"deckless_start_values": True},
+        "values": {"deckless_start_values": True, "deck_format": "pyat"},
     }
     assert engines["bare"]["names"] == ["locate"]
     assert engines["bare"]["values"] == {"deckless_start_values": False}
