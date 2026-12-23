@@ -290,8 +290,8 @@ class TestAskCapable:
     """Whether a policy-keeping tool's call is put to a human, read from the render alone.
 
     Governed tools ask whatever ``approval.*`` says; that half is in
-    ``test_governed_tools.py``. ``phoebus_drive`` stands in for the tools that
-    keep their policy.
+    ``test_governed_tools.py``. ``control_target_set`` stands in for the tools
+    that keep their policy.
     """
 
     @pytest.mark.parametrize(
@@ -301,31 +301,31 @@ class TestAskCapable:
             pytest.param({**_approval(), "enabled": False}, False, id="disabled"),
             # Fail-closed: a refused call the hook should have denied still finds no approval
             # record at run time, so the server refuses it too.
-            pytest.param(_approval(phoebus_drive="refuse"), True, id="refuse"),
-            pytest.param(_approval(phoebus_drive="skip"), False, id="skip"),
-            pytest.param(_approval(phoebus_drive="selective"), True, id="selective"),
+            pytest.param(_approval(control_target_set="refuse"), True, id="refuse"),
+            pytest.param(_approval(control_target_set="skip"), False, id="skip"),
+            pytest.param(_approval(control_target_set="selective"), True, id="selective"),
         ],
     )
     def test_the_switch_and_the_policy_decide(
         self, approval: dict[str, Any], expected: bool
     ) -> None:
-        assert ask_capable(_rendered(approval=approval), "phoebus_drive") is expected
+        assert ask_capable(_rendered(approval=approval), "control_target_set") is expected
 
     def test_an_absent_approval_block_asks(self) -> None:
         """The hook reads an unstated switch as on and an unstated policy as ``always``."""
         rendered = _rendered()
         del rendered["approval"]
-        assert ask_capable(rendered, "phoebus_drive")
+        assert ask_capable(rendered, "control_target_set")
 
     @pytest.mark.parametrize("enabled", [None, "", 0, "false", "no", 1])
     def test_a_non_bool_switch_is_not_ask_capable(self, enabled: Any) -> None:
         """A switch that is not true or false asks nobody; the hook and executor refuse it."""
         rendered = _rendered(approval={**_approval(), "enabled": enabled})
-        assert ask_capable(rendered, "phoebus_drive") is False
+        assert ask_capable(rendered, "control_target_set") is False
 
     @pytest.mark.parametrize("section", [None, "disabled"], ids=["bare", "string"])
     def test_a_section_that_is_not_a_mapping_is_not_ask_capable(self, section: Any) -> None:
-        assert ask_capable(_rendered(approval=section), "phoebus_drive") is False
+        assert ask_capable(_rendered(approval=section), "control_target_set") is False
 
 
 class TestApprovalEnabled:
