@@ -1,6 +1,6 @@
 """Model-free probe of the instruction text the demo and hello-world builds put in front of the model.
 
-It builds the demo preset (the root render plus every tier login) and the
+It reads the demo preset (the root render plus every tier login) and the
 hello-world preset, and proves on the real renders that:
 
 * no helper loads ``CLAUDE.md``;
@@ -24,8 +24,8 @@ import pytest
 from osprey.agent_runner.build_artifacts.catalog import fill_placeholders, helper_context
 from osprey.cli.build_persistence import read_pieces_record
 from osprey.cli.templates.claude_code import _FRONTMATTER, CLAUDE_MD_HEADER, EVERYONE_MARKER
-from osprey.integrations.canopy.stage import CHECK_ENV, PAYLOAD_ENV
-from tests.cli.instruction_count import PRESETS, _helpers, _split, count_presets
+from tests._builds import BuiltProject, init_project, run_build
+from tests.cli.instruction_count import _helpers, _split, count_deployment
 
 #: The homes a session reads before its first turn.
 ALWAYS_ON_HOMES = frozenset({"claude-md", "output-style"})
@@ -177,30 +177,28 @@ _VERIFY_FIRST = re.compile(r"verify first", re.IGNORECASE)
 
 
 @pytest.fixture(scope="module")
-def built(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, Any]]:
-    """The presets built and counted: the parent and the counts."""
-    parent = tmp_path_factory.mktemp("probe")
-    with pytest.MonkeyPatch.context() as env:
-        # Count on a host with no CANOPY payload staged, where the build leaves the
-        # CANOPY panel and its skills out, so the expected pieces do not vary by host.
-        env.delenv(PAYLOAD_ENV, raising=False)
-        env.setenv(CHECK_ENV, "1")
-        return parent, count_presets(parent)
+def repos(tmp_path_factory: pytest.TempPathFactory, built_demo: BuiltProject) -> dict[str, Path]:
+    """The built repo of each preset; read only."""
+    small = init_project(tmp_path_factory.mktemp("probe"), "hello-world", "small")
+    result = run_build(small)
+    assert result.exit_code == 0, result.output
+    return {"demo": built_demo.repo, "hello-world": small}
 
 
 @pytest.fixture(scope="module")
-def new_counts(built: tuple[Path, dict[str, Any]]) -> dict[str, Any]:
+def new_counts(repos: dict[str, Path]) -> dict[str, Any]:
     """The word counts of every render, by render label."""
-    return built[1]
+    counts: dict[str, Any] = {}
+    for preset, repo in repos.items():
+        counts.update(count_deployment(repo, preset))
+    return counts
 
 
 @pytest.fixture(scope="module")
-def renders(built: tuple[Path, dict[str, Any]]) -> dict[str, Path]:
+def renders(repos: dict[str, Path]) -> dict[str, Path]:
     """Every render of the demo and hello-world builds, by render label."""
-    parent = built[0]
     found: dict[str, Path] = {}
-    for preset in PRESETS:
-        repo = parent / f"count-{preset}"
+    for preset, repo in repos.items():
         found[preset] = repo / "build"
         for login, entry in _login_renders(_config(repo / "build")).items():
             found[f"{preset}/{login}"] = repo / entry["project_path"]

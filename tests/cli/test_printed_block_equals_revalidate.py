@@ -5,8 +5,7 @@ user pastes into a shell. Pasted whole into ``sh``, with the installed
 ``osprey`` first on ``PATH``, that block leaves the same tree that
 ``osprey init --revalidate`` leaves on an identical copy: the same bytes in
 every file, the same index (``git ls-files -s``) and the same worktree status,
-in the deployment and in any other repository the migration touches. Both
-trees build.
+in the deployment and in any other repository the migration touches.
 
 The block's own lines are held to that on a third copy, pasted without the
 closing command: they alone leave nothing at a retired path and bring every
@@ -510,11 +509,18 @@ def test_the_move_lines_alone_bring_every_file_revalidate_leaves_at_a_moved_path
     assert expected - _moved_paths(routes.moved) == set()
 
 
-def test_both_trees_build(routes: Routes, _git_env: None) -> None:
-    for repo in (routes.block, routes.revalidated):
-        built = run_build(repo)
-        assert built.exit_code == 0, built.output
-        assert "Traceback" not in built.output, built.output
+@pytest.mark.parametrize("routes", ["facility-in-another-repository"], indirect=True)
+def test_the_blocks_tree_builds(routes: Routes, _git_env: None) -> None:
+    """The one repository here whose facility tree the block moves inside another repository.
+
+    The tree is the revalidated one (``test_both_routes_leave_the_same_files``);
+    ``test_root_migration_round_trip`` builds the revalidated trees of the others,
+    but for the operator's pipeline job: it differs only in the pipeline file,
+    which a build does not read.
+    """
+    built = run_build(routes.block)
+    assert built.exit_code == 0, built.output
+    assert "Traceback" not in built.output, built.output
 
 
 def test_a_leftover_only_refusal_prints_no_command(tmp_path: Path, _git_env: None) -> None:

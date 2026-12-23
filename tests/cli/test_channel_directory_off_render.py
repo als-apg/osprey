@@ -8,7 +8,8 @@ Two comparisons, both over every file of the rendered repo (see ``_off_render``)
   feature this skips, and the permanent guard holds it. The saved copy of what the
   presets produced (``.osprey/preset-base/``) is the preset as shipped, written before
   the strip, so it is compared without the section and the opt-out and otherwise whole.
-- From this checkout: demo with ``channel_directory: null`` against demo without the section.
+- From this checkout: the exemplar, the profile and logins ``osprey init --preset demo``
+  writes, with ``channel_directory: null`` against the exemplar without the section.
 
 Nothing rendered is stored, so a template change on ``main`` never turns this red.
 """
@@ -49,6 +50,7 @@ from tests.cli._off_render import (
     scratch_worktree,
     snapshot,
 )
+from tests.fixtures.lifecycle_repo import build_exemplar_repo
 
 pytestmark = pytest.mark.slow
 
@@ -396,7 +398,10 @@ def _render_kept(
     """Render at the one repo path, then move the tree aside so it stays on disk."""
     repo = store / "render" / REPO_NAME
     render(source, repo, configuration, prepare=prepare)
-    kept = store / name
+    return _keep(repo, store / name)
+
+
+def _keep(repo: Path, kept: Path) -> Path:
     shutil.rmtree(kept, ignore_errors=True)
     repo.rename(kept)
     return kept
@@ -456,9 +461,17 @@ def test_the_stripped_demo_preset_hashes_as_the_baseline_preset(baseline: Path) 
     assert _hash_resolved_profile(document, path, conventions=False) == preset_hash(baseline)
 
 
+def _build_exemplar(store: Path, name: str, prepare: Callable[[Path], None]) -> Path:
+    """Build the exemplar *prepare* changed at the one repo path, then move the tree aside."""
+    repo = build_exemplar_repo(store / "render" / REPO_NAME)
+    prepare(repo)
+    _off_render._run(_off_render.BUILD, ROOT, str(repo), cwd=repo)
+    return _keep(repo, store / name)
+
+
 @pytest.fixture(scope="module")
 def no_section(store: Path) -> Path:
-    return _render_kept(ROOT, store, "guard-no-section", DEMO, strip_section)
+    return _build_exemplar(store, "guard-no-section", strip_section)
 
 
 @pytest.mark.parametrize(
@@ -540,7 +553,7 @@ def test_the_digests_seen_reuses_are_the_ones_a_snapshot_computes(tmp_path: Path
 
 
 def test_the_off_spelling_renders_what_no_section_renders(store: Path, no_section: Path) -> None:
-    off = _render_kept(ROOT, store, "guard-off", DEMO, switch_section_off)
+    off = _build_exemplar(store, "guard-off", switch_section_off)
     changed, report = compare(no_section, off, (OFF_SPELLING, SOURCES_MAP))
     assert changed == [], report
     rendered = yaml.safe_load((off / "build" / "config.yml").read_text(encoding="utf-8"))

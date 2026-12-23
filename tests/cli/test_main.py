@@ -422,3 +422,14 @@ class TestConsoleScriptWiring:
         assert lines[0] == "✗ Docker Desktop is not running."
         assert "  To fix this:" in lines
         assert "  1. Open Docker Desktop from Applications" in lines
+
+
+def test_the_package_runs_as_a_module():
+    """``python -m osprey`` is how anything re-entering the CLI starts it."""
+    result = subprocess.run(
+        [sys.executable, "-m", "osprey", "--help"], capture_output=True, text=True, timeout=120
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("Usage: ")
+    assert "Commands:" in result.stdout

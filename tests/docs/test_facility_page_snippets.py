@@ -5,16 +5,14 @@ demo`` writes, so each of its YAML blocks is checked against that
 preset's bundled facility, ``templates/facilities/example``:
 
 * a block that states whole records is pasted into one scratch copy of the
-  preset, at the file it belongs to, and the copy must pass the facility
-  validator (the checks of ``osprey facility validate``);
+  preset, at the file it belongs to; the relation tables are imported into that
+  copy first, the way ``osprey facility import relations`` does it; and the copy
+  must pass the facility validator (the checks of ``osprey facility validate``);
 * a block that shows part of a preset record (the top-off seed, the ``BTS``
   model) must be a subset of that record as the preset states it;
 * the channel list the page includes is imported the way ``osprey facility
   import list`` does it, into the preset with its bundled files replaced, and
   the page's fixes are applied on top; that facility must pass the validator;
-* the relation tables are imported the way ``osprey facility import
-  relations`` does it, into the preset as it ships, and that facility must
-  pass the validator;
 * the shipped files the page includes exist and are bundled files.
 
 ``import-mml-export.rst`` shows fragments of an MML import's ``mapping.yaml``;
@@ -353,12 +351,62 @@ def test_every_block_on_the_facility_page_is_checked() -> None:
     assert sorted((placed | skipped) - present) == []
 
 
+def _import_relation_tables(facility: Path, tmp_path: Path) -> set[str]:
+    """Import the page's relation tables into *facility*; the ids of the records they make."""
+    from osprey_facility.layers.relations import import_relations
+
+    tables: dict[str, Path] = {}
+    for first, argument in RELATION_TABLES.items():
+        path = tmp_path / f"{argument}.csv"
+        path.write_text(_block(FACILITY_PAGE, first).text, encoding="utf-8")
+        tables[argument] = path
+
+    table = tables.pop("table")
+    written = import_relations(table, facility, "cables", **tables)
+
+    layer = facility / "imported/cables"
+    assert {path.name for path in written} >= {"relations.yaml", "devices.yaml", "places.yaml"}
+    assert [record["id"] for record in _load(layer / "places.yaml")] == ["BR/RK01"]
+    assert _load(layer / "devices.yaml")[0]["class"] == "PowerSupply"
+    assert len(_load(layer / "relations.yaml")) == 3
+    return {
+        record["id"] for name in ("places.yaml", "devices.yaml") for record in _load(layer / name)
+    }
+
+
+def _strings(node: Any) -> set[str]:
+    """Every string *node* holds, as a key or a value."""
+    if isinstance(node, dict):
+        return _strings([*node, *node.values()])
+    if isinstance(node, list):
+        return {text for item in node for text in _strings(item)}
+    return {node} if isinstance(node, str) else set()
+
+
+def test_no_pasted_block_states_a_record_the_relation_tables_name() -> None:
+    """Else a paste could stand in for a record the tables need of the preset."""
+    tables = "".join(_block(FACILITY_PAGE, first).text for first in RELATION_TABLES)
+    named = {cell for line in tables.splitlines() for cell in line.split(",") if cell}
+    pasted = {
+        record["id"]
+        for first in PASTED
+        if isinstance(data := _block(FACILITY_PAGE, first).data, list)
+        for record in data
+        if "id" in record
+    }
+    assert pasted and pasted.isdisjoint(named)
+
+
 @pytest.mark.slow  # validating the whole preset takes a few seconds
-def test_the_pasted_blocks_build_on_the_preset(tmp_path: Path) -> None:
+def test_the_relation_tables_and_the_pasted_blocks_build_on_the_preset(tmp_path: Path) -> None:
     facility = tmp_path / "facility"
     shutil.copytree(PRESET, facility)
+    made = _import_relation_tables(facility, tmp_path)
     for first, (relative, paste) in PASTED.items():
-        paste(facility / relative, _block(FACILITY_PAGE, first).data)
+        block = _block(FACILITY_PAGE, first).data
+        # A block must stand on the preset, not on a record only the tables bring.
+        assert made.isdisjoint(_strings(block)), first
+        paste(facility / relative, block)
     for relative, held in TREE_FILES.items():
         (facility / relative).parent.mkdir(parents=True, exist_ok=True)
         (facility / relative).write_bytes(held.encode() if isinstance(held, str) else held)
@@ -405,30 +453,6 @@ def test_the_channel_list_and_its_fixes_build_on_the_preset(tmp_path: Path) -> N
     import_list(HOW_TO / CHANNEL_LIST, facility)
     _dump(facility / source_path("fixes"), _block(FACILITY_PAGE, FIXES).data)
 
-    assert _validates(facility) == ""
-
-
-@pytest.mark.slow  # validating the whole preset takes a few seconds
-def test_the_relation_tables_build_on_the_preset(tmp_path: Path) -> None:
-    """``osprey facility import relations`` leaves the bundled preset in place."""
-    from osprey_facility.layers.relations import import_relations
-
-    facility = tmp_path / "facility"
-    shutil.copytree(PRESET, facility)
-    tables: dict[str, Path] = {}
-    for first, argument in RELATION_TABLES.items():
-        path = tmp_path / f"{argument}.csv"
-        path.write_text(_block(FACILITY_PAGE, first).text, encoding="utf-8")
-        tables[argument] = path
-
-    table = tables.pop("table")
-    written = import_relations(table, facility, "cables", **tables)
-
-    layer = facility / "imported/cables"
-    assert {path.name for path in written} >= {"relations.yaml", "devices.yaml", "places.yaml"}
-    assert [record["id"] for record in _load(layer / "places.yaml")] == ["BR/RK01"]
-    assert _load(layer / "devices.yaml")[0]["class"] == "PowerSupply"
-    assert len(_load(layer / "relations.yaml")) == 3
     assert _validates(facility) == ""
 
 
