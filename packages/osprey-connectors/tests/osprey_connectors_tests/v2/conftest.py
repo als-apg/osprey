@@ -15,6 +15,7 @@ import pytest
 class Web:
     """Answers every request with *status*, *headers* and *body*, and records it.
 
+    ``routes`` is the body of a path that answers with its own.
     ``cut`` is how many bytes of the body it announces and does not send.
     ``release`` is set for it to answer at all; clear it for one that hangs.
     """
@@ -23,6 +24,7 @@ class Web:
     status: int = 200
     headers: dict[str, str] = field(default_factory=dict)
     body: bytes = b"{}"
+    routes: dict[str, bytes] = field(default_factory=dict)
     cut: int = 0
     release: threading.Event = field(default_factory=threading.Event)
     asked: list[tuple[str, str, dict[str, str], bytes]] = field(default_factory=list)
@@ -45,9 +47,10 @@ def web() -> Iterator[Web]:
             self.send_response(state.status)
             for name, value in state.headers.items():
                 self.send_header(name, value)
-            self.send_header("Content-Length", str(len(state.body) + state.cut))
+            body = state.routes.get(self.path.partition("?")[0], state.body)
+            self.send_header("Content-Length", str(len(body) + state.cut))
             self.end_headers()
-            self.wfile.write(state.body)
+            self.wfile.write(body)
 
         do_POST = do_GET
 
