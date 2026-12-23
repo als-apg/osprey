@@ -271,12 +271,10 @@ def test_skill_referenced_mcp_tools_exist() -> None:
     )
 
 
-def test_phoebus2_extends_clone_round_trips(tmp_path: Path) -> None:
+def test_extends_clone_round_trips(tmp_path: Path) -> None:
     """A second framework-server instance declared via the ``extends`` form must
     round-trip through the same dotted-override path the build uses
-    (config_update_fields + resolve_env_vars) into a working clone. The framework
-    phoebus2 registry entry was deleted, so ``extends: phoebus`` is the only
-    supported way to stand up a second live Phoebus instance.
+    (config_update_fields + resolve_env_vars) into a working clone.
     """
     import yaml
 
@@ -285,32 +283,30 @@ def test_phoebus2_extends_clone_round_trips(tmp_path: Path) -> None:
     from osprey_connectors.config import resolve_env_vars
 
     # The dotted overrides a facility would declare in config.yml for a second
-    # live Phoebus instance (its own bridge URL, cloned from the phoebus server).
+    # Bluesky bridge (its own bridge URL, cloned from the bluesky server).
     overrides: dict = {
-        "claude_code.servers.phoebus2.extends": "phoebus",
-        "claude_code.servers.phoebus2.env.PHOEBUS_BRIDGE_URL": (
-            "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"
-        ),
+        "claude_code.servers.bluesky2.extends": "bluesky",
+        "claude_code.servers.bluesky2.env.BLUESKY_BRIDGE_URL": "${BLUESKY2_BRIDGE_URL:-}",
     }
 
     config_path = tmp_path / "config.yml"
-    config_path.write_text("claude_code:\n  servers:\n    phoebus: {enabled: true}\n")
+    config_path.write_text("claude_code:\n  servers:\n    bluesky: {enabled: true}\n")
     config_update_fields(config_path, overrides)
 
     loaded = resolve_env_vars(
         yaml.safe_load(config_path.read_text(encoding="utf-8")),
-        environ={"PHOEBUS2_BRIDGE_URL": "http://10.0.0.5:7980"},
+        environ={"BLUESKY2_BRIDGE_URL": "http://10.0.0.5:9000"},
     )
     servers = resolve_servers(
         loaded["claude_code"],
         {"project_root": str(tmp_path), "current_python_env": "/usr/bin/python3"},
     )
-    p2 = [s for s in servers if s["name"] == "phoebus2"]
+    p2 = [s for s in servers if s["name"] == "bluesky2"]
     assert len(p2) == 1 and p2[0]["enabled"] is True
-    assert p2[0]["args"] == ["-m", "osprey.mcp_server.phoebus"]
+    assert p2[0]["args"] == ["-m", "osprey.mcp_server.bluesky"]
     # Server env survives verbatim (${...} expanded at MCP launch, not here).
-    assert p2[0]["env"]["PHOEBUS_BRIDGE_URL"] == "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"
-    assert p2[0]["hooks_pre"][0]["matcher"] == "mcp__phoebus2__phoebus_drive"
+    assert p2[0]["env"]["BLUESKY_BRIDGE_URL"] == "${BLUESKY2_BRIDGE_URL:-}"
+    assert p2[0]["hooks_pre"][0]["matcher"] == "mcp__bluesky2__queue_add"
 
 
 def test_slash_commands_resolve_targets() -> None:
