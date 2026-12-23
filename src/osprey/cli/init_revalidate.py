@@ -87,10 +87,14 @@ in place, with the round-trip writer so every comment the operator kept survives
    moved to the current layout, after the root moves: ``git mv`` where
    tracked, file by file into a successor that exists, every retired
    directory the moves empty removed, and each authored ``deck:`` value under
-   the retired decks directory rewritten on its line. A tree in another
+   the retired decks directory rewritten on its line. Retired behaviour keys
+   are renamed in place (``nominal`` to ``start``), and wiring stated one
+   record per address is rewritten to one record per quantity, with a device
+   added for each wired channel no layer placed. A tree in another
    repository (a mounted machine repository, a submodule) is not touched: the
-   commands that move it are printed as steps left to do by hand. A file at
-   both a retired path and its successor stops the rewrite.
+   commands that move it, rename its keys and rewrite its wiring are printed
+   as steps left to do by hand. A file at both a retired path and its
+   successor, or wiring that cannot be rewritten, stops the rewrite.
 11. Nothing is kept in a render's ``.claude/rules/``. Each rule file there
    that ``build/`` or a login render holds as the deployment's own (an edited
    facility description, a claimed copy) moves into ``agent/rules/<name>.md``;
