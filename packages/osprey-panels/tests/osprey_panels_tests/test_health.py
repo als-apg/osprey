@@ -18,39 +18,47 @@ from osprey_panels.health import (
 PLACE_XR02 = ["XR02-IP1:Pressure-RB", "XR02-QD1:Current-RB", "XR02-QF1:Current-RB"]
 PUMP = "XR01-IP1:State-Sts"
 SUPPLY = "XR01-PS1:On-Sts"
+COMPARED = "XR02-IP1:Pressure-RB"
+BITS = "XR02-QD1:Current-RB"
+UNSUPPORTED = "XR02-BEND1:Current-RB"
 
 
-def test_a_channel_without_a_rule_is_unknown(panel_graph):
-    assert channel_state(panel_graph, "XR01-QF1:Current-RB", 3.0) == "unknown"
-    assert channel_state(panel_graph, "XR99:NOPE:Nothing", 1) == "unknown"
-
-
-def test_a_missing_value_is_unknown(panel_graph):
-    assert channel_state(panel_graph, SUPPLY, None) == "unknown"
-
-
-def test_a_value_no_row_names_is_unknown(panel_graph):
-    assert channel_state(panel_graph, SUPPLY, 7) == "unknown"
-
-
-def test_a_matching_row_gives_its_state(panel_graph):
-    assert channel_state(panel_graph, SUPPLY, 1) == "normal"
-    assert channel_state(panel_graph, SUPPLY, 0) == "warn"
-    assert channel_state(panel_graph, SUPPLY, "0") == "warn"
-
-
-def test_numbers_compare_as_numbers(panel_graph):
-    assert channel_state(panel_graph, SUPPLY, 1.0) == "normal"
-    assert channel_state(panel_graph, SUPPLY, "1.0") == "normal"
-    assert channel_state(panel_graph, SUPPLY, 0.0) == "warn"
-
-
-def test_sources_that_contradict_give_disagree(panel_graph):
-    assert channel_state(panel_graph, PUMP, 0) == "disagree"
-
-
-def test_sources_that_agree_give_that_state(panel_graph):
-    assert channel_state(panel_graph, PUMP, 1) == "normal"
+@pytest.mark.parametrize(
+    ("channel", "value", "state"),
+    [
+        pytest.param(SUPPLY, None, "unknown", id="missing-value"),
+        pytest.param(SUPPLY, 7, "unknown", id="value-no-row-names"),
+        pytest.param(SUPPLY, 1, "normal", id="matching-row-normal"),
+        pytest.param(SUPPLY, 0, "warn", id="matching-row-warn"),
+        pytest.param(SUPPLY, "0", "warn", id="matching-row-text"),
+        pytest.param(SUPPLY, 1.0, "normal", id="numbers-compare-float"),
+        pytest.param(SUPPLY, "1.0", "normal", id="numbers-compare-float-text"),
+        pytest.param(SUPPLY, 0.0, "warn", id="numbers-compare-zero"),
+        pytest.param(PUMP, 0, "disagree", id="sources-that-contradict"),
+        pytest.param(PUMP, 1, "normal", id="sources-that-agree"),
+        # the only row of this channel is unsupported: unknown, even for its own text
+        pytest.param(UNSUPPORTED, "expr:a>3", "unknown", id="unsupported-row-own-text"),
+        pytest.param(UNSUPPORTED, 5, "unknown", id="unsupported-row"),
+        pytest.param(COMPARED, 7, "bad", id="comparison-rows-bad"),
+        pytest.param(COMPARED, 0.5, "warn", id="comparison-rows-warn"),
+        pytest.param(COMPARED, 3, "unknown", id="comparison-rows-none-holds"),
+        pytest.param(COMPARED, "n/a", "unknown", id="comparison-rows-text"),
+        # bit 0 normal, bit 1 warn
+        pytest.param(BITS, 3, "disagree", id="bit-rows-both"),
+        pytest.param(BITS, "1", "normal", id="bit-rows-first"),
+        pytest.param(BITS, 2.0, "warn", id="bit-rows-second"),
+        pytest.param(BITS, 4, "unknown", id="bit-rows-neither"),
+        # a rule mixing supported and unsupported rows: only the supported ones count
+        pytest.param("XR02-QF1:Current-RB", 2, "normal", id="mixed-rows-supported"),
+        pytest.param("XR02-QF1:Current-RB", 9, "unknown", id="mixed-rows-none-holds"),
+        pytest.param("XR01-QF1:Current-RB", 3.0, "unknown", id="no-rule"),
+        pytest.param("XR99:NOPE:Nothing", 1, "unknown", id="no-such-channel"),
+        pytest.param("XR02-SAF2:Door-Sts", 1, "unknown", id="hidden-door"),
+        pytest.param("XR02-SAF1:Trip-Sts", 1, "unknown", id="hidden-trip"),
+    ],
+)
+def test_a_channels_state_is_what_its_rows_say_of_the_value(panel_graph, channel, value, state):
+    assert channel_state(panel_graph, channel, value) == state
 
 
 def test_the_state_does_not_depend_on_the_basis(panel_graph):
@@ -59,11 +67,6 @@ def test_the_state_does_not_depend_on_the_basis(panel_graph):
     assert {r.basis for r in panel_graph.rule(PUMP)} == {"stated", "inferred"}
     assert channel_state(panel_graph, SUPPLY, 1) == "normal"
     assert channel_state(panel_graph, PUMP, 1) == "normal"
-
-
-def test_a_hidden_channel_is_unknown(panel_graph):
-    assert channel_state(panel_graph, "XR02-SAF2:Door-Sts", 1) == "unknown"
-    assert channel_state(panel_graph, "XR02-SAF1:Trip-Sts", 1) == "unknown"
 
 
 @pytest.mark.parametrize(
@@ -103,33 +106,6 @@ def test_a_row_value_grammar(row, value, expected):
 def test_an_unsupported_row_is_never_matched(row):
     for value in (0, 1, 3, 5, "expr:a>3", "<x", "bit=x", "", "x"):
         assert row_matches(row, value) is False
-
-
-def test_an_unsupported_row_is_not_compared_as_text(panel_graph):
-    # the only row of this channel is unsupported: unknown, even for its own text
-    assert channel_state(panel_graph, "XR02-BEND1:Current-RB", "expr:a>3") == "unknown"
-    assert channel_state(panel_graph, "XR02-BEND1:Current-RB", 5) == "unknown"
-
-
-def test_mixed_rows_evaluate_only_the_supported_ones(panel_graph):
-    assert channel_state(panel_graph, "XR02-QF1:Current-RB", 2) == "normal"
-    assert channel_state(panel_graph, "XR02-QF1:Current-RB", 9) == "unknown"
-
-
-def test_comparison_rows_on_a_channel(panel_graph):
-    name = "XR02-IP1:Pressure-RB"
-    assert channel_state(panel_graph, name, 7) == "bad"
-    assert channel_state(panel_graph, name, 0.5) == "warn"
-    assert channel_state(panel_graph, name, 3) == "unknown"
-    assert channel_state(panel_graph, name, "n/a") == "unknown"
-
-
-def test_bit_rows_on_a_channel(panel_graph):
-    name = "XR02-QD1:Current-RB"
-    assert channel_state(panel_graph, name, 3) == "disagree"  # bit 0 normal, bit 1 warn
-    assert channel_state(panel_graph, name, "1") == "normal"
-    assert channel_state(panel_graph, name, 2.0) == "warn"
-    assert channel_state(panel_graph, name, 4) == "unknown"
 
 
 def test_unsupported_counts_forms_with_digits_replaced(panel_graph):
@@ -184,10 +160,6 @@ def test_a_channel_less_thing_leaves_the_place_unchanged(panel_graph):
     assert rule_channels(panel_graph, "XR/XR01/RK1") == []
     assert rollup(panel_graph, "XR/XR01/RK1", {"XR01-CH1:Temp-RB": 5}) is None
     assert rollup(panel_graph, "XR/XR01", values) == before == "normal"
-
-
-def test_a_place_with_nothing_to_read_gives_none(panel_graph):
-    assert rollup(panel_graph, "XR02:SHIELD1", {}) is None
 
 
 def test_a_group_reads_its_members(panel_graph):

@@ -244,6 +244,32 @@ class TestTransitions:
         assert voided is None
         assert alice.mine("alice")[0].state(TOOL) is SENT
 
+    def test_a_url_the_model_rejects_is_a_refusal_and_writes_nothing(self, alice, admin):
+        sent = _send_two(alice)
+        admin.transition(Side.DECISION, sent.id, TOOL, SENT, ACCEPTED, "carol")
+        admin.transition(
+            Side.DECISION,
+            sent.id,
+            TOOL,
+            ACCEPTED,
+            DecisionState.PREPARING,
+            "carol",
+            branch="b",
+            preparing_since="2026-12-08T00:00:00Z",
+        )
+        with pytest.raises(StoreRefused) as caught:
+            admin.transition(
+                Side.DECISION,
+                sent.id,
+                TOOL,
+                DecisionState.PREPARING,
+                DecisionState.IN_PULL_REQUEST,
+                "carol",
+                url="ftp://forge.example/pr/1",
+            )
+        assert caught.value.code == "bad_move"
+        assert alice.mine("alice")[0].state(TOOL) is DecisionState.PREPARING
+
     def test_a_compare_and_set_from_the_wrong_state_writes_nothing(self, alice, admin, tmp_path):
         sent = _send_two(alice)
         with pytest.raises(StoreRefused):
@@ -356,6 +382,13 @@ class TestWithdraw:
         assert withdrawn.state is RequesterState.WITHDRAWN
         assert alice.mine("alice")[0].state(TOOL) is RequesterState.WITHDRAWN
 
+    def test_withdraw_for_another_login_is_refused(self, alice):
+        sent = _send_two(alice)
+        with pytest.raises(StoreRefused) as caught:
+            alice.withdraw("bob", sent.id, TOOL)
+        assert caught.value.code == "not_yours"
+        assert alice.mine("alice")[0].state(TOOL) is SENT
+
     def test_withdraw_is_refused_once_decided(self, alice, admin):
         sent = _send_two(alice)
         admin.transition(Side.DECISION, sent.id, TOOL, SENT, ACCEPTED, "carol")
@@ -457,9 +490,11 @@ class TestSendAndAccept:
         assert caught.value.code == "conflict"
         assert admin.mine("carol") == ()
 
-    def test_only_the_admins_own_tray(self, admin):
-        with pytest.raises(StoreRefused):
+    def test_only_the_admins_own_tray(self, alice, admin):
+        alice.put_line("alice", _line(), by=DraftedBy.PERSON)
+        with pytest.raises(StoreRefused) as caught:
             admin.send_and_accept("alice", TOOL, "carol")
+        assert caught.value.code == "not_yours"
 
 
 # ---------------------------------------------------------------------------
@@ -467,13 +502,19 @@ class TestSendAndAccept:
 
 
 class TestEnvironment:
-    def test_tray_available(self, tmp_path):
-        env = {STORE_ROOT_ENV: str(tmp_path)}
-        assert tray_available(env, "alice") is True
-        assert tray_available(env, "") is False
-        assert tray_available(env, None) is False
-        assert tray_available({}, "alice") is False
-        assert tray_available({STORE_ROOT_ENV: str(tmp_path / "missing")}, "alice") is False
+    @pytest.mark.parametrize(
+        ("root", "login", "available"),
+        [
+            pytest.param(".", "alice", True, id="login-and-root"),
+            pytest.param(".", "", False, id="empty-login"),
+            pytest.param(".", None, False, id="no-login"),
+            pytest.param(None, "alice", False, id="no-root-variable"),
+            pytest.param("missing", "alice", False, id="root-not-on-disk"),
+        ],
+    )
+    def test_tray_available(self, tmp_path, root, login, available):
+        env = {} if root is None else {STORE_ROOT_ENV: str(tmp_path / root)}
+        assert tray_available(env, login) is available
 
     @pytest.mark.parametrize(
         ("raw", "admins"),
@@ -621,6 +662,7 @@ class TestProvisioning:
         store.put_line("alice", _line(), by=DraftedBy.PERSON)
         sent = store.send("alice")
         mounts = _store_binds(_render(["alice"], set())["alice"])
+        assert mounts
 
         _ensure_agent_data_structure({"project_root": str(tmp_path)})
         ensure_settings_changes_dirs(tmp_path, ["alice"])

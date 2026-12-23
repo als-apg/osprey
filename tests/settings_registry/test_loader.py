@@ -430,6 +430,11 @@ REFUSALS = [
         id="orphan-key",
     ),
     pytest.param(
+        _delete(["setting_families"]),
+        ["key 'hooks.debug': belongs to no family"],
+        id="missing-families",
+    ),
+    pytest.param(
         _set(["setting_families", "identity", "keys"], ["project_name", "build_dir"]),
         ["family 'identity'", "glob 'build_dir' matches no key"],
         id="unmatched-glob",
@@ -501,6 +506,14 @@ REFUSALS = [
         _set(["setting_families", "guards", "protects_unlisted"], [{"path": "artifacts.*"}]),
         ["family 'guards' protects_unlisted", "needs a path and a reason"],
         id="unlisted-without-reason",
+    ),
+    pytest.param(
+        _set(
+            ["setting_families", "guards", "protects_unlisted"],
+            [{"path": "artifacts.*", "reason": " "}],
+        ),
+        ["family 'guards' protects_unlisted", "needs a path and a reason"],
+        id="unlisted-with-blank-reason",
     ),
     pytest.param(
         _set(["keys", "hooks.timeout", "runtime_write"], True),
@@ -585,11 +598,6 @@ def test_every_problem_is_reported_at_once(tmp_path: Path) -> None:
     assert "unknown field 'colour'" in message
 
 
-def test_missing_families_leave_every_key_orphaned(tmp_path: Path) -> None:
-    message = _broken(tmp_path, _delete(["setting_families"]))
-    assert "key 'hooks.debug': belongs to no family" in message
-
-
 def test_not_a_manifest(tmp_path: Path) -> None:
     path = tmp_path / "manifest.yml"
     path.write_text("- a\n- b\n", encoding="utf-8")
@@ -607,15 +615,6 @@ def test_error_is_a_value_error() -> None:
 
 
 # --- the packaged live facts -------------------------------------------------
-
-
-@pytest.fixture(scope="module")
-def packaged():
-    settings_registry.registry.cache_clear()
-    try:
-        yield settings_registry.registry()
-    finally:
-        settings_registry.registry.cache_clear()
 
 
 def _section_copy(reg, section_id: str):

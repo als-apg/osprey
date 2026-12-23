@@ -583,9 +583,6 @@ _MACOS_RUNS = (
     "tests/interfaces/test_session_store.py::test_unwritable_directory_warns_once_and_never_raises",
     "tests/interfaces/web_terminal/test_chat_attachments.py::test_the_sweep_does_not_follow_a_symlink",
     "tests/interfaces/web_terminal/test_files_route_concealment.py::TestContentReturns404::test_case_variant_spellings_cannot_bypass_the_guard",
-    "tests/interfaces/web_terminal/test_protected_writes_integration.py::TestTheGateIsDiscriminating::test_a_knowledge_page_linked_into_the_facility_tree_is_refused",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestScanUntrackedJudgesTheResolvedFile::test_a_link_onto_an_ordinary_file_is_still_listed",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestScanUntrackedJudgesTheResolvedFile::test_an_entry_linked_onto_a_reserved_file_is_not_listed",
     "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_accepts_a_file_url_from_the_caller",
     "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_follows_a_symlinked_display_mount",
     "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_matches_a_config_relative_registration",
@@ -2510,6 +2507,9 @@ E2E_OFF_CI: dict[str, str] = {
     "tests/e2e/test_watchdog_live.py": "spends a direct-route key per call; run by hand",
     "tests/e2e/tier2/test_chart_value_reading.py": "deploys a full stack; benchmark board only",
     "tests/e2e/tier2/test_channel_directory_agentic.py": "deploys a full stack; benchmark board only",
+    "tests/e2e/browser/test_screen_record_tools.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
 }
 
 

@@ -14,6 +14,9 @@ tag's tree and from the working tree, without importing it, and fails on:
   see a value changed inside a ``Literal`` annotation: such a change is recorded
   by hand in ``ACCEPTED_UNSEEN_CHANGES``.
 
+The V2 API, ``osprey_connectors.v2``, is built beside V1 and is not part of
+what is frozen: a name under it is no departure.
+
 A public object is one griffe judges public: in ``__all__`` where a module has
 one, otherwise not ``_``-prefixed; names re-exported from private modules count
 under their public path.
@@ -45,11 +48,13 @@ import griffe
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 #: The V1 contract release: its public API is the frozen V1 surface.
-V1_CONTRACT_TAG = "osprey-connectors-v2026.12.2"
+V1_CONTRACT_TAG = "osprey-connectors-v2026.12.4"
 
 PACKAGE = "osprey_connectors"
 SOURCE = "packages/osprey-connectors/src"
 RULE = 'the contribute skill, "osprey-connectors V1 is frozen"'
+#: The V2 API, built beside V1 in its own subpackage: not part of the frozen surface.
+V2 = f"{PACKAGE}.v2"
 
 #: Public names accepted into V1 after the tag: the stated exceptions to the freeze.
 ACCEPTED_NAMES: frozenset[str] = frozenset(
@@ -61,13 +66,6 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.view.retired_behaviours_spelling",
         # The instant the stored archive's generated history ends (was seeded_at).
         "osprey_connectors.simulation.archive.FingerprintComparison.generated_until",
-        # The target a deployment starts on is its default target (was baseline_target).
-        "osprey_connectors.types.default_target",
-        # The venue value "container" (was "served"), and the refusal naming the new spelling.
-        "osprey_connectors.types.CONTAINER",
-        "osprey_connectors.types.serving_value_error",
-        # The one target kind every reader asks of the config.
-        "osprey_connectors.types.target_kind",
         # The pass rules both simulator venues drive, in process and in a
         # container: what each pass reads and posts, and when each falls due
         # (one pass scheduler, additive).
@@ -104,96 +102,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.passes.PassScheduler.timed",
         "osprey_connectors.simulation.passes.PassScheduler.timed_ran",
         "osprey_connectors.simulation.passes.PassScheduler.wake",
-        # Alarm limits on simulated channels: a seed's limits and the alarm of a value (additive).
-        "osprey_connectors.simulation.alarms",
-        "osprey_connectors.simulation.alarms.LimitAlarm",
-        "osprey_connectors.simulation.alarms.LimitAlarm.severity",
-        "osprey_connectors.simulation.alarms.LimitAlarm.status",
-        "osprey_connectors.simulation.alarms.limit_alarm",
-        "osprey_connectors.simulation.composite.Composite.alarm_limits",
-        "osprey_connectors.simulation.composite.Composite.limit_alarm",
-        "osprey_connectors.simulation.records.AlarmLimitsRecord",
-        "osprey_connectors.simulation.records.AlarmLimitsRecord.alarm",
-        "osprey_connectors.simulation.records.AlarmLimitsRecord.warning",
-        "osprey_connectors.simulation.texture.TextureModel.alarm_limits",
-        # A waveform posted at a rate: what its seed states, the seed of the
-        # channel that counts its posts, and the count the composite answers.
-        "osprey_connectors.simulation.composite.Composite.stream_posts",
-        "osprey_connectors.simulation.records.StreamRecord",
-        "osprey_connectors.simulation.records.StreamRecord.enable",
-        "osprey_connectors.simulation.records.StreamRecord.rate_hz",
-        # The element type of a waveform channel, as the view states it.
-        "osprey_connectors.simulation.records.ChannelRecord.element_type",
-        "osprey_connectors.simulation.view.Channel.element_type",
         # The view directory holding the array files behaviours name.
-        "osprey_connectors.simulation.view.ARRAYS_DIR",
         "osprey_connectors.simulation.view.SimulatorView.start_array_file",
-        # The archive's size rule for waveforms: the two knobs, what the rule
-        # answers for a channel, and how a reduced trace states its reduction.
-        "osprey_connectors.simulation.archive.REDUCTION_FIELD",
-        "osprey_connectors.simulation.archive.SeedKnobs.stored_waveform",
-        "osprey_connectors.simulation.archive.SeedKnobs.waveform_max_elements",
-        "osprey_connectors.simulation.archive.SeedKnobs.waveform_note",
-        "osprey_connectors.simulation.archive.SeedKnobs.waveform_oversize",
-        "osprey_connectors.simulation.archive.StoredWaveform",
-        "osprey_connectors.simulation.archive.StoredWaveform.__init__",
-        "osprey_connectors.simulation.archive.StoredWaveform.factors",
-        "osprey_connectors.simulation.archive.StoredWaveform.metadata",
-        "osprey_connectors.simulation.archive.StoredWaveform.reduce",
-        "osprey_connectors.simulation.archive.StoredWaveform.reduced",
-        "osprey_connectors.simulation.archive.StoredWaveform.shape",
-        "osprey_connectors.simulation.archive.StoredWaveform.stored_shape",
-        # The cadence of archived waveforms: the cadence in force and what
-        # the archive of a set of waveforms costs at it.
-        "osprey_connectors.simulation.archive.SeedKnobs.waveform_cost_notes",
-        "osprey_connectors.simulation.archive.SeedKnobs.waveform_grid_s",
-        # The reduced waveforms: the most elements one is stored with and its
-        # cadence (the knob that took the place of ``waveform_cadence_sec``,
-        # which slowed every waveform and was never in a release), the knob
-        # that stores an image by its dimensions, and which stored waveform
-        # is on the reduced grid, asked by the seed and the recorder alike.
-        "osprey_connectors.simulation.archive.SeedKnobs.waveform_reduced_elements",
-        "osprey_connectors.simulation.archive.SeedKnobs.waveform_reduced_cadence_sec",
-        "osprey_connectors.simulation.archive.SeedKnobs.waveform_reduce_images",
-        "osprey_connectors.simulation.archive.SeedKnobs.waveform_on_reduced_grid",
-        # The run lock, one read-write run per control target, moved from the
-        # framework so every driver of a run can take it; its holder record is
-        # a stored format every release reads.
-        "osprey_connectors.run_lock",
-        "osprey_connectors.run_lock.ActionContext",
-        "osprey_connectors.run_lock.ActionContext.__init__",
-        "osprey_connectors.run_lock.ActionContext.approved_target",
-        "osprey_connectors.run_lock.ActionContext.limits_off",
-        "osprey_connectors.run_lock.ActionContext.owner",
-        "osprey_connectors.run_lock.ActionContext.target",
-        "osprey_connectors.run_lock.ActionContext.tool",
-        "osprey_connectors.run_lock.BLUESKY_PLAN_TOOL",
-        "osprey_connectors.run_lock.ENV_CONTROL_IDENTITY",
-        "osprey_connectors.run_lock.GUARDED_RUN_DIR",
-        "osprey_connectors.run_lock.GUARDED_RUN_DIR_MODE",
-        "osprey_connectors.run_lock.GuardedRunDirError",
-        "osprey_connectors.run_lock.LOCK_DIR_ENV_VAR",
-        "osprey_connectors.run_lock.LOCK_FILE_NAME",
-        "osprey_connectors.run_lock.OspreyRunBusy",
-        "osprey_connectors.run_lock.OspreyRunBusy.__init__",
-        "osprey_connectors.run_lock.OspreyRunBusy.identity",
-        "osprey_connectors.run_lock.OspreyRunBusy.owner",
-        "osprey_connectors.run_lock.OspreyRunBusy.pid",
-        "osprey_connectors.run_lock.OspreyRunBusy.root",
-        "osprey_connectors.run_lock.OspreyRunBusy.started",
-        "osprey_connectors.run_lock.OspreyRunBusy.target",
-        "osprey_connectors.run_lock.OspreyRunBusy.tool",
-        "osprey_connectors.run_lock.OspreyWriteRefused",
-        "osprey_connectors.run_lock.OspreyWriteRefused.__init__",
-        "osprey_connectors.run_lock.OspreyWriteRefused.channel_address",
-        "osprey_connectors.run_lock.OspreyWriteRefused.reason",
-        "osprey_connectors.run_lock.guarded_run_dir",
-        "osprey_connectors.run_lock.guarded_run_target",
-        "osprey_connectors.run_lock.held_context",
-        "osprey_connectors.run_lock.lock",
-        "osprey_connectors.run_lock.target_limits_off",
-        # The archiver type of a deployment that keeps no history.
-        "osprey_connectors.types.NO_ARCHIVER",
         # A scenario's errors, resolved by the build to their model and targets.
         "osprey_connectors.simulation.records.ScenarioRecord.errors",
         # Whether a channel fault still answers: `unreachable` gives no answer.
@@ -267,10 +177,6 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.SeedsDocument.seeds",
         # Renamed generated_until.
         "osprey_connectors.simulation.archive.FingerprintComparison.seeded_at",
-        # Renamed default_target.
-        "osprey_connectors.types.baseline_target",
-        # The venue value "served" is now CONTAINER, "container".
-        "osprey_connectors.types.SERVED",
         # Renamed errors: a scenario states its errors by where they sit.
         "osprey_connectors.simulation.records.ScenarioRecord.faults",
         # A channel that gives no answer is the `unreachable` channel fault, by
@@ -287,6 +193,10 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.SeedRecord",
         "osprey_connectors.simulation.records.SeedsDocument",
         "osprey_connectors.simulation.view.SimulatorView.seed",
+        # Gone with the seed: BEHAVIOURS_SCHEMA is the one schema of a behaviours
+        # document, array starts included, and a behaviour names its start_array.
+        "osprey_connectors.simulation.view.SEEDS_ARRAYS_SCHEMA",
+        "osprey_connectors.simulation.view.SimulatorView.seed_array",
         # Renamed target kind: a control target is not a machine.
         "osprey_connectors.types.machine_kind",
         "osprey_connectors.types.published_machine_kind",
@@ -324,109 +234,72 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     "osprey_connectors.simulation.archive.FingerprintComparison.__init__": (
         "Parameter was removed: [positional or keyword] seeded_at: datetime | None = None -> None",
     ),
-    # The value a simulator model holds for a waveform that states its element
-    # type: the flat array of that type, beside the list of every other waveform.
-    "osprey_connectors.simulation.values.StoredValue": (
-        "Attribute value was changed: float | int | str | list[float] -> "
-        "'float | int | str | list[float] | npt.NDArray[np.generic[object]]'",
-    ),
-    # The venue values are "container" and "in_process".
-    "osprey_connectors.types.SERVING_MODES": (
-        "Attribute value was changed: (SERVED, IN_PROCESS) -> (CONTAINER, IN_PROCESS)",
-    ),
-    # The in-process instance is named "in_process" in journal folders and log records.
-    "osprey_connectors.simulation.composite.Composite.__init__": (
-        "Parameter default was changed: [keyword-only] instance: str = 'inprocess' -> "
-        "[keyword-only] instance: str = 'in_process'",
-    ),
-    # The kinds are real, rehearsal and virtual (was simulator); a refusal names the
-    # stand-in and the virtual accelerator rather than calling either a machine.
-    "osprey_connectors.refusals.KIND_WORDS": (
-        "Attribute value was changed: {'real': 'the live machine', 'rehearsal': "
-        "'the rehearsal machine', 'simulator': 'the simulator'} -> {'real': "
-        "'the live machine', 'rehearsal': 'the stand-in', 'virtual': 'the virtual accelerator'}",
-    ),
-    # The virtual kind's banner says Virtual.
-    "osprey_connectors.write_target.KIND_BANNERS": (
-        "Attribute value was changed: {'real': 'Live — writes move hardware', 'rehearsal': "
-        "'Rehearsal — nothing moves', 'simulator': 'Simulator — nothing moves'} -> {'real': "
-        "'Live — writes move hardware', 'rehearsal': 'Rehearsal — nothing moves', "
-        "'virtual': 'Virtual — nothing moves'}",
-    ),
     # Renamed standin: the stand-in's connector type is standin (was live_standin).
     "osprey_connectors.factory.BUILTIN_CONNECTORS": (
         "Attribute value was changed: (BuiltinConnector(types.EPICS, 'control_system', "
-        "'osprey_connectors.control_system._epics_connector', 'EPICSConnector', 'EPICS "
-        "Channel Access control system connector'), "
-        "BuiltinConnector(types.VIRTUAL_ACCELERATOR, 'control_system', "
-        "'osprey_connectors.control_system._va_connector', 'VirtualAcceleratorConnector',"
-        " 'Virtual Accelerator connector for PyAT-backed soft-IOC simulations'), "
-        "BuiltinConnector(types.DOOCS, 'control_system', "
-        "'osprey_connectors.control_system._doocs_connector', 'DOOCSConnector', 'DOOCS "
-        "control system connector (requires doocs4py)'), BuiltinConnector(types.TANGO, "
+        "'osprey_connectors.control_system._epics_connector', 'EPICSConnector', 'EPICS Channel "
+        "Access control system connector'), BuiltinConnector(types.VIRTUAL_ACCELERATOR, "
+        "'control_system', 'osprey_connectors.control_system._va_connector', "
+        "'VirtualAcceleratorConnector', 'Virtual Accelerator connector for PyAT-backed "
+        "soft-IOC simulations'), BuiltinConnector(types.DOOCS, 'control_system', "
+        "'osprey_connectors.control_system._doocs_connector', 'DOOCSConnector', 'DOOCS control "
+        "system connector (requires doocs4py)'), BuiltinConnector(types.TANGO, "
         "'control_system', 'osprey_connectors.control_system._tango_connector', "
-        "'TangoConnector', 'TANGO Controls control system connector (requires PyTango)'),"
-        " BuiltinConnector(types.OPCUA, 'control_system', "
+        "'TangoConnector', 'TANGO Controls control system connector (requires PyTango)'), "
+        "BuiltinConnector(types.OPCUA, 'control_system', "
         "'osprey_connectors.control_system._opcua_connector', 'OPCUAConnector', 'OPC UA "
-        "control system connector (requires asyncua)'), "
-        "BuiltinConnector(types.LIVE_STANDIN, 'control_system', "
-        "'osprey_connectors.control_system._epics_connector', 'EPICSConnector', 'Live "
-        "stand-in connector: the facility-shaped soft IOC a deployment runs for itself, "
-        "served over Channel Access'), BuiltinConnector(types.MOCK_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._mock_archiver_connector', 'MockArchiverConnector', "
-        "'Mock archiver connector for development and testing'), "
+        "control system connector (requires asyncua)'), BuiltinConnector(types.LIVE_STANDIN, "
+        "'control_system', 'osprey_connectors.control_system._epics_connector', "
+        "'EPICSConnector', 'Live stand-in connector: the facility-shaped soft IOC a deployment "
+        "runs for itself, served over Channel Access'), BuiltinConnector(types.MOCK_ARCHIVER, "
+        "'archiver', 'osprey_connectors.archiver._mock_archiver_connector', "
+        "'MockArchiverConnector', 'Mock archiver connector for development and testing'), "
         "BuiltinConnector(types.EPICS_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._epics_archiver_connector', "
-        "'EPICSArchiverConnector', 'EPICS Archiver Appliance connector'), "
-        "BuiltinConnector(types.MONGODB_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._mongodb_archiver_connector', "
-        "'MongoDBArchiverConnector', 'MongoDB archiver connector for time-series PV "
-        "data'), BuiltinConnector(types.DOOCS_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._doocs_archiver_connector', "
-        "'DOOCSArchiverConnector', 'DOOCS local history connector (requires doocs4py)'), "
+        "'osprey_connectors.archiver._epics_archiver_connector', 'EPICSArchiverConnector', "
+        "'EPICS Archiver Appliance connector'), BuiltinConnector(types.MONGODB_ARCHIVER, "
+        "'archiver', 'osprey_connectors.archiver._mongodb_archiver_connector', "
+        "'MongoDBArchiverConnector', 'MongoDB archiver connector for time-series PV data'), "
+        "BuiltinConnector(types.DOOCS_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._doocs_archiver_connector', 'DOOCSArchiverConnector', "
+        "'DOOCS local history connector (requires doocs4py)'), "
         "BuiltinConnector(types.MYA_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._mya_archiver_connector', 'MYAArchiverConnector', "
-        "'MYA archiver connector, read over the myquery HTTP service (requires "
-        "jlab-archiver-client)')) -> (BuiltinConnector(types.EPICS, 'control_system', "
-        "'osprey_connectors.control_system._epics_connector', 'EPICSConnector', 'EPICS "
-        "Channel Access control system connector'), "
-        "BuiltinConnector(types.VIRTUAL_ACCELERATOR, 'control_system', "
-        "'osprey_connectors.control_system._va_connector', 'VirtualAcceleratorConnector',"
-        " 'Virtual Accelerator connector for PyAT-backed soft-IOC simulations'), "
-        "BuiltinConnector(types.DOOCS, 'control_system', "
-        "'osprey_connectors.control_system._doocs_connector', 'DOOCSConnector', 'DOOCS "
-        "control system connector (requires doocs4py)'), BuiltinConnector(types.TANGO, "
+        "'osprey_connectors.archiver._mya_archiver_connector', 'MYAArchiverConnector', 'MYA "
+        "archiver connector, read over the myquery HTTP service (requires "
+        "jlab-archiver-client)'), BuiltinConnector(types.NO_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._no_archiver_connector', 'NoArchiverConnector', 'The "
+        "archiver of a deployment that keeps no history: every read is empty')) -> "
+        "(BuiltinConnector(types.EPICS, 'control_system', "
+        "'osprey_connectors.control_system._epics_connector', 'EPICSConnector', 'EPICS Channel "
+        "Access control system connector'), BuiltinConnector(types.VIRTUAL_ACCELERATOR, "
+        "'control_system', 'osprey_connectors.control_system._va_connector', "
+        "'VirtualAcceleratorConnector', 'Virtual Accelerator connector for PyAT-backed "
+        "soft-IOC simulations'), BuiltinConnector(types.DOOCS, 'control_system', "
+        "'osprey_connectors.control_system._doocs_connector', 'DOOCSConnector', 'DOOCS control "
+        "system connector (requires doocs4py)'), BuiltinConnector(types.TANGO, "
         "'control_system', 'osprey_connectors.control_system._tango_connector', "
-        "'TangoConnector', 'TANGO Controls control system connector (requires PyTango)'),"
-        " BuiltinConnector(types.OPCUA, 'control_system', "
+        "'TangoConnector', 'TANGO Controls control system connector (requires PyTango)'), "
+        "BuiltinConnector(types.OPCUA, 'control_system', "
         "'osprey_connectors.control_system._opcua_connector', 'OPCUAConnector', 'OPC UA "
         "control system connector (requires asyncua)'), BuiltinConnector(types.STANDIN, "
         "'control_system', 'osprey_connectors.control_system._epics_connector', "
-        "'EPICSConnector', 'Live stand-in connector: the facility-shaped soft IOC a "
-        "deployment runs for itself, served over Channel Access'), "
-        "BuiltinConnector(types.MOCK_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._mock_archiver_connector', 'MockArchiverConnector', "
-        "'Mock archiver connector for development and testing'), "
+        "'EPICSConnector', 'Live stand-in connector: the facility-shaped soft IOC a deployment "
+        "runs for itself, served over Channel Access'), BuiltinConnector(types.MOCK_ARCHIVER, "
+        "'archiver', 'osprey_connectors.archiver._mock_archiver_connector', "
+        "'MockArchiverConnector', 'Mock archiver connector for development and testing'), "
         "BuiltinConnector(types.EPICS_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._epics_archiver_connector', "
-        "'EPICSArchiverConnector', 'EPICS Archiver Appliance connector'), "
-        "BuiltinConnector(types.MONGODB_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._mongodb_archiver_connector', "
-        "'MongoDBArchiverConnector', 'MongoDB archiver connector for time-series PV "
-        "data'), BuiltinConnector(types.DOOCS_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._doocs_archiver_connector', "
-        "'DOOCSArchiverConnector', 'DOOCS local history connector (requires doocs4py)'), "
+        "'osprey_connectors.archiver._epics_archiver_connector', 'EPICSArchiverConnector', "
+        "'EPICS Archiver Appliance connector'), BuiltinConnector(types.MONGODB_ARCHIVER, "
+        "'archiver', 'osprey_connectors.archiver._mongodb_archiver_connector', "
+        "'MongoDBArchiverConnector', 'MongoDB archiver connector for time-series PV data'), "
+        "BuiltinConnector(types.DOOCS_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._doocs_archiver_connector', 'DOOCSArchiverConnector', "
+        "'DOOCS local history connector (requires doocs4py)'), "
         "BuiltinConnector(types.MYA_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._mya_archiver_connector', 'MYAArchiverConnector', "
-        "'MYA archiver connector, read over the myquery HTTP service (requires "
+        "'osprey_connectors.archiver._mya_archiver_connector', 'MYAArchiverConnector', 'MYA "
+        "archiver connector, read over the myquery HTTP service (requires "
         "jlab-archiver-client)'), BuiltinConnector(types.NO_ARCHIVER, 'archiver', "
-        "'osprey_connectors.archiver._no_archiver_connector', 'NoArchiverConnector', 'The"
-        " archiver of a deployment that keeps no history: every read is empty'))",
-    ),
-    # A framework tool is known by its full name against the render's
-    # framework_prefixes, so a short name handed in can no longer decide it.
-    "osprey_connectors.write_target.write_target_for_tool": (
-        "Parameter was removed: [keyword-only] short_name: str | None = None -> None",
+        "'osprey_connectors.archiver._no_archiver_connector', 'NoArchiverConnector', 'The "
+        "archiver of a deployment that keeps no history: every read is empty'))",
     ),
     # The engine hook that declares a model's errors, renamed with the scenario key.
     "osprey_connectors.simulation.engines.OPTIONAL_NAMES": (
@@ -513,9 +386,6 @@ ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
         "refuses a behaviours.json that states `seeds`, or a record that states `nominal` "
         "or `nominal_array`, naming the new key, where the tag read them as absent"
     ),
-    "osprey_connectors.posture_store.WriteVerdict.kind": (
-        "is 'virtual' where the tag has 'simulator'"
-    ),
     "osprey_connectors.simulation.composite.Composite.reset": (
         "rebuilds every model at the active scenarios, as an apply does, where the tag "
         "reset each model in place and kept the channel-fault snapshot"
@@ -571,7 +441,7 @@ def public_paths(package: griffe.Object | griffe.Alias) -> set[str]:
                 walk(target, here)
 
     walk(package, package.path)
-    return paths
+    return {path for path in paths if path != V2 and not path.startswith(f"{V2}.")}
 
 
 def _load(repo: Path, tag: str | None) -> griffe.Object | griffe.Alias:

@@ -414,9 +414,10 @@ PARITY_ROWS = [
     pytest.param(
         _app_render,
         "ops",
-        "users/ops.yml: 'ops' would render to build/<project>-ops, which the app render "
-        "'ops' already renders to (same render and image name). Rename one of the two.",
-        id="c6-app-render-collision",
+        "users/ops.yml: 'ops' is a shared login in modules.web_terminals.shared, a card "
+        "everyone on the roster opens; a person file is laid over one person's own card only. "
+        "Delete users/ops.yml.",
+        id="c6-app-render-is-a-shared-login",
     ),
     pytest.param(
         _person_edit(BASE, "alcie"),

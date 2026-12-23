@@ -48,6 +48,7 @@ def test_a_new_layout_tree_holds_nothing_retired(tmp_path: Path) -> None:
 
 
 def test_the_bundled_example_holds_nothing_retired() -> None:
+    assert (BUNDLED_EXAMPLE / "identity.yaml").is_file()
     assert find_retired(BUNDLED_EXAMPLE).empty
 
 
@@ -317,15 +318,32 @@ def test_the_result_is_frozen(tmp_path: Path) -> None:
 # --- placing moves under any root ---------------------------------------------------------
 
 
-def test_placement_moves_a_path_whole_when_its_successor_is_absent(tmp_path: Path) -> None:
-    _write(tmp_path, "old/a.txt")
-    _write(tmp_path, "single.txt")
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        pytest.param(
+            ("old/a.txt", "single.txt"),
+            [("old", "group/new", True), ("single.txt", "group/one", False)],
+            id="a_path_whose_successor_is_absent",
+        ),
+        pytest.param(
+            (".runtime/state.json", ".env"),
+            [(".runtime", "var/runtime", True), (".env", "config/env", False)],
+            id="an_explicitly_listed_dot_named_path",
+        ),
+    ],
+)
+def test_placement_moves_a_path_whole(
+    tmp_path: Path, files: tuple[str, ...], expected: list[tuple[str, str, bool]]
+) -> None:
+    for file in files:
+        _write(tmp_path, file)
 
-    moves, clashes = place_moves(tmp_path, [("old", "group/new"), ("single.txt", "group/one")])
+    moves, clashes = place_moves(tmp_path, [(old, new) for old, new, _ in expected])
 
     assert moves == [
-        Move(root=tmp_path, old="old", new="group/new", is_dir=True, merge=False),
-        Move(root=tmp_path, old="single.txt", new="group/one", is_dir=False, merge=False),
+        Move(root=tmp_path, old=old, new=new, is_dir=is_dir, merge=False)
+        for old, new, is_dir in expected
     ]
     assert clashes == []
 
@@ -348,19 +366,6 @@ def test_placement_ignores_a_path_holding_no_source(tmp_path: Path) -> None:
     _write(tmp_path, "hidden/.keep")
 
     assert place_moves(tmp_path, [("empty", "e"), ("hidden", "h"), ("absent", "a")]) == ([], [])
-
-
-def test_placement_counts_an_explicitly_listed_dot_named_path(tmp_path: Path) -> None:
-    _write(tmp_path, ".runtime/state.json")
-    _write(tmp_path, ".env")
-
-    moves, clashes = place_moves(tmp_path, [(".runtime", "var/runtime"), (".env", "config/env")])
-
-    assert moves == [
-        Move(root=tmp_path, old=".runtime", new="var/runtime", is_dir=True, merge=False),
-        Move(root=tmp_path, old=".env", new="config/env", is_dir=False, merge=False),
-    ]
-    assert clashes == []
 
 
 def test_placement_skips_dot_names_below_the_path_unless_hidden_ones_count(
@@ -398,24 +403,23 @@ def test_a_file_onto_an_existing_path_is_a_clash(tmp_path: Path) -> None:
     assert clashes == [Clash(old=tmp_path / "old.txt", new=tmp_path / "new")]
 
 
-def test_a_directory_onto_a_file_is_a_clash(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("blocking", "successor"),
+    [
+        pytest.param("new", "new", id="a_directory_onto_a_file"),
+        pytest.param("group", "group/new", id="a_file_where_a_successor_parent_is_expected"),
+    ],
+)
+def test_a_file_in_a_directorys_way_is_a_clash(
+    tmp_path: Path, blocking: str, successor: str
+) -> None:
     _write(tmp_path, "old/a.txt")
-    _write(tmp_path, "new")
+    _write(tmp_path, blocking)
 
-    moves, clashes = place_moves(tmp_path, [("old", "new")])
+    moves, clashes = place_moves(tmp_path, [("old", successor)])
 
     assert moves == []
-    assert clashes == [Clash(old=tmp_path / "old", new=tmp_path / "new")]
-
-
-def test_a_file_where_a_successor_parent_is_expected_is_a_clash(tmp_path: Path) -> None:
-    _write(tmp_path, "old/a.txt")
-    _write(tmp_path, "group")
-
-    moves, clashes = place_moves(tmp_path, [("old", "group/new")])
-
-    assert moves == []
-    assert clashes == [Clash(old=tmp_path / "old", new=tmp_path / "group")]
+    assert clashes == [Clash(old=tmp_path / "old", new=tmp_path / blocking)]
 
 
 def test_a_file_where_a_merged_directory_is_expected_is_one_clash(tmp_path: Path) -> None:
@@ -560,3 +564,97 @@ def test_the_move_script_renames_the_keys_after_the_move(tmp_path: Path) -> None
     )
     assert sum(line.startswith("perl ") for line in script) == 1, script
     assert find_retired(tmp_path).empty
+
+
+def test_an_imported_layer_and_a_scenario_are_covered(tmp_path: Path) -> None:
+    """An imported layer's channel records are renamed as the authored ones are, and a
+    scenario's ``faults``, which ``errors`` replaced in another shape, is left by hand."""
+    imported = _write(
+        tmp_path,
+        "imported/mml/channels.yaml",
+        "- id: SR:V\n  simulation: {nominal: 4.0}\n- id: SR:W\n  simulation:\n"
+        "    nominal_file: w.npy\n",
+    )
+    _write(tmp_path, "scenarios/warm.yaml", "faults: {SR: {}}\ndescription: Warm.\n")
+
+    found = find_retired(tmp_path)
+
+    assert found.key_edits == (
+        KeyRename(file=imported, old="nominal", new="start"),
+        KeyRename(file=imported, old="nominal_file", new="start_file"),
+    )
+    (reshape,) = found.reshapes
+    assert (reshape.file, reshape.key) == (tmp_path / "simulation/scenarios/warm.yaml", "faults")
+    assert "`errors`" in reshape.remedy
+
+
+def test_the_move_script_renames_an_imported_layers_keys(tmp_path: Path) -> None:
+    _write(tmp_path, "imported/mml/channels.yaml", "- id: SR:V\n  simulation: {nominal: 4.0}\n")
+
+    for line in move_script(find_retired(tmp_path)):
+        if not line.startswith("cd "):
+            subprocess.run(line, shell=True, cwd=tmp_path, check=True)
+
+    assert (tmp_path / "imported/mml/channels.yaml").read_text(encoding="utf-8") == (
+        "- id: SR:V\n  simulation: {start: 4.0}\n"
+    )
+    assert find_retired(tmp_path).empty
+
+
+#: Where the reader looks for each class's retired keys, as a facility-relative
+#: file and the text that states *key* there.
+_RETIRED_KEY_PLACES = {
+    "Behaviour": {
+        "simulation/behaviours.yaml": "A:RB:\n  {key}: 1.0\n",
+        "records/channels.yaml": "- id: A:RB\n  simulation:\n    {key}: 1.0\n",
+        "imported/mml/channels.yaml": "- id: A:RB\n  simulation:\n    {key}: 1.0\n",
+    },
+    "Scenario": {"simulation/scenarios/warm.yaml": "{key}: true\n"},
+}
+
+
+def _retired_keys() -> list[tuple[str, str, str]]:
+    from osprey_facility.sources import _RETIRED_SLOTS, REFUSED_KEYS
+
+    tables = {class_name: set(keys) for class_name, keys in _RETIRED_SLOTS.items()}
+    for class_name, keys in REFUSED_KEYS.items():
+        tables.setdefault(class_name, set()).update(keys)
+    assert set(tables) <= set(_RETIRED_KEY_PLACES), "a class with retired keys has no place here"
+    return [
+        (class_name, rel, key)
+        for class_name, keys in sorted(tables.items())
+        for key in sorted(keys)
+        for rel in _RETIRED_KEY_PLACES[class_name]
+    ]
+
+
+def _refuses(root: Path, key: str) -> bool:
+    """Whether the build's reader refuses the tree at *root*, as retired or naming *key*."""
+    from osprey_facility.errors import RetiredLayoutRefused
+    from osprey_facility.validate import run_stages
+
+    try:
+        report = run_stages(root, project_name="proj", extra_checks=())
+    except RetiredLayoutRefused:
+        return True
+    return any(f"`{key}`" in error.format_message() for error in report.errors)
+
+
+@pytest.mark.parametrize(("class_name", "rel", "key"), _retired_keys())
+def test_every_key_the_reader_retires_is_rewritten_or_left_by_hand(
+    tmp_path: Path, class_name: str, rel: str, key: str
+) -> None:
+    """Each retired key the reader refuses, wherever it reads it, is a rename or a step by hand;
+    once the renames are made, the reader refuses no retired key."""
+    _write(tmp_path, "records/channels.yaml", "- id: A:RB\n")
+    path = _write(tmp_path, rel, _RETIRED_KEY_PLACES[class_name][rel].format(key=key))
+    assert _refuses(tmp_path, key)
+
+    found = find_retired(tmp_path)
+
+    renames = [rename for rename in found.key_edits if (rename.file, rename.old) == (path, key)]
+    by_hand = [step for step in found.reshapes if (step.file, step.key) == (path, key)]
+    assert len(renames) + len(by_hand) == 1, found
+    for rename in renames:
+        path.write_text(rename.apply(path.read_text(encoding="utf-8")), encoding="utf-8")
+        assert not _refuses(tmp_path, key)

@@ -1082,9 +1082,10 @@ def test_build_command_fails_on_violation(tmp_path, caplog):
     # The validator's diagnostic is logged, so it reaches the operator on
     # stderr rather than stdout. click's Result.output mixes both streams and
     # cannot distinguish them, so assert on the record itself.
-    assert "bogus" in caplog.text or "phantom_tool" in caplog.text, (
-        f"build should name the violation; got records:\n"
-        f"{[record.getMessage()[:120] for record in caplog.records]}"
+    # Agent and tool in ONE record: other records may name the agent's file.
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("bogus" in m and "mcp__nonexistent__phantom_tool" in m for m in messages), (
+        f"build should name the violation; got records:\n{[m[:120] for m in messages]}"
     )
 
 

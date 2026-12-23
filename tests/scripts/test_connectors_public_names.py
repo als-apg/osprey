@@ -108,6 +108,20 @@ def test_a_private_module_list_is_not_judged(tmp_path: Path) -> None:
     assert _strays(root) == []
 
 
+def test_the_v2_package_is_not_judged_and_a_v2_named_v1_module_is(tmp_path: Path) -> None:
+    root = _tree(
+        tmp_path,
+        {
+            f"{PACKAGE}/__init__.py": "",
+            f"{PACKAGE}/v2/__init__.py": '__all__ = ["unused"]\n',
+            f"{PACKAGE}/v2/record.py": '__all__ = ["unused"]\n',
+            f"{PACKAGE}/control/v2.py": '__all__ = ["unused"]\n',
+        },
+    )
+    [line] = _strays(root)
+    assert "osprey_connectors.control.v2.unused is listed in __all__" in line
+
+
 def test_a_stale_extension_point_fails(tmp_path: Path) -> None:
     root = _tree(tmp_path, {f"{PACKAGE}/__init__.py": "", f"{PACKAGE}/a.py": "__all__ = []\n"})
     [line] = _strays(root, {"osprey_connectors.a.gone": "was a hook"})

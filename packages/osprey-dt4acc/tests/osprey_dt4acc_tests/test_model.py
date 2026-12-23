@@ -181,25 +181,24 @@ def test_undefined_is_none_for_a_model_the_engine_did_not_build() -> None:
 # -- start_values: the record checks -----------------------------------------------------
 
 
-def test_start_values_checks_every_record_and_names_the_one_refused(deck: Path) -> None:
-    refused = record("SR:BA01:SP", {"property": "main_strength"}, element="BA_01", write=True)
+@pytest.mark.parametrize(
+    ("address", "prop", "element", "says"),
+    [
+        pytest.param("SR:BA01:SP", "main_strength", "BA_01", "Dipole", id="element-type"),
+        pytest.param("SR:QF01:ROLL", "roll", "QF_01", "roll", id="outside-the-vocabulary"),
+    ],
+)
+def test_start_values_checks_every_record_and_names_the_one_refused(
+    deck: Path, address: str, prop: str, element: str, says: str
+) -> None:
+    refused = record(address, {"property": prop}, element=element, write=True)
 
     with pytest.raises(FacilityBuildError) as stop:
         engine.start_values(deck, [*wiring(), refused], None)
 
-    assert stop.value.record_id == "wire-SR:BA01:SP"
+    assert stop.value.record_id == f"wire-{address}"
     assert stop.value.record_kind == "wiring"
-    assert "Dipole" in str(stop.value)
-
-
-def test_start_values_refuses_a_record_outside_the_vocabulary(deck: Path) -> None:
-    refused = record("SR:QF01:ROLL", {"property": "roll"}, element="QF_01", write=True)
-
-    with pytest.raises(FacilityBuildError) as stop:
-        engine.start_values(deck, [*wiring(), refused], None)
-
-    assert stop.value.record_id == "wire-SR:QF01:ROLL"
-    assert "roll" in str(stop.value)
+    assert says in str(stop.value)
 
 
 def test_a_repeated_element_id_raises_a_stop_carrying_the_record_id(tmp_path: Path) -> None:

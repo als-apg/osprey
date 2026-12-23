@@ -680,11 +680,9 @@ rules above.
 Logins
 ======
 
-``profile.yml`` says which apps the deployment runs, and each app's entry there
-says who sees it. Each login's tier says whether it may write with the apps it
-shows.
-
-``apps.<name>.shown`` lists who the app is shown to:
+``profile.yml`` says which apps the deployment runs and, in each app's
+``shown`` line, who sees it. Each login's tier says whether it may write with
+the apps it shows.
 
 .. code-block:: yaml
 
@@ -717,12 +715,10 @@ does. A line names any of:
      - The person card whose identity is ``<id>``.
 
 With no ``shown`` line the app is shown on the host and on every login whose
-file says ``lists: add`` (the default), and hidden under ``lists: own``
-(:doc:`/how-to/build-profiles`). A written line is the whole list: without
-``host`` the app is off the host render, and ``shown: []`` shows it to nobody.
-With web terminals off, card names and ``user:`` members select nothing, and
-lint lists them. A login file carries no ``apps:``; ``osprey init
---revalidate`` moves an older one onto the app's line.
+file says ``lists: add`` (the default), and hidden under ``lists: own``. A
+written line is the whole list: without ``host`` the app is off the host
+render, and ``shown: []`` shows it to nobody. A login file carries no
+``apps:``; ``osprey init --revalidate`` moves an older one onto the app's line.
 
 A card whose apps differ from the rest of its tier gets a render and an image
 of its own, named after the tier and the app: if alice runs ``readonly``, hers
@@ -760,8 +756,9 @@ the panel.
   user can match. The agent is judged by the login alone, so the login keeps
   the app's tools and skill. The key never decides a write.
 
-Where several members select one card, the most specific wins: a card name or
-``user:``, then ``tier:``, then ``roster``; two of the same rank must agree.
+For ``panel_hidden`` and ``access``, where several members select one card,
+the most specific wins: a card name or ``user:``, then ``tier:``, then
+``roster``; two of the same rank must agree.
 An ``extends:`` base or a variant overlay replaces the ``shown`` line below it
 rather than adding to it, and merges ``panel_hidden`` and ``access`` member by
 member.

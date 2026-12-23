@@ -45,15 +45,29 @@ def test_a_link_found_with_records_carries_the_kinds_it_resolves_to() -> None:
     ]
 
 
-def test_a_reference_breaking_its_invariants_is_refused() -> None:
-    with pytest.raises(ValueError):
-        FacilityReference(3, 3, "X")
-    with pytest.raises(ValueError):
-        FacilityReference(0, 1, "")
-    with pytest.raises(ValueError):
-        FacilityReference(0, 1, "X", ("device", "channel"))
-    with pytest.raises(ValueError):
-        FacilityReference(0, 1, "X", ("place",))  # type: ignore[arg-type]
+@pytest.mark.parametrize(
+    ("args", "match"),
+    [
+        pytest.param((3, 3, "X"), "start < end", id="an_empty_span"),
+        pytest.param((0, 1, ""), "names a target", id="no_target"),
+        pytest.param(
+            (0, 1, "X", ("device", "channel")),
+            "channel then device, each once",
+            id="kinds_out_of_order",
+        ),
+        pytest.param(
+            (0, 1, "X", ("channel", "channel")),
+            "channel then device, each once",
+            id="a_kind_given_twice",
+        ),
+        pytest.param(
+            (0, 1, "X", ("place",)), "link resolves to a place", id="a_mention_of_a_place"
+        ),
+    ],
+)
+def test_a_reference_breaking_its_invariants_is_refused(args, match) -> None:
+    with pytest.raises(ValueError, match=match):
+        FacilityReference(*args)
 
 
 def test_a_references_kinds_follow_link_kinds_order() -> None:
@@ -67,8 +81,6 @@ def test_a_references_kinds_follow_link_kinds_order() -> None:
     assert link.kinds == expected
     assert quote.kinds == expected
     assert tuple(resolved["kinds"]) == expected
-    with pytest.raises(ValueError):
-        FacilityReference(0, 1, "X", ("channel", "channel"))
 
 
 def test_links_in_code_are_not_links() -> None:
@@ -143,8 +155,16 @@ def test_a_quoted_address_becomes_a_reference_and_the_text_is_unchanged() -> Non
     assert text[found.start : found.end] == found.target
 
 
-def test_an_unknown_address_is_no_reference() -> None:
-    assert find_facility_references("Checked SR:BPM:99:X today.", _records()) == []
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("Checked SR:BPM:99:X today.", id="an_unknown_address"),
+        pytest.param("xTWIN TWINy TWIN_2 2TWIN", id="a_known_id_inside_a_longer_word"),
+        pytest.param("BPM02 was swapped.", id="a_device_name"),
+    ],
+)
+def test_no_reference_is_found(text: str) -> None:
+    assert find_facility_references(text, _records()) == []
 
 
 def test_a_longer_known_id_wins_over_its_prefix() -> None:
@@ -153,20 +173,10 @@ def test_a_longer_known_id_wins_over_its_prefix() -> None:
     assert found.target == "SR:BPM:01:X:RMS"
 
 
-def test_a_known_id_inside_a_longer_word_is_no_reference() -> None:
-    text = "xTWIN TWINy TWIN_2 2TWIN"
-
-    assert find_facility_references(text, _records()) == []
-
-
 def test_a_device_id_is_a_reference_to_the_device() -> None:
     (found,) = find_facility_references("Swapped DEV-7.", _records())
 
     assert (found.target, found.kinds) == ("DEV-7", ("device",))
-
-
-def test_a_device_name_is_no_reference() -> None:
-    assert find_facility_references("BPM02 was swapped.", _records()) == []
 
 
 def test_an_id_held_as_channel_and_device_lists_channel_then_device() -> None:

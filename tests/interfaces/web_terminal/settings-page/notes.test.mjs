@@ -435,4 +435,24 @@ describe('Notes detail: in the frame', () => {
     await page.show();
     expect(body.isConnected).toBe(false);
   });
+
+  test('a saved note makes the overview read again, for its Notes row', async () => {
+    const page = createSettingsPage(
+      /** @type {HTMLElement} */ (document.getElementById('settings-page'))
+    );
+    await page.show({ section: 'notes' });
+    await flush();
+    await flush();
+    const body = /** @type {HTMLElement} */ (document.querySelector('.settings-detail'));
+    button(body, /add/i).click();
+    const area = /** @type {HTMLTextAreaElement} */ (body.querySelector('textarea'));
+    area.value = 'Beam dump at 06:00 daily.';
+    area.dispatchEvent(new Event('input'));
+    button(body, /^save$/i).click();
+    await flush();
+    await flush();
+    expect(notebookReads('/api/settings')).toBe(1);
+    await page.show();
+    expect(notebookReads('/api/settings')).toBe(2);
+  });
 });

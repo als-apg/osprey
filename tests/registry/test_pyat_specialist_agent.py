@@ -23,10 +23,10 @@ from pathlib import Path
 
 import pytest
 
-from osprey.cli.templates.claude_code import bundled_helper_text
 from osprey.registry.mcp import FRAMEWORK_AGENTS, resolve_agents, resolve_servers
 from osprey_connectors.simulation.view import VIEW_RELPATH
 from osprey_connectors.workspace import BUILD_DIR_NAME
+from tests._helper_text import helper_text
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -235,7 +235,7 @@ class TestPyatSpecialistAgentTemplate:
         return ctx
 
     def _render(self, tm, ctx: dict) -> str:
-        return bundled_helper_text(tm.jinja_env, "pyat-specialist", ctx)
+        return helper_text(tm.jinja_env, "pyat-specialist", ctx)
 
     def test_renders_when_enabled(self, template_manager):
         ctx = self._full_ctx(enabled=True)

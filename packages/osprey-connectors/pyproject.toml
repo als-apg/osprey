@@ -21,6 +21,9 @@ dependencies = [
     # `typing_extensions.override` marks a method that overrides its base on
     # Python 3.11, where `typing.override` does not exist yet.
     "typing-extensions>=4.4.0",
+    # The V2 records (`osprey_connectors.v2.record`) are pydantic models. 2.11.0
+    # and 2.11.1 leave a mapping nested in a `FrozenDict` mutable.
+    "pydantic>=2.11.2,<3",
     # Channel Access client for the EPICS connector. Pure Python on top of
     # epicscorelibs, which ships a libca per architecture.
     "aioca>=2.1",
@@ -155,15 +158,7 @@ source-text-tests = [
 "tests/osprey_connectors_tests/contract_v1/test_public_only.py::test_the_package_has_the_files_this_guard_reads" = "requires test_write_va_in_process.py, which is retired above"
 "tests/osprey_connectors_tests/contract_v1/test_simulator_view.py" = "imports SEEDS_FILE through simulator_render, which is now BEHAVIOURS_FILE"
 "tests/osprey_connectors_tests/contract_v1/test_write_va_in_process.py" = "imports SEEDS_FILE through simulator_render, which is now BEHAVIOURS_FILE"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_channel_confirms_the_value_the_ioc_now_holds[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_multiple_channels_writes_and_confirms_every_channel[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_a_target_the_deployment_does_not_resolve_is_refused_target_unknown[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_channel_checked_returns_the_confirmed_result[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_a_value_past_its_limits_is_refused_at_every_entry_point[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_confirmation_holds_the_documented_tolerance_of_one_part_per_million[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_a_clamped_setpoint_is_a_mismatch_and_checked_raises_failed[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_with_the_switch_off_every_entry_point_refuses_and_nothing_is_written[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_connector_factory.py::test_the_builtin_table_names_each_builtin_and_loads_its_class" = "pins the built-in archivers to the five of the tag; the table now also holds no_archiver"
+"tests/osprey_connectors_tests/contract_v1/test_connector_factory.py::test_the_builtin_table_names_each_builtin_and_loads_its_class" = "pins the stand-in's connector type live_standin, which is now standin"
 "tests/osprey_connectors_tests/contract_v1/test_connector_factory.py::test_a_build_stamps_the_wire_it_speaks_without_connecting[live_standin]" = "builds the stand-in with connector type live_standin, which is now refused for standin"
 "tests/osprey_connectors_tests/contract_v1/test_connector_factory.py::test_register_builtin_connectors_registers_every_builtin_and_converges" = "requires live_standin among the registered built-ins, which is now standin"
 "tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_channel_confirms_the_value_the_ioc_now_holds[live_standin]" = "builds the stand-in with connector type live_standin, which is now refused for standin"
@@ -179,12 +174,14 @@ version-file = "src/osprey_connectors/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/osprey_connectors"]
+exclude = ["ruff.toml"]
 
 # Unreleased changelog fragments are repository workflow, not package content:
 # the release fold empties the directory into CHANGELOG.md, which does ship. So
-# is the package's checks module, which only the repository's check command reads.
+# is the package's checks module, which only the repository's check command reads,
+# and a folder's lint rules, which extend the repository's.
 [tool.hatch.build.targets.sdist]
-exclude = ["changelog.d", "repo_checks.py"]
+exclude = ["changelog.d", "repo_checks.py", "ruff.toml"]
 
 # The package suite's test dependencies: a group, not an extra, so they never
 # reach the wheel's metadata. `uv sync --package osprey-connectors` installs it.

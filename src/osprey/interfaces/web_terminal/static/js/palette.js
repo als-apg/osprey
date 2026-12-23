@@ -2,7 +2,7 @@
 /* OSPREY Web Terminal — Command Palette Overlay
  *
  * The Cmd/Ctrl+K modal: a body-appended scrim + dialog that fuzzy-searches the
- * grouped registry (Settings / Panels / Layouts / Actions) and runs the
+ * grouped registry (Panels / Layouts / Actions) and runs the
  * picked item. UI-only — every app dependency (panel/preset getters, action
  * closures, navigation callbacks, the async providers) is injected via
  * `openPalette(deps)`; the module makes no network call of its own.
@@ -21,7 +21,7 @@
  * last few executed items are stored in localStorage by their `itemKey()` and
  * re-resolved against the live registry each render, so the Item group union
  * and GROUP_ORDER never learn about them and a stored key that no longer
- * matches anything (a mode-dependent row, a renamed setting) is skipped
+ * matches anything (a mode-dependent row, a renamed preset) is skipped
  * silently. Because a Recent row duplicates a row that also appears in its
  * home group, its NAVIGATION key is namespaced (`recent\x1f` + itemKey) so the
  * active-row restore across a mid-open re-render can never snap
@@ -48,8 +48,8 @@ import { scopedStorageKey } from '/design-system/js/storage-scope.js';
 /** @typedef {import('./palette-registry.js').Item} Item */
 
 /**
- * A navigable registry item (the non-status variant), duplicated locally so the
- * render path can be strongly typed after the status rows are filtered out.
+ * A row the palette can run: a registry item, or a provider's answer under
+ * the provider's group.
  * @typedef {{
  *   group: string,
  *   label: string,
@@ -83,7 +83,7 @@ import { scopedStorageKey } from '/design-system/js/storage-scope.js';
 
 /** Fixed outer order of the registry's groups; the async providers' groups
  *  follow them in {@link asyncProviders} order. */
-const GROUP_ORDER = /** @type {const} */ (['Settings', 'Panels', 'Layouts', 'Actions']);
+const GROUP_ORDER = /** @type {const} */ (['Panels', 'Layouts', 'Actions']);
 
 /** The group whose rows come from `deps.searchCanopy`. */
 const CANOPY_GROUP = 'Screens';
@@ -254,19 +254,9 @@ function buildDialog() {
   root.appendChild(dialog);
 }
 
-/**
- * The settled, empty config snapshot the registry is built against: the
- * registry offers no settings rows; the Settings group's rows are the
- * settings page's search answers, served by an async provider.
- */
-const NO_CONFIG = /** @type {const} */ ({ state: 'ok', sections: {} });
-
 /** Rebuild the registry from the current deps. */
 function rebuildRegistry() {
-  registryItems = buildRegistry({
-    ...currentDeps,
-    config: NO_CONFIG,
-  });
+  registryItems = buildRegistry(currentDeps);
 }
 
 /**
@@ -342,9 +332,7 @@ function renderRecentSection(nextId) {
   if (!listEl) return;
   /** @type {Map<string, NavItem>} */
   const byKey = new Map();
-  for (const item of registryItems) {
-    if (!('status' in item)) byKey.set(itemKey(item), item);
-  }
+  for (const item of registryItems) byKey.set(itemKey(item), item);
 
   /** @type {NavItem[]} */
   const items = [];
@@ -368,9 +356,10 @@ function renderRecentSection(nextId) {
 /**
  * Recompute the filtered/sorted results for the current query and repaint the
  * list. With an empty query the Recent section renders first; group order
- * (Settings → Panels → Layouts → Actions) is the outer ordering after it, and
- * within each group navigable items sort by descending score. Status
- * decorations render under their group but are excluded from navigation.
+ * (Panels → Layouts → Actions, then the async providers) is the outer
+ * ordering after it, and within each group items sort by descending score. A
+ * provider's status row renders under its group but is excluded from
+ * navigation.
  */
 function render() {
   if (!listEl) return;
@@ -397,13 +386,6 @@ function render() {
 
     for (const item of registryItems) {
       if (item.group !== group) continue;
-      if ('status' in item) {
-        const status = el('div', 'command-palette-status');
-        status.textContent = item.label;
-        rows.push({ node: status });
-        renderedStatus = true;
-        continue;
-      }
       const res = fuzzyMatch(q, item.searchText);
       if (res) matches.push({ item, score: res.score });
     }

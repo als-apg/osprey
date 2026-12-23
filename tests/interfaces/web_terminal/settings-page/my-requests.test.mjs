@@ -495,6 +495,22 @@ describe('withdraw', () => {
     expect(rowOf('l1').querySelector('.warn')?.textContent).toBe(REFUSED);
     expectOnlyServedWords(detail());
   });
+
+  test('a refused withdraw without a sentence shows its status under the line', async () => {
+    withdrawAnswer = { status: 500, body: null };
+    await openRequests();
+    buttonIn(rowOf('l1'), 'Withdraw')?.click();
+    await settle();
+    expect(rowOf('l1').querySelector('.warn')?.textContent).toBe('500');
+  });
+
+  test('a withdraw that never reached the server says why under the line', async () => {
+    await openRequests();
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    buttonIn(rowOf('l1'), 'Withdraw')?.click();
+    await settle();
+    expect(rowOf('l1').querySelector('.warn')?.textContent).toBe('TypeError: Failed to fetch');
+  });
 });
 
 describe('clear finished', () => {

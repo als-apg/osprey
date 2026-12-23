@@ -124,13 +124,13 @@ def test_a_config_leaf_lands_as_osprey_set_writes_it(
     assert after == _set(tmp_path, PROFILE, pair)
 
 
-def test_a_text_value_is_never_read_as_yaml() -> None:
+@pytest.mark.parametrize("text", ["true", "12"])
+def test_a_text_value_is_never_read_as_yaml(text: str) -> None:
     """A string that YAML would read as a bool or a number stays a string."""
-    for text in ("true", "12"):
-        after = apply_change(
-            PROFILE, FileKind.PROFILE, [_line("system.timezone", text, FileKind.PROFILE)]
-        )
-        assert yaml.safe_load(after)["config"]["system.timezone"] == text
+    after = apply_change(
+        PROFILE, FileKind.PROFILE, [_line("system.timezone", text, FileKind.PROFILE)]
+    )
+    assert yaml.safe_load(after)["config"]["system.timezone"] == text
 
 
 def test_one_config_key_is_one_hunk_and_keeps_comments() -> None:
@@ -143,23 +143,21 @@ def test_one_config_key_is_one_hunk_and_keeps_comments() -> None:
     assert after.endswith("# The end of the profile.\n")
 
 
-def test_a_retired_config_spelling_is_never_written() -> None:
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        pytest.param(PROFILE, FileKind.PROFILE, id="profile"),
+        pytest.param(PERSON, FileKind.PERSON, id="person-file"),
+    ],
+)
+def test_a_retired_config_spelling_is_never_written(text: str, kind: FileKind) -> None:
     with pytest.raises(BuildProfileError, match="approval.tools.execute"):
-        apply_change(
-            PROFILE, FileKind.PROFILE, [_line("approval.tools.execute", "skip", FileKind.PROFILE)]
-        )
+        apply_change(text, kind, [_line("approval.tools.execute", "skip", kind)])
 
 
 def test_no_lines_leave_the_text_unchanged() -> None:
     assert apply_change(PROFILE, FileKind.PROFILE, []) == PROFILE
     assert apply_change(LIMITS, FileKind.LIMITS, []) == LIMITS
-
-
-def test_a_line_for_another_file_is_refused() -> None:
-    with pytest.raises(ApplyError, match="person"):
-        apply_change(
-            PROFILE, FileKind.PROFILE, [_line("person-skill:logbook", True, FileKind.PERSON)]
-        )
 
 
 # -- skills and watchdogs in profile.yml --------------------------------------
@@ -211,18 +209,6 @@ def test_the_inline_comment_of_a_watchdog_switch_is_kept() -> None:
         PROFILE, FileKind.PROFILE, [_line("watchdogs.beam-dump.enabled", False, FileKind.PROFILE)]
     )
     assert re.search(r"\n    enabled: false +# on since commissioning\n", after)
-
-
-def test_an_undeclared_watchdog_is_refused() -> None:
-    with pytest.raises(ApplyError, match="ghost"):
-        apply_change(
-            PROFILE, FileKind.PROFILE, [_line("watchdogs.ghost.enabled", True, FileKind.PROFILE)]
-        )
-
-
-def test_a_switch_must_be_true_or_false() -> None:
-    with pytest.raises(ApplyError):
-        apply_change(PROFILE, FileKind.PROFILE, [_line("skills:logbook", "yes", FileKind.PROFILE)])
 
 
 def test_config_and_handle_lines_land_together() -> None:
@@ -284,13 +270,6 @@ def test_a_new_person_config_key_keeps_the_comment_above_skills() -> None:
         "approval.tools.logbook_write": "skip",
     }
     assert _hunks(PERSON, after) == 1
-
-
-def test_a_retired_spelling_is_never_written_into_a_person_file() -> None:
-    with pytest.raises(BuildProfileError, match="approval.tools.execute"):
-        apply_change(
-            PERSON, FileKind.PERSON, [_line("approval.tools.execute", "skip", FileKind.PERSON)]
-        )
 
 
 # -- the limits file -----------------------------------------------------------
@@ -377,25 +356,11 @@ def test_removing_the_last_entry_leaves_an_empty_list() -> None:
     assert yaml.safe_load(after) == {"records": []}
 
 
-def test_removing_an_absent_entry_is_refused() -> None:
-    with pytest.raises(ApplyError, match="SR:NOPE"):
-        apply_change(LIMITS, FileKind.LIMITS, [_line("limits:SR:NOPE", None, FileKind.LIMITS)])
-
-
 def test_a_limits_file_is_created_from_nothing() -> None:
     after = apply_change(
         "", FileKind.LIMITS, [_line("limits:A", {"writable": False}, FileKind.LIMITS)]
     )
     assert yaml.safe_load(after) == {"records": [{"address": "A", "writable": False}]}
-
-
-def test_an_entry_whose_address_disagrees_with_its_handle_is_refused() -> None:
-    with pytest.raises(ApplyError, match="address"):
-        apply_change(
-            LIMITS,
-            FileKind.LIMITS,
-            [_line(f"limits:{QF}", {"address": QD, "writable": False}, FileKind.LIMITS)],
-        )
 
 
 # -- instruction text ---------------------------------------------------------
@@ -466,29 +431,94 @@ def test_a_persons_own_text_has_no_frontmatter() -> None:
     assert again == "Newer.\n"
 
 
-def test_a_text_line_without_a_file_or_a_bundled_piece_is_refused() -> None:
-    with pytest.raises(ApplyError, match="names no piece"):
-        apply_change("", FileKind.AGENT, [_line("text:no-such-piece", "x\n", FileKind.AGENT)])
+# -- lines that are refused ---------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    "new",
+    ("text", "file_kind", "line", "match"),
     [
-        pytest.param(None, id="no-text"),
-        pytest.param(["a"], id="not-a-string"),
-        pytest.param("---\nbased_on: ffff\n---\nBody\n", id="frontmatter"),
+        # A line lands only in its own file.
+        pytest.param(
+            PROFILE,
+            FileKind.PROFILE,
+            _line("person-skill:logbook", True, FileKind.PERSON),
+            "lands in the person file, not the profile file",
+            id="line-for-another-file",
+        ),
+        pytest.param(
+            PROFILE,
+            FileKind.PROFILE,
+            _line("text:safety", "x\n", FileKind.AGENT),
+            "lands in the agent file, not the profile file",
+            id="text-line-for-another-file",
+        ),
+        pytest.param(
+            COPY,
+            FileKind.AGENT,
+            _line("skills:setup-mode", True, FileKind.AGENT),
+            "does not land in an instruction-text file",
+            id="switch-line-in-an-instruction-text-file",
+        ),
+        pytest.param(
+            PROFILE,
+            FileKind.PROFILE,
+            _line("watchdogs.ghost.enabled", True, FileKind.PROFILE),
+            "`ghost` is not declared",
+            id="undeclared-watchdog",
+        ),
+        pytest.param(
+            PROFILE,
+            FileKind.PROFILE,
+            _line("skills:logbook", "yes", FileKind.PROFILE),
+            "is switched with true or false",
+            id="switch-not-true-or-false",
+        ),
+        pytest.param(
+            LIMITS,
+            FileKind.LIMITS,
+            _line("limits:SR:NOPE", None, FileKind.LIMITS),
+            "no entry for `SR:NOPE`",
+            id="removing-an-absent-entry",
+        ),
+        pytest.param(
+            LIMITS,
+            FileKind.LIMITS,
+            _line(f"limits:{QF}", {"address": QD, "writable": False}, FileKind.LIMITS),
+            f"`{QF}` names another address",
+            id="entry-address-disagrees-with-its-handle",
+        ),
+        pytest.param(
+            "",
+            FileKind.AGENT,
+            _line("text:no-such-piece", "x\n", FileKind.AGENT),
+            "`text:no-such-piece` names no piece",
+            id="text-without-a-file-or-a-bundled-piece",
+        ),
+        pytest.param(
+            COPY,
+            FileKind.AGENT,
+            _line("text:safety", None, FileKind.AGENT),
+            "`text:safety` takes the whole text",
+            id="body-no-text",
+        ),
+        pytest.param(
+            COPY,
+            FileKind.AGENT,
+            _line("text:safety", ["a"], FileKind.AGENT),
+            "`text:safety` takes the whole text",
+            id="body-not-a-string",
+        ),
+        pytest.param(
+            COPY,
+            FileKind.AGENT,
+            _line("text:safety", "---\nbased_on: ffff\n---\nBody\n", FileKind.AGENT),
+            "`text:safety` opens with frontmatter",
+            id="body-frontmatter",
+        ),
     ],
 )
-def test_a_text_line_that_is_not_a_body_is_refused(new: Any) -> None:
-    with pytest.raises(ApplyError, match="text:safety"):
-        apply_change(COPY, FileKind.AGENT, [_line("text:safety", new, FileKind.AGENT)])
-
-
-def test_a_switch_line_never_lands_in_an_instruction_text_file() -> None:
-    with pytest.raises(ApplyError, match="instruction-text"):
-        apply_change(COPY, FileKind.AGENT, [_line("skills:setup-mode", True, FileKind.AGENT)])
-
-
-def test_a_text_line_for_another_file_is_refused() -> None:
-    with pytest.raises(ApplyError, match="agent"):
-        apply_change(PROFILE, FileKind.PROFILE, [_line("text:safety", "x\n", FileKind.AGENT)])
+def test_a_line_that_cannot_be_written_is_refused(
+    text: str, file_kind: FileKind, line: Line, match: str
+) -> None:
+    with pytest.raises(ApplyError, match=match):
+        apply_change(text, file_kind, [line])

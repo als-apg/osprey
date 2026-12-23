@@ -619,10 +619,17 @@ class TestSelfIssued:
 
 
 class _Pool:
-    """A connector-host pool whose reads take *read_s* each and whose close takes *close_s*."""
+    """A connector-host pool whose reads take *read_s* each and whose close takes *close_s*.
 
-    def __init__(self, read_s: float, close_s: float) -> None:
-        self.read_s, self.close_s = read_s, close_s
+    With *together* set, no read answers until that many are under way, so reads
+    made one after the other never answer.
+    """
+
+    def __init__(self, read_s: float, close_s: float, together: int) -> None:
+        import asyncio
+
+        self.read_s, self.close_s, self.together = read_s, close_s, together
+        self.reading, self.all_reading = 0, asyncio.Event()
 
     def __call__(self, *_args: Any, **_kwargs: Any) -> _Pool:
         return self
@@ -642,6 +649,10 @@ class _Pool:
         import asyncio
         from types import SimpleNamespace
 
+        self.reading += 1
+        if self.reading >= self.together:
+            self.all_reading.set()
+        await self.all_reading.wait()
         await asyncio.sleep(self.read_s)
         return SimpleNamespace(value=float(len(address)))
 
@@ -651,24 +662,27 @@ class TestCurrentValues:
 
     @pytest.fixture
     def pool(self, monkeypatch):
-        import osprey_connectors.ipc
+        # Patched where it is defined: the ipc package resolves the name on every
+        # access, and undoing a patch there would leave it bound for later tests.
+        from osprey_connectors.ipc import _pool
 
-        def install(read_s: float, close_s: float = 0.0) -> None:
-            monkeypatch.setattr(osprey_connectors.ipc, "ConnectorHostPool", _Pool(read_s, close_s))
+        def install(
+            timeout_s: float, read_s: float = 0.0, close_s: float = 0.0, together: int = 0
+        ) -> None:
+            monkeypatch.setattr(routes, "VALUES_TIMEOUT_S", timeout_s)
+            monkeypatch.setattr(_pool, "ConnectorHostPool", _Pool(read_s, close_s, together))
 
-        monkeypatch.setattr(routes, "VALUES_TIMEOUT_S", 0.5)
         return install
 
     async def test_the_channels_are_read_together(self, tmp_path, pool):
-        pool(read_s=0.3)
-        started = time.monotonic()
+        pool(timeout_s=10.0, together=3)
         values = await REAL_READ_CURRENT_VALUES(render(tmp_path), TARGET, ["SR:A", "SR:BB", "SR:C"])
         assert values == {"SR:A": 4.0, "SR:BB": 5.0, "SR:C": 4.0}
-        assert time.monotonic() - started < 0.5
 
     async def test_a_slow_machine_is_not_waited_on_past_the_timeout(self, tmp_path, pool):
-        pool(read_s=5.0, close_s=5.0)
+        pool(timeout_s=0.5, read_s=5.0, close_s=5.0)
+        config = render(tmp_path)
         started = time.monotonic()
-        values = await REAL_READ_CURRENT_VALUES(render(tmp_path), TARGET, ["SR:A", "SR:B"])
+        values = await REAL_READ_CURRENT_VALUES(config, TARGET, ["SR:A", "SR:B"])
         assert values == {"SR:A": None, "SR:B": None}
         assert time.monotonic() - started < 1.5

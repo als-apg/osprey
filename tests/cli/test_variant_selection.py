@@ -222,10 +222,16 @@ class TestResolution:
     def test_a_traversing_name_is_refused_as_unknown(self, repo: Path) -> None:
         """Membership is checked against the known set, so a path cannot escape."""
         define_variants(repo, "teststand")
-        write_setting(repo, f"{VARIANT_SETTING_KEY}=../../etc/passwd\n")
+        # The file is there, so only the membership check can refuse it.
+        (repo / "outside.yml").write_text("name: outside\n", encoding="utf-8")
+        write_setting(repo, f"{VARIANT_SETTING_KEY}=../outside\n")
 
-        with pytest.raises(BuildProfileError):
+        with pytest.raises(BuildProfileError) as refused:
             resolve_variant_selection(repo)
+
+        # The unknown-variant refusal: the name asked for, and the known set it is not in.
+        assert "'../outside'" in str(refused.value)
+        assert "teststand" in str(refused.value)
 
     def test_the_overlay_tests_start_no_git(
         self, repo: Path, _git_answers_untracked: list[list[str]]
@@ -843,6 +849,7 @@ class TestValidateHonorsTheVariant:
         result = _run_validate(runner, lifecycle_repo)
 
         assert result.exit_code != 0
+        assert "'staging'" in result.output
 
     def test_the_merged_roster_is_what_is_linted(
         self, runner: CliRunner, lifecycle_repo: Path

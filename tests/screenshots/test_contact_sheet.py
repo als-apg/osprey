@@ -13,6 +13,7 @@ import json
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 import pytest
 from docs.screenshots.contact_sheet import (
@@ -265,12 +266,21 @@ def test_capture_variants_cover_dark_and_light() -> None:
     assert len(names) == len(set(names))
 
 
-def test_capture_variant_filename_and_url() -> None:
-    """The agent is in the filename when set, and never in the URL."""
-    assert _variant_filename("dark", None) == "web_terminal_dark.png"
-    assert _variant_filename("light", "chat") == "web_terminal_light_chat.png"
-    assert _variant_filename("dark", "terminal", "teal") == "web_terminal_dark_terminal_teal.png"
+@pytest.mark.parametrize(
+    ("variant", "filename"),
+    [
+        (("dark", None), "web_terminal_dark.png"),
+        (("light", "chat"), "web_terminal_light_chat.png"),
+        (("dark", "terminal", "teal"), "web_terminal_dark_terminal_teal.png"),
+    ],
+)
+def test_capture_variant_filename(variant: tuple[str | None, ...], filename: str) -> None:
+    """The agent and the accent are in the filename when set."""
+    assert _variant_filename(*variant) == filename
 
+
+def test_capture_variant_url_names_only_the_theme() -> None:
+    """The agent is never in the URL."""
     assert _variant_url("http://h", "dark") == "http://h/?theme=dark"
 
 
@@ -497,32 +507,40 @@ def _drive(
     return browser
 
 
-def test_fitted_cols_reader_distinguishes_none_from_a_number() -> None:
-    """``None`` (skip the wrap guard) and a number (enforce it) must stay distinct.
+# ``None`` (skip the wrap guard) and a number (enforce it) must stay distinct.
+#
+# :func:`capture_contact_sheet`'s per-variant check is
+# ``if fitted_cols is not None: _assert_fits_columns(fitted_cols)``. That makes
+# ``None`` a silent OFF switch for the whole wrap guard: a reader that drifted
+# into answering ``None`` on the live path too would turn the guard off and
+# nothing anywhere would go red — the contact sheet would just start rendering
+# wrapped transcripts. So the live path is pinned to a real ``int`` and every
+# skip path to ``None``, and the two cannot collapse into one another.
 
-    :func:`capture_contact_sheet`'s per-variant check is
-    ``if fitted_cols is not None: _assert_fits_columns(fitted_cols)``. That makes
-    ``None`` a silent OFF switch for the whole wrap guard: a reader that drifted
-    into answering ``None`` on the live path too would turn the guard off and
-    nothing anywhere would go red — the contact sheet would just start rendering
-    wrapped transcripts. So the live path is pinned to a real ``int`` and every
-    skip path to ``None``, and the two cannot collapse into one another.
-    """
+
+def test_fitted_cols_reader_answers_a_number_on_the_live_path() -> None:
     live = _read_fitted_cols(_FakePage(dims={"cols": 96, "rows": 24}))
     assert live == 96
     assert isinstance(live, int) and not isinstance(live, bool)
 
-    # The three legitimate skips, each for a different reason.
-    #  - the seam never reports a fitted size (no terminal on this page)
-    assert _read_fitted_cols(_FakePage(dims=None, ready=False)) is None
-    #  - a zero-width .xterm: the chat surface's hidden terminal, whose dims are
-    #    xterm's 10x4 fallback rather than a fit
-    assert _read_fitted_cols(_FakePage(dims={"cols": 96, "rows": 24}, term_width=0)) is None
-    #  - the seam answers null (getTerminalDimensions() before initTerminal())
-    assert _read_fitted_cols(_FakePage(dims=None)) is None
-    #  - and a payload without a usable column count is a skip, never a guess
-    assert _read_fitted_cols(_FakePage(dims={"rows": 24})) is None
-    assert _read_fitted_cols(_FakePage(dims={"cols": 0, "rows": 24})) is None
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        # The seam never reports a fitted size (no terminal on this page).
+        pytest.param({"dims": None, "ready": False}, id="never-ready"),
+        # A zero-width .xterm: the chat surface's hidden terminal, whose dims are
+        # xterm's 10x4 fallback rather than a fit.
+        pytest.param({"dims": {"cols": 96, "rows": 24}, "term_width": 0}, id="hidden-terminal"),
+        # The seam answers null (getTerminalDimensions() before initTerminal()).
+        pytest.param({"dims": None}, id="null-dims"),
+        # A payload without a usable column count is a skip, never a guess.
+        pytest.param({"dims": {"rows": 24}}, id="no-cols"),
+        pytest.param({"dims": {"cols": 0, "rows": 24}}, id="zero-cols"),
+    ],
+)
+def test_fitted_cols_reader_answers_none_on_every_skip_path(page: dict[str, Any]) -> None:
+    assert _read_fitted_cols(_FakePage(**page)) is None
 
 
 def test_fitted_cols_reader_asks_the_window_seam_not_a_dom_readout() -> None:
@@ -595,12 +613,18 @@ def test_compose_contact_sheet_is_self_contained(tmp_path: Path) -> None:
     assert "https://" not in doc
 
 
-def test_compose_variant_label_omits_empty_axes() -> None:
+@pytest.mark.parametrize(
+    ("variant", "label"),
+    [
+        pytest.param(("dark", None, None), "Dark", id="theme-only"),
+        pytest.param(("light", "chat", "blue"), "Light · Chat · blue", id="every-axis"),
+    ],
+)
+def test_compose_variant_label_omits_empty_axes(
+    variant: tuple[str, str | None, str | None], label: str
+) -> None:
     """The label drops agent/accent when unset, includes them when present."""
-    assert _variant_label(CapturedVariant("dark", None, None, "x.png")) == "Dark"
-    assert (
-        _variant_label(CapturedVariant("light", "chat", "blue", "x.png")) == "Light · Chat · blue"
-    )
+    assert _variant_label(CapturedVariant(*variant, "x.png")) == label
 
 
 # ---------------------------------------------------------------------------
@@ -714,10 +738,11 @@ def test_plot_wait_names_the_variant_when_the_plot_never_draws() -> None:
 
 def test_plot_wait_does_not_swallow_other_errors() -> None:
     """A Playwright error other than a timeout propagates unchanged."""
-    page = _FakeHubPage(drawn=[True], wait_error=PlaywrightError("frame detached"))
-    with pytest.raises(PlaywrightError, match="frame detached") as info:
+    error = PlaywrightError("frame detached")
+    page = _FakeHubPage(drawn=[True], wait_error=error)
+    with pytest.raises(PlaywrightError) as info:
         _wait_for_plot_drawn(page, variant="theme=light", moment="before the shot")
-    assert not isinstance(info.value, RuntimeError)
+    assert info.value is error
 
 
 def test_hub_capture_writes_no_image_when_the_plot_never_draws(
@@ -837,10 +862,11 @@ def test_resumed_session_wait_names_the_variant_when_it_never_appears(
 
 def test_resumed_session_wait_does_not_swallow_other_errors() -> None:
     """A Playwright error other than a timeout propagates unchanged."""
-    page = _FakeHubPage(drawn=[], function_error=PlaywrightError("frame detached"))
-    with pytest.raises(PlaywrightError, match="frame detached") as info:
+    error = PlaywrightError("frame detached")
+    page = _FakeHubPage(drawn=[], function_error=error)
+    with pytest.raises(PlaywrightError) as info:
         _wait_for_resumed_session(page, "chat", variant="theme=light, agent=chat")
-    assert not isinstance(info.value, RuntimeError)
+    assert info.value is error
 
 
 def test_hub_capture_empties_the_terminal_pool_before_the_page_loads(

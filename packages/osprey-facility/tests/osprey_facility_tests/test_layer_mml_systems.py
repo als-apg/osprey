@@ -7,6 +7,7 @@ the rules after it. The merge cases pin the shape every later stage reads:
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 
 import pytest
@@ -62,10 +63,32 @@ class TestResolveSystem:
         """A system-keyed input resolves to None: its keys are its systems."""
         assert resolve_system(_keyed({"SR": {"BPM": _BPM}}), None) is None
 
-    def test_system_keyed_input_refuses_explicit_system(self):
-        """Rule 1: --system on a system-keyed input is a usage error naming the file."""
-        with pytest.raises(FacilityUsageError, match="keyed.json"):
-            resolve_system(_keyed({"SR": {"BPM": _BPM}}), "SR")
+    @pytest.mark.parametrize(
+        ("loaded", "explicit", "match"),
+        [
+            # Rule 1: --system on a system-keyed input is a usage error naming the file.
+            pytest.param(
+                _keyed({"SR": {"BPM": _BPM}}),
+                "SR",
+                r"keyed\.json",
+                id="system_keyed_input_refuses_explicit_system",
+            ),
+            # Rule 4: nothing yields a token.
+            pytest.param(
+                _flat(ad={"Machine": "Quokka"}, name="orphan.json"),
+                None,
+                r"orphan\.json",
+                id="no_rule_applies_is_usage_error_naming_file",
+            ),
+            # A token starting with '_' would be skipped by every reader.
+            pytest.param(
+                _flat(), "_hidden", "Invalid system token '_hidden'", id="underscore_token_refused"
+            ),
+        ],
+    )
+    def test_an_input_with_no_usable_token_is_refused(self, loaded, explicit, match):
+        with pytest.raises(FacilityUsageError, match=match):
+            resolve_system(loaded, explicit)
 
     @pytest.mark.parametrize(
         ("export", "ad", "explicit", "expected"),
@@ -109,16 +132,6 @@ class TestResolveSystem:
     ):
         """Rules 2 and 3 in order: --system, then _export.submachine, then AD.SubMachine."""
         assert resolve_system(_flat(export=export, ad=ad), explicit) == expected
-
-    def test_no_rule_applies_is_usage_error_naming_file(self):
-        """Rule 4: nothing yields a token."""
-        with pytest.raises(FacilityUsageError, match="orphan.json"):
-            resolve_system(_flat(ad={"Machine": "Quokka"}, name="orphan.json"), None)
-
-    def test_underscore_token_refused(self):
-        """A token starting with '_' would be skipped by every reader."""
-        with pytest.raises(FacilityUsageError):
-            resolve_system(_flat(), "_hidden")
 
     def test_paired_fixture_resolves_from_sibling_ad(self):
         """The exporter's paired output takes AD.SubMachine."""
@@ -172,6 +185,7 @@ class TestMergeInputs:
         ao, _ad = merge_inputs([(_flat(), "SR")])
         body = ao["SR"]["BPM"]
         assert body["Status"] == [1, 0]
+        assert [type(value) for value in body["Status"]] == [int, int]
         assert body["X"]["ChannelNames"] == ["SR:BPM1:X", None]
         assert "Handles" not in body["X"]
 
@@ -181,27 +195,42 @@ class TestMergeInputs:
         assert ao["SR"]["BEND"] == _ZERO
 
     def test_input_is_not_mutated(self):
-        loaded = _flat()
-        merge_inputs([(loaded, "SR")])
-        assert loaded.ao["BPM"]["Status"] == [True, False]
+        ao = {
+            "BPM": {
+                "Status": [True, False],
+                "X": {"ChannelNames": ["SR:BPM1:X", "  "], "Handles": [1, 2]},
+            }
+        }
+        before = copy.deepcopy(ao)
+        merge_inputs([(_flat(ao), "SR")])
+        assert ao == before
+        assert [type(value) for value in ao["BPM"]["Status"]] == [bool, bool]
 
-    def test_duplicate_token_across_inputs_refused(self):
-        """Two inputs resolving to one system is a usage error naming both files."""
-        with pytest.raises(FacilityUsageError, match=r"a\.json.*b\.json"):
-            merge_inputs([(_flat(name="a.json"), "SR"), (_flat(name="b.json"), "SR")])
-
-    def test_duplicate_between_keyed_and_flat_refused(self):
-        keyed = _keyed({"SR": {"BPM": _BPM}})
-        with pytest.raises(FacilityUsageError, match="SR"):
-            merge_inputs([(keyed, None), (_flat(), "SR")])
-
-    def test_explicit_system_on_keyed_input_refused(self):
-        with pytest.raises(FacilityUsageError):
-            merge_inputs([(_keyed({"SR": {"BPM": _BPM}}), "SR")])
-
-    def test_unresolvable_flat_input_refused(self):
-        with pytest.raises(FacilityUsageError, match="flat.json"):
-            merge_inputs([(_flat(), None)])
+    @pytest.mark.parametrize(
+        ("inputs", "match"),
+        [
+            # Two inputs resolving to one system is a usage error naming both files.
+            pytest.param(
+                [(_flat(name="a.json"), "SR"), (_flat(name="b.json"), "SR")],
+                r"a\.json.*b\.json",
+                id="duplicate_token_across_inputs",
+            ),
+            pytest.param(
+                [(_keyed({"SR": {"BPM": _BPM}}), None), (_flat(), "SR")],
+                "SR",
+                id="duplicate_between_keyed_and_flat",
+            ),
+            pytest.param(
+                [(_keyed({"SR": {"BPM": _BPM}}), "SR")],
+                "is keyed by system",
+                id="explicit_system_on_keyed_input",
+            ),
+            pytest.param([(_flat(), None)], r"flat\.json", id="unresolvable_flat_input"),
+        ],
+    )
+    def test_inputs_that_do_not_merge_are_refused(self, inputs, match):
+        with pytest.raises(FacilityUsageError, match=match):
+            merge_inputs(inputs)
 
     def test_exports_stored_per_system(self):
         """Each system gets its input's _export block; systems without one get none."""

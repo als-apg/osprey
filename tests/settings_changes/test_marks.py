@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from osprey.settings_changes.handles import LIMITS, PERSON_TEXT, TEXT, handle_of
+from osprey.settings_changes.handles import LIMITS, PERSON_TEXT, TEXT, Handle, handle_of
 from osprey.settings_changes.judge import key_type
 from osprey.settings_changes.marks import (
     MarkContext,
@@ -112,22 +112,6 @@ def test_a_limits_entry_given_as_a_parsed_entry_reads_the_same() -> None:
     )
 
 
-def test_every_packaged_permission_row_loosens_from_asks_to_runs() -> None:
-    reg = registry()
-    rows = [
-        key
-        for key, row in reg.keys.items()
-        if key.startswith("approval.tools.") and row.change.proposable
-    ]
-    assert rows
-    for key in [*rows, "approval.tools.a_tool_with_no_row"]:
-        fields = reg.change_fields(key)
-        ctx = MarkContext(values=reg.keys["approval.tools"].item["values"])
-        marks = mark_of(fields, "always", "skip", ctx)
-        assert "loosens" in marks, key
-        assert ("acts_outside" in marks) is fields.acts_outside, key
-
-
 def _permission_keys() -> list[str]:
     reg = registry()
     rows = [
@@ -154,25 +138,39 @@ def test_a_move_to_never_runs_tightens_and_never_acts_outside(old: str) -> None:
         assert mark_of(reg.change_fields(key), old, "refuse", ctx) == {"tightens"}, key
 
 
-@pytest.mark.parametrize("new", ["always", "selective", "skip"])
-def test_a_move_away_from_never_runs_loosens_and_acts_outside_where_the_row_does(
-    new: str,
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param("always", "skip", id="asks-to-runs"),
+        pytest.param("refuse", "always", id="never-runs-to-always"),
+        pytest.param("refuse", "selective", id="never-runs-to-selective"),
+        pytest.param("refuse", "skip", id="never-runs-to-skip"),
+    ],
+)
+def test_a_looser_permission_loosens_and_acts_outside_where_the_row_does(
+    old: str, new: str
 ) -> None:
     reg = registry()
     ctx = MarkContext(values=reg.keys["approval.tools"].item["values"])
     for key in _permission_keys():
         fields = reg.change_fields(key)
-        marks = mark_of(fields, "refuse", new, ctx)
+        marks = mark_of(fields, old, new, ctx)
         assert "loosens" in marks and "tightens" not in marks, key
         assert ("acts_outside" in marks) is fields.acts_outside, key
 
 
-def test_the_never_runs_exception_is_only_for_rows_that_offer_it() -> None:
-    # The spelling alone is no exemption: a row whose domain has no "refuse"
-    # keeps acts_outside even when its new value happens to read "refuse".
-    for direction in (None, Direction(DirectionKind.SAFE, "on")):
-        fields = ChangeFields(proposable=True, direction=direction, acts_outside=True)
-        assert "acts_outside" in mark_of(fields, "on", "refuse", MarkContext()), direction
+# The spelling alone is no exemption: a row whose domain has no "refuse"
+# keeps acts_outside even when its new value happens to read "refuse".
+@pytest.mark.parametrize(
+    "direction",
+    [None, Direction(DirectionKind.SAFE, "on")],
+    ids=["no-direction", "safe-on"],
+)
+def test_the_never_runs_exception_is_only_for_rows_that_offer_it(
+    direction: Direction | None,
+) -> None:
+    fields = ChangeFields(proposable=True, direction=direction, acts_outside=True)
+    assert "acts_outside" in mark_of(fields, "on", "refuse", MarkContext())
 
 
 def test_only_approval_policy_rows_offer_never_runs() -> None:
@@ -200,11 +198,11 @@ def test_a_strict_first_value_off_its_list_is_refused() -> None:
         mark_of(fields, "always", "never", MarkContext(values=("always", "skip")))
 
 
-def test_a_text_handle_carries_no_direction() -> None:
-    for handle in (TEXT, PERSON_TEXT):
-        fields = handle_fields(handle, "safety")
-        assert fields.proposable and fields.direction is None and not fields.acts_outside
-        assert not fields.strict
+@pytest.mark.parametrize("handle", [TEXT, PERSON_TEXT], ids=["text", "person-text"])
+def test_a_text_handle_carries_no_direction(handle: Handle) -> None:
+    fields = handle_fields(handle, "safety")
+    assert fields.proposable and fields.direction is None and not fields.acts_outside
+    assert not fields.strict
 
 
 def test_a_limits_entry_is_not_a_switch() -> None:
