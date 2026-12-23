@@ -337,8 +337,9 @@ person with a file runs in a render and an image of their own,
 
 A person's own text for the assistant, ``agent/context/<name>/extra.md``
 (:ref:`profile-context-baseline`), needs no person file, and neither does
-saying who is signed in: each session in a person's terminal is told at start,
-from the roster's ``display_name`` and name.
+saying who is signed in: each session is told at start from the roster's
+name, ``display_name`` and ``description``, and on a shared card the person
+who started the session (:ref:`multi-user-signed-in`).
 
 A person keeps their tier's write ceiling (``control_system.writes``) and
 deployment-editing doors: neither is a setting a person file can reach.

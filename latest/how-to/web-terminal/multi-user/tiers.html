@@ -1025,8 +1025,9 @@ skill off is done for the whole tier, in its file.</p></li>
 <p><a class="reference internal" href="../../../reference/configuration/profile.html#profile-layer-scope"><span class="std std-ref">What a tier file and a person file may set</span></a> is the full list of what a person file may set.</p>
 <p>A person’s own text for the assistant, <code class="docutils literal notranslate"><span class="pre">agent/context/&lt;name&gt;/extra.md</span></code>
 (<a class="reference internal" href="../../build-profiles.html#profile-context-baseline"><span class="std std-ref">The shared web-terminal baseline</span></a>), needs no person file, and neither does
-saying who is signed in: each session in a person’s terminal is told at start,
-from the roster’s <code class="docutils literal notranslate"><span class="pre">display_name</span></code> and name.</p>
+saying who is signed in: each session is told at start from the roster’s
+name, <code class="docutils literal notranslate"><span class="pre">display_name</span></code> and <code class="docutils literal notranslate"><span class="pre">description</span></code>, and on a shared card the person
+who started the session (<a class="reference internal" href="index.html#multi-user-signed-in"><span class="std std-ref">How the assistant knows who it is working with</span></a>).</p>
 <p>A person keeps their tier’s write ceiling (<code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code>) and
 deployment-editing doors: neither is a setting a person file can reach.
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse anything else in the file,

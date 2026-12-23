@@ -799,7 +799,9 @@ resolves to <code class="docutils literal notranslate"><span class="pre">default
 read-only, so a hastily added user lands on the safe side; an entry with
 an explicit <code class="docutils literal notranslate"><span class="pre">tier</span></code> picks it, and an optional <code class="docutils literal notranslate"><span class="pre">display_name</span></code>
 becomes that user’s browser tab title and the name their sessions
-are told at start. An entry may name a <strong>role</strong>
+are told at start. An optional <code class="docutils literal notranslate"><span class="pre">description</span></code> says who the person is
+in one line, such as a job in the facility; see
+<a class="reference internal" href="#multi-user-signed-in"><span class="std std-ref">How the assistant knows who it is working with</span></a>. An entry may name a <strong>role</strong>
 instead of a tier — one mapping written once rather than a tier
 pinned per user, and the half a single sign-on provider’s groups can
 decide; see <a class="reference internal" href="login.html#multi-user-role-from-sso"><span class="std std-ref">Let single sign-on pick the tier</span></a>. Behind a login wall an
@@ -1241,6 +1243,58 @@ already edit your deployment’s configuration. The <code class="docutils litera
 string and is always escaped.</p>
 </div>
 </section>
+<section id="how-the-assistant-knows-who-it-is-working-with">
+<span id="multi-user-signed-in"></span><h3>How the assistant knows who it is working with<a class="headerlink" href="#how-the-assistant-knows-who-it-is-working-with" title="Link to this heading">#</a></h3>
+<p>When a session starts, the assistant is told who it is working with. The
+facts come from the roster, so you do not need a person file or a text of
+your own for it. Set <code class="docutils literal notranslate"><span class="pre">display_name</span></code> and, if you like, <code class="docutils literal notranslate"><span class="pre">description</span></code> on a
+roster entry:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">modules.web_terminals</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">users</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">alice</span>
+<span class="w">    </span><span class="nt">index</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
+<span class="w">    </span><span class="nt">display_name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Alice Example</span>
+<span class="w">    </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">accelerator physicist, injector lead</span>
+</pre></div>
+</div>
+<p>Every session in Alice’s terminal then starts with this line:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>User: Alice Example (alice), accelerator physicist, injector lead.
+</pre></div>
+</div>
+<p>Without a <code class="docutils literal notranslate"><span class="pre">display_name</span></code> the line uses the login name, and without a
+<code class="docutils literal notranslate"><span class="pre">description</span></code> it ends after the name. The description is one line of text.
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">web-terminals</span> <span class="pre">lint</span></code> and the build refuse a description with
+a line break inside it. A longer text about a person belongs in
+<code class="docutils literal notranslate"><span class="pre">agent/context/&lt;name&gt;/extra.md</span></code>.</p>
+<p>On a shared login several people open the same card, so the line names the
+person who started the session. Behind a login wall that is the roster person
+who signed in: under <code class="docutils literal notranslate"><span class="pre">password</span></code> the roster name they signed in with, and
+under single sign-on the entry whose <code class="docutils literal notranslate"><span class="pre">oidc_subject</span></code> matches the identity the
+provider asserted.</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>User: Alice Example (alice), accelerator physicist, injector lead, who started this session on the shared login Operations (ops).
+</pre></div>
+</div>
+<p>If the person is not on the roster, or the deployment has no login wall, the
+line says so instead:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>User: not known from the roster; this session runs on the shared login Operations (ops).
+</pre></div>
+</div>
+<p>The assistant never sees the identity the sign-in asserted, only the roster
+entry it matched. No mail address is written into a shared login’s container.</p>
+<p>Keep these limits in mind:</p>
+<ul class="simple">
+<li><p>The line comes from the <code class="docutils literal notranslate"><span class="pre">panels-context</span></code> hook. A login whose hook list does
+not name it gets no line.</p></li>
+<li><p>On a shared login the line names the person who started the session. When a
+second person continues that session, the assistant still knows only the
+first.</p></li>
+<li><p>The line tells the assistant who it is working with and grants nothing. What
+a session may do is decided by its login and tier, as before.</p></li>
+</ul>
+<p>The facts travel in each login’s container environment, not in a render, so
+everyone on a tier keeps sharing one image. A change reaches a terminal when
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> recreates its container.</p>
+</section>
 <section id="logging-out-and-switching-users">
 <h3>Logging out and switching users<a class="headerlink" href="#logging-out-and-switching-users" title="Link to this heading">#</a></h3>
 <p>To log out, use the <strong>Sign out</strong> row in the sidebar footer, as described in
@@ -1449,6 +1503,7 @@ and the service containers.</p>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pull-the-terminal-images-from-a-registry">Pull the terminal images from a registry</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-landing-page">The landing page</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-your-operators-read-first">What your operators read first</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#how-the-assistant-knows-who-it-is-working-with">How the assistant knows who it is working with</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#logging-out-and-switching-users">Logging out and switching users</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-stack-records">What the stack records</a></li>
 </ul>
