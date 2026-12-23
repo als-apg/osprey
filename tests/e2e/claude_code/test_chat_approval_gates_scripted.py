@@ -730,7 +730,7 @@ APPROVAL_SURFACE = "hook_approval"
 
 @contextlib.contextmanager
 def switch_at(repo, position: sdk_helpers.SwitchPosition):
-    """Move this process's switch for *repo*'s baseline target to *position*, then back.
+    """Move this process's switch for *repo*'s default target to *position*, then back.
 
     The module's deployment is armed at ``asked`` (the fixture's narrowest arming word),
     so every proof above runs there; this puts it back whatever the proof inside did.

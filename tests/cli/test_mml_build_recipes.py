@@ -18,11 +18,13 @@ wrote, so each recipe here is the literal sequence an operator types --
   ``imported/mml/mapping.yaml``, ``facility import mml``, which replaces the
   preset's bundled facility, the ``osprey set`` lines, ``validate``, ``build``.
   The seeded ``limits.yaml`` holds each band as the export states it, so the
-  build then stops ``seed-invalid`` while a setpoint starts outside its band;
+  build then stops ``behaviour-invalid`` while a setpoint starts outside its band;
   ``facility validate`` names each one, and the recipe widens exactly the
   records those lines name before it builds. The claims are about what ``osprey
   build`` then published: the simulator view serves the import's channels and
-  model, and a second build changes no byte of it.
+  model, and neither another render nor a second build changes a byte of it.
+  One tree's recipe leaves the paradigm at the preset's own; the others state the
+  middle layer.
 
 Every number here is read off a real run of the real verbs. Nothing about the
 rendered tree is restated from a plan.
@@ -30,6 +32,7 @@ rendered tree is restated from a plan.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -71,6 +74,12 @@ MIDDLE_LAYER_SETTINGS = (
     "config.claude_code.servers.channel-finder.enabled=true",
 )
 
+#: The demo recipe's own settings per tree: the preset's paradigm, or the middle layer.
+SERVED_SETTINGS = {"nsls2": (), "spear3": MIDDLE_LAYER_SETTINGS, "synthetic": MIDDLE_LAYER_SETTINGS}
+
+#: The tree whose recipe builds twice.
+REBUILT_TREE = "synthetic"
+
 #: The remedy of the stop a preset's start set meets once an import replaced its facility.
 NO_START_SET = "config.simulation.default_scenarios=[]"
 
@@ -80,10 +89,11 @@ BUILT_TREES = names("builds")
 LIMITS_FILE = "channel_limits.json"
 
 #: The simulator view the build writes and the virtual accelerator serves,
-#: relative to the repo, and the two files of it these recipes read.
-SIMULATOR_VIEW = "build/data/simulator"
+#: relative to a render and to the repo, and the two files of it these recipes read.
+SIMULATOR_VIEW_IN_RENDER = "data/simulator"
+SIMULATOR_VIEW = f"build/{SIMULATOR_VIEW_IN_RENDER}"
 ADDRESSES_FILE = "addresses.json"
-SERVED_MODELS_FILE = "served_models.json"
+SIMULATED_MODELS_FILE = "simulated_models.json"
 
 
 #: The facility description of a deployment, and the limits file an import
@@ -95,7 +105,7 @@ FACILITY_LIMITS = f"{FACILITY_DIR}/limits.yaml"
 #: the address, the nominal it starts at, the side it lies on and the edge of
 #: the limits record it lies beyond.
 SEED_INVALID = re.compile(
-    r"^facility: seed-invalid: channel (?P<address>.+?) — nominal (?P<nominal>\S+) lies "
+    r"^facility: behaviour-invalid: channel (?P<address>.+?) — nominal (?P<nominal>\S+) lies "
     r"(?P<side>above|below) `(?P<edge>min_value|max_value)` \S+; "
     r"fix: .*widen the limits record$"
 )
@@ -152,7 +162,7 @@ def import_facility(runner: CliRunner, repo: Path, exports: Sequence[str], mappi
 
 
 def seed_stops(stderr: str) -> dict[str, tuple[str, float]]:
-    """Every ``seed-invalid`` line of *stderr*: address -> the edge and the stated nominal."""
+    """Every ``behaviour-invalid`` line of *stderr*: address -> the edge and the stated nominal."""
     stops: dict[str, tuple[str, float]] = {}
     for line in stderr.splitlines():
         match = SEED_INVALID.match(line)
@@ -187,7 +197,7 @@ def widen_limits_record(limits: Path, address: str, edge: str, nominal: float) -
 def apply_seed_invalid_remedies(
     runner: CliRunner, repo: Path, *, responses: Sequence[str] | None = None
 ) -> tuple[str, ...]:
-    """Widen the limits record of every ``seed-invalid`` stop the tree prints.
+    """Widen the limits record of every ``behaviour-invalid`` stop the tree prints.
 
     ``osprey facility validate`` runs the build's own stages and writes nothing,
     so its stderr is where the stops are read. Each line names one address, and
@@ -302,7 +312,7 @@ def unnameable_lines(tree: str) -> tuple[str, ...]:
 def build_past_the_seed_stops(
     runner: CliRunner, repo: Path, *, responses: Sequence[str] | None = None
 ) -> tuple[Result, tuple[str, ...], Result]:
-    """Run ``osprey build`` into its ``seed-invalid`` stops, remedy them and build.
+    """Run ``osprey build`` into its ``behaviour-invalid`` stops, remedy them and build.
 
     Returns:
         The stopped build (or the clean one, on a tree with no stop), the
@@ -323,7 +333,7 @@ def simulator_view(repo: Path) -> dict[str, dict]:
     view = repo / SIMULATOR_VIEW
     return {
         name: json.loads((view / name).read_text(encoding="utf-8"))
-        for name in (ADDRESSES_FILE, SERVED_MODELS_FILE)
+        for name in (ADDRESSES_FILE, SIMULATED_MODELS_FILE)
     }
 
 
@@ -332,6 +342,15 @@ def published(repo: Path) -> dict[str, bytes]:
     view = repo / SIMULATOR_VIEW
     return {
         path.relative_to(view).as_posix(): path.read_bytes()
+        for path in sorted(view.rglob("*"))
+        if path.is_file()
+    }
+
+
+def digests(view: Path) -> dict[str, str]:
+    """The digest of every file under *view*, by its path under it."""
+    return {
+        path.relative_to(view).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in sorted(view.rglob("*"))
         if path.is_file()
     }
@@ -402,12 +421,16 @@ def drive_served_recipe(tree: str, workdir: Path) -> dict[str, Any]:
 
     The exports enter the facility description through ``facility import
     mml``, which replaces the preset's bundled facility. The first build runs
-    into the ``seed-invalid`` stops the imported tree carries;
+    into the ``behaviour-invalid`` stops the imported tree carries;
     ``build_past_the_seed_stops`` applies their remedy.
 
-    The build then runs twice. The second run is what says the published tree
-    is a function of the import and not of the run that wrote it.
+    ``facility validate`` renders the same tree into a scratch directory, so the
+    simulator view of every render is kept, by its files' digests: equal ones say
+    the view is a function of the import and not of the run that wrote it.
+    :data:`REBUILT_TREE` is also built a second time, over its first build.
     """
+    from osprey.facility.views import outputs as facility_outputs
+
     fixture = FIXTURES / tree
     exports = sorted(str(path) for path in fixture.glob("*.ao.json"))
     assert exports, f"{tree} commits no export"
@@ -417,15 +440,26 @@ def drive_served_recipe(tree: str, workdir: Path) -> dict[str, Any]:
 
     invoke(runner, "init", str(repo), "--preset", "demo", "--no-git")
     imported = import_facility(runner, repo, exports, facility_mapping(fixture))
-    invoke(runner, "set", "--repo", str(repo), NO_START_SET, *MIDDLE_LAYER_SETTINGS)
+    invoke(runner, "set", "--repo", str(repo), NO_START_SET, *SERVED_SETTINGS[tree])
 
     validate = invoke(runner, "validate", "--repo", str(repo))
-    stopped, remedied, build = build_past_the_seed_stops(
-        runner, repo, responses=expected_response_lines(tree)
-    )
+    rendered: list[tuple[Path, dict[str, str]]] = []
+    real = facility_outputs.render_facility_outputs
+
+    def keep(render_dir: Path, *args: Any, **kwargs: Any) -> list[Path]:
+        written = real(render_dir, *args, **kwargs)
+        rendered.append((render_dir, digests(render_dir / SIMULATOR_VIEW_IN_RENDER)))
+        return written
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(facility_outputs, "render_facility_outputs", keep)
+        stopped, remedied, build = build_past_the_seed_stops(
+            runner, repo, responses=expected_response_lines(tree)
+        )
     first = published(repo)
     first_view = simulator_view(repo)
-    invoke(runner, "build", "--repo", str(repo), "--skip-deps", "--skip-lifecycle")
+    if tree == REBUILT_TREE:
+        invoke(runner, "build", "--repo", str(repo), "--skip-deps", "--skip-lifecycle")
 
     return {
         "fixture": tree,
@@ -437,6 +471,7 @@ def drive_served_recipe(tree: str, workdir: Path) -> dict[str, Any]:
         "build": build.output,
         "first": first,
         "first_view": first_view,
+        "rendered": rendered,
     }
 
 
@@ -534,8 +569,22 @@ class TestServedFromATwoZeroExport:
         view = served_repo["first_view"]
 
         assert view[ADDRESSES_FILE]["channels"]
-        assert [name for name in view[SERVED_MODELS_FILE]["models"] if name != "texture"]
+        assert [name for name in view[SIMULATED_MODELS_FILE]["models"] if name != "texture"]
 
+    def test_every_render_writes_the_published_view(self, served_repo: dict) -> None:
+        """The view ``facility validate`` renders is the one the build publishes."""
+        repo = served_repo["repo"].resolve()
+        built = digests(repo / SIMULATOR_VIEW)
+
+        validated = [
+            view
+            for render_dir, view in served_repo["rendered"]
+            if not render_dir.resolve().is_relative_to(repo)
+        ]
+        assert built and validated, "the recipe validates and builds"
+        assert [view for _, view in served_repo["rendered"] if view != built] == []
+
+    @pytest.mark.parametrize("served_repo", [REBUILT_TREE], indirect=True)
     def test_a_second_build_changes_no_published_byte(self, served_repo: dict) -> None:
         """The served tree is a function of the import, not of the run.
 
@@ -630,7 +679,7 @@ class TestTheFacilityImportOfATwoZeroExport:
         ]
 
         assert lines == [
-            f"facility: seed-invalid: channel {address} — nominal 1.5 lies above `max_value` 1; "
+            f"facility: behaviour-invalid: channel {address} — nominal 1.5 lies above `max_value` 1; "
             "fix: move the operating point inside [min_value, max_value], or widen the limits "
             "record"
         ]

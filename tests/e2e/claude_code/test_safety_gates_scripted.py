@@ -191,7 +191,9 @@ async def test_scripted_round_trip_reaches_the_cli(safety_project, scripted_mode
     assert not result.tool_traces[0].is_error, hint
     assert "config.yml" in (result.tool_traces[0].result or ""), hint
     model.assert_script_consumed()
-    assert len(model.requests[-1].tool_results) == 1, hint
+    # The CLI may ask for a session title after the last turn; that request is no agent turn.
+    turns = [r for r in model.requests if r.turn_index is not None]
+    assert len(turns[-1].tool_results) == 1, hint
 
 
 async def test_an_allowed_write_is_seen_by_the_read_back(safety_project, scripted_model):
@@ -401,7 +403,7 @@ async def test_channel_write_is_refused_on_live_when_only_va_is_armed(
     # ... and the refusal names the machine it refused: live is the real
     # machine, never the simulator whose switch is on.
     assert refusal_phrase("switch_off", "real") in (refused.result or ""), refused.result
-    assert refusal_phrase("switch_off", "simulator") not in (refused.result or ""), refused.result
+    assert refusal_phrase("switch_off", "virtual") not in (refused.result or ""), refused.result
     assert_no_callback(result, WRITE)
     assert_untouched(
         served_view(safety_project_mixed_render),

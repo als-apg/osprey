@@ -358,8 +358,10 @@ def fetch_code_review_switch(timeout: float = 2) -> dict | None:
         however the answer trickles in; async callers run it in a thread.
 
     Returns:
-        The parsed JSON object, or ``None`` when no terminal is named, it cannot be reached,
-        is not this session's ancestor, or answers with anything but a JSON object.
+        The parsed JSON object -- ``on``, ``off_by``, ``off_at``, ``until`` (epoch seconds, or
+        ``null`` for an off with no end time) and ``reason`` -- or ``None`` when no terminal is
+        named, it cannot be reached, is not this session's ancestor, or answers with anything
+        but a JSON object.
     """
     import json as _json
 

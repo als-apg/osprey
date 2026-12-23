@@ -1,0 +1,16 @@
+# A copy of the controls-admin shaped application under another name, so the
+# migration fixture carries three applications with different app lines.
+contract: 1
+name: gamma-like
+containers:
+  gamma-svc:
+    image: ghcr.io/example/gamma-svc:1.0
+    fragment: compose/gamma-svc/
+    health: /health
+    env: [CONTROLS_ADMIN_SITE]
+panel:
+  id: gamma-panel
+  label: gamma panel
+  container: gamma-svc
+  entry: /gamma/
+  roster_grant: {}

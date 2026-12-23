@@ -339,9 +339,6 @@ def test_browser_session_survives_a_server_restart(
                 "connector": {"virtual_accelerator": {"serving": "in_process"}},
                 "writes": "never",
             },
-            # The operator route this test drives sits behind the Config
-            # panel, which is off unless the config turns it on.
-            "web": {"config_panel": {"enabled": True}},
         },
         record_port,
     )
@@ -461,8 +458,11 @@ def test_browser_session_survives_a_server_restart(
             "not be a restart the session had to survive"
         )
 
+        # A gated read every login has: the login's own write-authorization
+        # listing. Any gated route would do; this one exists on every render.
+        gated = f"{base_url}/api/terminal/write-authorizations"
         with httpx.Client(follow_redirects=False, timeout=_HTTP_TIMEOUT) as client:
-            revived = client.get(f"{base_url}/api/config", cookies={cookie_name: cookie_value})
+            revived = client.get(gated, cookies={cookie_name: cookie_value})
             assert revived.status_code == 200, (
                 "the session cookie issued by the FIRST server was not admitted by the "
                 f"restarted one (got {revived.status_code}): {revived.text[:200]}\n"
@@ -471,9 +471,9 @@ def test_browser_session_survives_a_server_restart(
 
             # The control: the same route, same process, no cookie. Without this
             # the 200 above would also be explained by an ungated perimeter.
-            anonymous = client.get(f"{base_url}/api/config")
+            anonymous = client.get(gated)
             assert anonymous.status_code == 401, (
-                "a credential-less GET /api/config was not refused 401 (got "
+                "a credential-less GET /api/terminal/write-authorizations was not refused 401 (got "
                 f"{anonymous.status_code}) — the restarted server is not gating at all, "
                 "so the admission above proves nothing"
             )
@@ -494,7 +494,7 @@ def test_browser_session_survives_a_server_restart(
                 f"in the map it revokes from: {logout.text[:200]}"
             )
 
-            after_logout = client.get(f"{base_url}/api/config", cookies={cookie_name: cookie_value})
+            after_logout = client.get(gated, cookies={cookie_name: cookie_value})
             assert after_logout.status_code == 401, (
                 "the revoked session cookie was still admitted (got "
                 f"{after_logout.status_code}) — logout cleared the browser's copy but "

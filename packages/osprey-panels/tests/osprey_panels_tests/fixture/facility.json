@@ -1325,7 +1325,7 @@
   "places": [
     {
       "id": "XR",
-      "level": "machine",
+      "level": "system",
       "provenance": {
         "defaults": [],
         "fixes": [],
@@ -2014,7 +2014,7 @@
     }
   ],
   "scenarios": [],
-  "schema": "osprey.facility.facility/4",
+  "schema": "osprey.facility.facility/6",
   "signals": [
     {
       "aliases": [],

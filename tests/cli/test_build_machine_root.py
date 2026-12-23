@@ -3,12 +3,14 @@
 ``machine: <dir>`` names the facility directory of a machine repository inside
 the deployment repo. The build reads every machine fact from it and only the
 deployment's own content (``knowledge/``, ``ariel/``, ``benchmarks/``) from
-its ``facility/`` tree. The render assembles the two into one ``data/facility``, so the runtime sees one tree as it does for a single-tree deployment.
+its ``facility/`` tree. The render assembles the two into one ``data/facility``,
+so the runtime sees one tree as it does for a single-tree deployment.
 
 The guards that protect deployment files keep checking the deployment; only
 their remedies name the machine. A deployment file restating a machine fact
-stops the build before the venv, and a start set the deployment inherits from
-the ``demo`` preset is refused until the profile cancels it with ``null``.
+stops the build before the venv. The start set is the deployment's own, the one
+the preset states, and a machine scenario that still marks itself
+``start: true`` stops the build.
 """
 
 from __future__ import annotations
@@ -25,12 +27,14 @@ from osprey.cli.build_profile_resolve import resolve_build_document
 from osprey.cli.build_protected_paths import emit_protected_paths, root_entry_names
 from osprey_connectors.workspace import BUILD_DIR_NAME
 from osprey_facility.roots import DEPLOYMENT_CONTENT_DIRS
-from tests._builds import init_project, run_build
+from tests._builds import run_build
+from tests._preset_data import bundle_source_root
+from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
 
 pytestmark = [pytest.mark.slow]
 
 #: The project name, and the repo's directory name.
-PROJECT = "demo"
+PROJECT = EXEMPLAR_DIRNAME
 
 #: Where the machine root is mounted, relative to the repo.
 MACHINE_DIR = "machine"
@@ -38,10 +42,10 @@ MACHINE_DIR = "machine"
 #: A knowledge page the machine repository ships for its own VA-only setup.
 MACHINE_KNOWLEDGE = "knowledge/machine-only-note.md"
 
-#: The scenario the machine marks as its start set.
-MARKED_SCENARIO = "rf-thermal"
+#: The start set the exemplar states.
+START_SET = ["rf-thermal", "demo-history"]
 
-#: The start-set key the demo preset states.
+#: The start-set key the exemplar states.
 DEFAULT_SCENARIOS_KEY = "simulation.default_scenarios"
 
 
@@ -51,14 +55,16 @@ def _git_init(directory: Path) -> None:
 
 @pytest.fixture(scope="module")
 def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A demo repo whose machine facts sit in a mounted machine root.
+    """The exemplar with its machine facts in a mounted machine root.
 
-    The machine root is a git repository (it holds ``.git``), ships its own
-    knowledge page and marks one scenario ``start: true``. The deployment's
-    ``facility/`` keeps only its content directories.
+    The machine root is a git repository (it holds ``.git``) and ships its
+    own knowledge page. The deployment's ``facility/`` keeps only its content
+    directories.
     """
-    repo = init_project(tmp_path_factory.mktemp("mounted"), "demo", PROJECT)
+    repo = build_exemplar_repo(tmp_path_factory.mktemp("mounted") / PROJECT)
     facility = repo / "facility"
+    # A machine fact held in one file, which the exemplar leaves out.
+    shutil.copy2(bundle_source_root("hello_world") / "facility" / "identity.yaml", facility)
     machine = repo / MACHINE_DIR
     machine.mkdir()
     for entry in sorted(facility.iterdir()):
@@ -68,10 +74,6 @@ def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
     note = machine / MACHINE_KNOWLEDGE
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text("# The machine repository's own note\n", encoding="utf-8")
-    scenario = machine / "simulation" / "scenarios" / f"{MARKED_SCENARIO}.yaml"
-    scenario.write_text(
-        scenario.read_text(encoding="utf-8").rstrip("\n") + "\nstart: true\n", encoding="utf-8"
-    )
     _edit_profile(repo, machine=MACHINE_DIR)
     return repo
 
@@ -80,13 +82,6 @@ def _edit_profile(repo: Path, **top: Any) -> None:
     profile = repo / "profile.yml"
     data = yaml.safe_load(profile.read_text(encoding="utf-8"))
     data.update(top)
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-
-
-def _state_config(repo: Path, key: str, value: Any) -> None:
-    profile = repo / "profile.yml"
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data.setdefault("config", {})[key] = value
     profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
 
@@ -114,10 +109,9 @@ def _rendered_start_set(repo: Path) -> Any:
 
 @pytest.fixture(scope="module")
 def built(initialised: Path, tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Any]:
-    """The mounted repo, built once with the preset's start set cancelled."""
+    """The mounted repo, built once as the preset gives it."""
     repo = tmp_path_factory.mktemp("built") / PROJECT
     shutil.copytree(initialised, repo, symlinks=True)
-    _state_config(repo, DEFAULT_SCENARIOS_KEY, None)
     result = run_build(repo)
     assert result.exit_code == 0, result.output
     return repo, result
@@ -156,12 +150,12 @@ def test_the_render_carries_no_vcs_metadata_and_no_machine_side_knowledge(
     assert not (rendered / MACHINE_KNOWLEDGE).exists()
 
 
-def test_a_null_start_set_renders_the_machines_marked_scenarios(
+def test_a_mounted_build_renders_the_start_set_the_profile_states(
     built: tuple[Path, Any],
 ) -> None:
     repo, _result = built
 
-    assert _rendered_start_set(repo) == [MARKED_SCENARIO]
+    assert _rendered_start_set(repo) == START_SET
 
 
 def test_a_mounted_build_prints_no_unrecognized_root_entry_warning(
@@ -184,13 +178,15 @@ def test_the_machine_root_is_a_known_root_entry(initialised: Path) -> None:
 # --- stops ----------------------------------------------------------------------------
 
 
-def test_a_preset_start_set_is_refused_when_mounted(repo: Path) -> None:
+def test_a_machine_scenario_still_marked_start_stops_the_build(repo: Path) -> None:
+    scenario = repo / MACHINE_DIR / "simulation" / "scenarios" / "rf-thermal.yaml"
+    scenario.write_text("start: true\n", encoding="utf-8")
+
     result = run_build(repo)
 
     assert result.exit_code == 1, result.output
-    last = result.stderr.splitlines()[-1]
-    assert last.startswith(f"facility: profile-invalid: path {DEFAULT_SCENARIOS_KEY} — ")
-    assert f"`{DEFAULT_SCENARIOS_KEY}: null`" in last
+    assert "`start` is no scenario key" in result.stderr
+    assert f"list `rf-thermal` under `{DEFAULT_SCENARIOS_KEY}`" in result.stderr
 
 
 def test_a_shipped_limits_file_stops_with_the_machine_limits_remedy(repo: Path) -> None:

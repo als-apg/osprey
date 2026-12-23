@@ -23,11 +23,11 @@ from typing import Any
 
 from osprey_connectors.simulation.state import read_active_state
 from osprey_connectors.types import (
-    LIVE_STANDIN,
+    STANDIN,
     TARGET_STANDIN,
     TARGET_VA,
     VIRTUAL_ACCELERATOR,
-    baseline_target,
+    default_target,
 )
 from osprey_connectors.workspace import resolve_simulation_state_dir
 
@@ -50,7 +50,7 @@ SIMULATOR_TARGETS: tuple[str, ...] = (TARGET_VA, TARGET_STANDIN)
 #: The service, and connector type, each simulator target is served by.
 SIMULATOR_SERVICES: Mapping[str, str] = {
     TARGET_VA: VIRTUAL_ACCELERATOR,
-    TARGET_STANDIN: LIVE_STANDIN,
+    TARGET_STANDIN: STANDIN,
 }
 
 #: The simulator target whose scenario set the deployment's stored data follows.
@@ -83,12 +83,14 @@ def require_simulator_target(target: object) -> str:
 def default_simulator_target(config: Mapping[str, Any] | None) -> str:
     """The simulator target a command or reader that names none acts on.
 
-    The deployment's own target when that is a simulator instance, else ``va``.
+    The default target when that is a simulator target, else ``va``. A
+    command refuses a ``standin`` answer on a deployment that runs no stand-in
+    rather than act on ``va`` in its place.
 
     Args:
         config: The project's loaded ``config.yml``.
     """
-    baseline = baseline_target((config or {}).get("control_system"))
+    baseline = default_target((config or {}).get("control_system"))
     return baseline if baseline in SIMULATOR_TARGETS else TARGET_VA
 
 

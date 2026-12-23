@@ -29,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -309,7 +310,26 @@ def test_a_refused_host_login_ends_the_wait_at_once(tmp_path):
 
 @pytest.mark.usefixtures("claude_dir")
 def test_a_later_timeout_never_replaces_the_answer_a_probe_had(tmp_path, monkeypatch):
-    monkeypatch.setattr(hr, "_PROBE_TIMEOUT_S", 0.3)
+    # The first probe is the one that has to be answered, so it gets a budget no
+    # loaded host exhausts and its duration is taken off the clock the wait reads;
+    # every later probe times out against a server that holds its answer back.
+    real_probe = hr._probe
+    spent: list[float] = []
+
+    def probe(*args):
+        if spent:
+            monkeypatch.setattr(hr, "_PROBE_TIMEOUT_S", 0.3)
+            return real_probe(*args)
+        monkeypatch.setattr(hr, "_PROBE_TIMEOUT_S", 60.0)
+        begun = time.monotonic()
+        try:
+            return real_probe(*args)
+        finally:
+            spent.append(time.monotonic() - begun)
+
+    clock = types.SimpleNamespace(monotonic=lambda: time.monotonic() - sum(spent), sleep=time.sleep)
+    monkeypatch.setattr(hr, "_probe", probe)
+    monkeypatch.setattr(hr, "time", clock)
     answered: list[int] = []
     app = FastAPI()
 
@@ -889,7 +909,45 @@ def test_shutdown_waits_for_the_first_pass_before_closing_the_backend(
             "ready": False,
             "jobs_ready": False,
         }
-    assert events == ["first pass done", "closed"]
+    # A later pass may start before the shutdown; the backend outlives it too.
+    assert events[0] == "first pass done"
+    assert events.index("closed") == len(events) - 1
+
+
+@pytest.mark.parametrize(
+    ("owner", "pass_name"),
+    [(service.SpoolConsumer, "consume"), (service.TranscriptTailer, "poll_once")],
+    ids=["spool", "transcripts"],
+)
+def test_shutdown_waits_for_a_running_pass_before_closing_the_backend(
+    project, tmp_path, monkeypatch, owner, pass_name
+):
+    from fastapi.testclient import TestClient
+
+    env = hr._child_env(
+        project.root, project.config, project.state_dir, project.root / "build/config.yml"
+    )
+    events: list[str] = []
+    running = threading.Event()
+
+    def slow_pass(_self):
+        running.set()
+        time.sleep(0.5)
+        events.append("pass done")
+
+    class Recorded(EmbeddedBackend):
+        def close(self):
+            events.append("closed")
+            super().close()
+
+    monkeypatch.setattr(owner, pass_name, slow_pass)
+    monkeypatch.setattr(
+        service, "open_backend", lambda record, record_dir, env: Recorded(tmp_path / "r.duckdb")
+    )
+    # No lease directory: the service ingests at once, with no first pass to wait on.
+    with TestClient(service.create_app(config=project.config, env=env)):
+        assert running.wait(10)
+    assert events == ["pass done", "closed"]
 
 
 def test_a_failed_first_pass_answers_503_so_no_one_waits_on_it(project, tmp_path, monkeypatch):

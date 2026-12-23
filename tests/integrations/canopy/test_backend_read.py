@@ -567,7 +567,7 @@ class TestPut:
         with pytest.raises(PVWriteRefused) as caught:
             await connector.put(SCALAR, 5.0, binding="va@3")
         assert connector._session.verdict.reason == "tier_never"
-        assert caught.value.detail == refusal_phrase("tier_never", "simulator")
+        assert caught.value.detail == refusal_phrase("tier_never", "virtual")
         assert machine.writes == 0
         assert machine.store[SCALAR] == 1.25
 

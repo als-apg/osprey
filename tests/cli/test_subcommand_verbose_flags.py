@@ -45,6 +45,20 @@ def _log_markers(logger_name: str) -> None:
     logger.warning(WARNING_MARKER)
 
 
+def _assert_transcript_rendered(terminal_probe: TerminalProbe) -> None:
+    """The gate is lifted, so INFO reaches the terminal."""
+    assert INFO_MARKER in terminal_probe.rendered_text
+    assert gate_installed() is False
+
+
+def _assert_transcript_filtered(terminal_probe: TerminalProbe) -> None:
+    """The gate holds INFO back: the record was emitted, and only WARNING was painted."""
+    assert gate_installed() is True
+    assert WARNING_MARKER in terminal_probe.rendered_text
+    assert INFO_MARKER not in terminal_probe.rendered_text
+    assert INFO_MARKER in terminal_probe.messages
+
+
 @pytest.fixture(autouse=True)
 def stub_project_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep the group callback from writing an ancestor ``.env`` into the process.
@@ -122,17 +136,13 @@ class TestAuditVerbose:
         result = run_audit("-v")
 
         assert result.exit_code == 0, result.output
-        assert INFO_MARKER in terminal_probe.rendered_text
-        assert gate_installed() is False
+        _assert_transcript_rendered(terminal_probe)
 
     def test_a_default_run_renders_no_transcript(self, run_audit, terminal_probe: TerminalProbe):
         result = run_audit()
 
         assert result.exit_code == 0, result.output
-        assert gate_installed() is True
-        assert WARNING_MARKER in terminal_probe.rendered_text
-        assert INFO_MARKER not in terminal_probe.rendered_text
-        assert INFO_MARKER in terminal_probe.messages
+        _assert_transcript_filtered(terminal_probe)
 
 
 # --------------------------------------------------------------------------- #
@@ -183,16 +193,12 @@ class TestHealthVerbose:
     def test_verbose_renders_the_transcript(self, run_health, terminal_probe: TerminalProbe):
         run_health("-v")
 
-        assert INFO_MARKER in terminal_probe.rendered_text
-        assert gate_installed() is False
+        _assert_transcript_rendered(terminal_probe)
 
     def test_a_default_run_renders_no_transcript(self, run_health, terminal_probe: TerminalProbe):
         run_health()
 
-        assert gate_installed() is True
-        assert WARNING_MARKER in terminal_probe.rendered_text
-        assert INFO_MARKER not in terminal_probe.rendered_text
-        assert INFO_MARKER in terminal_probe.messages
+        _assert_transcript_filtered(terminal_probe)
 
     def test_json_stdout_is_still_one_document_under_verbose(self, run_health):
         """The lift must not put a log line where a machine reads a document.
@@ -267,17 +273,13 @@ class TestChannelFinderGroupVerbose:
         result = run_validate("-v")
 
         assert result.exit_code == 0, result.output
-        assert INFO_MARKER in terminal_probe.rendered_text
-        assert gate_installed() is False
+        _assert_transcript_rendered(terminal_probe)
 
     def test_a_default_run_renders_no_transcript(self, run_validate, terminal_probe: TerminalProbe):
         result = run_validate()
 
         assert result.exit_code == 0, result.output
-        assert gate_installed() is True
-        assert WARNING_MARKER in terminal_probe.rendered_text
-        assert INFO_MARKER not in terminal_probe.rendered_text
-        assert INFO_MARKER in terminal_probe.messages
+        _assert_transcript_filtered(terminal_probe)
 
 
 class TestChannelFinderValidateVerbose:
@@ -287,15 +289,12 @@ class TestChannelFinderValidateVerbose:
         result = run_validate(subcommand_args=("-v",))
 
         assert result.exit_code == 0, result.output
-        assert INFO_MARKER in terminal_probe.rendered_text
-        assert gate_installed() is False
+        _assert_transcript_rendered(terminal_probe)
 
     def test_a_default_run_renders_no_transcript(self, run_validate, terminal_probe: TerminalProbe):
         assert run_validate().exit_code == 0
 
-        assert gate_installed() is True
-        assert WARNING_MARKER in terminal_probe.rendered_text
-        assert INFO_MARKER not in terminal_probe.rendered_text
+        _assert_transcript_filtered(terminal_probe)
 
 
 # --------------------------------------------------------------------------- #
@@ -363,8 +362,7 @@ class TestChannelFinderBenchmarkVerbose:
         result = run_benchmark("-v")
 
         assert result.exit_code == 1, result.output
-        assert INFO_MARKER in terminal_probe.rendered_text
-        assert gate_installed() is False
+        _assert_transcript_rendered(terminal_probe)
 
     @pytest.mark.usefixtures("unpinned_osprey_logger")
     def test_a_default_run_renders_no_transcript(
@@ -373,10 +371,7 @@ class TestChannelFinderBenchmarkVerbose:
         result = run_benchmark()
 
         assert result.exit_code == 1, result.output
-        assert gate_installed() is True
-        assert WARNING_MARKER in terminal_probe.rendered_text
-        assert INFO_MARKER not in terminal_probe.rendered_text
-        assert INFO_MARKER in terminal_probe.messages
+        _assert_transcript_filtered(terminal_probe)
 
     @pytest.mark.usefixtures("unpinned_osprey_logger", "terminal_probe")
     def test_verbose_still_lowers_the_emission_floor(self, run_benchmark):

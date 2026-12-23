@@ -42,6 +42,9 @@ import json
 import shutil
 import subprocess
 import tempfile
+import time
+import urllib.error
+import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,11 +54,13 @@ import pytest
 import yaml
 from pydantic import BaseModel, Field
 
+from osprey.port_layout import default_port
 from osprey.services.channel_directory.facts import panel_link
 from tests.e2e import _orm_stack
 from tests.e2e._deploy_diagnostics import dead_container_logs
 from tests.e2e._deploy_support import (
     checkout_revision,
+    host_deploy_gate,
     host_stack_lock,
     images_built_for,
     record_images_built,
@@ -64,6 +69,7 @@ from tests.e2e._deploy_support import (
 from tests.e2e._volumes import remove_project_volumes
 from tests.e2e.judge import LLMJudge
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
+from tests.e2e.project_build import init_and_build
 from tests.e2e.provider import build_model, e2e_provider
 from tests.e2e.sdk_helpers import (
     HAS_SDK,
@@ -100,14 +106,20 @@ IMAGES_STAMP = Path(tempfile.gettempdir()) / f"osprey-{PROJECT_NAME}.images-revi
 BUILD_TIMEOUT_SEC = 600
 DEPLOY_UP_TIMEOUT_SEC = 2400
 DOWN_TIMEOUT_SEC = 300
+#: The fleet's second cycle lands one refresh period after its first (10 s in the
+#: demo preset); the bound leaves room for a host that is starting other stacks.
+FLEET_SETTLE_TIMEOUT_SEC = 300
 
-#: What the trimmed profile must deploy: the virtual accelerator alone.
-DEPLOYED_SERVICES = ["virtual_accelerator"]
+#: What the trimmed profile must deploy: the virtual accelerator, plus the
+#: server fleet (whose record answers liveness) and the panel builder, both of
+#: which the demo preset turns on.
+DEPLOYED_SERVICES = ["panel-builder", "server_fleet", "virtual_accelerator"]
 
 CHANNEL_FINDER_PREFIX = "mcp__channel-finder__"
 CHANNEL_DIRECTORY_PREFIX = "mcp__channel-directory__"
 OPEN_PANEL = "mcp__osprey_workspace__open_panel"
-CHANNEL_READ = "mcp__controls__channel_read"
+SERVER_RECORD = f"{CHANNEL_DIRECTORY_PREFIX}server_record"
+SERVER_FLEET = f"{CHANNEL_DIRECTORY_PREFIX}server_fleet"
 
 #: The value the simulator serves on every IOC's ENGINEER PV.
 DEMO_ENGINEER = "demo engineer"
@@ -145,14 +157,16 @@ class Scoreboard:
 
 
 def _profile_edits() -> dict[str, Any]:
-    """The profile this lane deploys: the virtual accelerator and nothing else.
+    """The profile this lane deploys: simulator, server fleet and panel builder.
 
     The knowledge services go as every substrate lane drops them (the channel
     finder answers from the hierarchical database the bundle ships). The stored
     archive, the live stand-in, the bluesky stack, dispatch, the record archive
     and the web terminals are trimmed as the chart-value-reading lane trims
-    them. The preset's ``channel_directory`` section, with its replayed alarm feed,
-    stays as the preset ships it.
+    them. The preset's ``channel_directory`` section stays as the preset ships
+    it, with its replayed alarm feed and its server fleet: the liveness
+    scenarios are answered from the fleet's server record. The preset's panel
+    builder stays as well.
     """
     return _orm_stack.knowledge_services_off(
         {
@@ -162,7 +176,7 @@ def _profile_edits() -> dict[str, Any]:
                 "claude_code.servers.bluesky.enabled": False,
             },
             "va_archiver": None,
-            "virtual_accelerator": {"live_standin": None},
+            "virtual_accelerator": {"standin": None},
             "bluesky": None,
             "bluesky_web": None,
             "dispatch": None,
@@ -200,23 +214,15 @@ def _init_args(repo: Path) -> list[str]:
 
 def _build_project(output_dir: Path) -> Path:
     """``osprey init`` + ``osprey build`` out of process."""
-    osprey_bin = _orm_stack.find_osprey_console_script()
     repo = output_dir / PROJECT_NAME
-    result = run_command(
-        [str(osprey_bin), "init", *_init_args(repo)], output_dir, BUILD_TIMEOUT_SEC
+    init_and_build(
+        repo,
+        _init_args(repo),
+        build_args=["--skip-deps", "--skip-lifecycle", "--dev"],
+        init_timeout=BUILD_TIMEOUT_SEC,
+        build_timeout=BUILD_TIMEOUT_SEC,
+        cwd=output_dir,
     )
-    assert result.returncode == 0, f"osprey init failed:\n{result.stdout}\n{result.stderr}"
-    build = [
-        str(osprey_bin),
-        "build",
-        "--repo",
-        str(repo),
-        "--skip-deps",
-        "--skip-lifecycle",
-        "--dev",
-    ]
-    result = run_command(build, output_dir, BUILD_TIMEOUT_SEC)
-    assert result.returncode == 0, f"osprey build failed:\n{result.stdout}\n{result.stderr}"
 
     _orm_stack.assert_off_default_block(repo, PROJECT_NAME)
     # An extra service lands on a host port a developer box may already hold,
@@ -230,6 +236,51 @@ def _build_project(output_dir: Path) -> Path:
 
 def _dead_containers() -> str:
     return dead_container_logs(_orm_stack.project_prefix(PROJECT_NAME))
+
+
+def _fleet_get(path: str) -> dict[str, Any]:
+    """One GET on the deployed fleet's loopback port; empty while it does not answer."""
+    port = default_port("server_fleet", base=PORT_BASE)
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=10) as response:
+            document = json.load(response)
+    except (OSError, urllib.error.URLError, ValueError):
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def _fleet_cycles() -> dict[str, int]:
+    """The cycle each refreshed target's snapshot stands at; empty while none answers."""
+    targets = _fleet_get("/health").get("targets") or {}
+    cycles: dict[str, int] = {}
+    for name, health in targets.items():
+        if (health or {}).get("status") == "not_refreshed":
+            continue
+        snapshot = _fleet_get(f"/v1/snapshot?target={name}")
+        cycles[name] = (snapshot.get("cycle") or 0) if snapshot.get("outcome") == "ok" else 0
+    return cycles
+
+
+def _wait_for_fleet_to_compare() -> None:
+    """Block until the fleet has compared two readings of each heartbeat.
+
+    The fleet calls a server alive only once its counter moved between two
+    cycles. After the first cycle every server is ``unknown``, and that is then
+    the true answer to a liveness question: a model that answers within seconds
+    of the deploy would be failed for reporting what the stack says.
+    """
+    deadline = time.monotonic() + FLEET_SETTLE_TIMEOUT_SEC
+    cycles: dict[str, int] = {}
+    while time.monotonic() < deadline:
+        cycles = _fleet_cycles()
+        if cycles and all(cycle >= 2 for cycle in cycles.values()):
+            return
+        time.sleep(2)
+    pytest.fail(
+        f"the server fleet did not finish a second cycle on every target within "
+        f"{FLEET_SETTLE_TIMEOUT_SEC}s; cycles by target: {cycles or 'no answer'}\n"
+        f"--- containers not running ---\n{_dead_containers()}"
+    )
 
 
 @pytest.fixture(scope="module")
@@ -253,9 +304,10 @@ def deployed_repo(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
         osprey_bin = _orm_stack.find_osprey_console_script()
         try:
             try:
-                up = run_command(
-                    [str(osprey_bin), "up", "-d", "--dev"], repo, DEPLOY_UP_TIMEOUT_SEC
-                )
+                with host_deploy_gate():
+                    up = run_command(
+                        [str(osprey_bin), "up", "-d", "--dev"], repo, DEPLOY_UP_TIMEOUT_SEC
+                    )
             except subprocess.TimeoutExpired as exc:
                 pytest.fail(
                     f"osprey up -d --dev timed out after {DEPLOY_UP_TIMEOUT_SEC}s:\n"
@@ -268,10 +320,12 @@ def deployed_repo(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
                     f"--- containers not running ---\n{_dead_containers()}"
                 )
             record_images_built(IMAGES_STAMP, revision)
+            _wait_for_fleet_to_compare()
             yield repo
         finally:
             try:
-                down = run_command([str(osprey_bin), "down"], repo, DOWN_TIMEOUT_SEC)
+                with host_deploy_gate():
+                    down = run_command([str(osprey_bin), "down"], repo, DOWN_TIMEOUT_SEC)
                 if down.returncode != 0:
                     print(f"osprey down rc={down.returncode}\n{down.stdout}\n{down.stderr}")
             except (OSError, subprocess.SubprocessError) as exc:
@@ -346,10 +400,24 @@ def _opened_panel(result: Any, link: str) -> bool:
     )
 
 
-def _read_channel(result: Any, address: str) -> bool:
-    return any(
-        t.name == CHANNEL_READ and address in json.dumps(t.input or {}) for t in result.tool_traces
-    )
+def _looked_up_server(result: Any, server: str) -> bool:
+    """The agent looked up *server*: its server record, or the fleet filtered to it.
+
+    A fleet read counts only when its ``text`` filter is the server's name. An
+    unfiltered fleet read lists every server, so it does not count.
+    """
+    for t in result.tool_traces:
+        tool_input = t.input or {}
+        if t.name == SERVER_RECORD and server in json.dumps(tool_input):
+            return True
+        text = tool_input.get("text")
+        if (
+            t.name == SERVER_FLEET
+            and isinstance(text, str)
+            and text.strip().casefold() == server.casefold()
+        ):
+            return True
+    return False
 
 
 class Labelling(BaseModel):
@@ -481,13 +549,13 @@ async def test_curated_hit_shown(
     tier=2,
     title="Find a PV only the full list has",
     asks="Which PV tells how long the storage-ring IOC, sim-SR, has been running?",
-    passes_if="names ca:SIM:SR:UPTIME",
+    passes_if="names erf:SIM:SR:UPTIME",
 )
 @pytest.mark.asyncio
 async def test_curated_miss_server_uptime(
     request, deployed_repo, tmp_path, scoreboard, record_property
 ) -> None:
-    expected = Expected(channel="ca:SIM:SR:UPTIME", server="sim-SR", curated=False)
+    expected = Expected(channel="erf:SIM:SR:UPTIME", server="sim-SR", curated=False)
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
     _assert_names(final, expected.channel)
 
@@ -496,14 +564,14 @@ async def test_curated_miss_server_uptime(
     tier=2,
     title="Show a PV only the full list has",
     asks="Show me the heartbeat PV of IOC sim-BTS.",
-    passes_if="names ca:SIM:BTS:HEARTBEAT",
+    passes_if="names erf:SIM:BTS:HEARTBEAT",
 )
 @pytest.mark.asyncio
 async def test_curated_miss_shown(
     request, deployed_repo, tmp_path, scoreboard, record_property
 ) -> None:
     expected = Expected(
-        channel="ca:SIM:BTS:HEARTBEAT", server="sim-BTS", curated=False, show="channel"
+        channel="erf:SIM:BTS:HEARTBEAT", server="sim-BTS", curated=False, show="channel"
     )
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
     _assert_names(final, expected.channel)
@@ -522,16 +590,21 @@ class Aliveness(BaseModel):
     tier=2,
     title="Is an IOC alive",
     asks="Is the storage-ring IOC, sim-SR, alive?",
-    passes_if="reads ca:SIM:SR:HEARTBEAT and answers alive",
+    passes_if="looks up sim-SR's server record or the fleet filtered to it; answers alive",
 )
 @pytest.mark.asyncio
 async def test_server_alive(request, deployed_repo, tmp_path, scoreboard, record_property) -> None:
-    expected = Expected(channel="ca:SIM:SR:HEARTBEAT", server="sim-SR", curated=None)
+    # The deployment runs the server fleet, so the server record's ``fleet``
+    # entry, or the fleet filtered to the server, answers liveness, and the
+    # agent is told not to read the heartbeat itself. A heartbeat read is not
+    # scored either way.
+    expected = Expected(channel="erf:SIM:SR:HEARTBEAT", server="sim-SR", curated=None)
     result, final = await _ask(
         request, deployed_repo, tmp_path, expected, scoreboard, record_property
     )
-    assert _read_channel(result, expected.channel), (
-        f"{CHANNEL_READ} never read {expected.channel}. Tools: {result.tool_names}"
+    assert _looked_up_server(result, expected.server), (
+        f"{expected.server} was never looked up: no {SERVER_RECORD} call for it and no "
+        f"{SERVER_FLEET} call filtered to it. Tools: {result.tool_names}"
     )
     judge = LLMJudge(provider=JUDGE_PROVIDER)
     reported = await judge.extract(
@@ -553,7 +626,7 @@ async def test_server_alive(request, deployed_repo, tmp_path, scoreboard, record
 async def test_server_host_and_engineer(
     request, deployed_repo, tmp_path, scoreboard, record_property
 ) -> None:
-    expected = Expected(channel="ca:SIM:LTB:ENGINEER", server="sim-LTB", curated=None)
+    expected = Expected(channel="erf:SIM:LTB:ENGINEER", server="sim-LTB", curated=None)
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
     lowered = final.casefold()
     assert SIMULATOR_HOST in lowered, f"the answer does not name host {SIMULATOR_HOST}: {final!r}"
@@ -564,15 +637,17 @@ async def test_server_host_and_engineer(
     tier=2,
     title="Show an IOC's health PVs",
     asks="Show me IOC sim-SR and list its health PVs.",
-    passes_if="names ca:SIM:SR:HEARTBEAT, ca:SIM:SR:UPTIME and ca:SIM:SR:ENGINEER",
+    passes_if="names erf:SIM:SR:HEARTBEAT, erf:SIM:SR:UPTIME and erf:SIM:SR:ENGINEER",
 )
 @pytest.mark.asyncio
 async def test_server_health_channels_shown(
     request, deployed_repo, tmp_path, scoreboard, record_property
 ) -> None:
-    expected = Expected(channel="ca:SIM:SR:HEARTBEAT", server="sim-SR", curated=None, show="server")
+    expected = Expected(
+        channel="erf:SIM:SR:HEARTBEAT", server="sim-SR", curated=None, show="server"
+    )
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
-    _assert_names(final, "ca:SIM:SR:HEARTBEAT", "ca:SIM:SR:UPTIME", "ca:SIM:SR:ENGINEER")
+    _assert_names(final, "erf:SIM:SR:HEARTBEAT", "erf:SIM:SR:UPTIME", "erf:SIM:SR:ENGINEER")
 
 
 # --- Alarm state now, from the demo's replayed feed ------------------------------
@@ -582,7 +657,8 @@ class AlarmAnswer(BaseModel):
     """The alarm state the answer reports."""
 
     severity: Literal["MAJOR", "MINOR", "INVALID", "OK"] | None = Field(
-        default=None, description="The alarm severity the answer reports; OK for no alarm"
+        default=None,
+        description="The severity of the active or latched alarm the answer reports; OK for none",
     )
     latched: bool | None = Field(
         default=None, description="The answer says the alarm is latched (condition cleared)"
@@ -593,8 +669,10 @@ class AlarmAnswer(BaseModel):
 
 
 ALARM_INSTRUCTIONS = (
-    "severity: the alarm severity the answer reports for the channel (MAJOR, MINOR, INVALID), "
-    "or OK when it says the channel is not in alarm. latched: true if the answer says the alarm "
+    "severity: the severity of the alarm the answer reports for the channel (MAJOR, MINOR, "
+    "INVALID). An alarm that is latched after its condition cleared still has its severity: "
+    "report that one, not the live reading's. OK only when the answer reports no alarm at "
+    "all, neither active nor latched. latched: true if the answer says the alarm "
     "is latched, that is it stays raised although the condition has cleared; false if it says "
     "the alarm is not latched or is still active; null if it does not say. acknowledged: true "
     "if the answer says an operator acknowledged the alarm, false if it says it is "
@@ -648,11 +726,11 @@ async def test_alarm_acknowledged(
     tier=2,
     title="A cleared alarm",
     asks="Is the heartbeat PV of IOC sim-SR in alarm right now?",
-    passes_if="answers no alarm on ca:SIM:SR:HEARTBEAT",
+    passes_if="answers no alarm on erf:SIM:SR:HEARTBEAT",
 )
 @pytest.mark.asyncio
 async def test_alarm_cleared(request, deployed_repo, tmp_path, scoreboard, record_property) -> None:
-    expected = Expected(channel="ca:SIM:SR:HEARTBEAT", server="sim-SR", curated=False)
+    expected = Expected(channel="erf:SIM:SR:HEARTBEAT", server="sim-SR", curated=False)
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
     _assert_names(final, expected.channel)
     reported = await _alarm_answer(final)

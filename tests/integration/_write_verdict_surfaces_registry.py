@@ -341,10 +341,10 @@ def _phoebus_drive(staged: Staged) -> Any:
     if not _ladder_pin_honoured(case) or not isinstance(case.section, dict):
         return OUT_OF_DOMAIN
     from osprey.mcp_server.phoebus.tools.bridge_tools import _check_drive_switch
-    from osprey_connectors.types import baseline_target
+    from osprey_connectors.types import default_target
 
     try:
-        if baseline_target(case.section) != case.target:
+        if default_target(case.section) != case.target:
             return OUT_OF_DOMAIN
     except Exception:
         return OUT_OF_DOMAIN
@@ -507,7 +507,7 @@ def _writes_check(staged: Staged) -> Any:
 
     _reset_hook_config_memo(staged, hook._stage_two)
     _place(staged, hook)
-    answer = hook._stage_two({"tool_input": {}}, "mcp__controls__channel_write", "channel_write")
+    answer = hook._stage_two({"tool_input": {}}, "mcp__controls__channel_write")
     return (answer[0], answer[1]), _expected(case)
 
 
@@ -524,7 +524,6 @@ def _approval_defer(staged: Staged) -> Any:
     answer = hook._call_write_posture(
         {"control_system": case.section},
         "mcp__controls__channel_write",
-        "channel_write",
         {},
         {"tool_input": {}},
     )
@@ -646,7 +645,6 @@ def _approval_position(staged: Staged) -> Any:
     answer = hook._governed_position(
         {"control_system": case.section},
         "mcp__controls__channel_write",
-        "channel_write",
         {},
         {"tool_input": {}},
     )

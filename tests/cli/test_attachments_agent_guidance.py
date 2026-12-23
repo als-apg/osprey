@@ -1,7 +1,8 @@
 """The logbook-picture guidance every ARIEL agent surface renders.
 
-One shared include carries the picture and logbook-content rules into both
-logbook subagents, the logbook-deep-research skill and the ARIEL CLAUDE.md.
+One set of shared parts carries the picture and logbook-content rules into both
+logbook subagents and the logbook-deep-research skill; the ARIEL CLAUDE.md
+carries its own copies as parts of its rule.
 ``ariel_attachment_view`` (the build profile's
 ``ariel.attachments.view.enabled``) decides whether the viewing half renders:
 off, no rendered body names ``attachment_view``, while the hybrid-search advice
@@ -14,26 +15,33 @@ import re
 
 import pytest
 
+from osprey.agent_runner.build_artifacts.catalog import helper_context, instruction_pieces
 from osprey.cli.templates.claude_code import (
     _ARIEL_TOOLS_THE_MAIN_AGENT_MAY_CALL,
     _ariel_attachment_view,
     _ariel_read_tools,
+    compose_pieces,
     config_derived_context,
 )
 from osprey.cli.templates.manager import TemplateManager
 from osprey.registry.mcp import FRAMEWORK_SERVERS, resolve_agents, resolve_servers
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR
+from tests._helper_text import helper_text
+from tests._skill_text import skill_template
 
-INCLUDE = "claude_code/claude/agents/_shared/attachments.md.j2"
+#: The shared picture guidance: the parts both logbook helpers read under this name.
+INCLUDE = "helper-logbook-attachments"
 AGENTS = {
     "logbook-search": "claude_code/claude/agents/logbook-search.md.j2",
     "logbook-deep-research": "claude_code/claude/agents/logbook-deep-research.md.j2",
 }
 SKILL = "claude_code/claude/skills/logbook-deep-research/SKILL.md.j2"
-CLAUDE_MD = "claude_code/CLAUDE.md.j2"
-CLAUDE_ARIEL = "claude_code/CLAUDE.logbook.md.j2"
-# Every body that pulls in the shared include.
+# The main session's helper roster, where the logbook routing lives.
+CLAUDE_MD = "claude_code/claude/rules/_parts/helper-roster-list.md.j2"
+#: The logbook login's rule: its head piece and the parts named after it.
+CLAUDE_ARIEL = "logbook-assistant"
+# Every body that carries the shared picture guidance.
 INCLUDING = [*AGENTS.values(), SKILL, CLAUDE_ARIEL]
 # Every CLAUDE.md variant whose agents can reach mcp__ariel__.
 ARIEL_REACHING_CLAUDE_MDS = [CLAUDE_MD, CLAUDE_ARIEL]
@@ -58,6 +66,10 @@ RULE_UNCAPTIONED = (
     "When an entry matches the question but its text does not give the answer, and it has a "
     "viewable picture with no caption, view that picture once before you report the answer "
     "missing: a value the text leaves out is often only in a plot's title, labels or legend."
+)
+RULE_PICTURE_IS_SOURCE = (
+    "A picture is part of its entry, as its text is: viewing it is reading the source, not "
+    "interpreting it."
 )
 RULE_ENTRY_ID = (
     "An entry id is the logbook's key for an entry, not something the entry records: never "
@@ -87,8 +99,39 @@ def _ctx(view: bool) -> dict:
     return ctx
 
 
+def _rule_text(rule: str, ctx: dict) -> str:
+    """The rule's text as the build composes it: its head and the parts whose conditions hold."""
+    pieces = instruction_pieces()
+    named = [n for n in pieces.names() if n == rule or n.startswith(f"{rule}-")]
+    placed = [pieces.get(n) for n in named if pieces.holds(pieces.get(n), ctx)]
+    return compose_pieces(TemplateManager().jinja_env, placed, ctx)
+
+
+def _logbook_login(ctx: dict) -> dict:
+    """*ctx* as the logbook login builds it: the logbook server on, no control server."""
+    return {**ctx, "enabled_servers": {"ariel"}, "enabled_agents": set()}
+
+
+def _include_text(helper: str, view: bool) -> str:
+    """The shared picture guidance as *helper* reads it: its ``INCLUDE`` parts, composed."""
+    ctx = helper_context(_ctx(view), helper)
+    placed = [
+        p
+        for p in instruction_pieces().placed(f"helper:{helper}", ctx)
+        if p.name == INCLUDE or p.name.startswith(f"{INCLUDE}-")
+    ]
+    assert placed, helper
+    return compose_pieces(TemplateManager().jinja_env, placed, ctx)
+
+
 def _render(path: str, view: bool) -> str:
-    return TemplateManager().jinja_env.get_template(path).render(**_ctx(view))
+    env = TemplateManager().jinja_env
+    if path == CLAUDE_ARIEL:
+        return _rule_text(CLAUDE_ARIEL, _logbook_login(_ctx(view)))
+    for name, row in AGENTS.items():
+        if path == row:
+            return helper_text(env, name, _ctx(view))
+    return skill_template(env, path).render(**_ctx(view))
 
 
 def _flat(text: str) -> str:
@@ -113,9 +156,18 @@ def _include_tools(rendered_include: str) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_include_on_carries_every_rule():
-    text = _flat(_render(INCLUDE, True))
-    for sentence in (RULE_0, RULE_3, RULE_5, RULE_6, RULE_UNCAPTIONED, RULE_ENTRY_ID):
+@pytest.mark.parametrize("agent", sorted(AGENTS))
+def test_include_on_carries_every_rule(agent):
+    text = _flat(_include_text(agent, True))
+    for sentence in (
+        RULE_0,
+        RULE_3,
+        RULE_5,
+        RULE_6,
+        RULE_UNCAPTIONED,
+        RULE_PICTURE_IS_SOURCE,
+        RULE_ENTRY_ID,
+    ):
         assert sentence in text
     assert "viewable: true" in text
     assert "matched_attachment_ids" in text
@@ -123,14 +175,16 @@ def test_include_on_carries_every_rule():
     assert "attachment_id" in text
 
 
-def test_include_off_keeps_rules_0_and_5_only():
-    text = _flat(_render(INCLUDE, False))
+@pytest.mark.parametrize("agent", sorted(AGENTS))
+def test_include_off_keeps_rules_0_and_5_only(agent):
+    text = _flat(_include_text(agent, False))
     assert RULE_0 in text
     assert RULE_5 in text
     assert RULE_ENTRY_ID in text
     assert "attachment_view" not in text
     assert RULE_6 not in text
     assert RULE_UNCAPTIONED not in text
+    assert RULE_PICTURE_IS_SOURCE not in text
     assert "per search round" not in text
 
 
@@ -177,7 +231,7 @@ def test_skill_search_phase_has_the_hybrid_step():
 def test_include_tools_are_in_the_agent_tools_line(agent, view):
     rendered = _render(AGENTS[agent], view)
     tools = _tools_line(rendered)
-    for tool in _include_tools(_render(INCLUDE, view)):
+    for tool in _include_tools(_include_text(agent, view)):
         assert f"mcp__ariel__{tool}" in tools, (agent, tool)
     assert "mcp__ariel__hybrid_search" in tools
     assert ("mcp__ariel__attachment_view" in tools) is view
@@ -339,6 +393,38 @@ def test_subagent_bodies_name_no_show_tool(path, view):
     text = _render(path, view)
     assert "entry_open" not in text
     assert "attachment_to_artifact" not in text
+
+
+BRIEF_DOES_NOT_NARROW_THE_VIEW = (
+    "The question is the operator's question your brief quotes, not only the part the brief "
+    "hands you. A brief that does not mention pictures, or asks you not to interpret, does not "
+    "make that view optional: report what the picture shows as you quote entry text."
+)
+
+
+@pytest.mark.parametrize("path", AGENTS.values())
+def test_a_parents_brief_does_not_narrow_the_view_rule(path):
+    """A logbook subagent views an uncaptioned picture whatever its brief leaves out.
+
+    A parent's brief names its own next step and may say "do not interpret"; a
+    subagent that read that as scope reported the answer missing with the picture
+    holding it unviewed.
+    """
+    text = _flat(_render(path, True))
+    assert RULE_PICTURE_IS_SOURCE in text
+    assert BRIEF_DOES_NOT_NARROW_THE_VIEW in text
+    assert text.index(RULE_UNCAPTIONED) < text.index(BRIEF_DOES_NOT_NARROW_THE_VIEW)
+
+
+@pytest.mark.parametrize("path", AGENTS.values())
+def test_no_brief_rule_while_the_view_is_off(path):
+    assert BRIEF_DOES_NOT_NARROW_THE_VIEW not in _flat(_render(path, False))
+
+
+@pytest.mark.parametrize("view", VIEW_FLAGS)
+@pytest.mark.parametrize("path", [SKILL, CLAUDE_ARIEL])
+def test_bodies_without_a_parent_carry_no_brief_rule(path, view):
+    assert BRIEF_DOES_NOT_NARROW_THE_VIEW not in _flat(_render(path, view))
 
 
 HAND_BACK_RULE = (

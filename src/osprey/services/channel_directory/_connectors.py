@@ -51,6 +51,7 @@ from osprey_connectors.simulation.view import (
     SERVER_HEALTH_SIGNALS,
 )
 from osprey_connectors.simulator import has_simulator
+from osprey_connectors.types import CONTROL_TARGETS, target_kind
 
 __all__ = [
     "APPLIANCE_TARGETS",
@@ -81,6 +82,7 @@ __all__ = [
     "Unavailable",
     "as_payload",
     "has_simulator",
+    "is_rehearsal",
     "logbook_source",
     "service_targets",
     "severity_rank",
@@ -98,11 +100,24 @@ SERVED_FIELD = {"server": "server", "channel_type": "record_type", "channel": "c
 _SERVED_RECORDS = (DirectoryRow, PutRow, AlarmStateRow)
 
 
-def unavailable_payload(reason: str, *, target: str, words: Words | None = None) -> dict[str, Any]:
+def is_rehearsal(config: object, target: str) -> bool:
+    """Whether *target* is this deployment's own stand-in: its target kind is ``rehearsal``.
+
+    The one kind every reader uses (:func:`osprey_connectors.types.target_kind`),
+    asked of the full config. No config answers ``False``: a stand-in the
+    config does not vouch for counts as real.
+    """
+    return target_kind(config, target) == "rehearsal"
+
+
+def unavailable_payload(
+    reason: str, *, target: str, words: Words | None = None, config: object = None
+) -> dict[str, Any]:
     """The JSON form of a section with no source on *target*, giving *reason*.
 
     Its label is the directory's title in *target*'s *words* (the neutral words
-    when none are given).
+    when none are given); *config* is the full config the target kind is read
+    from (:func:`is_rehearsal`).
     """
     return {
         "outcome": "unavailable",
@@ -110,7 +125,7 @@ def unavailable_payload(reason: str, *, target: str, words: Words | None = None)
             "target": target,
             "service": "none",
             "label": words_of(words, target).directory,
-            "rehearsal": target == "standin",
+            "rehearsal": is_rehearsal(config, target),
         },
         "reason": reason,
     }
@@ -148,17 +163,17 @@ def as_payload(result: Any, words: Words | None = None) -> Any:
     return result
 
 
-def logbook_source(target: str, *, ariel_configured: bool) -> Any:
-    """The logbook *target* reads, or ``None``.
+def logbook_source(target: str, *, ariel_configured: bool, config: object = None) -> Any:
+    """The logbook *target* reads, or ``None`` when the deployment has none.
 
-    The logbook belongs to the facility's machine, as its archive does, so it
-    answers on the appliance targets only, and on ``standin`` as a rehearsal.
+    A deployment has one logbook, and every control target is offered it.
+    *config* is the full config the target kind is read from (:func:`is_rehearsal`).
     """
-    if not ariel_configured or target not in APPLIANCE_TARGETS:
+    if not ariel_configured or target not in CONTROL_TARGETS:
         return None
     return Source(
         kind="logbook",
         target=target,  # type: ignore[arg-type]
         service=LOGBOOK_SERVICE,
-        rehearsal=target == "standin",
+        rehearsal=is_rehearsal(config, target),
     )

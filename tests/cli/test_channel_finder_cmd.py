@@ -86,12 +86,6 @@ class TestCommandStructure:
 class TestConfigResolution:
     """Test project and config resolution."""
 
-    def test_missing_config_shows_error(self, runner, tmp_path):
-        """--project with no config.yml shows helpful error."""
-        result = runner.invoke(channel_finder, ["--project", str(tmp_path), "validate"])
-        assert result.exit_code != 0
-        assert "not found" in result.output or "Error" in result.output
-
     @staticmethod
     def _rendered_repo(tmp_path):
         """A deployment repo with a render: manifest at the root, config in ``build/``."""
@@ -223,7 +217,8 @@ class TestValidateSubcommand:
         """validate with a valid in-context database passes."""
         db_file = tmp_path / "test_db.json"
         db_file.write_text(
-            '{"channels": [{"template": false, "channel": "CH1", '
+            '{"schema": "osprey.facility.channel_finder/1", '
+            '"channels": [{"template": false, "channel": "CH1", '
             '"address": "PV:CH1", "description": "Test channel"}]}'
         )
 
@@ -233,15 +228,15 @@ class TestValidateSubcommand:
                     channel_finder,
                     ["validate", "--database", str(db_file), "--pipeline", "in_context"],
                 )
-        # exit_code may be 0 or 1 (load test may fail without full setup)
-        # but it should not crash
-        assert result.exit_code in (0, 1)
-        assert "VALID" in result.output or "INVALID" in result.output
+        assert result.exit_code == 0, result.output
+        assert "VALID" in result.output
+        assert "INVALID" not in result.output
 
     def test_validate_with_empty_database_fails(self, runner, tmp_path):
         """validate with an empty database shows errors."""
         db_file = tmp_path / "empty_db.json"
-        db_file.write_text('{"channels": []}')
+        # The schema key is present, so emptiness is the only thing left to refuse.
+        db_file.write_text('{"schema": "osprey.facility.channel_finder/1", "channels": []}')
 
         with patch("osprey.cli.channel_finder_cmd._setup_config"):
             with patch("osprey.cli.channel_finder_cmd._initialize_registry"):
@@ -251,6 +246,7 @@ class TestValidateSubcommand:
                 )
         assert result.exit_code == 1
         assert "INVALID" in result.output
+        assert "contains no channels" in result.output
 
     def test_validate_pipeline_reads_that_pipelines_configured_database(self, runner, tmp_path):
         """``--pipeline X`` without ``--database`` validates X's configured file."""
@@ -458,13 +454,20 @@ class TestInContextIndexRender:
 
 
 class TestCLIErrorPaths:
-    """Test CLI error paths for validate and preview without config."""
+    """Test CLI error paths for the subcommands."""
 
-    def test_preview_no_database_no_config_shows_error(self, runner, tmp_path):
-        """preview without --database and no config shows config error."""
-        result = runner.invoke(channel_finder, ["--project", str(tmp_path), "preview"])
-        assert result.exit_code != 0
-        assert "not found" in result.output or "Error" in result.output
+    @pytest.mark.parametrize(
+        ("args", "message"),
+        [
+            pytest.param(["validate"], "Configuration file not found", id="validate"),
+            pytest.param(["preview"], "Configuration file not found", id="preview-no-database"),
+            pytest.param(["benchmark", "--model", "haiku"], "config.yml not found", id="benchmark"),
+        ],
+    )
+    def test_project_without_a_config_shows_error(self, runner, tmp_path, args, message):
+        result = runner.invoke(channel_finder, ["--project", str(tmp_path), *args])
+        assert result.exit_code == 1
+        assert message in result.output
 
     def test_validate_with_pipeline_override(self, runner, tmp_path):
         """validate --pipeline hierarchical with a hierarchical DB file."""
@@ -533,15 +536,6 @@ class TestBenchmarkSubcommand:
         assert result.exit_code == 0
         assert "--model" in result.output
         assert "--queries" in result.output
-
-    def test_benchmark_missing_config(self, runner, tmp_path):
-        """benchmark without config.yml shows error."""
-        result = runner.invoke(
-            channel_finder,
-            ["--project", str(tmp_path), "benchmark"],
-        )
-        assert result.exit_code != 0
-        assert "not found" in result.output or "Error" in result.output
 
     def test_benchmark_smoke(self, runner, tmp_path):
         """benchmark with mocked runner executes successfully."""

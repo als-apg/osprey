@@ -29,8 +29,9 @@ channel values for hours — needs the opposite shape, and this module is it:
   comes back cannot drive a respawn loop.
 * Nothing here raises for a control system that is absent or misconfigured.
   No readable record is the ``fallback`` state (the deployment's own baseline,
-  read-only); a target the config cannot serve, or a connector that will not
-  build or connect, is the ``unservable`` state (no connector at all). Both are
+  read-only); a target the config cannot serve, a target the login's own
+  ``control_system.target_switch.targets`` leaves out, or a connector that will
+  not build or connect, is the ``unservable`` state (no connector at all). Both are
   bindings a caller can report, and both still watch the record.
 
 The one thing :meth:`ControlSession.open` does raise for is an environment the
@@ -326,7 +327,10 @@ def _read_record() -> Any:
 
 
 def _record_key(record: Any) -> tuple[str, int] | None:
-    return None if record is None else (record.target, record.generation)
+    """``(target, generation)`` of *record*; a record on no target names ``none``."""
+    from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
+
+    return None if record is None else (record.target or NO_TARGET_WORD, record.generation)
 
 
 def _fallback_target(section: dict[str, Any]) -> str:
@@ -339,7 +343,7 @@ def _fallback_target(section: dict[str, Any]) -> str:
     """
     from osprey_connectors import types
 
-    target = types.baseline_target(section)
+    target = types.default_target(section)
     if target != types.TARGET_STANDIN:
         return target
     connectors = section.get("connector")
@@ -348,17 +352,27 @@ def _fallback_target(section: dict[str, Any]) -> str:
     return types.TARGET_LIVE
 
 
-def served_target() -> str:
+def served_target() -> str | None:
     """The control target a session opened now would serve.
 
     The record's target when the deployment has a control context, otherwise
     the fallback a session takes without one. For a process that is not a
-    session and has to name the target the sessions beside it are on.
+    session and has to name the target the sessions beside it are on. ``None``
+    when the record says the login has no control target: a session opened now
+    serves nothing, and nothing is offered for the default target instead. The
+    same holds before the first owner has written a record, for a login whose
+    own targets leave that fallback out.
     """
+    from osprey.mcp_server.control_system.login_start import login_targets
+
     record = _read_record()
     if record is not None:
-        return str(record.target)
-    return _fallback_target(_control_system_section())
+        target: str | None = record.target
+        return target
+    section = _control_system_section()
+    fallback = _fallback_target(section)
+    own = login_targets({"control_system": section})
+    return None if own is not None and fallback not in own else fallback
 
 
 #: What names the sessions a process writes for: a zero-argument callable read
@@ -495,7 +509,20 @@ def judge_action(
                 message=MESSAGE_NO_RECORD,
             ),
         )
-    target = str(record.target)
+    if record.target is None:
+        from osprey.mcp_server.control_system.login_start import from_record
+
+        no_target = from_record(record)
+        return ActionJudgement(
+            None,
+            None,
+            SessionWriteResult(
+                outcome=OUTCOME_REFUSED,
+                reason=REASON_CONTEXT_UNAVAILABLE,
+                message=MESSAGE_NO_RECORD if no_target is None else no_target.sentence,
+            ),
+        )
+    target = record.target
     if binding_id != f"{target}@{record.generation}":
         return ActionJudgement(
             target,
@@ -714,14 +741,31 @@ class ControlSession:
         record_signature = _record_signature()
         record = _read_record()
         record_key = _record_key(record)
+        from osprey.mcp_server.control_system.login_start import (
+            NO_TARGET_WORD,
+            from_record,
+            no_control_target_at,
+        )
+
         if record is not None:
-            target, generation, state = record.target, record.generation, STATE_BOUND
+            # A record on no target binds to it, named "none", and is unservable
+            # below: nothing is built for the default target in its place.
+            target = record.target or NO_TARGET_WORD
+            generation, state = record.generation, STATE_BOUND
         else:
             target, generation, state = _fallback_target(section), None, STATE_FALLBACK
 
         connector: ControlSystemConnector | None = None
         connector_type: str | None = None
+        no_target = (None if record is None else from_record(record)) or no_control_target_at(
+            {"control_system": section}, target, record
+        )
         try:
+            if no_target is not None:
+                # A login outside its own targets has no control target: nothing
+                # is built, and the record move that the start brings ends this
+                # binding like any other move.
+                raise LookupError(no_target.sentence)
             connector_type = types.resolve_target(section, target)
             config, call_bound_s, write_bound_s = _bounded_config(section, connector_type, budget)
             connector = await ConnectorFactory.create_control_system_connector(

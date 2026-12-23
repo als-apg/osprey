@@ -92,6 +92,9 @@ def read_cypher(query: str, params: dict[str, Any] | None = None) -> str:
     * Properties keep their original spelling: ``deviceId`` (the device's
       identity), ``uri`` (every node's identity), ``fullPv``, ``sourceName``,
       ``sectionCode``, ``placePath``, ``sPositionM``, ``ordinalInPlace``.
+      ``ordinalInPlace`` counts a device among the devices of its own class
+      in its place, so 1 is the first of its class there, not the first
+      device. Order by ``sPositionM`` to walk devices of every class.
     * ``altLabel`` is always a list. On a class it holds synonyms; places,
       devices and channels carry their names in it. Match a name on the whole
       entry, case-insensitively —

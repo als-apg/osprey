@@ -379,6 +379,53 @@ def no_container_runtime_installed() -> bool:
     return shutil.which("docker") is None and shutil.which("podman") is None
 
 
+#: Memoized answers of :func:`runtime_is_rootless`, keyed on the runtime asked.
+#: Cleared by :func:`reset_runtime_cache` like the other probes.
+_rootless_cache: dict[str, bool] = {}
+
+
+def runtime_is_rootless(config: Mapping[str, Any] | None = None) -> bool:
+    """Whether the deployment's containers run under rootless podman.
+
+    Rootless podman runs each container in a user namespace that maps the
+    deploy user's own uid and gid to 0 and every other container id into the
+    user's subordinate range. A host gid therefore names a different group
+    inside the container, or none, which is what a caller that hands host ids
+    to the runtime has to know.
+
+    Asked of podman only (``podman info``), once per process. Docker is not
+    asked and reads as not rootless. A runtime that cannot be resolved or does
+    not answer also reads as not rootless: the caller keeps the behaviour it
+    has on a rootful host, and the runtime's own failure is reported by the
+    command that needs the runtime.
+
+    Args:
+        config: Optional configuration mapping, as for :func:`get_runtime_command`.
+
+    Returns:
+        ``True`` only when podman reports that it runs rootless.
+    """
+    try:
+        runtime = get_runtime_command(config)[0]
+    except RuntimeError:
+        return False
+    if runtime != "podman":
+        return False
+    cached = _rootless_cache.get(runtime)
+    if cached is not None:
+        return cached
+    argv = [runtime, "info", "--format", "{{.Host.Security.Rootless}}"]
+    try:
+        result = _await_runtime_answer(argv, text=True)
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    if result.returncode != 0:
+        return False
+    rootless = (result.stdout or "").strip().lower() == "true"
+    _rootless_cache[runtime] = rootless
+    return rootless
+
+
 def reset_runtime_cache() -> None:
     """Clear every memoized runtime command so the next call re-detects.
 
@@ -387,6 +434,7 @@ def reset_runtime_cache() -> None:
     """
     _runtime_cmd_cache.clear()
     _compose_provider_cache.clear()
+    _rootless_cache.clear()
 
 
 class ComposeProvider(StrEnum):
@@ -786,7 +834,9 @@ def runtime_env(
         A new environment dict with ``COMPOSE_PROJECT_NAME``,
         :data:`ENV_DIGEST_VAR`, :data:`CONFIG_DIGEST_VAR` and every
         ``OSPREY_AGENT_RECORD_DIGEST_*`` variable of
-        :func:`~osprey.agent_record.credentials.digest_env` set (and
+        :func:`~osprey.agent_record.credentials.digest_env` set, and
+        ``OSPREY_DISPATCH_WORKER_ENV_DIGEST`` for a deployment with dispatch
+        workers (and
         ``COMPOSE_IGNORE_ORPHANS`` when requested).
     """
     from osprey.deployment.compose_generator import resolve_project_name, resolve_repo_root
@@ -814,6 +864,12 @@ def runtime_env(
     from osprey.deployment.dispatch_bus_keys import digest_env as bus_digest_env
 
     env.update(bus_digest_env(repo_root, config))
+    # The dispatch workers' generated env file, the same way: its digest is the
+    # workers' `osprey.dispatch-worker.env.digest` label, so a regenerated file
+    # recreates them. Empty without dispatch workers.
+    from osprey.deployment.dispatch_worker_env import digest_env as worker_env_digest_env
+
+    env.update(worker_env_digest_env(repo_root, config))
     if ignore_orphans:
         env["COMPOSE_IGNORE_ORPHANS"] = "1"
     return env

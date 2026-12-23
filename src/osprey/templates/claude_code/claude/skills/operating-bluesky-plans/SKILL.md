@@ -224,7 +224,9 @@ it waits for a start. Tell the human which.
 **A revision is consumable exactly once.** Queuing the same plan again — a
 repeat plan, a retry — needs a `set_draft` edit to mint a new revision first;
 re-adding a spent one is refused with `draft_revision_already_launched`, by
-design, so a duplicated call cannot silently double-queue a plan.
+design, so a duplicated call cannot silently double-queue a plan. After
+`stop_run` aborted a revision's run, that revision can be added once more
+unchanged, after the aborted copy is removed from the queue.
 
 **Step 2 — `queue_start()`, only while the queue is stopped.** This ARMS the
 queue: it runs **the queue as it stands — every pending item, in order**, not
@@ -238,8 +240,10 @@ the bridge has accepted the start behind your approval prompt. The queue is
 draining from that moment. There is no other shape — this call either arms the
 queue or refuses, and every refusal carries a code you branch on (see below).
 
-The approval prompt is the whole gate. One human sees one start, says yes, and
-the queue runs; there is no second confirmation anywhere. If the start is
+`queue_start` follows the write switch position of the lane's target: at asked a
+person approves it and that approval starts the queue; at allowed the login's
+write switch position approves it and the queue starts without a prompt. There is no
+second confirmation anywhere. If the start is
 refused with `launch_token_invalid` or `launch_token_required`, that is not a
 step you can complete —
 never hunt for a token, edit configuration, or enter a setup mode. Hand the
@@ -268,12 +272,12 @@ that unblocks the queue.
 Two layers gate the queue. They fail in visibly different ways, and telling
 them apart is what lets you explain a blocked plan instead of retrying it.
 
-### Layer 1: the write posture of the machine the lane drives, applied before the tool runs
+### Layer 1: the write posture of the target the lane drives, applied before the tool runs
 
-Write posture is per control target, not one switch for the deployment.
-`control_system.writes` is the tier's ceiling, `allowed` or `never`, for every
-machine; the owner's switch, turned on per machine from the chip, picks which
-— so a deployment can be armed on its virtual accelerator and left unarmed on
+Write posture is per control target, not one write switch for the deployment.
+`control_system.writes` is the tier's ceiling, `never`, `asked` or `allowed`, for every
+target; the owner's write switch, turned on per target from the chip, picks which
+— so a login can be armed on the virtual accelerator and left unarmed on
 the live machine. Each queue lane is bound at build time to one
 target, and that target's posture is what applies to a call on that lane.
 
@@ -291,13 +295,13 @@ yours.
 written once, before any session has picked a target — so the refusal arrives
 per call instead. `queue_add` and `queue_start` re-read the bound lane's posture
 themselves, and the same call therefore succeeds on the simulator's lane and is
-refused with `writes_disabled` on the live one. Report which machine refused it.
-Do not re-send it to the other lane unless the operator asked for that machine.
+refused with `writes_disabled` on the live one. Report which target refused it.
+Do not re-send it to the other lane unless the operator asked for that target.
 
 Everything short of the queue still works: `list_plans`, `write_plan`,
 `validate_plan`, the three draft tools, and every read. So a plan can still be
 chosen, authored, validated and staged where a human can see it — it simply
-cannot be queued or started until writes are armed for the machine that lane
+cannot be queued or started until writes are armed for the target that lane
 drives. Offer that, rather than stopping at "I can't".
 
 **Both halts stay available.** The kill switch selects the arming pair by name,
@@ -364,8 +368,10 @@ on the code and relay the bridge's sentence to the operator as written.
   pinned it. Re-read it with `get_draft` (or re-stage the full configuration
   with `set_draft`), then add the **current** revision.
 - **`draft_revision_already_launched`** — that revision is already queued. To
-  run it again, with or without tweaks, call `set_draft` to mint a **new**
-  revision, then add that one.
+  run a changed plan, call `set_draft` to mint a **new** revision, then add
+  that one. After `stop_run` aborted that revision's run, add the same
+  revision again with no edit; if `details.item_uid` is set, the aborted copy
+  is still queued or running, so remove it first.
 - **`interrupted_item_in_queue`** — the start was refused because the queue
   still holds a plan that already ran and was interrupted: aborted, halted, or
   failed on its own. The queue server puts an interrupted item back at the
@@ -375,9 +381,9 @@ on the code and relay the bridge's sentence to the operator as written.
   it: call `queue_remove(uid=<details.item_uid>)`, which is approval-gated, so
   the human decides at that prompt (the queue panel's remove control is the
   same operation done by hand). Only once it is gone can the plan be run
-  again, and running it again means staging it through the draft and adding it
-  afresh: a second, deliberate step after the removal, never an alternative to
-  it. Never offer "just start again" here — the gate re-reads the queue on
+  again, and running it again means adding the draft again (the aborted
+  revision is accepted once more unchanged) and starting the queue: a second,
+  deliberate step after the removal, never an alternative to it. Never offer "just start again" here — the gate re-reads the queue on
   every start and will refuse every one of them.
 - **`session_plan_unvalidated` / `session_plan_not_in_namespace`** — a session
   plan has no current passing validation, or its validated bytes are not in
@@ -448,8 +454,10 @@ it:
   it measured, as data rather than pixels. It comes back as panels, each with a
   title, axis labels and units, `annotations` worth relaying, and exactly one
   mark — `lines`, `bars`, `heatmap`, or a `heatmap_summary` standing in for a
-  grid too large to send as cells. The whole figure is point-bounded, so a
-  200k-row run and a 20-row run cost the same to read; **the tool's own
+  grid too large to send as cells. The whole figure is bounded in points and in
+  size, so a long or wide run comes back thinned, with series, cells or panels
+  left out where it is still too large. `annotations` name what a panel leaves
+  out and `note` says how many panels are shown; relay both. **The tool's own
   docstring states the bounds and the mark vocabulary in full** — read them
   there rather than assuming numbers. This is the same figure the human's
   BLUESKY panel is drawing, which is what lets you and them discuss one
@@ -634,10 +642,10 @@ know why it was requested.
 - **Never** answer `interrupted_item_in_queue` by starting again — the item has
   to be removed first, and only then can the plan be re-staged and added.
 - **Never** treat a denied `queue_add`/`queue_start` as a bridge refusal — a
-  deployment that may write to no machine at all denies the call before it is
+  deployment that may write to no control target at all denies the call before it is
   sent, so there is nothing to branch on and nothing to retry. Say that writes
   are off. A `writes_disabled` refusal that does come back is the other case:
-  that lane's machine is unarmed while another one here may not be.
+  that lane's target is unarmed while another one here may not be.
 - **Never** reword a bridge refusal — branch on `detail.code` and relay the
   bridge's own sentence, so you and the human's panel describe the same event
   the same way.

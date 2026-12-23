@@ -289,8 +289,8 @@ def _seed_nominal(repo: Path, address: str) -> float:
     none, the zero of a float channel."""
     from osprey_connectors.simulation.view import SimulatorView
 
-    seed = SimulatorView.of_project(repo).seed(address) or {}
-    return float(seed.get("nominal") or 0.0)
+    seed = SimulatorView.of_project(repo).behaviour(address) or {}
+    return float(seed.get("start") or 0.0)
 
 
 def _select_sp_echo_pairs(repo: Path, count: int) -> list[tuple[str, str, float]]:
@@ -318,6 +318,7 @@ def _select_sp_echo_pairs(repo: Path, count: int) -> list[tuple[str, str, float]
     from osprey.facility.views.bluesky import bluesky_document
     from osprey.facility.views.simulator import simulator_wiring
     from osprey.services.bluesky_bridge.devices._specs_from_file import SETTABLES_KEY
+    from osprey_connectors.simulation.engines import record_addresses
     from osprey_facility import TEXTURE
     from osprey_facility.build import build_facility
 
@@ -327,16 +328,17 @@ def _select_sp_echo_pairs(repo: Path, count: int) -> list[tuple[str, str, float]
         extra_checks=FRAMEWORK_CHECKS,
     )
     coupled = {
-        str(entry["address"])
+        address
         for model in facility.get("models") or []
         if model.get("engine") != TEXTURE
-        for entry in simulator_wiring(FacilityRecords(facility), str(model["name"]))
+        for record in simulator_wiring(FacilityRecords(facility), str(model["name"]))
+        for address in record_addresses(record)
     }
     nominals = {
         str(channel["id"]): float(nominal)
         for channel in facility.get("channels") or []
         if channel.get("value_type", "float") == "float"
-        and isinstance(nominal := (channel.get("simulation") or {}).get("nominal"), int | float)
+        and isinstance(nominal := (channel.get("simulation") or {}).get("start"), int | float)
         and nominal > 0
     }
     document = bluesky_document(FacilityRecords(facility))
@@ -367,6 +369,7 @@ def _select_stuck_corrector(repo: Path, limits: dict[str, Any]) -> tuple[str, st
     from osprey.facility.views.bluesky import bluesky_document
     from osprey.facility.views.simulator import simulator_wiring
     from osprey.services.bluesky_bridge.devices._specs_from_file import SETTABLES_KEY
+    from osprey_connectors.simulation.engines import wired_channels
     from osprey_connectors.simulation.view import Binding
     from osprey_facility import TEXTURE
     from osprey_facility.build import build_facility
@@ -388,7 +391,8 @@ def _select_stuck_corrector(repo: Path, limits: dict[str, Any]) -> tuple[str, st
         name = str(model["name"])
         bindings = [
             Binding.from_record(name, entry)
-            for entry in simulator_wiring(FacilityRecords(facility), name)
+            for entry in wired_channels(simulator_wiring(FacilityRecords(facility), name))
+            if not entry.get("mixed")
         ]
         wired = {binding.address for binding in bindings}
         for binding in bindings:
@@ -418,7 +422,7 @@ def _author_stuck_scenario(repo: Path, setpoint: str) -> None:
     """
     scenario = {
         "description": "One corrector setpoint takes writes and forwards none to the model.",
-        "channel_faults": {setpoint: "stuck"},
+        "channel_faults": {"stuck": [setpoint]},
     }
     path = (
         repo
@@ -1356,7 +1360,7 @@ def test_p6_model_rpc_refuses_untokened_write_then_takes_the_other(
         assert faults, (
             "the deployed models declare no writable '<model>/<monitor>/offset' variable, so "
             "there is no fault to write: the reading errors exist only on a model whose "
-            "engine reads monitors, and served_models.json names the models the view serves"
+            "engine reads monitors, and simulated_models.json names the models the view serves"
         )
         fault = faults[0]["name"]
 

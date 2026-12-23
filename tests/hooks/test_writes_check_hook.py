@@ -16,11 +16,12 @@ import pytest
 
 import osprey.templates.claude_code.claude.hooks.osprey_target_state as _TWIN
 from osprey_connectors import control_context, posture_store
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 from osprey_connectors_tests._harness import (
     isolate_verdict_environment,
     write_control_context,
 )
+from tests.hooks.conftest import FRAMEWORK_HOOK_CONFIG
 
 #: A section whose login tier allows writes, on the real machine.
 ALLOWED = {"type": "epics", "writes": "allowed"}
@@ -196,7 +197,7 @@ def test_the_hook_decides_as_the_package_verdict(
     if target is not None:
         _switch(stamped_root, target, on=on)
     control_context.invalidate_cache()
-    expected = posture_store.write_verdict(section, target or baseline_target(section))
+    expected = posture_store.write_verdict(section, target or default_target(section))
 
     result = _channel_write(tmp_path, hook_runner, config)
 
@@ -217,6 +218,7 @@ def test_python_readonly_passes_with_the_switch_off(tmp_path, hook_runner, make_
         {"code": "print(42)", "execution_mode": "readonly"},
         config_path=config,
         cwd=tmp_path,
+        hook_config=FRAMEWORK_HOOK_CONFIG,
     )
 
     assert result is None
@@ -232,6 +234,7 @@ def test_python_without_an_execution_mode_is_readonly(tmp_path, hook_runner, mak
         {"code": "print(42)"},
         config_path=config,
         cwd=tmp_path,
+        hook_config=FRAMEWORK_HOOK_CONFIG,
     )
 
     assert result is None
@@ -275,10 +278,52 @@ def test_a_cloned_python_server_keeps_its_readonly_executions(tmp_path, hook_run
         {"code": "print(caget('RING:BEAM:CURRENT'))", "execution_mode": "readonly"},
         config_path=config,
         cwd=tmp_path,
-        hook_config={"write_tools": ["mcp__pyva__execute"], "server_prefixes": ["mcp__pyva__"]},
+        hook_config={
+            "write_tools": ["mcp__pyva__execute"],
+            "server_prefixes": ["mcp__pyva__"],
+            "framework_prefixes": ["mcp__pyva__"],
+        },
     )
 
     assert result is None
+
+
+@pytest.mark.parametrize(
+    ("tool", "hook_config"),
+    [
+        # A facility server's own `execute`: the carve-out is the framework's.
+        (
+            "mcp__plc__execute",
+            {
+                "write_tools": ["mcp__plc__execute"],
+                "server_prefixes": ["mcp__python__", "mcp__plc__"],
+                "framework_prefixes": ["mcp__python__"],
+            },
+        ),
+        # A render that names no framework server: nothing is read as one.
+        (
+            "mcp__python__execute",
+            {"write_tools": ["mcp__python__execute"], "server_prefixes": ["mcp__python__"]},
+        ),
+    ],
+    ids=["facility-execute", "no-framework-prefixes"],
+)
+def test_an_execute_the_render_does_not_name_a_framework_tool_is_a_write(
+    tmp_path, hook_runner, make_config, tool, hook_config
+):
+    """The readonly carve-out reads the full name; an unknown server is gated."""
+    config = make_config({"control_system": NEVER})
+
+    result = hook_runner(
+        "osprey_writes_check.py",
+        tool,
+        {"code": "print(1)", "execution_mode": "readonly"},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=hook_config,
+    )
+
+    _reason(result)
 
 
 def test_the_fallback_write_tools_gate_channel_write(tmp_path, hook_runner, make_config):
@@ -334,6 +379,7 @@ def test_a_readonly_run_still_allows_python_readonly(
         {"code": "print(42)", "execution_mode": "readonly"},
         config_path=config,
         cwd=tmp_path,
+        hook_config=FRAMEWORK_HOOK_CONFIG,
     )
 
     assert result is None
@@ -356,6 +402,7 @@ def test_a_readonly_run_denies_a_queue_tool(
         hook_config={
             "write_tools": ["mcp__bluesky__queue_add"],
             "server_prefixes": ["mcp__bluesky__"],
+            "framework_prefixes": ["mcp__bluesky__"],
             "lane_addressed_tools": ["queue_add"],
         },
     )
@@ -416,6 +463,7 @@ def test_queue_start_skips_stage_two(tmp_path, hook_runner, make_config, stamped
         hook_config={
             "write_tools": ["mcp__bluesky__queue_start"],
             "server_prefixes": ["mcp__bluesky__"],
+            "framework_prefixes": ["mcp__bluesky__"],
             "lane_addressed_tools": ["queue_start"],
         },
     )
@@ -439,6 +487,7 @@ def test_a_tool_not_listed_as_lane_addressed_is_gated_by_stage_two(
         hook_config={
             "write_tools": ["mcp__bluesky__queue_start"],
             "server_prefixes": ["mcp__bluesky__"],
+            "framework_prefixes": ["mcp__bluesky__"],
         },
     )
 
@@ -456,7 +505,7 @@ def test_a_render_without_the_twin_refuses(tmp_path, hook_module, monkeypatch):
     monkeypatch.setenv("OSPREY_CONFIG", str(config))
     monkeypatch.setattr(hook, "_target_state", None)
 
-    answer = hook._stage_two({}, "mcp__controls__channel_write", "channel_write")
+    answer = hook._stage_two({}, "mcp__controls__channel_write")
 
     assert answer == (False, "record_unavailable", None, None)
     assert hook._text("record_unavailable") == _TWIN.refusal_text("record_unavailable")

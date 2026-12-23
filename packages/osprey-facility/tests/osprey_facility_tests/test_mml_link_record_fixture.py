@@ -37,7 +37,6 @@ These tests hold that fixture without MATLAB:
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import re
@@ -47,12 +46,14 @@ from typing import Any
 import pytest
 
 from osprey_facility.layers.mml import record
+from osprey_facility_tests._harness._paths import PACKAGE_ROOT
+from osprey_facility_tests._mml_selftest import (
+    listed_sources,
+    stale_sources,
+)
 
 #: The fixture folder.
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "mml_link_record"
-
-#: The package root, which the paths in ``sources.sha256`` are relative to.
-PACKAGE = Path(__file__).resolve().parents[2]
 
 #: The recorders (they live with the stand-ins) and the observer.
 STUBS_DIR = "src/osprey_facility/layers/mml/matlab/stubs"
@@ -424,7 +425,7 @@ class TestNoName:
         config = selftest_module().record_config()
         names = [i["name"] for i in config["link"]] + [config["marker"]["channel"]]
         code = []
-        for file in sorted((PACKAGE / STUBS_DIR).rglob("*.m")):
+        for file in sorted((PACKAGE_ROOT / STUBS_DIR).rglob("*.m")):
             for line in file.read_text(encoding="utf-8").splitlines():
                 code.append(line.split("%", 1)[0])
         found = [n for n in names if re.search(rf"\b{re.escape(n)}\b", "\n".join(code))]
@@ -434,26 +435,17 @@ class TestNoName:
 class TestStaleness:
     @pytest.fixture(scope="class")
     def sources(self) -> dict[str, str]:
-        listed: dict[str, str] = {}
-        for line in (FIXTURE / "sources.sha256").read_text(encoding="ascii").splitlines():
-            match = re.fullmatch(r"([0-9a-f]{64})  (\S+)", line)
-            assert match, f"sources.sha256 has a line that is not '<sha256>  <path>': {line!r}"
-            listed[match.group(2)] = match.group(1)
-        return listed
+        return listed_sources(FIXTURE)
 
     def test_every_source_of_the_recorders_and_the_fixture_is_listed(self, sources):
         on_disk = {
-            str(p.relative_to(PACKAGE))
-            for root in (PACKAGE / STUBS_DIR, FIXTURE)
+            str(p.relative_to(PACKAGE_ROOT))
+            for root in (PACKAGE_ROOT / STUBS_DIR, FIXTURE)
             for p in root.rglob("*")
             if p.suffix in {".m", ".py"} or p.parent.name == "inputs"
         }
         assert on_disk <= set(sources), STALE
 
     def test_each_listed_source_is_unchanged(self, sources):
-        stale = []
-        for path, digest in sources.items():
-            file = PACKAGE / path
-            if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
-                stale.append(path)
+        stale = stale_sources(sources)
         assert not stale, f"{STALE}: {', '.join(stale)}"

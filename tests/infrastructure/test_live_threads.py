@@ -413,15 +413,15 @@ def test_teardown_still_finalizes_what_was_alive_at_the_final_collection():
     assert "finalized-at-teardown" in result.stderr
 
 
-def _held_here(seconds: float) -> None:
-    time.sleep(seconds)
+def _held_here(watch: threading.Thread) -> None:
+    watch.join(60)
 
 
 def test_the_exit_watch_names_where_the_main_thread_is_held(capsys):
     watch = arm_exit_watch(0.2, "its summary")
     assert watch.daemon
-    _held_here(1.0)
-    watch.join(10)
+    _held_here(watch)
+    assert not watch.is_alive()
     err = capsys.readouterr().err
     assert "still exiting 0.2 s after its summary" in err
     assert "in _held_here" in err
@@ -453,7 +453,7 @@ def test_a_slow_final_collection_is_named_after_the_summary(tmp_path):
 _SLOW_EXIT_MODULE = textwrap.dedent(
     """
     import atexit
-    import time
+    import threading
 
     from osprey_connectors_tests._harness import _live_threads
 
@@ -461,7 +461,10 @@ _SLOW_EXIT_MODULE = textwrap.dedent(
 
 
     def _slow_exit():
-        time.sleep(1.5)  # three times the 0.5 s bound
+        # Hold the exit until the watch has written, however late a loaded host runs it.
+        for thread in threading.enumerate():
+            if thread.name == _live_threads.WATCH_THREAD_NAME:
+                thread.join(60)
 
 
     atexit.register(_slow_exit)

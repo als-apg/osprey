@@ -1140,3 +1140,34 @@ class TestGatewayToolSearch:
 
         assert forced.env_block["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:9911"
         assert forced.env_block["ENABLE_TOOL_SEARCH"] == "false"
+
+
+class TestContextWindow:
+    """The entry's ``context_window`` tells Claude Code the served model's window.
+
+    Claude Code assumes 200,000 tokens for a model it does not know, compacts
+    against that, and so overflows a smaller served window before compacting.
+    """
+
+    def test_the_declared_window_reaches_claude_code(self):
+        providers = {"vllm": _gateway(context_window=131072)}
+        spec = ClaudeCodeModelResolver.resolve({"provider": "vllm"}, providers)
+        assert spec.env_block["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == "131072"
+
+    def test_an_entry_without_one_leaves_claude_codes_own(self):
+        spec = ClaudeCodeModelResolver.resolve({"provider": "vllm"}, {"vllm": _gateway()})
+        assert "CLAUDE_CODE_MAX_CONTEXT_TOKENS" not in spec.env_block
+
+    @pytest.mark.parametrize("value", [0, -1, 1.5, "131072", True, None])
+    def test_a_window_that_is_not_a_positive_whole_number_is_refused(self, value):
+        providers = {"vllm": _gateway(context_window=value)}
+        with pytest.raises(ValueError, match=r"api\.providers\.vllm\.context_window"):
+            ClaudeCodeModelResolver.resolve({"provider": "vllm"}, providers)
+
+    def test_a_stale_shell_value_does_not_reach_the_agent(self):
+        environ = {"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "1000000", "VLLM_API_KEY": "k"}
+        spec = ClaudeCodeModelResolver.resolve({"provider": "vllm"}, {"vllm": _gateway()})
+
+        inject_provider_env(environ, spec)
+
+        assert "CLAUDE_CODE_MAX_CONTEXT_TOKENS" not in environ

@@ -126,6 +126,8 @@ dependencies = [
     # transitive dependency, and a sidecar image built from a narrower set would
     # serve a login page whose form can never be submitted.
     "python-multipart>=0.0.18",
+    # ARIEL checks the screen records attached to logbook entries against their JSON Schema.
+    "jsonschema>=4.26,<5",
     # Imported directly, though each reaches us only through another dependency:
     # starlette (via fastapi and mcp) by the web interfaces, the auth sidecar and
     # the dispatch and agent-record servers; anyio (via httpx and mcp) by the MCP
@@ -199,8 +201,8 @@ dependencies = [
     # Queue-server client the bridge's `QueueBackend` speaks to the RE manager
     # with. Exact-pinned (not floor-pinned like the rest of the stack): the
     # 0.0.x API still moves between patch releases, and the adapter is the only
-    # thing standing between that surface and every queue route. Bumps go
-    # through dependabot so the adapter's contract tests gate them.
+    # thing standing between that surface and every queue route. Bumps are
+    # made by hand; the adapter's contract tests gate them.
     "bluesky-queueserver-api==0.0.13",
     "duckdb>=1.5.4",
     # agent-record decodes OTLP logs itself (http/protobuf and http/json). The
@@ -245,23 +247,24 @@ dependencies = [
     # release satisfies the floor, pip *and* uv under its default policy
     # (`if-necessary`) silently take a pre-release — which is why the floor
     # names only a stable connectors release already on PyPI.
-    "osprey-connectors>=2026.12.3",
+    "osprey-connectors>=2026.12.4",
     # The facility description (facility.json, its schema, the layers that build
     # it). Versions on its own osprey-facility-v* tags (see its pyproject.toml)
     # and stays backward-compatible, so a floor and no ceiling, as for
     # osprey-connectors: the floor names a stable release already on PyPI whose
     # tag is reachable from main.
-    "osprey-facility>=2026.12.3",
+    "osprey-facility>=2026.12.5",
     # pyAML control-system backend over the connector; versions with this repo's
     # own calendar stream (same v-tags, same describe), so the floor is the last
     # stable framework release tag, which any same-checkout build satisfies.
     "pyaml-cs-osprey>=2026.6.2",
-    # pyAML itself (imports as `pyaml`): the staging distribution, upstream
-    # 0.3.2 plus the first-turn trajectory tool not yet in an upstream release. Never
+    # pyAML itself (imports as `pyaml`): the staging distribution, upstream main
+    # after 0.4.0 (edeff93e) plus the first-turn trajectory tool and the Orbit
+    # tool taking a response-matrix instance, neither in an upstream release. Never
     # installed beside `accelerator-middle-layer`, which writes the same `pyaml/`.
     # String-equal to the pin in packages/pyaml-cs-osprey/pyproject.toml (a test
     # holds them together).
-    "accelerator-middle-layer-apg==0.3.2.post1",
+    "accelerator-middle-layer-apg==0.4.0.post2",
     # pySC, the measurement engine pyAML's tuning tools drive.
     "accelerator-commissioning==1.5.3",
 ]
@@ -342,10 +345,7 @@ dev = [
     # The HTTP client starlette's TestClient is built on. Without it the test
     # client falls back to httpx, which starlette deprecates.
     "httpx2>=2.13.0",
-    "pyaml-test-lattice==0.2.0",  # pyAML's test lattices, loaded by the pyAML view tests
-    # Validates a built facility.json against the published open JSON Schema in
-    # the schema-pin tests; only a transitive dependency otherwise.
-    "jsonschema>=4.26,<5",
+    "pyaml-test-lattice==0.5.0",  # pyAML's test lattices, loaded by the pyAML view tests
 ]
 
 # ARIEL (Agentic Retrieval Interface for Electronic Logbooks)
@@ -418,7 +418,7 @@ screen-capture-linux = [
 # only through `pva`: the base package does not depend on it. Exact-pinned for
 # the same reason as lume-base and lume-pyat above -- a young package whose
 # surface is still settling, and the runner subclass is written against the
-# 0.1.6 contract specifically (the extension seams it overrides are not yet a
+# 0.2.0 contract specifically (the extension seams it overrides are not yet a
 # stable API).
 #
 # Both VA images install through the `virtual-accelerator` extra rather than
@@ -451,7 +451,7 @@ screen-capture-linux = [
 # requires pcaspy with no marker of its own: unmarked, this entry would send a
 # developer's Mac into a pcaspy source build that needs EPICS Base plus the
 # PCAS module, and fail. Verified, not assumed -- resolving
-# `lume-pva-apg[ca,pva]==0.1.6` for macOS at 3.13 selects pcaspy 0.8.1, whose
+# `lume-pva-apg[ca,pva]==0.2.2` for macOS at 3.13 selects pcaspy 0.8.1, whose
 # only artifact at that interpreter and platform is the sdist. Marked, those
 # hosts get the honest skip and run the live suites in the container venue
 # under scripts/va/live_ca/ instead. A linux aarch64 host installing this extra
@@ -463,7 +463,7 @@ screen-capture-linux = [
 # else is installed, and the suites that reach it already treat all three server
 # roots the same way.
 virtual-accelerator = [
-    "lume-pva-apg[ca,pva]==0.1.6; sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
+    "lume-pva-apg[ca,pva]==0.2.2; sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
     # Recorder-side (see the note above); deliberately UNMARKED, unlike the
     # serving entry. That marker is not a house style to copy — it exists
     # because pcaspy loads only on linux x86_64 and aarch64. These two load
@@ -494,14 +494,14 @@ all = [
     "osprey-framework[docs,dev,ariel,screen-capture-linux,gchat,teams]"
 ]
 
-# The checkout's own environment, never the framework's metadata: osprey-panels
-# and osprey-pyorbit are standalone packages the framework does not depend on,
+# The checkout's own environment, never the framework's metadata: osprey-panels,
+# osprey-pyorbit and osprey-dt4acc are standalone packages the framework does not depend on,
 # so they are named in no [project] dependency or extra (a release must not
 # resolve them from PyPI). uv syncs this default group, so every
 # `uv sync --extra dev` lane has them for the root tests that exercise them;
 # `uv export --no-dev` leaves them out.
 [dependency-groups]
-dev = ["osprey-panels", "osprey-pyorbit"]
+dev = ["osprey-panels", "osprey-pyorbit", "osprey-dt4acc"]
 
 [tool.uv.workspace]
 members = [
@@ -514,10 +514,12 @@ members = [
     # are workspace members the framework does not depend on (NOT_SHIPPED).
     "packages/osprey-panels",
     "packages/osprey-pyorbit",
+    "packages/osprey-dt4acc",
 ]
 
 [tool.uv.sources]
 osprey-connectors = { workspace = true }
+osprey-dt4acc = { workspace = true }
 osprey-facility = { workspace = true }
 osprey-optimizer = { workspace = true }
 osprey-panels = { workspace = true }
@@ -594,7 +596,7 @@ ladder = "osprey.simulation.engines.ladder"
 # 2026-12-06, inside the seven-day window when the dependency was added, so the
 # lock takes 2.1.0. Drop the entry at the next lock refresh after 2026-12-13.
 [tool.uv]
-exclude-newer-package = { lume-pyat = "2026-09-18T00:00:00Z", lume-pva-apg = "2026-11-11T00:00:00Z", accelerator-middle-layer-apg = "2026-10-18T00:00:00Z", asyncua = "2026-12-03T00:00:00Z" }
+exclude-newer-package = { lume-pyat = "2026-09-18T00:00:00Z", lume-pva-apg = "2026-12-18T00:00:00Z", accelerator-middle-layer-apg = "2026-12-21T00:00:00Z", asyncua = "2026-12-03T00:00:00Z" }
 # soupsieve 3+ needs Python 3.11.5. Without these floors, the lock's Python 3.11.0–3.11.4
 # fork keeps the newest soupsieve preference and backs beautifulsoup4 (via nbconvert) off to
 # 4.6.3 from 2018 instead; with them, that fork takes soupsieve 2.10 and a current bs4.
@@ -642,6 +644,9 @@ exclude = ["src/osprey/integrations/canopy/repo_checks.py"]
 
 # Development tool configurations
 [tool.mypy]
+# Gives each pydantic model a typed `__init__`, so a call that names a field
+# wrongly or passes the wrong type is a type error, not a runtime one.
+plugins = ["pydantic.mypy"]
 python_version = "3.11"
 # The source roots, searched in this order. `osprey_connectors` also sits in the
 # environment as an installed wheel; naming its source here is what makes a run
@@ -663,7 +668,7 @@ src/osprey/templates/claude_code/claude/hooks:\
 src/osprey/templates/services/teams_bridge/relay:\
 src/osprey/profiles/presets/apps/lattice:\
 src/osprey/profiles/presets/apps/panel-builder:\
-src:packages/osprey-connectors/src:packages/osprey-facility/src:packages/osprey-optimizer/src:packages/osprey-panels/src:packages/osprey-pyorbit/src:packages/pyaml-cs-osprey/src"""
+src:packages/osprey-connectors/src:packages/osprey-facility/src:packages/osprey-optimizer/src:packages/osprey-panels/src:packages/osprey-pyorbit/src:packages/osprey-dt4acc/src:packages/pyaml-cs-osprey/src"""
 explicit_package_bases = true
 files = [
     "src",
@@ -672,6 +677,7 @@ files = [
     "packages/osprey-optimizer/src",
     "packages/osprey-panels/src",
     "packages/osprey-pyorbit/src",
+    "packages/osprey-dt4acc/src",
     "packages/pyaml-cs-osprey/src",
     # Static type contracts: files that prove a typing property only the type
     # check can see. They are not test modules, so pytest does not collect them.
@@ -733,6 +739,11 @@ enable_error_code = [
 [[tool.mypy.overrides]]
 module = ["osprey_connectors._contract_types"]
 disallow_any_explicit = false
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
 
 # Specific modules to ignore due to optional dependencies
 [[tool.mypy.overrides]]
@@ -807,6 +818,13 @@ ignore_missing_imports = true
 module = ["orbit.*"]
 ignore_missing_imports = true
 
+# dt4acc-lib (packages/osprey-dt4acc): GPL-3.0, so only the package's `lib`
+# dependency group installs it, never the dev extra the type check runs on. The engine
+# imports it inside the functions that solve; its values stay `Any`.
+[[tool.mypy.overrides]]
+module = ["dt4acc_lib.*"]
+ignore_missing_imports = true
+
 # scipy ships no types, and its stub distribution (`scipy-stubs`) is written in
 # Python 3.12 syntax that a check targeting the `python_version` above cannot
 # parse. Until that version is raised, scipy's values stay `Any`.
@@ -867,6 +885,7 @@ testpaths = [
     "packages/osprey-facility/tests",
     "packages/osprey-panels/tests",
     "packages/osprey-pyorbit/tests",
+    "packages/osprey-dt4acc/tests",
     "src/applications/*/tests"
 ]
 # The connectors suite's helpers (osprey_connectors_tests) are imported by the
@@ -880,6 +899,7 @@ pythonpath = [
     "packages/osprey-facility/tests",
     "packages/osprey-panels/tests",
     "packages/osprey-pyorbit/tests",
+    "packages/osprey-dt4acc/tests",
 ]
 python_files = [
     "test_*.py",
@@ -950,6 +970,7 @@ root_packages = [
     "osprey_facility",
     "osprey_panels",
     "osprey_pyorbit",
+    "osprey_dt4acc",
 ]
 
 [[tool.importlinter.contracts]]
@@ -1026,6 +1047,13 @@ name = "The connector package's top-level modules, in layers"
 # posture grammar from `posture_store`; `workspace` loads config through
 # `config`'s singleton, and `config` resolves paths through `workspace`.
 #
+# `run_lock` resolves the lock directory through `workspace` and the target
+# through `types`, and nothing in the package imports it, so it sits beside
+# `logger`, just above the config loader.
+#
+# `v2`, the V2 API built beside V1 one module at a time, is the bottom layer:
+# a V1 module routes into it, and it imports nothing from V1.
+#
 # `command` fires a command through any control-system connector and compares
 # its status by the control-system contract's own rule, so it sits above them.
 #
@@ -1051,13 +1079,14 @@ layers = [
     "osprey_connectors.errors | osprey_connectors.write_target",
     "osprey_connectors.write_authorization",
     "osprey_connectors.control_context : osprey_connectors.posture_store",
-    "osprey_connectors.logger",
+    "osprey_connectors.logger | osprey_connectors.run_lock",
     "osprey_connectors.config : osprey_connectors.workspace",
     "osprey_connectors.archive_targets",
     "osprey_connectors.simulator",
     "osprey_connectors.call_timeout | osprey_connectors.dotenv | osprey_connectors.honesty | osprey_connectors.session_hold",
     "osprey_connectors.connection | osprey_connectors.identity | osprey_connectors.log_filter | osprey_connectors.posture_env | osprey_connectors.process | osprey_connectors.refusals | osprey_connectors.relative_time | osprey_connectors.safety_file | osprey_connectors.standin | osprey_connectors.types | osprey_connectors.yaml_loader",
     "osprey_connectors._config_read | osprey_connectors._contract_types",
+    "osprey_connectors.v2",
 ]
 ignore_imports = [
     # Edges that point up, each named so that no other can join them. The
@@ -1076,6 +1105,13 @@ ignore_imports = [
     # read from the controls server's report beside the control-context record.
     "osprey_connectors.types -> osprey_connectors.control_context",
     "osprey_connectors.types -> osprey_connectors.posture_store",
+    # Where no server's report names the stand-in, its published kind is the
+    # one the configuration gives: one function-local import of the loader.
+    "osprey_connectors.types -> osprey_connectors.config",
+    # The target kind asks the stand-in's one predicate whether the stand-in
+    # block dials this deployment's own stand-in: one function-local import of
+    # a leaf beside it.
+    "osprey_connectors.types -> osprey_connectors.standin",
     # A stop is one gesture: the switch's one writer marks the program
     # authorizations on the stopped machines revoked inside its record lock,
     # through one function-local import of the grant format's own writer.
@@ -1098,6 +1134,7 @@ allowed_importers = [
     "osprey.cli.build_cmd",
     "osprey.cli.build_injectors",
     "osprey.cli.build_profile_model",
+    "osprey.cli.build_profile_person",
     # `osprey set` refuses an agent pin before writing it exactly as the build
     # would, so it reads the application agents the build accepts.
     "osprey.cli.set_cmd",
@@ -1341,6 +1378,16 @@ source_modules = ["osprey_pyorbit"]
 forbidden_modules = ["osprey"]
 
 [[tool.importlinter.contracts]]
+id = "dt4acc-standalone"
+name = "osprey_dt4acc never imports osprey"
+# The engine package installs where the framework is absent, as osprey_pyorbit
+# does: it carries the engine contract (`osprey_connectors`) and the facility
+# package, never the framework. Forbidden whole, following import chains.
+type = "forbidden"
+source_modules = ["osprey_dt4acc"]
+forbidden_modules = ["osprey"]
+
+[[tool.importlinter.contracts]]
 id = "framework-without-panels"
 name = "The framework never imports osprey_panels"
 # S5, ruling 5: osprey-panels ships its own command and the framework's
@@ -1377,6 +1424,8 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.layers.mml.response_check` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.mml.seed` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.mml.state` | fork/tool
+#   `osprey_facility.layers.pyaml.importer` | framework job: `osprey.cli.facility_cmd`
+#   `osprey_facility.layers.pyaml.kicks` | framework job: `osprey.simulation.engines`
 #   `osprey_facility.layers.relations` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.measurement_groups` | framework job: `osprey.facility.views`
 #   `osprey_facility.pairing` | framework job: `osprey.facility.views`
@@ -1388,16 +1437,20 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.retired` | framework job: `osprey.cli`, `osprey.repo_retired`
 #   `osprey_facility.render` | framework job: `osprey.apps.sdk`, `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views`
 #   `osprey_facility.roots` | framework job: `osprey.cli`, `osprey.facility.bundled`
+#   `osprey_facility.scenario_channels` | framework job: `osprey.facility.settings`, `osprey.facility.views`
+#   `osprey_facility.scenario_errors` | framework job: `osprey.facility.views`
 #   `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply`
 #   `osprey_facility.schema` | fork/tool
-#   `osprey_facility.seed_files` | framework job: `osprey.facility.views`
+#   `osprey_facility.behaviour_files` | framework job: `osprey.facility.views`
 #   `osprey_facility.served` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`
 #   `osprey_facility.sessions` | framework job: `osprey.agent_runner`, `osprey.interfaces.web_terminal`, `osprey.registry`, `osprey.simulation`
 #   `osprey_facility.simulated` | framework job: `osprey.facility.views`
 #   `osprey_facility.source_tree` | framework job: `osprey.cli`, `osprey.facility`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.simulation`
 #   `osprey_facility.sources` | framework job: `osprey.facility.views`
-#   `osprey_facility.start` | framework job: `osprey.facility.settings`
 #   `osprey_facility.validate` | framework job: `osprey.cli`, `osprey.facility.views`, `osprey.mcp_server.channel_finder_graph`, `osprey.registry`
+#   `osprey_facility.wiring_join` | fork/tool
+#   `osprey_facility.wiring_records` | framework job: `osprey.simulation.engines`
+#   `osprey_facility.wiring_rewrite` | framework job: `osprey.cli.init_revalidate`
 # The modules listed below are the rest. `osprey_facility._version` is written
 # by the build and gitignored, so no list names it. The package's own modules
 # are its allowed importers; the panel engine reaches none of it (S3).
@@ -1425,6 +1478,10 @@ protected_modules = [
     "osprey_facility.layers.mml.rows",
     "osprey_facility.layers.mml.systems",
     "osprey_facility.layers.mml.wiring",
+    "osprey_facility.layers.pyaml",
+    "osprey_facility.layers.pyaml.mapping",
+    "osprey_facility.layers.pyaml.reading",
+    "osprey_facility.layers.pyaml.seed",
     "osprey_facility.layers.relations.*",
     "osprey_facility.schema._generate",
     "osprey_facility.schema._generated",
@@ -1453,6 +1510,8 @@ src = [
     "packages/osprey-panels/tests",
     "packages/osprey-pyorbit/src",
     "packages/osprey-pyorbit/tests",
+    "packages/osprey-dt4acc/src",
+    "packages/osprey-dt4acc/tests",
     "packages/pyaml-cs-osprey/src",
 ]
 # Executable Python scripts without a .py suffix. Ruff selects files by suffix and
@@ -1467,6 +1526,7 @@ extend-exclude = [
     "*/src/osprey_optimizer/_version.py",
     "*/src/osprey_panels/_version.py",
     "*/src/osprey_pyorbit/_version.py",
+    "*/src/osprey_dt4acc/_version.py",
     "*/src/pyaml_cs_osprey/_version.py",
     # Generated from the facility schema by gen-pydantic; compared byte for byte
     # with a regeneration, so it is never reformatted.
@@ -1576,6 +1636,7 @@ source = [
     "packages/osprey-optimizer/src",
     "packages/osprey-panels/src",
     "packages/osprey-pyorbit/src",
+    "packages/osprey-dt4acc/src",
     "packages/pyaml-cs-osprey/src",
 ]
 # Hooks ship as standalone scripts and are exercised by spawning them, so most of
@@ -1599,6 +1660,7 @@ omit = [
     "*/src/osprey_optimizer/_version.py",
     "*/src/osprey_panels/_version.py",
     "*/src/osprey_pyorbit/_version.py",
+    "*/src/osprey_dt4acc/_version.py",
 ]
 
 [tool.coverage.report]

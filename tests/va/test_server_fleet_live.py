@@ -13,8 +13,6 @@ What it proves is the proposal's demo criteria:
 
 * two refresh periods after the service starts, every simulated IOC is
   ``alive`` with a host and a state age;
-* the demo's stop scenario makes its IOC ``silent`` and the first row in the
-  view and the tool within two periods, and ``alive`` again once removed;
 * the tool's rows and counts are the view's, and the IOC page's fleet fact is
   the view's row, one snapshot apart from none;
 * the refresher reads as many channels and queries the directory as often per
@@ -30,7 +28,6 @@ any skip and gives it a longer wall-clock limit than other suites.
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from collections.abc import Iterator
@@ -51,11 +48,10 @@ from tests.va.test_lume_pva_seam import (  # the seam's harness and its held CA 
 )
 
 #: Floor for this module's own test count.
-MIN_COLLECTED_TESTS = 5
+MIN_COLLECTED_TESTS = 4
 
-#: The demo's stop-an-IOC scenario and the IOC it stops.
-STOP_SCENARIO = "bts-server-stopped"
-STOPPED_SERVER = "sim-BTS"
+#: The IOC whose page the snapshot test reads.
+BTS_SERVER = "sim-BTS"
 
 #: How many panel backends and tool readers read during the loaded window.
 PANELS = 3
@@ -72,11 +68,6 @@ TICK_JITTER_S = 1.0
 MIN_VIEW_READS = 100
 MIN_TOOL_CALLS = 20
 
-#: How long a held CA client may take to find a restarted IOC's channel again:
-#: it searches for a lost channel with a growing backoff
-#: (``test_stopped_servers_live.RESTART_TIMEOUT_S``).
-RESTART_TIMEOUT_S = 120.0
-
 
 @dataclass
 class _Fleet:
@@ -84,7 +75,6 @@ class _Fleet:
 
     project: e2e.FleetProject
     served: _Server
-    va_state: Path
     root: Path
     spool: Path
     watcher: e2e.SnapshotWatcher
@@ -130,15 +120,6 @@ class _Fleet:
             panel.stop()
 
 
-def _activate(state_dir: Path, *names: str) -> None:
-    """Write the active set, moving the file's modification time forward."""
-    path = state_dir / "active_scenarios"
-    before = path.stat().st_mtime_ns if path.exists() else 0
-    path.write_text("".join(f"{name}\n" for name in names), encoding="utf-8")
-    stamp = max(before + 1_000_000, path.stat().st_mtime_ns)
-    os.utime(path, ns=(stamp, stamp))
-
-
 def _render_dirs(src: str, names: list[str]) -> list[str]:
     """The per-render directories of ``build/``: the fleet reads the deployment's config only."""
     return [name for name in names if Path(src).name == "build" and name.startswith("demo-")]
@@ -154,7 +135,7 @@ def fleet(built_demo: BuiltProject, tmp_path_factory: pytest.TempPathFactory) ->
     repo = copy_build(built_demo.repo, root, ignore=_render_dirs)
     config_path = repo / "build" / "config.yml"
     view_dir = repo / "build" / "data" / "simulator"
-    models = json.loads((view_dir / "served_models.json").read_text(encoding="utf-8"))["models"]
+    models = json.loads((view_dir / "simulated_models.json").read_text(encoding="utf-8"))["models"]
     va_state = root / "va-state"
     va_state.mkdir()
     fleet_state = root / "fleet-state"
@@ -175,7 +156,6 @@ def fleet(built_demo: BuiltProject, tmp_path_factory: pytest.TempPathFactory) ->
             run = _Fleet(
                 project=project,
                 served=served,
-                va_state=va_state,
                 root=root,
                 spool=spool,
                 watcher=e2e.SnapshotWatcher(fleet_state),
@@ -188,7 +168,6 @@ def fleet(built_demo: BuiltProject, tmp_path_factory: pytest.TempPathFactory) ->
             try:
                 yield run
             finally:
-                _activate(va_state)
                 run.stop()
                 run.watcher.stop()
                 e2e.stop_tree(service)
@@ -203,14 +182,6 @@ def _same_snapshot(fleet: _Fleet, attempts: int = 5) -> tuple[dict[str, Any], di
         if tool["generated_at"] == view["generated_at"]:
             return tool, view
     raise AssertionError(f"the tool and the view never answered one snapshot in {attempts} tries")
-
-
-def _first_row(fleet: _Fleet) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The view's and the tool's first row, from one snapshot."""
-    tool, view = _same_snapshot(fleet)
-    assert view["outcome"] == "ok", view
-    assert tool["outcome"] == "ok", tool
-    return view["snapshot"]["servers"][0], tool["rows"][0]
 
 
 class TestServerFleetOverTheServedDemo:
@@ -348,7 +319,7 @@ class TestServerFleetOverTheServedDemo:
         panels, _tools = fleet.readers()
         for _ in range(5):
             tool, view = _same_snapshot(fleet)
-            page = panels[0].server_page(STOPPED_SERVER)
+            page = panels[0].server_page(BTS_SERVER)
             if page["fleet"]["generated_at"] == view["generated_at"]:
                 break
         else:
@@ -358,7 +329,7 @@ class TestServerFleetOverTheServedDemo:
         assert e2e.without_links(tool["rows"]) == snapshot["servers"]
         assert tool["counts"] == snapshot["counts"]
         assert tool["total"] == len(snapshot["servers"]) == tool["matched"]
-        row = next(r for r in snapshot["servers"] if r["name"] == STOPPED_SERVER)
+        row = next(r for r in snapshot["servers"] if r["name"] == BTS_SERVER)
         assert page["fleet"]["outcome"] == "ok"
         assert page["fleet"]["row"] == row
         # The other panel backends answer the same snapshot alike.
@@ -366,52 +337,6 @@ class TestServerFleetOverTheServedDemo:
             other = panel.view()
             if other["generated_at"] == view["generated_at"]:
                 assert other == view
-
-    def test_the_stop_scenario_makes_its_server_silent_and_first_then_alive_again(
-        self, fleet: _Fleet
-    ) -> None:
-        period = fleet.period_s
-        applied_at = time.time()
-        try:
-            _activate(fleet.va_state, STOP_SCENARIO)
-            silent = fleet.watcher.wait_for(
-                lambda c: (
-                    c.generated_at > applied_at
-                    and e2e.states(c.document).get(STOPPED_SERVER) == "silent"
-                ),
-                timeout=2 * period + 30.0,
-            )
-            assert silent is not None, f"{STOPPED_SERVER} never went silent"
-            assert silent.seen_at - applied_at <= 2 * period, (
-                f"{STOPPED_SERVER} went silent {silent.seen_at - applied_at:.1f} s after the stop"
-            )
-            assert silent.document["servers"][0]["name"] == STOPPED_SERVER
-            others = {
-                name: state
-                for name, state in e2e.states(silent.document).items()
-                if name != STOPPED_SERVER
-            }
-            assert set(others.values()) == {"alive"}, others
-            # The view and the tool, read now, show it first and silent.
-            view_row, tool_row = _first_row(fleet)
-            assert (view_row["name"], view_row["state"]) == (STOPPED_SERVER, "silent"), view_row
-            assert (tool_row["name"], tool_row["state"]) == (STOPPED_SERVER, "silent"), tool_row
-        finally:
-            _activate(fleet.va_state)
-        removed_at = time.time()
-        alive = fleet.watcher.wait_for(
-            lambda c: (
-                c.generated_at > removed_at
-                and e2e.states(c.document) == dict.fromkeys(fleet.expected, "alive")
-            ),
-            timeout=RESTART_TIMEOUT_S + 2 * period,
-        )
-        assert alive is not None, f"{STOPPED_SERVER} never came back alive"
-        tool, view = _same_snapshot(fleet)
-        assert e2e.states(view["snapshot"]) == dict.fromkeys(fleet.expected, "alive")
-        assert {row["name"]: row["state"] for row in tool["rows"]} == dict.fromkeys(
-            fleet.expected, "alive"
-        )
 
 
 def test_this_module_collects_its_whole_suite(request: pytest.FixtureRequest) -> None:

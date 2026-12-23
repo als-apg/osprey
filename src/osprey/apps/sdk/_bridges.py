@@ -10,8 +10,9 @@ def bridges_for_target(target: str) -> Mapping[str, str]:
     """Every Bluesky bridge the deployment runs for *target*, lane name to bridge URL.
 
     Stable: part of the application SDK's public surface. A lane is a rendered
-    ``services.<lane>`` block; it serves the target its block declares, or the
-    deployment baseline when it declares none (a single-lane deployment). The
+    ``services.<lane>`` block; it serves the target its block declares, which
+    the build writes from the machine the lane's compose wiring reaches. A lane
+    that declares none serves no target this can name, and is never listed. The
     URL resolves as every framework client resolves it, the lane's
     ``<LANE>_BRIDGE_URL`` variable first.
 
@@ -28,18 +29,16 @@ def bridges_for_target(target: str) -> Mapping[str, str]:
         lane_declared_target,
         resolve_bridge_url,
     )
-    from osprey_connectors.types import baseline_target
     from osprey_connectors.workspace import load_osprey_config
 
     config = load_osprey_config()
     services = config.get("services")
     services = services if isinstance(services, Mapping) else {}
-    baseline = baseline_target(config.get("control_system") or {})
     bridges: dict[str, str] = {}
     for lane in LANE_KEYS:
         if not isinstance(services.get(lane), Mapping):
             continue
-        if (lane_declared_target(lane, config) or baseline) != target:
+        if lane_declared_target(lane, config) != target:
             continue
         try:
             bridges[lane] = resolve_bridge_url(lane)

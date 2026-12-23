@@ -11,6 +11,7 @@ import pytest
 
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.engines import pyat_turn_settings as turn
+from osprey_connectors.simulation.engines import record_addresses
 from osprey_facility.errors import FacilityBuildError
 
 TURNS = 20
@@ -50,13 +51,11 @@ def _settings(**block: Any) -> dict[str, Any]:
 def _record(signal: str, address: str, *, element: str | None = None, write: bool = False):
     record: dict[str, Any] = {
         "id": f"SR/{address}",
-        "address": address,
+        "inputs" if write else "reads": [{"address": address}],
         "engine": {"signal": signal},
     }
     if element is not None:
         record["element"] = element
-    if write:
-        record["direction"] = "write"
     return record
 
 
@@ -547,7 +546,7 @@ class TestDescribe:
                 ("setpoint", "pass", "stored"),
             ),
         ],
-        ids=lambda value: value["address"] if isinstance(value, dict) else "",
+        ids=lambda value: record_addresses(value)[0] if isinstance(value, dict) else "",
     )
     def test_signal(self, record: dict[str, Any], expected: tuple[str, str, str]) -> None:
         described = engine.describe(record)
@@ -593,9 +592,9 @@ class TestDescribe:
             (_record("fire", "X:F", write=True), "unknown signal 'fire'"),
             (
                 _record("arm", "B1:ARM", element="BPM1"),
-                "is a setting; wire it with direction write",
+                "is a setting; wire it under `inputs`",
             ),
-            (_record("rf_switch", "SR:RF"), "is a setting; wire it with direction write"),
+            (_record("rf_switch", "SR:RF"), "is a setting; wire it under `inputs`"),
             (_record("armed", "B1:ARMED", element="BPM1", write=True), "is read only"),
             (_record("turn_x", "B1:TBT:X", element="BPM1", write=True), "is read only"),
             (_record("turns_tracked", "SR:TURNS", write=True), "is read only"),
@@ -610,13 +609,15 @@ class TestDescribe:
             (_record("rf_switch", "SR:RF", element="Q", write=True), "names an element"),
             (_record("pilot_tone", "SR:TONE", element="Q", write=True), "names an element"),
             (_record("offset_px", "SR:INJ:DPX", element="Q", write=True), "names an element"),
-            (_record("mismatch_x", "SR:INJ:MX"), "is a setting; wire it with direction write"),
+            (_record("mismatch_x", "SR:INJ:MX"), "is a setting; wire it under `inputs`"),
             (_record("offset_z", "SR:INJ:DZ", write=True), "unknown signal 'offset_z'"),
         ],
-        ids=lambda value: value["address"] if isinstance(value, dict) else str(value)[:30],
+        ids=lambda value: (
+            record_addresses(value)[0] if isinstance(value, dict) else str(value)[:30]
+        ),
     )
     def test_refusals(self, record: dict[str, Any], text: str) -> None:
-        with pytest.raises(ValueError, match=record["address"]) as caught:
+        with pytest.raises(ValueError, match=record_addresses(record)[0]) as caught:
             engine.describe(record)
         assert text in str(caught.value)
 
@@ -641,7 +642,7 @@ class TestDescribe:
             engine.describe(record)
         assert f"signal {signal} states a calibration" in str(caught.value)
         assert "remove the calibration" in str(caught.value)
-        assert ("fault `gain`" in str(caught.value)) == (signal == "turn_sum")
+        assert ("error `gain`" in str(caught.value)) == (signal == "turn_sum")
 
     def test_signal_beside_other_engine_words_is_refused(self) -> None:
         record = _record("arm", "B1:ARM", element="BPM1", write=True)
@@ -661,7 +662,7 @@ class TestDescribe:
         ("record", "text"),
         [
             (_kick("K:NONE", element=None, plane="x"), "names no element"),
-            (_kick("K:READ", write=False, plane="x"), "is a setting; wire it with direction write"),
+            (_kick("K:READ", write=False, plane="x"), "is a setting; wire it under `inputs`"),
             (_kick("K:PLANE"), "states no plane; use x or y"),
             (_kick("K:Z", plane="z"), "plane 'z'; use x or y"),
             (_kick("K:SCALE", plane="x", scale="big"), "scale 'big' is not a number"),
@@ -674,10 +675,12 @@ class TestDescribe:
             (_kick("K:TRUE", plane="x", start=True), "start True is not a finite number"),
             (_kick("K:MORE", plane="x", attribute="KickAngle"), "beside attribute"),
         ],
-        ids=lambda value: value["address"] if isinstance(value, dict) else str(value)[:30],
+        ids=lambda value: (
+            record_addresses(value)[0] if isinstance(value, dict) else str(value)[:30]
+        ),
     )
     def test_pulsed_kick_refusals(self, record: dict[str, Any], text: str) -> None:
-        with pytest.raises(ValueError, match=record["address"]) as caught:
+        with pytest.raises(ValueError, match=record_addresses(record)[0]) as caught:
             engine.describe(record)
         assert text in str(caught.value)
 
@@ -694,7 +697,12 @@ class TestDescribe:
             engine.describe(record)
 
     def test_todays_records_are_unchanged(self) -> None:
-        monitor = {"id": "m", "address": "B:X", "element": "BPM1", "engine": {"axis": "x"}}
+        monitor = {
+            "id": "m",
+            "reads": [{"address": "B:X"}],
+            "element": "BPM1",
+            "engine": {"axis": "x"},
+        }
         assert engine.describe(monitor)["engine_role"] == "monitor"
         assert engine.describe(monitor)["plane"] == "x"
 
@@ -843,7 +851,12 @@ class TestStartValues:
         assert f"a whole number >= {SAMPLES}" in caught.value.remedy
 
     def test_every_record_has_a_start_value(self, deck: Path) -> None:
-        orbit = {"id": "SR/B1:X", "address": "B1:X", "element": "BPM1", "engine": {"axis": "x"}}
+        orbit = {
+            "id": "SR/B1:X",
+            "reads": [{"address": "B1:X"}],
+            "element": "BPM1",
+            "engine": {"axis": "x"},
+        }
         values = engine.start_values(
             deck,
             [*_turn_wiring(), orbit],
@@ -978,5 +991,10 @@ class TestStartValues:
         assert ".turns is 0" in caught.value.detail
 
     def test_todays_ring_is_unchanged(self, deck: Path) -> None:
-        orbit = {"id": "SR/B1:X", "address": "B1:X", "element": "BPM1", "engine": {"axis": "x"}}
+        orbit = {
+            "id": "SR/B1:X",
+            "reads": [{"address": "B1:X"}],
+            "element": "BPM1",
+            "engine": {"axis": "x"},
+        }
         assert engine.start_values(deck, [orbit], {}, readbacks={"B1:X": None}) == {"B1:X": 0.0}

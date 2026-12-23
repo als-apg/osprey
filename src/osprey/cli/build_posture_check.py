@@ -41,7 +41,7 @@ same way an operator's own line is. Each refusal names the dotted key and the
 file to add it to.
 
 Beside the floor sits one check on who asks. The guarded tools — ``execute``,
-``execute_file`` and ``pyaml_measure`` — each run a read-write call under the
+``execute_file``, ``pyaml_measure`` and ``pyaml_apply`` — each run a read-write call under the
 target's run lock, and the executor refuses such a call before it is spawned
 unless the approval hook recorded it whenever the tool asks.
 :func:`effective_policy` and :func:`ask_capable` are the one reading that the
@@ -102,7 +102,7 @@ CODE_REVIEW_HOOKS: tuple[str, ...] = ("code-review", "memory-guard")
 
 #: The tools whose read-write call runs under the target's run lock and the
 #: executor's approved-call check.
-GUARDED_TOOLS: tuple[str, ...] = ("execute", "execute_file", "pyaml_measure")
+GUARDED_TOOLS: tuple[str, ...] = ("execute", "execute_file", "pyaml_measure", "pyaml_apply")
 
 #: The tools that run only on the approval prompt's record when their policy
 #: asks (:func:`osprey.mcp_server.approval_record.require_approval_record`),
@@ -117,6 +117,8 @@ STAGE1_TOOLS: tuple[str, ...] = tuple(_STAGE1_SERVERS)
 
 #: The approval policy that lets a call run with no prompt.
 SKIP_POLICY = "skip"
+#: The approval policy under which a call never runs; the hook denies it.
+REFUSE_POLICY = "refuse"
 
 #: What the approval hook does when no policy is stated at all.
 HOOK_FALLBACK_POLICY = "always"
@@ -327,7 +329,7 @@ def effective_policy(rendered: Mapping[str, Any], tool: str) -> str:
         tool: The tool's short name, as ``approval.tools`` keys it.
 
     Returns:
-        The policy name: ``always``, ``skip`` or ``selective``.
+        The policy name: ``refuse``, ``always``, ``skip`` or ``selective``.
     """
     approval = _approval_section(rendered)
     tools = approval.get("tools")
@@ -382,7 +384,7 @@ def _short_name(matcher: str) -> str:
 
 
 def ask_capable(rendered: Mapping[str, Any], tool: str) -> bool:
-    """Whether a call of *tool* is put to a human before it runs.
+    """Whether a call of *tool* needs the approval hook before it runs.
 
     A governed tool is, whatever ``approval.*`` says: the switch's position
     decides for it, and the run-time check must keep requiring the record the
@@ -392,7 +394,10 @@ def ask_capable(rendered: Mapping[str, Any], tool: str) -> bool:
 
     Any other tool asks when ``approval.enabled`` is ``true`` or unstated (the
     hook reads an unstated switch as on) and its effective policy is not
-    ``skip``. A switch that is not a bool, or an ``approval`` that is not a
+    ``skip``. ``refuse`` counts as asking on purpose: the hook denies such a
+    call, and should it ever be bypassed, the run-time check still finds no
+    approval record and refuses the call — reading ``refuse`` as not asking
+    would let a server run a refused call. A switch that is not a bool, or an ``approval`` that is not a
     mapping, asks nobody: the approval hook and the executor refuse every call
     under it (:func:`approval_enabled_fault`). No hook term:
     :func:`check_approval_hook_selected` stops every build whose render asks
@@ -407,7 +412,7 @@ def ask_capable(rendered: Mapping[str, Any], tool: str) -> bool:
         tool: The tool's short name, as ``approval.tools`` keys it.
 
     Returns:
-        ``True`` when a call of *tool* is put to a human.
+        ``True`` when a call of *tool* is put to a human or refused by the hook.
     """
     governed = _governed_matchers(rendered)
     if governed is None or tool in map(_short_name, governed):
@@ -509,9 +514,12 @@ def check_approval_hook_selected(
                 enabled = _enabled_servers(rendered)
             if _STAGE1_SERVERS[tool] not in enabled:
                 continue
-        raise _no_hook_error(
-            f"guarded tool `{tool}` is put to a human under `{_policy_key(rendered, tool)}`"
+        gated = (
+            "is refused"
+            if effective_policy(rendered, tool) == REFUSE_POLICY
+            else "is put to a human"
         )
+        raise _no_hook_error(f"guarded tool `{tool}` {gated} under `{_policy_key(rendered, tool)}`")
 
 
 def check_code_review(

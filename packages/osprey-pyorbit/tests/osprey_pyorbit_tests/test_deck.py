@@ -273,8 +273,9 @@ def test_a_zero_length_unmodelled_element_on_the_path_is_kept_not_refused(tmp_pa
 
 
 def test_cavities_on_is_refused_like_resolve_path(deck):
-    with pytest.raises(FacilityBuildError):
+    with pytest.raises(FacilityBuildError) as caught:
         deck.cavities_on("ELSEWHERE")
+    assert caught.value.record_id == "ELSEWHERE"
 
 
 # --- reading -----------------------------------------------------------------
@@ -294,8 +295,9 @@ def test_a_deck_that_is_not_xml_is_refused(tmp_path):
 
 
 def test_a_missing_deck_file_is_refused(tmp_path):
-    with pytest.raises(FacilityBuildError):
+    with pytest.raises(FacilityBuildError) as caught:
         read_deck(tmp_path / "absent.xdxf")
+    assert "the deck cannot be read" in caught.value.detail
 
 
 def test_a_malformed_number_is_refused_naming_the_element(tmp_path):

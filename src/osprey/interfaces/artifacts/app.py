@@ -1504,6 +1504,9 @@ def create_app(workspace_root: Path | None = None) -> FastAPI:
                     "total_points": record["original_points"],
                     "returned_points": record["returned_points"],
                     "numeric": record["numeric"],
+                    # A waveform the archive stores reduced states the shape
+                    # its traces have.
+                    **({"reduction": record["reduction"]} if "reduction" in record else {}),
                 }
                 for record in downsample_channel_map(series, max_points)
             ]

@@ -96,7 +96,7 @@ architecture of their own, and how all of it is tested:
       :shadow: md
 
       The inventory of the suite — what each family of tests proves, when each
-      lane runs, how a scenario stages a fault for the agent to find, and what
+      lane runs, how a scenario stages a problem for the agent to find, and what
       the benchmarks measure.
 
 .. seealso::

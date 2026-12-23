@@ -2,9 +2,10 @@
 
 ``config_derived_context`` writes ``channel_directory_tools``: the ``channel-directory``
 registry entry's allowed tools minus those the section's predicates withhold,
-in registry order. The main agent's CLAUDE.md, the channel-finder login's
-CLAUDE.md and the channel-finder subagent read that one key, and every arm is
-gated on the server being among the render's enabled servers.
+in registry order. The main session's directory piece (one for every login,
+the channel-finder login included) and the channel-finder subagent read that
+one key, and every arm is gated on the server being among the render's enabled
+servers.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests._helper_text import helper_text
 from tests._vocabulary import PROTOCOL_WORDS
 
 from osprey.cli.templates.claude_code import config_derived_context
@@ -28,8 +30,9 @@ _ALARM_STATE = {
 
 _FLEET = {**_DIRECTORY, "fleet": {}}
 
-_MAIN = "claude_code/CLAUDE.md.j2"
-_APP = "claude_code/CLAUDE.channel-finder.md.j2"
+_MAIN = "claude_code/claude/rules/control-system-directory.md.j2"
+#: The same piece as the channel-finder login reads it: without the controls server.
+_APP = "channel-finder-login"
 _SUBAGENT = "claude_code/claude/agents/channel-finder.md.j2"
 
 #: The heading every arm opens with, in the three templates.
@@ -63,8 +66,30 @@ def _context(tmp_path: Path, section: dict[str, Any] | None, *, served: bool) ->
     return ctx
 
 
+def _rule_text(rule: str, ctx: dict) -> str:
+    """The rule's text as the build composes it: its head and the parts whose conditions hold."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+    from osprey.cli.templates.claude_code import compose_pieces
+
+    pieces = instruction_pieces()
+    named = [n for n in pieces.names() if n == rule or n.startswith(f"{rule}-")]
+    placed = [pieces.get(n) for n in named if pieces.holds(pieces.get(n), ctx)]
+    return compose_pieces(TemplateManager().jinja_env, placed, ctx)
+
+
 def _render(template: str, ctx: dict[str, Any]) -> str:
-    return TemplateManager().jinja_env.get_template(template).render(**ctx)
+    if template == _APP:
+        template, ctx = _MAIN, _without_controls(ctx)
+    env = TemplateManager().jinja_env
+    if template == _SUBAGENT:
+        return helper_text(env, "channel-finder", ctx)
+    if template == _MAIN:
+        return _rule_text("control-system-directory", ctx)
+    text = env.get_template(template).render(**ctx)
+    # A piece's frontmatter is its page entry, never part of the prompt.
+    return (
+        re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.S) if template == _MAIN else text
+    )
 
 
 def _arm(template: str, text: str) -> str:
@@ -221,8 +246,8 @@ _LIVENESS_WITHOUT_FLEET = {
         "channels; read them with `channel_read`. An advancing HEARTBEAT means alive.\n"
     ),
     _APP: (
-        "- Whether a server is alive, and its engineer: open its server page, the\n"
-        "  `links.panel` of `server_record`; the page reads its health channels.\n"
+        "- Whether a server is alive, and its engineer: open the server page from "
+        "`server_record`'s `links.panel`; the page reads its health channels.\n"
     ),
 }
 
@@ -299,7 +324,8 @@ def test_the_fleet_changes_only_the_liveness_lines(tmp_path: Path, template: str
     )
     before, after = off.split(_ARM_HEADINGS[template], 1), on.split(_ARM_HEADINGS[template], 1)
     assert before[0] == after[0]
-    assert before[1].split("\n## ", 1)[1] == after[1].split("\n## ", 1)[1]
+    # Whatever follows the arm is the same; the piece may end with it.
+    assert (before[1].split("\n## ", 1) + [""])[1] == (after[1].split("\n## ", 1) + [""])[1]
 
 
 def test_the_subagent_changes_only_by_the_fleet_tool(tmp_path: Path) -> None:

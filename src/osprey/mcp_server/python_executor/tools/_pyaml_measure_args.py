@@ -59,12 +59,14 @@ __all__ = [
     "MODULATIONS",
     "TIMEOUT_KEY",
     "MeasureArgs",
+    "ModelView",
     "by_kinds",
     "corrector_kinds",
     "kinds",
     "model_kinds",
     "offered_kinds",
     "resolve_measure_args",
+    "resolve_model_view",
 ]
 
 #: How a step is taken about the setting the machine holds: on both sides of it,
@@ -122,6 +124,25 @@ class MeasureArgs:
     timeout: float
     plan: Mapping[str, Any]
     matrix: bool
+
+
+@dataclass(frozen=True)
+class ModelView:
+    """One model's pyAML view, as the render's facts record it.
+
+    Attributes:
+        model: The model, one with a pyAML view.
+        render_root: The directory holding the rendered ``config.yml``.
+        config_path: Absolute, symlink-resolved path of the view's
+            configuration, an existing file under ``<render>/data/pyaml/``.
+        view_path: The configuration's path under the render, as the facts
+            record states it.
+    """
+
+    model: str
+    render_root: Path
+    config_path: Path
+    view_path: str
 
 
 def _refuse(message: str, suggestion: str) -> NoReturn:
@@ -418,4 +439,27 @@ def resolve_measure_args(
         timeout=checked_timeout,
         plan=dict(block.get("measure_plan") or {}),
         matrix=bool(block.get("matrix")),
+    )
+
+
+def resolve_model_view(model: object, *, config_path: Path) -> ModelView:
+    """Resolve ``model`` to its pyAML view in the render ``config_path`` sits in.
+
+    Args:
+        model: The model, or ``None`` when exactly one model has a pyAML view.
+        config_path: The rendered ``config.yml`` this process runs against.
+
+    Raises:
+        fastmcp.exceptions.ToolError: A ``validation_error`` envelope naming the
+            model or the file at fault, as :func:`resolve_measure_args` refuses.
+    """
+    render_root = Path(config_path).parent
+    records = _view_records(_facts(render_root))
+    checked = _model(model, records)
+    record = records[checked]
+    return ModelView(
+        model=checked,
+        render_root=render_root,
+        config_path=_config_path(render_root, checked, record),
+        view_path=str(record["path"]),
     )

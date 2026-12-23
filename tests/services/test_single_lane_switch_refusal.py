@@ -32,6 +32,7 @@ Three things are pinned, and each is pinned at the layer that owns it:
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -66,6 +67,13 @@ _DEAD_PID = 999_999_999
 # still runs on every queue_add, so it has to produce `va` rather than crash.
 _BASELINE_TYPES = {"live": "epics", "va": "virtual_accelerator", "va-in-process": IN_PROCESS}
 
+#: The target a lane serves on each baseline when the build wires it to that
+#: baseline's machine: what ``services.bluesky.target`` then says.
+_BASELINE_LANE = {"live": "live", "va": "va", "va-in-process": "va"}
+
+#: A lane whose block declares no target: the compose file gave it no address.
+UNWIRED = None
+
 
 @pytest.fixture(autouse=True)
 def _reset_bluesky_context():
@@ -75,15 +83,19 @@ def _reset_bluesky_context():
 
 @pytest.fixture
 def deployment(tmp_path, monkeypatch):
-    """Stage a deployment: a baseline target, an armed posture, an empty state root.
+    """Stage a deployment: a default target, an armed posture, an empty state root.
 
     Returns a callable taking a key of :data:`_BASELINE_TYPES`, so a test names
     the baseline it wants ("live", "va") rather than the connector type that
     happens to imply it.
     """
 
-    def _stage(baseline: str) -> None:
+    def _stage(baseline: str, lane: str | None = "") -> None:
         control_system = {**section_for(_BASELINE_TYPES[baseline]), "writes": "allowed"}
+        lane_target = _BASELINE_LANE[baseline] if lane == "" else lane
+        services = {"bluesky": {"port": 8095}}
+        if lane_target is not None:
+            services["bluesky"]["target"] = lane_target
 
         # The baseline comes from the shared resolver reading the deployment
         # config; the tool module reads the write posture separately.
@@ -95,7 +107,11 @@ def deployment(tmp_path, monkeypatch):
         # (tests/mcp_server/bluesky/test_queue_approval_record.py has it on).
         monkeypatch.setattr(
             "osprey_connectors.workspace.load_osprey_config",
-            lambda: {"control_system": control_system, "approval": {"enabled": False}},
+            lambda: {
+                "control_system": control_system,
+                "approval": {"enabled": False},
+                "services": services,
+            },
         )
 
         def fake_get_config_value(key: str, default: Any = None, _config_path: Any = None) -> Any:
@@ -256,7 +272,7 @@ async def test_queue_add_refuses_while_the_session_is_switched(deployment, basel
     assert session in envelope["error_message"]
     assert baseline in envelope["error_message"]
     assert envelope["details"]["control_target"] == session
-    assert envelope["details"]["baseline_target"] == baseline
+    assert envelope["details"]["default_target"] == baseline
 
 
 @pytest.mark.parametrize(("baseline", "session"), _SWITCHED)
@@ -298,6 +314,8 @@ async def test_the_refusal_carries_a_capability_record_in_the_queue_wire_shape(d
         "reason": qb.REASON_CONTROL_TARGET_MISMATCH,
         "detail": details["detail"],
         "retryable": retryable,
+        "lane": "bluesky",
+        "lane_target": "live",
     }
     assert details["detail"] == ctx["envelope"]["error_message"]
 
@@ -432,3 +450,88 @@ def test_the_reason_has_an_entry_in_the_shared_refusal_hint_table():
     """So a lane-aware bridge relaying the same code answers the same way."""
     hints = queue._REFUSAL_HINTS[qb.REASON_CONTROL_TARGET_MISMATCH]
     assert hints and all(isinstance(hint, str) and hint for hint in hints)
+
+
+# =========================================================================
+# The lane's own machine: the gate compares against where plans run
+# =========================================================================
+
+
+async def test_a_lane_wired_to_the_simulator_refuses_a_session_on_the_live_machine(deployment):
+    """An ``epics`` deployment whose one lane is wired to the co-deployed simulator.
+
+    The session is on the deployment's own target, ``live``, and nothing has
+    switched; the lane still runs plans on ``va``. Queuing is refused before
+    the bridge is asked, naming both machines.
+    """
+    root = deployment("live", lane="va")
+    _deployment_on(root, "live")
+
+    with patch(f"{_MOD}._http_post_json") as post:
+        with assert_raises_error(error_type=qb.REASON_CONTROL_TARGET_MISMATCH) as ctx:
+            await _add()
+
+    assert not post.called
+    message = ctx["envelope"]["error_message"]
+    assert "'va'" in message and "'live'" in message
+    assert ctx["envelope"]["details"]["capability"]["lane_target"] == "va"
+
+
+async def test_a_session_on_the_lanes_machine_queues_there(deployment):
+    """Switched to the machine the lane is wired to, the session may queue on it."""
+    root = deployment("live", lane="va")
+    _deployment_on(root, "live")
+    _switch_to(root, "va")
+
+    with patch(f"{_MOD}._http_post_json", return_value=(200, {"run_id": "r1"})) as post:
+        with patch(f"{_MOD}.notify_agent_activity_async"):
+            await _add()
+
+    assert post.call_args.args[0] == "/queue/items"
+
+
+@pytest.mark.parametrize("action", [_add, _start])
+async def test_a_lane_wired_to_no_machine_refuses(deployment, action):
+    """A lane the build could not name a machine for runs plans nowhere it can name."""
+    root = deployment("live", lane=UNWIRED)
+    _deployment_on(root, "live", switch={"live": "on"})
+
+    with patch(f"{_MOD}._http_post_json") as post:
+        with assert_raises_error(error_type=qb.REASON_CONTROL_TARGET_MISMATCH) as ctx:
+            await action()
+
+    assert not post.called
+    assert "no Channel Access address" in ctx["envelope"]["error_message"]
+    assert ctx["envelope"]["details"]["capability"]["lane_target"] is None
+
+
+def test_lane_discovery_never_lends_a_lane_the_sessions_default(deployment):
+    from osprey.mcp_server.bluesky.lanes import discover_lanes
+
+    deployment("live", lane=UNWIRED)
+
+    assert [(lane.key, lane.target) for lane in discover_lanes()] == [("bluesky", None)]
+
+
+async def test_queue_status_reports_the_lanes_machine_not_the_bridges_guess(deployment):
+    """The single-lane status names the lane's wired machine and whether the session is on it."""
+    root = deployment("live", lane="va")
+    _deployment_on(root, "live")
+    bridge = {
+        "status": "ok",
+        "capability": {
+            "can_execute": True,
+            "reason": "executable",
+            "lane": "bluesky",
+            "lane_target": "live",
+        },
+    }
+
+    with patch(f"{_MOD}._http_get_json", return_value=(200, bridge)):
+        body = json.loads(await get_tool_fn(queue.queue_status)())
+
+    capability = body["capability"]
+    assert capability["lane_target"] == "va"
+    assert capability["can_execute"] is False
+    assert capability["reason"] == qb.REASON_CONTROL_TARGET_MISMATCH
+    assert capability["active"] is False

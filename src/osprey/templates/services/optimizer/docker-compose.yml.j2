@@ -54,9 +54,9 @@ services:
       virtual-accelerator:
         condition: service_healthy
 {%- endif %}
-{%- if 'live_standin' in deployed_services %}
+{%- if 'standin' in deployed_services %}
       # The same guard on the stand-in soft IOC, when it is co-deployed.
-      live-standin:
+      standin:
         condition: service_healthy
 {%- endif %}
     # container_name is a HOST-GLOBAL docker identifier: namespaced per project.

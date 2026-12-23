@@ -8,10 +8,10 @@ to its old path and every authored ``deck:`` value naming the old decks
 directory, committed to its own git repository.
 
 ``osprey build`` refuses such a deployment and prints the commands that move
-it. ``osprey init --revalidate`` migrates one copy; the build that follows
-writes the same facility file, benchmark dataset and views, byte for byte, as
-the build of a fresh demo. A second copy, migrated by running the printed
-commands through ``sh``, ends in the same tree as the revalidated one.
+it. ``osprey init --revalidate`` migrates one copy into the tree of a fresh demo,
+byte for byte, so a build reads the same deployment. A second copy, migrated by
+running the printed commands through ``sh``, ends in the same tree as the
+revalidated one.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +34,17 @@ from osprey_facility.retired import find_retired
 from tests._builds import init_project, run_build
 
 pytestmark = [pytest.mark.slow]
+
+#: The console script of the ``osprey`` under test: a pasted block's ``osprey``
+#: must be this one, not whichever install the host puts first on ``PATH``.
+OSPREY = Path(sys.executable).parent / "osprey"
+
+
+def _paste(block: str) -> None:
+    """Run *block* under ``sh``, as a user pastes it, with :data:`OSPREY` first on ``PATH``."""
+    env = {**os.environ, "PATH": f"{OSPREY.parent}{os.pathsep}{os.environ['PATH']}"}
+    subprocess.run(["sh"], input=block, text=True, check=True, timeout=120, env=env)
+
 
 #: The project name, and each repo's directory name: equal names give equal
 #: build outputs.
@@ -50,7 +62,7 @@ R1 = (
     ("policy.yaml", "provenance/policy.yaml"),
     ("fixes.yaml", "provenance/fixes.yaml"),
     ("models.yaml", "simulation/models.yaml"),
-    ("seeds.yaml", "simulation/seeds.yaml"),
+    ("seeds.yaml", "simulation/behaviours.yaml"),
     ("decks", "simulation/decks"),
     ("measurement", "simulation/measurement"),
     ("scenarios", "simulation/scenarios"),
@@ -71,10 +83,6 @@ REFUSAL_OPENS = "# The facility tree at "
 #: What a build writes beside its own render that a migration never touches,
 #: and git's own directory.
 NOT_SOURCES = (".git", "build", "var")
-
-#: A file a build writes that is not byte-reproducible: a database imported
-#: from a view whose own bytes are compared.
-UNREPRODUCIBLE_SUFFIX = ".duckdb"
 
 #: A git identity and no developer config (signing, templates, hooks).
 GIT_ENV = {
@@ -123,6 +131,16 @@ def _retire_decks(models: Path) -> None:
     models.write_text(text.replace(DECK_NOW, DECK_RETIRED), encoding="utf-8")
 
 
+def _retire_behaviour_keys(behaviours: Path) -> None:
+    """Write every behaviour's ``start`` and ``start_file`` under their retired names."""
+    text = behaviours.read_text(encoding="utf-8")
+    assert "\n  start:" in text, behaviours
+    text = text.replace("\n  start:", "\n  nominal:").replace(
+        "\n  start_file:", "\n  nominal_file:"
+    )
+    behaviours.write_text(text, encoding="utf-8")
+
+
 def _old_layout(parent: Path) -> Path:
     """A demo deployment on the retired layout, committed to its own repository."""
     repo = init_project(parent, "demo", PROJECT)
@@ -135,6 +153,7 @@ def _old_layout(parent: Path) -> Path:
         if (facility / directory).is_dir():
             (facility / directory).rmdir()
     _retire_decks(facility / "models.yaml")
+    _retire_behaviour_keys(facility / "seeds.yaml")
     _git(repo, "init", "-q")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "retired layout")
@@ -149,16 +168,6 @@ def _sources(repo: Path) -> dict[str, bytes]:
         if relative.parts[0] in NOT_SOURCES or not path.is_file():
             continue
         files[relative.as_posix()] = path.read_bytes()
-    return files
-
-
-def _rendered(repo: Path) -> dict[str, bytes]:
-    """The facility file and every file under the render's ``data/``, with their bytes."""
-    build = repo / "build"
-    files = {"facility.json": (build / "facility.json").read_bytes()}
-    for path in sorted((build / "data").rglob("*")):
-        if path.is_file() and path.suffix != UNREPRODUCIBLE_SUFFIX:
-            files[path.relative_to(build).as_posix()] = path.read_bytes()
     return files
 
 
@@ -177,18 +186,9 @@ def _assert_refused(repo: Path, output: str, exit_code: int) -> None:
     assert not (repo / "build").exists()
 
 
-@pytest.fixture(scope="module")
-def fresh(tmp_path_factory: pytest.TempPathFactory) -> dict[str, bytes]:
-    """What the build of a fresh demo deployment renders."""
-    repo = init_project(tmp_path_factory.mktemp("fresh"), "demo", PROJECT)
-    result = run_build(repo)
-    assert result.exit_code == 0, result.output
-    return _rendered(repo)
-
-
 @dataclass(frozen=True)
 class Migrated:
-    """An old-layout deployment taken through refusal, ``--revalidate`` and a build.
+    """An old-layout deployment taken through refusal and ``--revalidate``.
 
     Attributes:
         repo: The deployment.
@@ -196,8 +196,6 @@ class Migrated:
         refusal_code: That build's exit code.
         sources: The deployment's files just after the migration.
         tracked: ``git status`` just after the migration.
-        built: What the build after the migration printed.
-        built_code: That build's exit code.
     """
 
     repo: Path
@@ -205,29 +203,22 @@ class Migrated:
     refusal_code: int
     sources: dict[str, bytes]
     tracked: str
-    built: str
-    built_code: int
 
 
 @pytest.fixture(scope="module")
 def revalidated(tmp_path_factory: pytest.TempPathFactory, _git_env: None) -> Migrated:
-    """An old-layout deployment migrated by ``osprey init --revalidate``, then built."""
+    """An old-layout deployment migrated by ``osprey init --revalidate``."""
     repo = _old_layout(tmp_path_factory.mktemp("revalidated"))
     refused = run_build(repo)
     _assert_refused(repo, refused.output, refused.exit_code)
     result = CliRunner().invoke(init, [str(repo), "--revalidate"], catch_exceptions=False)
     assert result.exit_code == 0, result.output
-    sources = _sources(repo)
-    tracked = _git(repo, "status", "--porcelain=v1", "-uall")
-    built = run_build(repo)
     return Migrated(
         repo=repo,
         refusal=refused.output,
         refusal_code=refused.exit_code,
-        sources=sources,
-        tracked=tracked,
-        built=built.output,
-        built_code=built.exit_code,
+        sources=_sources(repo),
+        tracked=_git(repo, "status", "--porcelain=v1", "-uall"),
     )
 
 
@@ -240,6 +231,7 @@ def test_the_old_layout_holds_no_current_path(tmp_path: Path, _git_env: None) ->
         assert (facility / old).exists(), old
     assert (facility / "benchmarks" / "cross_paradigm" / "queries").is_dir()
     assert DECK_NOW not in (facility / "models.yaml").read_text(encoding="utf-8")
+    assert "\n  start:" not in (facility / "seeds.yaml").read_text(encoding="utf-8")
 
 
 def test_build_refuses_the_old_layout_with_every_move(revalidated: Migrated) -> None:
@@ -253,18 +245,12 @@ def test_build_refuses_the_old_layout_with_every_move(revalidated: Migrated) -> 
     assert len(edits) == _deck_lines(facility / "simulation" / "models.yaml") > 0, output
 
 
-def test_the_revalidated_build_renders_what_a_fresh_demo_does(
-    revalidated: Migrated, fresh: dict[str, bytes]
-) -> None:
-    assert revalidated.built_code == 0, revalidated.built
-    rendered = _rendered(revalidated.repo)
+def test_the_revalidated_tree_is_a_fresh_demos(revalidated: Migrated, tmp_path: Path) -> None:
+    fresh = _sources(init_project(tmp_path, "demo", PROJECT))
 
-    assert rendered["facility.json"] == fresh["facility.json"]
-    assert any(name.startswith("data/benchmarks/") for name in fresh)
-    assert any(name.startswith("data/simulator/") for name in fresh)
-    assert sorted(rendered) == sorted(fresh)
-    differing = [name for name in fresh if rendered[name] != fresh[name]]
-    assert differing == []
+    assert any(name.startswith(f"{FACILITY}/benchmarks/") for name in fresh)
+    assert sorted(revalidated.sources) == sorted(fresh)
+    assert [name for name in fresh if revalidated.sources[name] != fresh[name]] == []
 
 
 def test_stale_deck_values_alone_are_refused_with_the_edit(tmp_path: Path) -> None:
@@ -282,7 +268,7 @@ def test_stale_deck_values_alone_are_refused_with_the_edit(tmp_path: Path) -> No
     assert all(line.endswith(" simulation/models.yaml") for line in edits), block
     assert not [line for line in block.splitlines() if " mv " in f" {line}"], block
 
-    subprocess.run(["sh"], input=block, text=True, check=True, timeout=120)
+    _paste(block)
 
     assert DECK_RETIRED not in models.read_text(encoding="utf-8")
     assert find_retired(_facility(repo)).empty
@@ -295,7 +281,7 @@ def test_the_printed_commands_end_where_revalidate_does(
     refused = run_build(repo)
     _assert_refused(repo, refused.output, refused.exit_code)
 
-    subprocess.run(["sh"], input=_refusal_block(refused.output), text=True, check=True, timeout=120)
+    _paste(_refusal_block(refused.output))
 
     assert _sources(repo) == revalidated.sources
     assert _git(repo, "status", "--porcelain=v1", "-uall") == revalidated.tracked

@@ -22,6 +22,7 @@ import yaml
 from click.testing import CliRunner, Result
 
 from osprey.cli.main import cli
+from osprey_connectors.simulation.engines import record_addresses
 from osprey_facility.build import build_facility
 from osprey_facility.layers.mml import response_check
 from osprey_facility.layers.mml.importer import LAYER_DIR, import_mml
@@ -366,7 +367,7 @@ def test_a_corrector_record_naming_no_element_stops_the_build_before_the_respons
     path = _facility(repo) / LAYER_DIR / "models.yaml"
     models = yaml.safe_load(path.read_text(encoding="utf-8"))
     wiring = next(model for model in models if model["name"] == "SR")["wiring"]
-    record = next(record for record in wiring if record["address"] == address)
+    record = next(record for record in wiring if address in record_addresses(record))
     record.pop("element", None)
     record.pop("slices", None)
     path.write_text(yaml.safe_dump(models, sort_keys=False), encoding="utf-8")
@@ -755,7 +756,7 @@ def test_a_monitor_with_a_table_calibration_is_left_out_and_counted(synthetic: P
     document = build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
     model = next(model for model in document["models"] if model["name"] == "SR")
     address = "QK:BPMx:1:CUR:RB"
-    record = next(record for record in model["wiring"] if record["address"] == address)
+    record = next(record for record in model["wiring"] if address in record_addresses(record))
     record["calibration"] = {
         "curve": {"table": {"grid": [-1000.0, 0.0, 1000.0], "values": [-1.0, 0.0, 1.0]}},
         "inverse": {"table": {"grid": [-1.0, 0.0, 1.0], "values": [-1000.0, 0.0, 1000.0]}},
@@ -909,44 +910,43 @@ def _scenario_document(engine: str) -> dict[str, Any]:
                 "name": "M",
                 "engine": engine,
                 "wiring": [
-                    {"id": "w1", "address": "M:CMD", "element": "E"},
-                    {"id": "w2", "address": "M:RB", "element": "E"},
+                    {"id": "w1", "inputs": [{"address": "M:CMD"}], "element": "E"},
+                    {"id": "w2", "reads": [{"address": "M:RB"}], "element": "E"},
                 ],
             }
         ],
         "scenarios": [
-            {"name": "drift", "faults": {"M": {"M:CMD": {"offset": 1.0}}}},
-            {"name": "creep", "faults": {"M": {"M:RB": {"offset": 2.0}}}},
+            {"name": "drift", "errors": {"channels": {"M:CMD": {"offset": 1.0}}}},
+            {"name": "creep", "errors": {"channels": {"M:RB": {"offset": 2.0}}}},
         ],
     }
 
 
 def _kinds(document: dict[str, Any]) -> list[tuple[str, str]]:
-    from osprey_facility.validate import check_records
+    from osprey_facility.scenario_errors import check_scenario_errors
 
-    return [(stop.kind, stop.record_id) for stop in check_records(document)]
+    return [(stop.kind, stop.record_id) for stop in check_scenario_errors(document)]
 
 
-def test_with_nothing_declared_a_scenario_fault_on_an_absent_engine_stops_as_today() -> None:
+def test_with_nothing_declared_a_scenario_error_on_an_absent_engine_stops_as_today() -> None:
     """No route bound: the scenario check's stop list is exactly today's, no engine-missing."""
     today = _kinds(_scenario_document("no-such-engine"))
 
     assert ("engine-missing", "M") not in today
 
 
-def test_while_a_route_is_bound_a_scenario_fault_on_an_absent_engine_is_engine_missing() -> None:
-    """The silent skip becomes one named stop on the model, however many faults name it."""
+def test_while_a_route_is_bound_a_scenario_error_on_an_absent_engine_is_engine_missing() -> None:
+    """The silent skip becomes one named stop on the model, however many errors name it."""
     from osprey_connectors.simulation.engine_runtime import engine_route
 
     document = _scenario_document("no-such-engine")
-    today = _kinds(document)
     with engine_route(_bound_route()):
         routed = _kinds(document)
 
-    assert sorted(routed) == sorted([*today, ("engine-missing", "M")])
+    assert routed == [("engine-missing", "M")]
 
 
-def test_a_texture_models_scenario_fault_is_unchanged_by_a_bound_route() -> None:
+def test_a_texture_models_scenario_error_is_unchanged_by_a_bound_route() -> None:
     from osprey_connectors.simulation.engine_runtime import engine_route
     from osprey_facility import TEXTURE
 

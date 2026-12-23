@@ -137,7 +137,7 @@ def test_a_guard_that_is_present_is_applied(machine: Path) -> None:
     guard = machine / _GUARD
     guard.parent.mkdir(parents=True)
     guard.write_text("not,a,guard\n1,2,3\n")
-    with pytest.raises(generate.GenerateError):
+    with pytest.raises(generate.GenerateError, match="min_value and max_value must be numbers"):
         export_configuration(machine, "R1", "1", ["A"])
 
 
@@ -147,14 +147,18 @@ def test_a_part_with_no_table_is_refused_by_the_table_s_path(machine: Path) -> N
         export_configuration(machine, "R1", "1")
 
 
-def test_a_mode_with_no_table_is_refused(machine: Path) -> None:
-    with pytest.raises(generate.GenerateError, match="mml-export/ownership/R1-2-A.csv"):
-        export_configuration(machine, "R1", "2", ["A"])
-
-
-def test_a_part_the_layer_does_not_have_is_refused(machine: Path) -> None:
-    with pytest.raises(generate.GenerateError, match="no part E"):
-        export_configuration(machine, "R1", "1", ["A", "E"])
+@pytest.mark.parametrize(
+    ("mode", "parts", "match"),
+    [
+        pytest.param("2", ["A"], "mml-export/ownership/R1-2-A.csv", id="a_mode_with_no_table"),
+        pytest.param("1", ["A", "E"], "no part E", id="a_part_the_layer_does_not_have"),
+    ],
+)
+def test_a_mode_or_part_that_is_not_there_is_refused(
+    machine: Path, mode: str, parts: list[str], match: str
+) -> None:
+    with pytest.raises(generate.GenerateError, match=match):
+        export_configuration(machine, "R1", mode, parts)
 
 
 def test_a_value_the_model_does_not_state_stops_the_export(machine: Path) -> None:

@@ -55,6 +55,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastmcp.tools.function_tool import FunctionTool
 
 from osprey.bluesky_bridge_connection import resolve_lane_bridge_urls
 from osprey.mcp_server.bluesky import lanes as lanes_module
@@ -87,7 +88,7 @@ _VA_LANE_URL = f"http://127.0.0.1:{_VA_LANE_PORT}"
 _LANE_ONE_TOKEN = "lane-one-launch-token"
 _VA_LANE_TOKEN = "va-lane-launch-token"
 
-# Connector type per deployment baseline, as `target_banner.resolve_baseline_target`
+# Connector type per deployment baseline, as `target_banner.resolve_default_target`
 # reads it.
 _BASELINE_TYPES = {"live": "epics", "va": "virtual_accelerator"}
 
@@ -206,7 +207,7 @@ def _reset_bluesky_context():
 def deployment(tmp_path, monkeypatch):
     """Stage a rendered deployment of one or two lanes and arm the fake bridges.
 
-    Returns a callable taking the baseline target and the second lane's target
+    Returns a callable taking the default target and the second lane's target
     (``None`` for a single-lane deployment), plus an optional override of the
     second lane's config block — which is how the "renders a lane it cannot
     address" case is staged — and of the whole ``control_system`` section.
@@ -227,11 +228,12 @@ def deployment(tmp_path, monkeypatch):
         revisions: tuple[int, int] = (1, 7),
         switch: tuple[str, ...] | None = None,
     ) -> _Bridges:
-        services: dict[str, Any] = {"bluesky": {"path": "./services/bluesky", "port": 10080}}
+        # Every rendered lane carries its `target:`; a single lane here is
+        # one whose wiring reaches the baseline.
+        services: dict[str, Any] = {
+            "bluesky": {"path": "./services/bluesky", "port": 10080, "target": baseline}
+        }
         if second is not None:
-            # Both lanes carry `target:` on a two-lane deploy, which is what the
-            # single-lane block has never had a reason to.
-            services["bluesky"]["target"] = baseline
             services[f"bluesky_{second}"] = (
                 second_block
                 if second_block is not None
@@ -372,7 +374,7 @@ async def test_a_single_lane_still_refuses_a_switched_session(deployment, baseli
 
     assert bridges.calls == []
     assert ctx["envelope"]["details"]["control_target"] == session
-    assert ctx["envelope"]["details"]["baseline_target"] == baseline
+    assert ctx["envelope"]["details"]["default_target"] == baseline
 
 
 async def test_a_single_lane_start_needs_no_lane(deployment):
@@ -411,12 +413,14 @@ async def test_a_single_lane_result_still_names_its_lane(deployment):
 
 
 async def test_a_single_lane_status_is_the_bridges_own_answer(deployment):
-    """No lane roster, no `active` — the shape single-lane consumers already read."""
+    """No lane roster: the bridge's answer, plus the lane's machine and whether the session is on it."""
     deployment("live")
 
     status = await _status()
 
-    assert status == _capability("bluesky", "live")
+    expected = _capability("bluesky", "live")
+    expected["capability"] = {**expected["capability"], "lane_target": "live", "active": True}
+    assert status == expected
     assert "lanes" not in status
 
 
@@ -587,6 +591,118 @@ async def test_a_lane_this_deployment_cannot_address_is_a_refusal_not_a_crash(de
 
 
 # =========================================================================
+# The lane argument accepts only the lanes this deployment renders
+# =========================================================================
+#
+# Read through the tool as a client meets it: the input schema it is listed
+# with, and a call whose arguments are validated before the tool body runs.
+
+_LANE_TOOLS = ("queue_add", "queue_start", "queue_remove")
+
+
+def _as_registered(name: str) -> FunctionTool:
+    """The tool as the server registers it, built against the staged deployment."""
+    return FunctionTool.from_function(getattr(queue, name))
+
+
+def _lane_schema(name: str) -> dict:
+    return _as_registered(name).parameters["properties"]["lane"]
+
+
+@pytest.mark.parametrize("name", _LANE_TOOLS)
+def test_a_single_lane_tool_lists_its_one_lane_as_the_only_value(deployment, name):
+    deployment("va")
+
+    schema = _lane_schema(name)
+
+    assert schema["anyOf"] == [{"enum": ["bluesky"], "type": "string"}, {"type": "null"}]
+    assert schema["default"] is None
+    assert "lane" not in _as_registered(name).parameters.get("required", [])
+
+
+@pytest.mark.parametrize("name", _LANE_TOOLS)
+def test_a_two_lane_tool_lists_both_lanes_and_nothing_else(deployment, name):
+    deployment("live", "va")
+
+    assert _lane_schema(name)["anyOf"][0] == {"enum": ["bluesky", "bluesky_va"], "type": "string"}
+
+
+async def test_every_bluesky_tool_that_takes_a_lane_lists_the_lanes_it_accepts():
+    """A new tool with a free-text ``lane`` would let a caller name a control target."""
+    from osprey.mcp_server.bluesky.server import mcp
+    from osprey.mcp_server.bluesky.tools import (  # noqa: F401 - registers the tools
+        authoring,
+        draft,
+        read_tools,
+        stop,
+    )
+
+    taking_a_lane = {
+        tool.name: tool.parameters["properties"]["lane"]
+        for tool in await mcp.list_tools()
+        if "lane" in tool.parameters.get("properties", {})
+    }
+
+    assert set(taking_a_lane) == set(_LANE_TOOLS)
+    for name, schema in taking_a_lane.items():
+        assert schema["anyOf"][0].get("enum"), f"{name} accepts any string as a lane"
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("queue_add", {"draft_revision": 1, "lane": "va"}),
+        ("queue_start", {"lane": "va"}),
+        ("queue_remove", {"uid": "item-1", "lane": "va"}),
+    ],
+)
+async def test_a_control_target_named_as_a_lane_is_refused_while_the_call_is_validated(
+    deployment, name, arguments
+):
+    """``va`` is where the one lane points, not a lane: the refusal names the lane."""
+    bridges = deployment("va")
+
+    with assert_raises_error(error_type=lanes_module.REASON_UNKNOWN_LANE) as ctx:
+        await _as_registered(name).run(arguments)
+
+    assert bridges.calls == []
+    envelope = ctx["envelope"]
+    assert envelope["error_message"] == (
+        "'va' is not a Bluesky plan lane this deployment renders. It renders 'bluesky' (va)."
+    )
+    assert envelope["details"]["lanes"] == [
+        {"lane": "bluesky", "lane_target": "va", "active": True}
+    ]
+    assert "A lane id is not a control target name" in envelope["suggestions"][0]
+
+
+async def test_a_two_lane_refusal_of_an_unrendered_lane_names_both_lanes(deployment):
+    bridges = deployment("live", "va")
+
+    with assert_raises_error(error_type=lanes_module.REASON_UNKNOWN_LANE) as ctx:
+        await _as_registered("queue_add").run({"draft_revision": 1, "lane": "va"})
+
+    assert bridges.calls == []
+    assert "'bluesky' (live), 'bluesky_va' (va)" in ctx["envelope"]["error_message"]
+
+
+async def test_a_rendered_lane_passes_validation_and_reaches_its_bridge(deployment):
+    bridges = deployment("va")
+
+    await _as_registered("queue_start").run({"lane": "bluesky"})
+
+    assert bridges.urls("/queue/start") == [f"{_LANE_ONE_URL}/queue/start"]
+
+
+async def test_a_call_naming_no_lane_passes_validation_on_a_single_lane(deployment):
+    bridges = deployment("va")
+
+    await _as_registered("queue_start").run({})
+
+    assert bridges.urls("/queue/start") == [f"{_LANE_ONE_URL}/queue/start"]
+
+
+# =========================================================================
 # Write posture is per lane, because it is per control target
 # =========================================================================
 
@@ -665,7 +781,7 @@ async def test_a_readonly_session_is_refused_even_on_the_switched_on_lane(deploy
 
     # Assert
     assert bridges.calls == []
-    assert refusal_phrase("readonly_run", "simulator") in ctx["envelope"]["error_message"]
+    assert refusal_phrase("readonly_run", "virtual") in ctx["envelope"]["error_message"]
     assert all("profile.yml" not in s for s in ctx["envelope"]["suggestions"])
 
 

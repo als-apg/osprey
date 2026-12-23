@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.e2e import _deploy_support as deploy_support
 from tests.e2e.provider import E2E_MODEL, FORCE_MODEL_ENV
 from tests.e2e.tier2 import test_chart_value_reading as benchmark
 
@@ -61,6 +62,31 @@ def test_the_host_stack_lock_is_released_when_the_holder_raises(tmp_path: Path) 
     with pytest.raises(RuntimeError), benchmark.host_stack_lock(lock):
         raise RuntimeError("deploy failed")
     assert not _locked_elsewhere(lock)
+
+
+def test_the_deploy_gate_excludes_a_second_deploy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gate = tmp_path / "deploy.gate"
+    monkeypatch.setattr(deploy_support, "DEPLOY_GATE", gate)
+    with deploy_support.host_deploy_gate():
+        assert _locked_elsewhere(gate)
+    assert not _locked_elsewhere(gate)
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "tests/e2e/test_plan_stack_agentic.py",
+        "tests/e2e/test_target_switch_agentic.py",
+        "tests/e2e/tier2/test_chart_value_reading.py",
+        "tests/e2e/tier2/test_channel_directory_agentic.py",
+    ],
+)
+def test_every_benchmark_stack_lane_starts_its_containers_behind_the_gate(module: str) -> None:
+    """The lanes run side by side on a benchmark host, each with its own stack lock."""
+    source = (Path(__file__).resolve().parent.parent / module).read_text(encoding="utf-8")
+    assert source.count("with host_deploy_gate():") == 2, module
 
 
 def test_images_are_rebuilt_once_per_revision(tmp_path: Path) -> None:

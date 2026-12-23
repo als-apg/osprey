@@ -214,8 +214,8 @@ async def create_connector() -> Any:
     when it executed plans in-process.
     """
     from osprey.services.bluesky_bridge.queue_backend import (
+        require_lane_target,
         resolve_lane_connector_type,
-        resolve_lane_identity,
     )
     from osprey_connectors.config import get_config_value
     from osprey_connectors.factory import ConnectorFactory, register_builtin_connectors
@@ -249,7 +249,7 @@ async def create_connector() -> Any:
         # This lane's OWN target, not the deployment baseline: a two-lane
         # deployment is exactly where the two differ, and the machine this
         # worker drives is the one its lane declares.
-        control_target=resolve_lane_identity()[1],
+        control_target=require_lane_target("build the worker's connector"),
         per_type_limits=not lane_degraded,
     )
     await connector.connect(type_config)
@@ -647,6 +647,26 @@ def _preview_channel(obj: Any) -> str:
     return repr(obj)
 
 
+_UNANSWERED_COMMANDS = frozenset({"read", "locate"})
+"""The messages whose answer a plan may compute its next move from.
+
+A RunEngine sends back what the device reported; a walk reads no device and
+sends back nothing. They are the messages the write survey gets real answers
+for (``write_grant.survey_writes``)."""
+
+
+class _UnansweredWalkError(Exception):
+    """A walked plan raised after the walk answered a device message with nothing.
+
+    The walk answers every message with ``None``. A plan that moves relative to
+    where a device sits asks for that position first, and what it then does
+    with ``None`` is not a fault in its parameters. The text names the last such
+    message and its device, then the plan's own error. The plan's cleanup
+    (closing the run, unstaging) is walked between the two, so the message is
+    the last one answered with nothing, not the last one walked.
+    """
+
+
 def walk_launch(
     messages: Any, *, cap: int = PREVIEW_MOVE_CAP
 ) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]], int, list[dict[str, Any]]]:
@@ -691,9 +711,13 @@ def walk_launch(
 
     Raises:
         UnstatedWriteError: A device that can write does not state its writes.
+        _UnansweredWalkError: The plan raised after a ``read`` or ``locate``
+            the walk answered with nothing.
     """
     # Absolute and function-local — see the module docstring.
     from osprey.services.bluesky_bridge.plan_writes import (
+        UndeclaredWriteError,
+        UnstatedWriteError,
         WritesTally,
         _json_safe,
         message_may_writes,
@@ -704,7 +728,27 @@ def walk_launch(
     total = 0
     tally = WritesTally()
     stops: dict[str, dict[str, Any]] = {}
-    for message in messages:
+    stream = iter(messages)
+    unanswered: Any = None
+    while True:
+        try:
+            message = next(stream)
+        except StopIteration:
+            break
+        except (UnstatedWriteError, UndeclaredWriteError):
+            # A refusal of the launch, whatever the plan was last sent.
+            raise
+        except Exception as exc:
+            if unanswered is None:
+                raise
+            raise _UnansweredWalkError(
+                f"a pre-flight reads no device, so the plan's {unanswered.command!r} of "
+                f"{_preview_channel(unanswered.obj)!r} was answered with nothing; the walk "
+                f"then ended with {type(exc).__name__}: {exc}"
+            ) from exc
+        command = getattr(message, "command", None)
+        if command in _UNANSWERED_COMMANDS:
+            unanswered = message
         obj = getattr(message, "obj", None)
         tally.add(_preview_channel(obj), message_writes(message))
         for write in message_may_writes(message):
@@ -716,7 +760,7 @@ def walk_launch(
                     "value": _json_safe(write.value),
                 },
             )
-        if getattr(message, "command", None) != "set":
+        if command != "set":
             continue
         total += 1
         if len(moves) >= cap:
@@ -790,7 +834,9 @@ def preview_plan_in_namespace(
         moves, total, writes, total_writes, stop_writes = walk_launch(plan, cap=cap)
     except Exception as exc:  # every failure is reported, never raised
         result["ok"] = False
-        result["error"] = f"{type(exc).__name__}: {exc}"[:PREVIEW_ERROR_CHARS]
+        # An unanswered walk is this walk's own limit, said in its own words.
+        said = str(exc) if isinstance(exc, _UnansweredWalkError) else f"{type(exc).__name__}: {exc}"
+        result["error"] = said[:PREVIEW_ERROR_CHARS]
         logger.info(
             "qserver_startup: preview of plan %r failed: %s", result["plan"], result["error"]
         )
@@ -1104,6 +1150,33 @@ def stage_startup_script() -> Path:
     return Path(shutil.copy2(source, directory / source.name))
 
 
+def install_run_lock(run_engine: Any) -> str | None:
+    """Make every plan ``run_engine`` executes hold this lane's run lock from its first write.
+
+    Attaches :func:`~osprey.services.bluesky_bridge.run_lock.attach` for the
+    lane's target (:func:`~osprey.services.bluesky_bridge.queue_backend.require_lane_target`),
+    so a plan and a script or pyAML measurement on that target exclude each
+    other. A degraded lane gets none: the connector refuses each of its writes.
+
+    Returns:
+        The target the plans lock, ``None`` when none is installed.
+    """
+    from osprey.services.bluesky_bridge import run_lock
+    from osprey.services.bluesky_bridge.queue_backend import (
+        require_lane_target,
+        resolve_lane_connector_type,
+    )
+
+    degraded = resolve_lane_connector_type()[1]
+    if degraded:
+        logger.info("qserver_startup: degraded lane, plans take no run lock: %s", degraded)
+        return None
+    target = require_lane_target("lock its plans")
+    run_lock.attach(run_engine, target)
+    logger.info("qserver_startup: plans hold the %s run lock from their first write", target)
+    return target
+
+
 def build_namespace(
     env: Mapping[str, str] | None = None,
     *,
@@ -1121,7 +1194,8 @@ def build_namespace(
     device-less worker is the browse-only case, and exposing plans there would
     advertise executable work that could only fail at run time; leaving the
     namespace with just ``RE`` makes the manager report an empty allowed-plan
-    list, so the queue is fail-closed by construction.
+    list, so the queue is fail-closed by construction. With plans registered,
+    the RunEngine gets the run-lock preprocessor (:func:`install_run_lock`).
 
     Args:
         env: Environment mapping to read; defaults to ``os.environ``.
@@ -1157,6 +1231,7 @@ def build_namespace(
         # Before any plan runs: a request this holder still has filed was
         # left by a worker that died waiting for its approval.
         withdraw_leftover_requests()
+        install_run_lock(run_engine)
         plan_functions = build_plan_functions(devices, plans)
         namespace.update(plan_functions)
         logger.info(

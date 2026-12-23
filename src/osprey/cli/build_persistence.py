@@ -16,7 +16,7 @@ wrong (the repo is the git boundary).
 from __future__ import annotations
 
 import shutil
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -26,6 +26,11 @@ if TYPE_CHECKING:
     from .profile_conventions import ConventionCopy
 
 from osprey import repo_layout
+from osprey.settings_changes.line_words import (
+    assistant_words,
+    has_own_heading,
+    piece_title,
+)
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.logger import get_logger
 
@@ -61,49 +66,28 @@ def _apply_config_overrides(project_path: Path, config_dict: dict[str, Any]) -> 
 
 #: The facility description, as the profile's rules convention directory and
 #: the framework template each spell it. The relative path is the profile's
-#: copy under the deployment root; the render's copy sits at
-#: :data:`FACILITY_RULE_RENDER_RELPATH` under the build's ``.claude/``.
+#: copy under the deployment root: a deployment piece that replaces the
+#: bundled ``facility`` piece's body.
 FACILITY_RULE_NAME = "facility"
 FACILITY_RULE_RELPATH = PurePosixPath(repo_layout.display_path("rules", f"{FACILITY_RULE_NAME}.md"))
-FACILITY_RULE_TEMPLATE = "claude_code/claude/rules/facility.md.j2"
-#: The render's copy, relative to the build's ``.claude/``: a render path, which
-#: does not follow the rules row.
-FACILITY_RULE_RENDER_RELPATH = PurePosixPath("rules/facility.md")
-#: The list entry that names the profile's own copy of it: the convention's key
-#: and the rule's name, an identity that does not follow the rules row's path.
-FACILITY_RULE_PATH_ENTRY = f"{repo_layout.entry('rules').key}/{FACILITY_RULE_NAME}"
+FACILITY_RULE_SOURCE = "claude_code/claude/rules/facility.md"
 
 
-def selects_facility_rule(rules: Iterable[str]) -> bool:
-    """Whether a ``rules:`` list selects the facility description in either spelling.
-
-    The bare name selects OSPREY's rule, the path the profile's own copy; ``osprey
-    init`` seeds that copy for a preset selecting the first and names it by the
-    second, so both mean a repo that has ``agent/rules/`` for it.
-    """
-    return any(entry in (FACILITY_RULE_NAME, FACILITY_RULE_PATH_ENTRY) for entry in rules)
-
-
-def ensure_profile_facility_rule(
-    profile_dir: Path,
-    *,
-    enabled_agents: Iterable[str] = (),
-) -> str | None:
+def ensure_profile_facility_rule(profile_dir: Path) -> str | None:
     """Give the profile its own copy of the facility description, once.
 
     The facility description is the one rendered artifact a deployment is
     expected to rewrite in its own words, so the only copy of it must not live
     in ``build/`` — that tree is output, and ``rm -rf build`` is a supported
-    thing to do to a repo. ``osprey init`` renders the framework template into
-    the profile's ``agent/rules/`` convention directory, and the profile names it
-    ``rules/facility``, from which every build copies it into the render.
+    thing to do to a repo. ``osprey init`` copies the bundled authored source
+    into the profile's ``agent/rules/`` convention directory in piece form: its
+    body, placeholders unfilled, under ``based_on``, the base fact of the
+    bundled source.
 
     Does nothing when the profile already has the file.
 
     Args:
         profile_dir: The profile root — the repo, for a deployment.
-        enabled_agents: Agent names the deployment selects, for the one
-            conditional line the template carries.
 
     Returns:
         A line naming what was written, or ``None`` when the profile already
@@ -115,11 +99,290 @@ def ensure_profile_facility_rule(
     if source.exists():
         return None
 
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    from .templates.claude_code import bundled_base_fact, piece_form
+
+    jinja_env = TemplateManager().jinja_env
+    loader = jinja_env.loader
+    piece = instruction_pieces().get(FACILITY_RULE_NAME)
+    if loader is None or piece is None:
+        raise RuntimeError(f"OSPREY ships no {FACILITY_RULE_NAME} rule to seed from")
+    bundled, _, _ = loader.get_source(jinja_env, FACILITY_RULE_SOURCE)
+    based_on = bundled_base_fact(piece)
     source.parent.mkdir(parents=True, exist_ok=True)
-    TemplateManager().render_template(
-        FACILITY_RULE_TEMPLATE, {"enabled_agents": list(enabled_agents)}, source
-    )
+    source.write_text(piece_form(bundled, based_on), encoding="utf-8")
     return f"Wrote the facility description to {FACILITY_RULE_RELPATH} — edit it there"
+
+
+#: The pieces record: one JSON file at the render root, beside
+#: ``settings-sources.json``, listing every instruction piece of the render.
+#: The settings page and ``facility_description`` read only this file.
+PIECES_RECORD_FILENAME = "instruction-pieces.json"
+#: The record's shape version; a reader refuses any other.
+PIECES_RECORD_SCHEMA = 4
+
+
+@dataclass(frozen=True)
+class PieceText:
+    """A piece's text read from a file outside the bundle.
+
+    Attributes:
+        text: The whole file, frontmatter and all.
+        target: Where the text lives, relative to the deployment root
+            (``agent/rules/<name>.md``, ``agent/context/<user>/extra.md``, ...).
+    """
+
+    text: str
+    target: str
+
+
+def pieces_record(
+    jinja_env,
+    ctx: Mapping[str, Any],
+    *,
+    catalog=None,
+    extra_pieces: Iterable[Any] = (),
+    texts: Mapping[str, PieceText] | None = None,
+    login: str | None = None,
+    people: Iterable[str] = (),
+    web_terminal_base: bool = False,
+    skills: Iterable[str] | None = None,
+) -> dict[str, Any]:
+    """The pieces record of one render: a row per instruction piece, in order.
+
+    Rows come in catalog order, then *extra_pieces* (deployment and person
+    pieces) in the order given. Each row states the piece's catalog fields,
+    its ``readers`` (each reader with its ``home``, the piece's ``position``
+    among that home's pieces, and when it reads it) and, for this login:
+
+    - ``present``: the piece's condition holds for *ctx*;
+    - ``body``: the text the login's assistant is given, placeholders filled
+      (display only); empty when the piece is not present, and for a person's
+      own text, which stays in its own file in the render (its ``description``,
+      the text's first line, is empty too);
+    - ``source``: an authored piece's text without frontmatter, placeholders
+      unfilled; ``None`` for a generated piece and for a person's own text;
+    - ``source_hash``: the base fact of ``source``;
+    - ``based_on``: the base fact a deployment copy names in its frontmatter;
+    - ``drifted``: ``based_on`` is set and differs from the bundled source's
+      base fact;
+
+    and, so a screen derives nothing, in the plain words the page reads too
+    (:func:`~osprey.settings_changes.line_words.assistant_words`):
+
+    - ``shown``: ``"text"`` for a present authored piece, ``"settings"`` for a
+      present generated piece (made from settings, no editor), ``"absent"``
+      for a piece this login has no text of;
+    - ``only_with``: the condition as a plain "only ..." line; ``None``
+      without one;
+    - ``absent``: why an absent piece is absent; ``None`` otherwise;
+    - ``settings_words``: the settings the piece is made from, in plain words;
+    - ``title``: a plain label for a piece whose text has no heading of its
+      own; ``None`` when it has one;
+    - ``owner``: ``"deployment"`` for the shared web-terminal base when the
+      deployment replaces it; the catalog's owner otherwise;
+    - each reader's ``installed``: for a skill reader, whether the skill is
+      installed for this login (``None`` when *skills* is not given); ``None``
+      for any other reader.
+
+    Args:
+        jinja_env: The environment whose loader serves ``claude_code/<source>``.
+        ctx: The render context the conditions and bodies read.
+        catalog: The piece catalog; the bundled one when omitted.
+        extra_pieces: Pieces outside the catalog, each with a text in *texts*.
+        texts: Text by piece name. For a catalog piece it is a deployment copy
+            replacing the bundled body; for an extra piece it is the piece.
+        login: The login the render is for, recorded so a later regen of the
+            render loads that login's pieces; ``None`` for every login.
+        people: The people whose own texts the render holds, recorded so a
+            later regen loads their texts again; empty when it holds none.
+        web_terminal_base: The render reads the shared web-terminal base text,
+            recorded so a later regen places it again.
+        skills: The names of the skills installed for this login; ``None``
+            when unknown.
+
+    Returns:
+        The record document.
+
+    Raises:
+        ValueError: Naming the piece, when a text names no authored piece, an
+            extra piece shares a catalog name or has no text, or its condition
+            or a setting has no plain words.
+    """
+    from osprey.agent_runner.build_artifacts.catalog import (
+        InstructionPieceCatalog,
+        fill_placeholders,
+        home_orders,
+        instruction_pieces,
+    )
+
+    from .profile_conventions import (
+        WEB_TERMINAL_BASE_PIECE,
+        _read_frontmatter,
+        bundled_piece_target,
+    )
+    from .templates.claude_code import _FRONTMATTER, base_fact, render_piece
+    from .templates.person_text import person_login
+
+    catalog = catalog or instruction_pieces()
+    words = assistant_words()
+    installed = None if skills is None else frozenset(skills)
+    texts = dict(texts or {})
+    extras = tuple(extra_pieces)
+    names = set(catalog.names())
+
+    for piece in extras:
+        if piece.name in names:
+            raise ValueError(f"Instruction piece {piece.name!r} is already a bundled piece")
+        if piece.name not in texts:
+            raise ValueError(f"Instruction piece {piece.name!r} has no text")
+        names.add(piece.name)
+    for name in texts:
+        if name not in names:
+            raise ValueError(f"Text for {name!r} names no instruction piece")
+        bundled = catalog.get(name)
+        if bundled is not None and bundled.kind != "authored":
+            raise ValueError(
+                f"Instruction piece {name!r} is generated; only an authored piece takes a text"
+            )
+
+    def row(piece, *, bundled: bool) -> dict[str, Any]:
+        present = InstructionPieceCatalog.holds(piece, ctx)
+        own = texts.get(piece.name)
+        source: str | None = None
+        target: str | None = None
+        based_on: str | None = None
+        drifted = False
+        if own is not None:
+            source = _FRONTMATTER.sub("", own.text, count=1)
+            target = own.target
+            based_on = (_read_frontmatter(own.text)[0] or {}).get("based_on") or None
+            if bundled and based_on is not None:
+                shipped, _, _ = jinja_env.loader.get_source(
+                    jinja_env, f"claude_code/{piece.source}"
+                )
+                drifted = based_on != base_fact(shipped)
+            body = fill_placeholders(source, ctx) if present else ""
+        elif piece.kind == "authored":
+            shipped, _, _ = jinja_env.loader.get_source(jinja_env, f"claude_code/{piece.source}")
+            source = _FRONTMATTER.sub("", shipped, count=1)
+            target = bundled_piece_target(piece.name)
+            body = render_piece(jinja_env, piece, ctx) if present else ""
+        else:
+            body = render_piece(jinja_env, piece, ctx) if present else ""
+        if source is not None:
+            headed = has_own_heading(source)
+        else:
+            template, _, _ = jinja_env.loader.get_source(jinja_env, f"claude_code/{piece.source}")
+            headed = has_own_heading(_FRONTMATTER.sub("", template, count=1))
+        conditions = words["conditions"]
+        if piece.condition is not None and piece.condition not in conditions:
+            raise ValueError(
+                f"Instruction piece {piece.name!r}: condition {piece.condition!r} has no plain words"
+            )
+        unworded = [s for s in piece.settings if s not in words["settings"]]
+        if unworded:
+            raise ValueError(
+                f"Instruction piece {piece.name!r}: settings {unworded!r} have no plain words"
+            )
+        if not (present and body.strip()):
+            shown = "absent"
+            reason = conditions[piece.condition]["absent"] if not present else words["no_text"]
+        else:
+            shown = "settings" if piece.kind == "generated" else "text"
+            reason = None
+        title = piece_title(piece, headed=headed, bundled=bundled, words=words)
+        owner = piece.owner
+        if piece.name == WEB_TERMINAL_BASE_PIECE and own is not None:
+            owner = "deployment"
+        source_hash = base_fact(source) if source is not None else None
+        description = piece.description
+        if person_login(piece) is not None:
+            # Every login of the render reads this record; a person's text,
+            # its first line included, stays in its own file, read for that
+            # login only.
+            body, source, description = "", None, ""
+        return {
+            "name": piece.name,
+            "readers": [
+                {
+                    "reader": reader.reader,
+                    "home": reader.home,
+                    "position": orders[reader.home].index(piece.name),
+                    "read": reader.read,
+                    "installed": (
+                        reader.home.removeprefix("skill:") in installed
+                        if installed is not None and reader.home.startswith("skill:")
+                        else None
+                    ),
+                }
+                for reader in piece.readers
+            ],
+            "kind": piece.kind,
+            "shown": shown,
+            "condition": piece.condition,
+            "only_with": conditions[piece.condition]["only_with"] if piece.condition else None,
+            "absent": reason,
+            "title": title,
+            "safety": piece.safety,
+            "description": description,
+            "owner": owner,
+            "settings": list(piece.settings),
+            "settings_words": list(dict.fromkeys(words["settings"][s] for s in piece.settings)),
+            "continues": getattr(piece, "continues", None),
+            "target": target,
+            "present": present,
+            "body": body,
+            "source": source,
+            "source_hash": source_hash,
+            "based_on": based_on,
+            "drifted": drifted,
+        }
+
+    orders = home_orders((*catalog.all(), *extras))
+    rows = [row(p, bundled=True) for p in catalog.all()]
+    rows += [row(p, bundled=False) for p in extras]
+    return {
+        "schema": PIECES_RECORD_SCHEMA,
+        "login": login,
+        "people": sorted(people),
+        "web_terminal_base": web_terminal_base,
+        "pieces": rows,
+    }
+
+
+def read_pieces_record(render_dir: Path) -> dict[str, Any] | None:
+    """The pieces record at the render root; ``None`` when there is none to read.
+
+    A record of another schema, or a file that is not one, reads as none.
+    """
+    import json
+
+    try:
+        record = json.loads((render_dir / PIECES_RECORD_FILENAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict) or record.get("schema") != PIECES_RECORD_SCHEMA:
+        return None
+    return record
+
+
+def write_pieces_record(render_dir: Path, record: Mapping[str, Any]) -> Path:
+    """Write *record* to the render root as :data:`PIECES_RECORD_FILENAME`.
+
+    Keys are sorted and the file ends in a newline, so the same record gives
+    the same bytes.
+
+    Returns:
+        The path written.
+    """
+    import json
+
+    path = render_dir / PIECES_RECORD_FILENAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return path
 
 
 @dataclass
@@ -344,7 +607,7 @@ def _apply_conventions(
     excluded_names = frozenset(excluded)
     selected_keys = frozenset(SELECTED_CONVENTION_SOURCES.values())
     project_root = project_path.resolve()
-    for copy in plan_convention_copies(profile_dir, context_users=roster or None):
+    for copy in plan_convention_copies(profile_dir):
         name = _artifact_name(copy)
         if name in excluded_names:
             # The resolved render excludes it: nothing is copied, so whatever

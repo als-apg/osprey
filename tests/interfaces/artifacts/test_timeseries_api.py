@@ -187,6 +187,31 @@ class TestArtifactDataAPI:
         assert len(by_channel["PV:B"]["timestamps"]) == 20
         assert by_channel["PV:A"]["timestamps"] != by_channel["PV:B"]["timestamps"]
 
+    def test_chart_format_states_the_reduction_of_a_reduced_waveform(self, app_client, tmp_path):
+        """A waveform the archive stores as block means keeps its reduction in
+        the chart payload: its traces have the stored shape, not the channel's."""
+        reduction = {"shape": [3, 5], "stored_shape": [2, 3], "factors": [2, 2], "values": "mean"}
+        stamps = [f"t{i}" for i in range(3)]
+        entry, _ = _make_raw_series_artifact(
+            app_client.app.state.artifact_store,
+            tmp_path,
+            {
+                "CAM:image": {
+                    "timestamps": stamps,
+                    "values": [[1.0] * 6] * 3,
+                    "reduction": reduction,
+                },
+                "PV:A": {"timestamps": stamps, "values": [1.0, 2.0, 3.0]},
+            },
+        )
+
+        resp = app_client.get(f"/api/artifacts/{entry.id}/data?format=chart")
+
+        assert resp.status_code == 200
+        by_channel = {ch["channel"]: ch for ch in resp.json()["channels"]}
+        assert by_channel["CAM:image"]["reduction"] == reduction
+        assert "reduction" not in by_channel["PV:A"]
+
     def test_chart_format_non_numeric_channel_not_coerced(self, app_client, tmp_path):
         """An enum/status channel's string values survive the chart path untouched."""
         store = app_client.app.state.artifact_store

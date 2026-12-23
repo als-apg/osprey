@@ -333,6 +333,18 @@ What a plug-in is given and asked for:
     ``deck`` ``None`` for a model that names no deck.
   - ``describe(record)`` says what one wiring record is.
 
+  A wiring record is one quantity of a device or place: its ``element`` or
+  ``slices`` and ``engine`` block, the channels that set it under ``inputs``
+  (each an ``address`` and a ``weight``) and the channels that read it under
+  ``reads``. For an engine that serves one variable per channel,
+  ``osprey_connectors.simulation.engines.wired_channels(wiring)`` lists the
+  records channel by channel, each entry with its ``address``, its
+  ``direction`` (``write`` or ``read``) and the record's fields. An engine
+  that sums no inputs calls
+  ``osprey_facility.wiring_records.one_input_channels(wiring, engine=<name>)``
+  instead: the same list, and ``engine-invalid`` on a record with more than
+  one input or a weighted one.
+
   ``describe`` returns ``{engine_role, plane, refresh}``:
 
   - ``engine_role`` is ``setpoint``, ``readback``, ``monitor`` or ``output``.
@@ -352,7 +364,7 @@ What a plug-in is given and asked for:
   It returns the ``LUMEModel``. The arguments:
 
   - ``wiring`` is the model's wiring records from the simulator view's
-    ``variables.json``.
+    ``variables.json``, one per quantity as above.
   - ``deck`` is the path of the model's deck, ``decks/<model>.<its suffix>``,
     or ``None`` for a model that names none.
   - ``settings`` is the model record's settings. Where they name a file
@@ -361,11 +373,11 @@ What a plug-in is given and asked for:
     returns the path the view serves the file under, relative to its copy
     of the deck, and the function returns the settings naming those copies.
     A plug-in without it gets its settings as authored and the deck alone.
-  - ``active`` holds the active scenarios' setpoint values and fault seeds.
+  - ``active`` holds the active scenarios' setpoint values and errors.
 
 - **Set and get.** The composite reaches the model only through its ``set()``
-  and ``get()``. Each variable is named for the channel address its wiring
-  record claims, so a plug-in parses no channel names.
+  and ``get()``. Each variable is named for a channel address its wiring
+  record lists, so a plug-in parses no channel names.
 - **Report a failed build.** A ``build`` that raises leaves the model failed.
   Its ``<code>:SIM:<model>:STATUS`` channel carries the text the module's
   optional ``error_text(exc)`` gives, else the exception's own text. The
@@ -384,8 +396,13 @@ What a plug-in is given and asked for:
   them. ``osprey_connectors.simulation.engines.OPTIONAL_NAMES`` lists every
   optional name, and the protocol's docstring says what each gives and what a
   model whose engine lacks it gets.
-  ``fault_variables`` is called as ``fault_variables(wiring, settings)``,
+  ``error_variables`` is called as ``error_variables(wiring, settings)``,
   with the model's ``settings`` second.
+- **A pyAT deck.** A plug-in whose deck is a lattice file ``at.load_lattice``
+  reads states ``deck_format = "pyat"``, so the pyat-specialist agent computes
+  on its served decks. Its optional ``polynomial_kicks``, which the pyAML view
+  calls, can pass the lattice to
+  ``osprey_facility.layers.pyaml.kicks.polynomial_kicks``.
 - **The time contract.** A model that changes between solves, as an
   injection chain does during a shot, is *time-driven*: its engine states the
   four optional functions
@@ -432,15 +449,14 @@ What the container keeps the same for every engine:
 
 - **The environment.** ``VA_INSTANCE`` is required; ``VA_DATA_DIR`` (default
   ``/data``) is the data root the simulator view sits under; ``VA_STATE_DIR``,
-  ``VA_POLL_INTERVAL_S``, ``VA_FAST_INTERVAL_S`` and
+  ``VA_TICK_S``, ``VA_FAST_TICK_S`` and
   ``VA_MODEL_WRITE_TOKEN`` are read as the
   entrypoint describes them. Channel Access is served on
   ``EPICS_CAS_SERVER_PORT``, which the image's command exports from
   ``EPICS_CA_SERVER_PORT``.
-- **Clamping.** The runner clamps every written setpoint into the
-  ``value_range`` the view's limits records give it before anything else
-  happens to the value. The connector's own ``limits_checking`` is separate
-  and unchanged.
+- **The value range.** A written setpoint outside the ``value_range`` the
+  view's limits records give it is refused, as in process. The connector's
+  own ``limits_checking`` is separate and unchanged.
 - **The ready line.** Once the first publishing pass has published, the
   entrypoint prints one line starting with
   ``osprey.services.virtual_accelerator.entrypoint.READY_MARKER``

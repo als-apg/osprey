@@ -57,14 +57,36 @@ class _Outer:
     note: str | None = None
 
 
-def test_unavailable_payload_is_the_no_source_form() -> None:
+_OWN_STANDIN = {
+    "control_system": {
+        "type": "virtual_accelerator",
+        "connector": {
+            "standin": {"gateways": {"read_only": {"address": "localhost", "port": 5094}}}
+        },
+    },
+    "services": {"standin": {"port": 5094}},
+}
+
+
+@pytest.mark.parametrize(
+    ("config", "rehearsal"), [(_OWN_STANDIN, True), (None, False)], ids=["own", "unvouched"]
+)
+def test_unavailable_payload_is_the_no_source_form(config: object, rehearsal: bool) -> None:
     payload = _connectors.unavailable_payload(
-        "not available for this target", target="standin", words={"standin": EPICS_WORDS}
+        "not available for this target",
+        target="standin",
+        words={"standin": EPICS_WORDS},
+        config=config,
     )
 
     assert payload == {
         "outcome": "unavailable",
-        "source": {"target": "standin", "service": "none", "label": "All PVs", "rehearsal": True},
+        "source": {
+            "target": "standin",
+            "service": "none",
+            "label": "All PVs",
+            "rehearsal": rehearsal,
+        },
         "reason": "not available for this target",
     }
 

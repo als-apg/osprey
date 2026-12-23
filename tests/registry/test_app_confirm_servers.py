@@ -159,7 +159,6 @@ def test_a_confirm_tool_is_no_write_and_is_side_effecting() -> None:
         ({"app": None}, "names no application"),
         ({"confirms": "propose_screen"}, "must be a list of bare tool names"),
         ({"confirms": ["propose_.*"]}, "must be a list of bare tool names"),
-        ({"confirms": ["channel_write"]}, "reserves"),
         ({"writes": ["propose_screen"]}, "another list"),
         ({"permissions": {"allow": ["propose_screen"]}}, "another list"),
         ({"permissions": {"ask": ["mcp__share__propose_screen"]}}, "another list"),

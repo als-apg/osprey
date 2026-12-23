@@ -15,7 +15,7 @@ A served value is therefore the held value plus at most its envelope::
       + _MOTION_SIGMAS x noise sigma
       + tooth depth
 
-where a relative noise sigma is taken at the seed's own ``nominal``, or at
+where a relative noise sigma is taken at the behaviour's own ``start``, or at
 the level a ``topoff`` seed holds, and the tooth depth is how far a
 ``topoff`` seed's sawtooth carries the reading from that level. A
 channel that declares no motion, or that an active scenario stills, has an
@@ -37,9 +37,9 @@ from osprey_connectors.simulation.values import _real
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
+        BehaviourRecord,
         NoiseRecord,
         ResolvedCoupling,
-        SeedRecord,
     )
 
 __all__ = [
@@ -128,13 +128,13 @@ def _noise_sigma(noise: object, nominal: object = None) -> float:
     Args:
         noise: A ``noise`` record, ``{absolute: <sigma>}`` or ``{relative:
             <fraction>}``, or None.
-        nominal: The seed's ``nominal``, which a relative term is taken of.
+        nominal: The behaviour's ``start``, which a relative term is taken of.
 
     Returns:
         ``|absolute|``, or ``|relative| x |nominal|``; 0.0 for no record.
 
     Raises:
-        ValueError: The record is relative and ``nominal`` is not a number.
+        ValueError: The record is relative and ``start`` is not a number.
     """
     if not noise:
         return 0.0
@@ -156,7 +156,7 @@ def _term(noise: NoiseRecord | None) -> float:
     return float(noise.get(_ABSOLUTE) or noise.get(_RELATIVE) or 0.0)
 
 
-def declares_motion(seed: SeedRecord | None) -> bool:
+def declares_motion(seed: BehaviourRecord | None) -> bool:
     """Whether a seed states motion: a non-zero noise term, ``drift``, or ``topoff``."""
     if not seed:
         return False
@@ -166,7 +166,7 @@ def declares_motion(seed: SeedRecord | None) -> bool:
 
 
 def motion_envelope(
-    seed: SeedRecord | None,
+    seed: BehaviourRecord | None,
     *,
     noise: NoiseRecord | None = None,
     couplings: Iterable[ResolvedCoupling] = (),
@@ -200,7 +200,7 @@ def motion_envelope(
 
 
 def _envelope(
-    seed: SeedRecord | None,
+    seed: BehaviourRecord | None,
     noise: object,
     couplings: Iterable[tuple[object, object, object]],
     still: bool,
@@ -222,12 +222,12 @@ def _envelope(
         envelope += topoff.tooth_depth(shape)
     held = topoff.held_value(seed)
     record = noise if noise is not None else seed.get("noise")
-    nominal = held if held is not None else seed.get("nominal")
+    nominal = held if held is not None else seed.get("start")
     return envelope + _MOTION_SIGMAS * _noise_sigma(record, nominal)
 
 
 def active_envelopes(
-    seeds: Mapping[str, SeedRecord],
+    seeds: Mapping[str, BehaviourRecord],
     scenarios: Mapping[str, Mapping[str, object]],
     active: Sequence[str],
 ) -> dict[str, float]:

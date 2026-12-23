@@ -293,6 +293,28 @@ class TestDockerfileContent:
         assert "npm install -g @anthropic-ai/claude-code@" in text
         assert re.search(r"^ENV DISABLE_AUTOUPDATER=1$", text, flags=re.MULTILINE), text
 
+    def test_cli_nonessential_traffic_is_off(self, hello_project):
+        """The CLI makes no calls beyond the model API: no error reports, no
+        feature-flag or settings downloads. A site without internet access
+        then sees no failed outbound connections from the agent."""
+        text = (hello_project / "Dockerfile").read_text()
+        assert re.search(
+            r"^ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1$", text, flags=re.MULTILINE
+        ), text
+
+    def test_dispatcher_image_cli_nonessential_traffic_is_off(self):
+        """Same switch in the static event-dispatcher image."""
+        from importlib import resources
+
+        text = (
+            resources.files("osprey")
+            .joinpath("templates/services/event_dispatcher/Dockerfile")
+            .read_text()
+        )
+        assert re.search(
+            r"^ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1$", text, flags=re.MULTILINE
+        ), text
+
     @classmethod
     def _ca_run_body(cls, text: str) -> str:
         """The single site-CA RUN body: installs the staged CA gated on
@@ -1048,10 +1070,8 @@ def _instructions(dockerfile_text: str) -> list[tuple[str, str]]:
 def _render_template(**context) -> str:
     """Render ``Dockerfile.j2`` directly, against a synthetic context.
 
-    The render-conditional line depends on a context key whose real value comes
-    from the profile's permission overrides, and no shipped preset denies the
-    setup tool yet (the base floor lands with the tiered presets). Rendering the
-    template itself is how both sides of the conditional can be pinned now,
+    The per-profile conditionals depend on context keys whose real values come
+    from the profile; rendering the template itself pins both sides of each,
     rather than only the side today's presets happen to produce.
     """
     from osprey.cli.templates.manager import TemplateManager
@@ -1141,11 +1161,9 @@ class TestPrivilegeSplit:
         mkdir = [b for _, b in _instructions(text) if b.startswith("mkdir")]
         assert len(mkdir) == 1, mkdir
         targets = mkdir[0].split()[2:]
-        for relpath in (
-            "var/agent_data",
-            "var/agent_data/config-backups",
-        ):
-            assert f"/app/hello-docker/{relpath}" in targets, relpath
+        assert "/app/hello-docker/var/agent_data" in targets, targets
+        # No route writes config backups any more, so no image makes room for them.
+        assert not any("config-backups" in t for t in targets), targets
         assert f"/app/hello-docker/{PRE_UPGRADE_AUDIT_RELPATH}" not in mkdir[0]
         assert "api_calls" not in text
 
@@ -1230,87 +1248,29 @@ class TestPrivilegeSplit:
         assert "data/my pages" in " ".join(capsys.readouterr().err.split())
 
     def test_render_zone_is_not_chowned(self, hello_project):
-        """Nothing in the render is handed to the agent's user — the shipped
-        presets leave the setup capability in place today, so `config.yml` IS
-        chowned; every other path under `build/` is not."""
+        """Nothing in the render is handed to the agent's user."""
         text = (hello_project / "Dockerfile").read_text()
         chowned = "\n".join(b for _, b in _instructions(text) if "chown" in b)
-        for reserved in (".claude", ".mcp.json", "CLAUDE.md"):
+        for reserved in ("config.yml", ".claude", ".mcp.json", "CLAUDE.md"):
             assert reserved not in chowned, f"{reserved} must stay root-owned"
 
 
-class TestSetupCapabilityConditional:
-    """`build/config.yml` is chowned only for a render that can still edit it.
+class TestSetupDoorReading:
+    """The deployment-edit guards read the setup tool's deny from the profile.
 
-    The tier boundary is a filesystem fact rather than a permission list: a
-    readonly or readwrite render cannot write the file that says what it may do,
-    and the admin tier — whose whole purpose is the Config panel — can. These
-    render the template against both contexts directly, which is what pins the
-    conditional itself; `TestTieredPresetConfigChown` below asks the same
-    question of the real `demo` presets that produce each side.
+    `profile_conventions.is_setup_patch_capable`, fed by
+    `roster.render_capability_document`, is the one reading behind every guard
+    that counts the setup door. It reads a profile's `config:` overrides in
+    every spelling and never sees the framework's `DENY_DEFAULTS` floor, which
+    the build checks stays silent about the tool.
     """
 
-    #: The one line the conditional renders. Matched exactly rather than by the
-    #: filename, which the COPY layer's prose mentions for unrelated reasons.
-    _CHOWN = "chown osprey:osprey /app/synthetic/build/config.yml"
+    @staticmethod
+    def _holds_door(config) -> bool:
+        from osprey.cli.profile_conventions import is_setup_patch_capable
+        from osprey.deployment.web_terminals.roster import render_capability_document
 
-    def test_no_config_chown_without_the_capability(self):
-        text = _render_template(is_setup_patch_capable=False)
-        assert self._CHOWN not in text, (
-            "config.yml handed to the agent's user for a render that cannot patch it"
-        )
-
-    def test_config_chown_with_the_capability(self):
-        text = _render_template(is_setup_patch_capable=True)
-        assert f"RUN {self._CHOWN}" in text
-
-    def test_absent_context_key_fails_closed(self):
-        """A context that never sets the key renders the SAFE side.
-
-        The key is added by one call site; a render path that forgets it must
-        produce a locked-down image rather than a quietly writable config.
-        """
-        text = _render_template()
-        assert self._CHOWN not in text
-
-    def test_both_override_spellings_are_read(self):
-        """Dotted and nested reach the same rendered key, so both must count.
-
-        The presets write dotted overrides and say so in a comment, but a
-        nested `claude_code:` mapping lands on the same key in `config.yml`. A
-        privilege check that saw only one spelling would call a profile capable
-        no matter what the other spelling denied.
-        """
-        from osprey.cli.build_cmd import _profile_setup_patch_capable
-
-        tool = "mcp__osprey_workspace__setup_patch"
-
-        class _Profile:
-            def __init__(self, config):
-                self.config = config
-
-        nested_deny = _Profile({"claude_code": {"permissions": {"deny": [tool]}}})
-        assert _profile_setup_patch_capable(nested_deny) is False
-
-        nested_lift = _Profile(
-            {"claude_code": {"permissions": {"deny": [tool], "remove_deny": [tool]}}}
-        )
-        assert _profile_setup_patch_capable(nested_lift) is True
-
-        # A block spelling one `claude_code` path two ways cannot be built —
-        # parsing it is refused by
-        # `build_profile_load._reject_mixed_claude_code_spellings`, because
-        # `config_update_fields` would discard one of the two silently (pinned
-        # in tests/cli/test_build_profile.py). The helper still reads every
-        # spelling, which is what makes its union exact rather than merely
-        # broad: each list is at most one spelling's value.
-        mixed = _Profile(
-            {
-                "claude_code.permissions.deny": [tool],
-                "claude_code": {"permissions": {"remove_deny": [tool]}},
-            }
-        )
-        assert _profile_setup_patch_capable(mixed) is True
+        return is_setup_patch_capable(render_capability_document(config))
 
     @pytest.mark.parametrize(
         "spelling",
@@ -1325,43 +1285,44 @@ class TestSetupCapabilityConditional:
         ],
     )
     @pytest.mark.parametrize("key,capable", [("deny", False), ("remove_deny", True)])
-    def test_the_container_and_the_guard_read_every_spelling_the_same(
-        self, spelling, key: str, capable: bool
-    ):
-        """One reader for one question, across all three split points.
-
-        `claude_code.permissions.deny` can be written as one dotted key, as a
+    def test_every_spelling_is_read(self, spelling, key: str, capable: bool):
+        """`claude_code.permissions.deny` can be written as one dotted key, as a
         `claude_code.permissions:` mapping, or fully nested, and all three
-        render the same leaf. This helper used to read the first and the third:
-        a profile that denied the setup tool through the middle one was reported
-        CAPABLE and the image chowned `build/config.yml` to a render whose
-        settings.json denies the tool. Both sides now come from
-        `renders.render_capability_document`, so the two verdicts are the same
-        verdict.
+        render the same leaf; a guard that saw only one would miss the others.
         """
-        from osprey.cli.build_cmd import _profile_setup_patch_capable
-        from osprey.cli.profile_conventions import is_setup_patch_capable
-        from osprey.deployment.web_terminals.roster import render_capability_document
-
         tool = "mcp__osprey_workspace__setup_patch"
         config = {"claude_code.permissions.deny": [tool]} if key == "remove_deny" else {}
         config.update(spelling(key, [tool]))
+        assert self._holds_door(config) is capable
 
-        class _Profile:
-            def __init__(self, config):
-                self.config = config
-
-        guard_verdict = is_setup_patch_capable(render_capability_document(config))
-        assert _profile_setup_patch_capable(_Profile(config)) is guard_verdict is capable
+    def test_the_door_follows_the_profile_permissions(self):
+        """A tier adds the deny, and a higher tier lifts it with `remove_deny`.
+        Reading the deny alone would call the admin tier denied.
+        """
+        tool = "mcp__osprey_workspace__setup_patch"
+        assert self._holds_door({}) is True
+        assert self._holds_door({"claude_code.permissions.deny": [tool]}) is False
+        assert (
+            self._holds_door(
+                {
+                    "claude_code.permissions.deny": [tool],
+                    "claude_code.permissions.remove_deny": [tool],
+                }
+            )
+            is True
+        )
+        assert (
+            self._holds_door({"claude_code.permissions.deny": ["mcp__osprey_workspace__*"]})
+            is False
+        )
 
     def test_the_floor_does_not_deny_the_setup_tool(self):
-        """The parity this whole derivation rests on.
+        """The parity the guards rest on.
 
-        The capability check reads the PROFILE's deny; it never sees the
-        framework's `DENY_DEFAULTS` floor. While the floor is silent about the
-        setup tool the two agree — and if the deny ever moved down into the
-        floor, every render would read as capable and every image would chown
-        its config.yml to the agent.
+        The guards read the PROFILE's deny; they never see the framework's
+        `DENY_DEFAULTS` floor. While the floor is silent about the setup tool
+        the two agree — and if the deny ever moved down into the floor, every
+        render would read as holding the door while its settings.json denies it.
         """
         from fnmatch import fnmatchcase
 
@@ -1371,50 +1332,15 @@ class TestSetupCapabilityConditional:
         assert not [e for e in DENY_DEFAULTS if fnmatchcase(SETUP_PATCH_TOOL, e)]
 
     def test_the_build_refuses_a_floor_that_denies_the_setup_tool(self, monkeypatch):
-        """And the build says so rather than shipping the widened chown."""
+        """And the build says so rather than letting the guards misread it."""
         from osprey.cli.templates import claude_code
         from osprey_connectors.errors import BuildProfileError
 
         monkeypatch.setattr(
             claude_code, "DENY_DEFAULTS", (*claude_code.DENY_DEFAULTS, "mcp__osprey_workspace__*")
         )
-        with pytest.raises(BuildProfileError, match="chown build/config.yml"):
+        with pytest.raises(BuildProfileError, match="deployment-edit guards do not read"):
             claude_code._lint_write_tools_are_gated({}, [])
-
-    def test_capability_is_derived_from_the_profile_permissions(self):
-        """The value the real render context carries, over the two spellings a
-        profile uses: a tier adds the deny, and a higher tier lifts it with
-        `remove_deny`. Reading the deny alone would call the admin tier denied.
-        """
-        from osprey.cli.build_cmd import _profile_setup_patch_capable
-
-        class _Profile:
-            def __init__(self, config):
-                self.config = config
-
-        tool = "mcp__osprey_workspace__setup_patch"
-        assert _profile_setup_patch_capable(_Profile({})) is True
-        assert (
-            _profile_setup_patch_capable(_Profile({"claude_code.permissions.deny": [tool]}))
-            is False
-        )
-        assert (
-            _profile_setup_patch_capable(
-                _Profile(
-                    {
-                        "claude_code.permissions.deny": [tool],
-                        "claude_code.permissions.remove_deny": [tool],
-                    }
-                )
-            )
-            is True
-        )
-        assert (
-            _profile_setup_patch_capable(
-                _Profile({"claude_code.permissions.deny": ["mcp__osprey_workspace__*"]})
-            )
-            is False
-        )
 
 
 @pytest.fixture(scope="module")
@@ -1430,23 +1356,15 @@ def tiered_render(built_demo: BuiltProject) -> pathlib.Path:
 
 
 class TestTieredPresetConfigChown:
-    """The conditional above, asked of the presets that actually ship.
+    """The presets that actually ship: no render's image hands over config.yml.
 
-    `TestSetupCapabilityConditional` pins both sides of the template branch
-    against a synthetic context; this pins that the real preset family lands one
-    tier on each side. It is the end of the chain the tiered presets exist for:
-    the base preset denies `setup_patch`, the `admin` tier lifts that
-    deny with `remove_deny`, `_profile_setup_patch_capable` composes the two into
-    the render context, and the difference comes out here as which image hands
-    `build/config.yml` to the agent's user.
+    The admin tier lifts the setup tool's deny, and its image still leaves
+    `build/config.yml` root-owned like every other tier's: the setup tool
+    refuses inside a container, so nothing in the image needs to write it.
 
-    Asserted on the rendered Dockerfiles rather than on the context value,
+    Asserted on the rendered Dockerfiles rather than on a context value,
     because the file is what a `docker build` reads.
     """
-
-    @staticmethod
-    def _chown_line(project_name: str) -> str:
-        return f"RUN chown osprey:osprey /app/{project_name}/build/config.yml"
 
     @staticmethod
     def _dockerfile(render: pathlib.Path, project_name: str) -> str:
@@ -1461,33 +1379,15 @@ class TestTieredPresetConfigChown:
         assert dockerfile.exists(), sorted(p.name for p in render.iterdir())
         return dockerfile.read_text()
 
-    def test_admin_render_hands_config_yml_to_the_agent(self, tiered_render):
-        """The admin tier keeps the setup capability, so the one file that
-        capability exists to edit is chowned to the user the entrypoint drops
-        to. Without this line the Config panel and `setup_patch` both fail on a
-        root-owned file at runtime — the tier would be admin in name only."""
-        project = f"{tiered_render.parent.name}-admin"
-        assert self._chown_line(project) in self._dockerfile(tiered_render, project)
-
-    @pytest.mark.parametrize("tier", ["readonly", "readwrite", "logbook", "knowledge"])
-    def test_no_other_render_hands_over_config_yml(self, tiered_render, tier):
-        """Every tier the base preset's floor still applies to renders the image
-        WITHOUT the chown: it cannot rewrite the file that says what it may do,
-        whatever else its permission list allows."""
-        project = f"{tiered_render.parent.name}-{tier}"
+    @pytest.mark.parametrize(
+        "tier", [None, "admin", "readonly", "readwrite", "logbook", "knowledge"]
+    )
+    def test_no_render_hands_over_config_yml(self, tiered_render, tier):
+        """The hosting deployment and every tier, admin included, render the
+        image without a chown of the file that says what the agent may do."""
+        name = tiered_render.parent.name
+        project = name if tier is None else f"{name}-{tier}"
         text = self._dockerfile(tiered_render, project)
-        assert self._chown_line(project) not in text
-        assert "/build/config.yml" not in "\n".join(
-            b for _, b in _instructions(text) if "chown" in b
-        )
-
-    def test_the_hosting_deployment_does_not_hand_over_config_yml(self, tiered_render):
-        """The base render is the single-user image every deployment starts
-        from, and it sits at its own floor: the deny it declares is not lifted
-        by anything, so its config.yml stays root-owned too."""
-        project = tiered_render.parent.name
-        text = self._dockerfile(tiered_render, project)
-        assert self._chown_line(project) not in text
         assert "/build/config.yml" not in "\n".join(
             b for _, b in _instructions(text) if "chown" in b
         )
@@ -1842,18 +1742,6 @@ class TestBrowserLayerAndImageChecks:
         assert drops == _render_template(project_name="demo-knowledge")
         assert drops.count(self._BROWSER_INSTALL) == 1
         assert "RUN cd /app/" not in drops
-
-    def test_tier_case_keeps_its_own_capability_line(self, panel):
-        """The two per-profile conditionals do not disturb each other."""
-        chown = "RUN chown osprey:osprey /app/synthetic/build/config.yml"
-        admin = _render_template(**self._context(panel), is_setup_patch_capable=True)
-        instructions = _instructions(admin)
-        check = self._index(instructions, "RUN", f"cd /app/synthetic && {self._CHECKS[1]}")
-        assert chown in admin
-        assert check < self._index(instructions, "RUN", "chown osprey:osprey /app/synthetic/build")
-        assert admin.replace(self._IMAGE_CHECKS, "") == _render_template(
-            is_setup_patch_capable=True
-        )
 
     def test_base_project_case(self, panel):
         """The deployment's own project selects the panel, so its image — the

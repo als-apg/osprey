@@ -20,7 +20,7 @@ def test_the_hello_world_facility_is_drawn_with_only_its_own_files() -> None:
         "records/",
         "limits.yaml",
         "simulation/",
-        "seeds.yaml",
+        "behaviours.yaml",
     ]
 
 

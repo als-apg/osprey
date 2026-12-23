@@ -79,9 +79,9 @@ CASES: list[tuple[str, str, bool, dict[str, str] | None]] = [
     ),
     (
         "app-render-deny",
-        refusal_text("tier_never", "simulator"),
+        refusal_text("tier_never", "virtual"),
         True,
-        {"reason": "tier_never", "phrase": refusal_phrase("tier_never", "simulator")},
+        {"reason": "tier_never", "phrase": refusal_phrase("tier_never", "virtual")},
     ),
     (
         "queue-start-in-tool",

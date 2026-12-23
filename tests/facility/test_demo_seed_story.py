@@ -29,7 +29,7 @@ ARCHIVE_CADENCES_S = (10.0, 60.0)
 def seeds() -> dict[str, dict[str, Any]]:
     """The committed seeds, keyed by address."""
     document: dict[str, dict[str, Any]] = read_yaml(
-        (TREE / "simulation" / "seeds.yaml").read_text(encoding="utf-8")
+        (TREE / "simulation" / "behaviours.yaml").read_text(encoding="utf-8")
     )
     return document
 
@@ -42,7 +42,7 @@ def channels() -> dict[str, dict[str, Any]]:
 
 def test_the_stored_current_is_a_top_off_sawtooth_about_500_ma() -> None:
     seed = seeds()[DCCT]
-    assert "nominal" not in seed
+    assert "start" not in seed
     record = seed["topoff"]
     assert channels()[DCCT]["unit"] == "mA"
     held = topoff.held_value(seed)
@@ -70,13 +70,13 @@ def test_the_lifetime_reads_the_decay_time_of_the_stored_current() -> None:
 def test_the_booster_carries_booster_scale_current() -> None:
     seed = seeds()[BOOSTER_DCCT]
     assert channels()[BOOSTER_DCCT]["unit"] == "mA"
-    assert 1.0 <= seed["nominal"] <= 1.5
-    assert 0 < seed["noise"]["absolute"] <= 0.02 * seed["nominal"]
+    assert 1.0 <= seed["start"] <= 1.5
+    assert 0 < seed["noise"]["absolute"] <= 0.02 * seed["start"]
 
 
 def test_no_magnet_or_vacuum_supply_reads_faulted() -> None:
     flags = {
-        address: seed["nominal"]
+        address: seed["start"]
         for address, seed in seeds().items()
         if address.endswith(":STATUS:FAULT")
     }
@@ -86,6 +86,6 @@ def test_no_magnet_or_vacuum_supply_reads_faulted() -> None:
 
 
 def test_the_ring_is_in_machine_studies() -> None:
-    assert seeds()[MODE] == {"nominal": "Machine studies"}
-    assert seeds()["SR:BEAM:USER_MODE"] == {"nominal": "FALSE"}
+    assert seeds()[MODE] == {"start": "Machine studies"}
+    assert seeds()["SR:BEAM:USER_MODE"] == {"start": "FALSE"}
     assert channels()[MODE]["options"][0] == "User operation"

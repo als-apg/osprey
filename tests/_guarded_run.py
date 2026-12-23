@@ -1,7 +1,8 @@
 """Shared fixtures of the run-lock tests: a deployment config, the lock's path, a held lock.
 
-Every test that takes the lock in process starts from a fresh run state
-(:func:`reset_run_state`), the one place the process's hold is kept.
+Every test that takes the lock (:mod:`osprey_connectors.run_lock`) in process
+starts from a fresh run state (:func:`reset_run_state`), the one place the
+process's hold is kept.
 
 :data:`PLANTED_REFUSED` is the one table of what another account can leave at
 the lock's name; every opener of the lock file in the runtime is held to it.
@@ -21,9 +22,9 @@ from typing import Any, TypeVar
 import pytest
 import yaml
 
-import osprey.runtime._run_state as _run_state
-from osprey.runtime.guarded_run import GUARDED_RUN_DIR, LOCK_FILE_NAME
+import osprey_connectors.run_lock as run_lock
 from osprey.utils.workspace import STATE_DIR_NAME
+from osprey_connectors.run_lock import GUARDED_RUN_DIR, LOCK_FILE_NAME
 from osprey_connectors.workspace import reset_config_cache
 
 #: An ``approval`` block that puts every tool's call to a human.
@@ -74,9 +75,14 @@ sys.stdin.read()
 
 
 def reset_run_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give this test a fresh run state and lock, put back when it ends."""
-    monkeypatch.setattr(_run_state, "LOCK", threading.Lock())
-    monkeypatch.setattr(_run_state, "STATE", _run_state.RunState())
+    """Give this test a fresh run state and lock, put back when it ends.
+
+    The lock directory is the repo's: a :data:`~osprey_connectors.run_lock.LOCK_DIR_ENV_VAR`
+    the shell carries is dropped for the test.
+    """
+    monkeypatch.setattr(run_lock, "_LOCK", threading.Lock())
+    monkeypatch.setattr(run_lock, "_STATE", run_lock._RunState())
+    monkeypatch.delenv(run_lock.LOCK_DIR_ENV_VAR, raising=False)
 
 
 @pytest.fixture
@@ -135,6 +141,38 @@ def held_lock(
             child.wait()
         if child.stdout is not None:
             child.stdout.close()
+
+
+@contextlib.contextmanager
+def measure_hold(target: str | None = None, *, tool: str | None = None) -> Iterator[Path]:
+    """Hold *target*'s run lock in process as the sandbox wrapper holds it for a run of *tool*.
+
+    The context is the one the wrapper's readwrite preamble writes: the
+    process's stamped target when *target* is ``None``, the owner
+    :func:`~osprey_connectors.posture_store.current_owner` names (``None`` for
+    nobody), that target as the admitted one, the target's limits posture, and
+    *tool*, ``pyaml_measure`` unless a test names another.
+    """
+    from osprey_connectors.posture_store import NO_OWNER, current_owner
+    from osprey_connectors.run_lock import (
+        ActionContext,
+        guarded_run_target,
+        lock,
+        target_limits_off,
+    )
+    from pyaml_cs_osprey._run import MEASURE_TOOL
+
+    name = guarded_run_target(target)
+    acting = current_owner()
+    context = ActionContext(
+        target=name,
+        owner=None if acting is NO_OWNER else acting,
+        approved_target=name,
+        limits_off=target_limits_off(name),
+        tool=MEASURE_TOOL if tool is None else tool,
+    )
+    with lock(name, context=context) as directory:
+        yield directory
 
 
 def plant_kind(path: Path, kind: str, victim: Path) -> None:

@@ -3,16 +3,18 @@
 For every served model whose path does not close, the facts page lists the
 ``served_quantities`` record as a table: the quantity, the channel address and
 the s source of each entry, a BPM's ``bpm_phase_advance`` accepted as its phase
-and its absolute ``bpm_phase`` not. The brief sends questions about what such a
-model serves to channel reads and, beside a shown Lattice panel, to the Lattice
-tools; it renders whether or not the pyat-specialist exists, and names that
-agent only to keep these questions away from it. A render serving no
-single-pass model renders neither the table nor the brief's section.
+and its absolute ``bpm_phase`` not. The main session's one line sends questions
+about what such a model serves to channel reads and, beside a shown Lattice
+panel, to the Lattice tools; it renders whether or not the pyat-specialist
+exists, and names that agent only to keep these questions away from it. The
+specialist is told the same quantities are readings. A render serving no
+single-pass model renders neither the table nor the line.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -20,10 +22,12 @@ from typing import Any
 import pytest
 from tests._builds import FRAMEWORK_CHECKS
 from tests._facility_file import write_facility_v4
+from tests._helper_text import helper_text
 from tests.facility._pyaml_trees import built_document, measured_tree
 
 from osprey import repo_layout
 from osprey.cli.templates.claude_code import config_derived_context
+from osprey.cli.templates.manager import TemplateManager
 from osprey.facility.views.facts import (
     FACTS_FILE,
     facts_document,
@@ -36,8 +40,10 @@ from osprey_facility.records import FacilityRecords
 pytestmark = [pytest.mark.slow]
 
 PYORBIT_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "pyorbit_machine"
-CLAUDE_MD = "claude_code/CLAUDE.md.j2"
-SECTION = "## Served Single-Pass Models"
+# The main session's one line on served single-pass models.
+CLAUDE_MD = "single-pass-models"
+PYAT = "claude_code/claude/agents/pyat-specialist.md.j2"
+SECTION = "served single-pass model"
 LATTICE_TOOLS = (
     "mcp__lattice__lattice_state",
     "mcp__lattice__lattice_result",
@@ -83,7 +89,6 @@ def _render_root(root: Path, facts: dict[str, Any], facility: dict[str, Any]) ->
 
 def _brief(root: Path, config: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]]:
     """The CLAUDE.md of the render at *root*, and its context."""
-    from osprey.cli.templates.manager import TemplateManager
     from osprey.registry.mcp import resolve_agents, resolve_servers
 
     config = config or {}
@@ -99,14 +104,29 @@ def _brief(root: Path, config: dict[str, Any] | None = None) -> tuple[str, dict[
     ctx["agents"] = resolve_agents(config, ctx, resolved_servers=ctx["servers"])
     ctx["enabled_servers"] = {s["name"] for s in ctx["servers"] if s["enabled"]}
     ctx["enabled_agents"] = {a["name"] for a in ctx["agents"] if a["enabled"]}
-    text = TemplateManager().jinja_env.get_template(CLAUDE_MD).render(**ctx)
-    return text, ctx
+    text = _rule_text(CLAUDE_MD, ctx)
+    return _body(text), ctx
+
+
+def _rule_text(rule: str, ctx: dict) -> str:
+    """The rule's text as the build composes it: its head and the parts whose conditions hold."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+    from osprey.cli.templates.claude_code import compose_pieces
+
+    pieces = instruction_pieces()
+    named = [n for n in pieces.names() if n == rule or n.startswith(f"{rule}-")]
+    placed = [pieces.get(n) for n in named if pieces.holds(pieces.get(n), ctx)]
+    return compose_pieces(TemplateManager().jinja_env, placed, ctx)
+
+
+def _body(text: str) -> str:
+    """A piece's text without its frontmatter, which is its page entry."""
+    return re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.S)
 
 
 def _section(text: str) -> str:
-    start = text.index(SECTION)
-    end = text.find("\n## ", start + len(SECTION))
-    return text[start : len(text) if end < 0 else end + 1]
+    assert SECTION in text
+    return text
 
 
 def _rows(page: str, model: str) -> dict[str, list[str]]:
@@ -194,7 +214,7 @@ def test_a_pyat_line_brief_keeps_its_questions_from_the_specialist(
     tmp_path: Path, pyat_line: tuple[dict[str, Any], dict[str, Any]]
 ) -> None:
     document, facts = pyat_line
-    (line,) = [m["name"] for m in facts["models"] if m["served"] and m["periodic"] is False]
+    (line,) = [m["name"] for m in facts["models"] if m["simulated"] and m["periodic"] is False]
     root = _render_root(tmp_path, facts, document)
     text, ctx = _brief(root)
 
@@ -208,12 +228,19 @@ def test_a_pyat_line_brief_keeps_its_questions_from_the_specialist(
         assert f"`{ring}`" not in section
     page = render_facts_page(facts)
     assert {row[0] for row in _rows(page, line).values()} == {"bpm_x", "bpm_y"}
+    # The specialist itself is told the served quantities are readings.
+    from osprey.cli.templates.manager import TemplateManager
+
+    helper = helper_text(TemplateManager().jinja_env, "pyat-specialist", ctx)
+    assert f"`{line}`" in helper
+    assert "is a reading, not a computation" in helper
+    assert "the quantity bpm_phase_advance" in helper
 
 
 def test_a_ring_render_carries_neither_the_table_nor_the_section(tmp_path: Path) -> None:
     facts = zero_source_facts({"code": "demo", "name": "demo", "description": None})
     facts["models"] = [
-        {"name": "SR", "engine": "pyat", "served": True, "solve": None, "periodic": True}
+        {"name": "SR", "engine": "pyat", "simulated": True, "solve": None, "periodic": True}
     ]
     root = _render_root(tmp_path, facts, {})
     text, _ = _brief(root)
@@ -223,8 +250,6 @@ def test_a_ring_render_carries_neither_the_table_nor_the_section(tmp_path: Path)
 
 
 def test_a_brief_without_facts_renders_no_section() -> None:
-    from osprey.cli.templates.manager import TemplateManager
-
-    text = TemplateManager().jinja_env.get_template(CLAUDE_MD).render(agents=[])
+    text = _body(_rule_text(CLAUDE_MD, {"agents": []}))
 
     assert SECTION not in text

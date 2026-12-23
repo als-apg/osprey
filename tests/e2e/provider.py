@@ -2,13 +2,22 @@
 
 Two environment variables decide it and this module is where they meet, so the
 precedence between them is stated once rather than rediscovered at each call
-site. It carries no pytest fixtures on purpose: the root ``tests/conftest.py``
-needs the same answer to gate the lanes on a credential, and one conftest
-importing another is not a seam worth opening.
+site. A benchmark cell's facts about the model it serves (its context window,
+whether it takes images) are read here too, and written into the catalog of
+each project the cell builds. It carries no pytest fixtures on purpose: the
+root ``tests/conftest.py`` needs the same answer to gate the lanes on a
+credential, and one conftest importing another is not a seam worth opening.
 """
 
+import json
 import os
 from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from osprey.profiles.providers import PROVIDERS_FILENAME, load_provider_catalog
 
 #: Environment variable naming the provider the build-and-run e2e lanes drive.
 #:
@@ -25,6 +34,17 @@ FORCE_PROVIDER_ENV = "OSPREY_E2E_FORCE_PROVIDER"
 
 #: Names the one model a whole run uses, whatever each call site pinned.
 FORCE_MODEL_ENV = "OSPREY_E2E_FORCE_MODEL"
+
+#: A JSON mapping of catalog facts about the model a benchmark cell serves,
+#: written into the forced provider's entry of every project the cell builds
+#: (:func:`apply_catalog_overlay`). The matrix sets it per cell from the cell's
+#: provider entry and model row; empty means no overlay.
+CATALOG_OVERLAY_ENV = "OSPREY_E2E_CATALOG_OVERLAY"
+
+#: The catalog keys an overlay may carry. They are facts about the served
+#: model, which a bench host knows and the packaged catalog cannot. Where the
+#: endpoint is and how to authenticate stay with the routing variables.
+CATALOG_OVERLAY_KEYS = ("context_window", "supports_images")
 
 
 #: Marks a test that reaches no model, and so runs in a session that names no provider.
@@ -84,6 +104,98 @@ def e2e_provider() -> str:
     if selected:
         return selected
     raise RuntimeError(provider_refusal())
+
+
+def declared_supports_images(provider: str) -> bool | None:
+    """The ``supports_images`` *provider*'s packaged catalog entry declares, or ``None``.
+
+    ``None`` leaves the answer to the provider's adapter class, as a build does
+    for an entry that says nothing. The session proxy passes this on, so a
+    benchmark cell carries images exactly when a deployment built with the
+    same catalog would. A cell's own overlay (:func:`catalog_overlay`) answers
+    first for the provider it describes, since the projects the cell builds
+    carry that value in their catalog.
+    """
+    if provider == _forced_provider() and "supports_images" in (overlay := catalog_overlay()):
+        return bool(overlay["supports_images"])
+    entry = load_provider_catalog(None).entries.get(provider)
+    if not isinstance(entry, dict) or "supports_images" not in entry:
+        return None
+    return bool(entry["supports_images"])
+
+
+def _forced_provider() -> str:
+    """The provider the override names, stripped; empty when it names none."""
+    return os.environ.get(FORCE_PROVIDER_ENV, "").strip()
+
+
+def catalog_overlay() -> dict[str, Any]:
+    """The catalog facts this run's cell declares for its provider, or ``{}``.
+
+    Read the way the other overrides of this module are: stripped, and empty
+    means unset.
+
+    Raises:
+        ValueError: when :data:`CATALOG_OVERLAY_ENV` is not a JSON mapping of
+            :data:`CATALOG_OVERLAY_KEYS`.
+    """
+    raw = os.environ.get(CATALOG_OVERLAY_ENV, "").strip()
+    if not raw:
+        return {}
+    try:
+        overlay = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError(f"{CATALOG_OVERLAY_ENV} is not JSON: {exc}") from exc
+    if not isinstance(overlay, dict) or not set(overlay) <= set(CATALOG_OVERLAY_KEYS):
+        raise ValueError(
+            f"{CATALOG_OVERLAY_ENV} must be a JSON mapping of "
+            f"{', '.join(CATALOG_OVERLAY_KEYS)}, got {raw!r}."
+        )
+    return overlay
+
+
+def apply_catalog_overlay(repo: Path) -> None:
+    """Write the cell's catalog facts into *repo*'s ``providers.yml``.
+
+    Called between ``osprey init`` and ``osprey build``
+    (:func:`tests.e2e.project_build.init_and_build`). ``osprey init`` leaves
+    the packaged catalog in the repo and the build renders that file into
+    ``api.providers``, so a fact written here reaches the agent the way an
+    operator's edit of the file does: the served context window through the
+    entry's ``context_window``, and so on. The forced model is listed under
+    the entry's ``models`` as well, as a host serving it would list it.
+
+    With no overlay the file is not opened. The values are not checked here:
+    the build validates the catalog it reads.
+
+    Args:
+        repo: The deployment repo root ``osprey init`` just wrote.
+
+    Raises:
+        RuntimeError: when an overlay is set and :data:`FORCE_PROVIDER_ENV`
+            names no provider, or the repo's catalog has no entry for it.
+    """
+    overlay = catalog_overlay()
+    if not overlay:
+        return
+    provider = _forced_provider()
+    if not provider:
+        raise RuntimeError(
+            f"{CATALOG_OVERLAY_ENV} is set but {FORCE_PROVIDER_ENV} names no provider "
+            f"whose catalog entry it describes."
+        )
+    path = Path(repo) / PROVIDERS_FILENAME
+    catalog = yaml.safe_load(path.read_text(encoding="utf-8"))
+    entry = (catalog.get("providers") or {}).get(provider)
+    if not isinstance(entry, dict):
+        raise RuntimeError(
+            f"{CATALOG_OVERLAY_ENV} describes provider {provider!r}, which {path} does not declare."
+        )
+    entry.update(overlay)
+    model = forced_model()
+    if model is not None and model not in entry.setdefault("models", []):
+        entry["models"].append(model)
+    path.write_text(yaml.safe_dump(catalog, sort_keys=False), encoding="utf-8")
 
 
 def build_provider(pinned: str) -> str:

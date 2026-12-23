@@ -114,7 +114,15 @@ def _argument_hint(fm: dict[str, Any]) -> str:
     return hint if isinstance(hint, str) else ""
 
 
-def _skills(skills_dir: Path) -> list[SlashCommand]:
+def list_skills(skills_dir: Path) -> list[SlashCommand]:
+    """List the skills under *skills_dir*, a project's ``.claude/skills/``.
+
+    Named and described as :func:`list_project_slash_commands` names a skill;
+    a skill whose frontmatter sets ``user-invocable: false`` is not listed.
+
+    Returns:
+        The skills, in directory-name order; empty when *skills_dir* is absent.
+    """
     if not skills_dir.is_dir():
         return []
     found: list[SlashCommand] = []
@@ -197,7 +205,7 @@ def list_project_slash_commands(project_dir: Path) -> list[SlashCommand]:
         The commands, sorted by name.
     """
     claude_dir = project_dir / ".claude"
-    skills = _skills(claude_dir / "skills")
+    skills = list_skills(claude_dir / "skills")
     taken = {s.name for s in skills}
     commands = [c for c in _commands(claude_dir / "commands") if c.name not in taken]
     return sorted(skills + commands, key=lambda c: c.name)

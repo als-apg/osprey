@@ -52,8 +52,10 @@ def _measured_pyorbit_tree(facility_dir: Path) -> None:
         if device is not None:
             channel["on"] = {"device": device}
     (records / "channels.yaml").write_text(yaml.safe_dump(channels), encoding="utf-8")
+    held = yaml.safe_load((records / "devices.yaml").read_text(encoding="utf-8"))
+    kept = [device for device in held if device["id"] not in _DEVICES]
     (records / "devices.yaml").write_text(
-        yaml.safe_dump([{"id": id_, "class": class_} for id_, class_ in _DEVICES.items()]),
+        yaml.safe_dump(kept + [{"id": id_, "class": class_} for id_, class_ in _DEVICES.items()]),
         encoding="utf-8",
     )
     (records / "groups.yaml").write_text(

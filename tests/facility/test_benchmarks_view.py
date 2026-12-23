@@ -27,7 +27,7 @@ from osprey.facility.views.benchmarks import (
 from osprey.facility.views.outputs import WrittenViews, render_facility_outputs
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
-from tests._facility_file import FACILITY_V4
+from tests._facility_file import FACILITY_V6
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 QUERIES_DIR = REPO_ROOT / "src/osprey/templates/facilities/example/benchmarks/channel_finder"
@@ -159,7 +159,7 @@ def test_two_renders_that_differ_in_mode_each_carry_their_own_file(
         render_dir.mkdir()
         render_facility_outputs(
             render_dir,
-            {"schema": FACILITY_V4, "channels": []},
+            {"schema": FACILITY_V6, "channels": []},
             _config(mode),
             facility_dir,
             views_written=views_written,

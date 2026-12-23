@@ -1135,10 +1135,10 @@ async def test_the_va_server(tmp_path: Path, record: _Record) -> None:
     record.move("va", 1)
     FakeDirectory.records = _records(
         _record("SR:BPM1:X", ioc="sim-SR"),
-        _record("ca:SIM:SR:STATUS", ioc="sim-SR", **{SIGNAL: STATUS_SIGNAL}),
-        _record("ca:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
-        _record("ca:SIM:SR:UPTIME", ioc="sim-SR", **{SIGNAL: UPTIME}),
-        _record("ca:SIM:SR:ENGINEER", ioc="sim-SR", **{SIGNAL: ENGINEER}),
+        _record("erf:SIM:SR:STATUS", ioc="sim-SR", **{SIGNAL: STATUS_SIGNAL}),
+        _record("erf:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
+        _record("erf:SIM:SR:UPTIME", ioc="sim-SR", **{SIGNAL: UPTIME}),
+        _record("erf:SIM:SR:ENGINEER", ioc="sim-SR", **{SIGNAL: ENGINEER}),
     )
     page = _facts(_config(tmp_path, VA_BUILD, {}), tmp_path)
 
@@ -1148,11 +1148,11 @@ async def test_the_va_server(tmp_path: Path, record: _Record) -> None:
     assert ioc["ports"] is None
     assert ioc["channel_count"] == 5
     assert ioc["engineer_source"] == "ENGINEER PV"
-    assert ioc["engineer"] == "ca:SIM:SR:ENGINEER"
+    assert ioc["engineer"] == "erf:SIM:SR:ENGINEER"
     assert ioc["health_channels"] == [
-        {"name": "ca:SIM:SR:ENGINEER", "role": "engineer"},
-        {"name": "ca:SIM:SR:HEARTBEAT", "role": "heartbeat"},
-        {"name": "ca:SIM:SR:UPTIME", "role": "uptime"},
+        {"name": "erf:SIM:SR:ENGINEER", "role": "engineer"},
+        {"name": "erf:SIM:SR:HEARTBEAT", "role": "heartbeat"},
+        {"name": "erf:SIM:SR:UPTIME", "role": "uptime"},
     ]
 
 
@@ -1161,14 +1161,14 @@ async def test_on_va_a_health_name_without_the_mark_is_not_a_health_channel(
 ) -> None:
     record.move("va", 1)
     FakeDirectory.records = _records(
-        _record("ca:SIM:SR:EXTRA:HEARTBEAT", ioc="sim-SR"),
-        _record("ca:SIM:SR:ALIVE_COUNTER", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
+        _record("erf:SIM:SR:EXTRA:HEARTBEAT", ioc="sim-SR"),
+        _record("erf:SIM:SR:ALIVE_COUNTER", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
     )
     page = _facts(_config(tmp_path, VA_BUILD, {}), tmp_path)
 
     ioc = await page.server_facts("sim-SR")
 
-    assert ioc["health_channels"] == [{"name": "ca:SIM:SR:ALIVE_COUNTER", "role": "heartbeat"}]
+    assert ioc["health_channels"] == [{"name": "erf:SIM:SR:ALIVE_COUNTER", "role": "heartbeat"}]
 
 
 async def test_on_va_a_custom_suffix_does_not_blank_the_simulated_health_channels(
@@ -1176,9 +1176,9 @@ async def test_on_va_a_custom_suffix_does_not_blank_the_simulated_health_channel
 ) -> None:
     record.move("va", 1)
     FakeDirectory.records = _records(
-        _record("ca:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
-        _record("ca:SIM:SR:UPTIME", ioc="sim-SR", **{SIGNAL: UPTIME}),
-        _record("ca:SIM:SR:ENGINEER", ioc="sim-SR", **{SIGNAL: ENGINEER}),
+        _record("erf:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
+        _record("erf:SIM:SR:UPTIME", ioc="sim-SR", **{SIGNAL: UPTIME}),
+        _record("erf:SIM:SR:ENGINEER", ioc="sim-SR", **{SIGNAL: ENGINEER}),
     )
     asked: list[tuple[Any, ...]] = []
     searched = FakeDirectory.search
@@ -1194,11 +1194,11 @@ async def test_on_va_a_custom_suffix_does_not_blank_the_simulated_health_channel
     ioc = await page.server_facts("sim-SR")
 
     assert ioc["health_channels"] == [
-        {"name": "ca:SIM:SR:ENGINEER", "role": "engineer"},
-        {"name": "ca:SIM:SR:HEARTBEAT", "role": "heartbeat"},
-        {"name": "ca:SIM:SR:UPTIME", "role": "uptime"},
+        {"name": "erf:SIM:SR:ENGINEER", "role": "engineer"},
+        {"name": "erf:SIM:SR:HEARTBEAT", "role": "heartbeat"},
+        {"name": "erf:SIM:SR:UPTIME", "role": "uptime"},
     ]
-    assert ioc["engineer"] == "ca:SIM:SR:ENGINEER"
+    assert ioc["engineer"] == "erf:SIM:SR:ENGINEER"
     # The health searches are the ones on a served signal; the service's own
     # whole-set fetches of the same query differ only in their page size.
     health = {entry for entry in asked if entry[2] and entry[3] == 50}
@@ -1241,14 +1241,14 @@ async def test_on_va_the_engineer_is_the_row_marked_engineer(
 ) -> None:
     record.move("va", 1)
     FakeDirectory.records = _records(
-        _record("ca:SIM:SR:RESPONSIBLE", ioc="sim-SR", **{SIGNAL: ENGINEER}),
-        _record("ca:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
+        _record("erf:SIM:SR:RESPONSIBLE", ioc="sim-SR", **{SIGNAL: ENGINEER}),
+        _record("erf:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
     )
     page = _facts(_config(tmp_path, VA_BUILD, {}), tmp_path)
 
     ioc = await page.server_facts("sim-SR")
 
-    assert ioc["engineer"] == "ca:SIM:SR:RESPONSIBLE"
+    assert ioc["engineer"] == "erf:SIM:SR:RESPONSIBLE"
     assert ioc["engineer_source"] == "ENGINEER PV"
 
 

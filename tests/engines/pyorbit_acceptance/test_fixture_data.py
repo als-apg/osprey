@@ -70,21 +70,35 @@ def test_the_subset_is_the_one_the_plan_names() -> None:
     assert set(_pins()) == expected
 
 
-def test_the_licence_is_bsd_3_clause() -> None:
-    text = (FIXTURE / "LICENSE.txt").read_text(encoding="ascii")
-    assert "Copyright (c) 2018, Open XAL Collaboration" in text
-    assert "3. Neither the name of the copyright holder" in text
+@pytest.mark.parametrize(
+    ("path", "fragments"),
+    [
+        pytest.param(
+            FIXTURE / "LICENSE.txt",
+            (
+                "Copyright (c) 2018, Open XAL Collaboration",
+                "3. Neither the name of the copyright holder",
+            ),
+            id="licence-is-bsd-3-clause",
+        ),
+        pytest.param(
+            ROOT / "NOTICE",
+            ("tests/fixtures/openxal_linac/", "Open XAL Collaboration"),
+            id="notice-names-the-vendored-data",
+        ),
+    ],
+)
+def test_the_licence_and_the_notice_credit_the_source(
+    path: Path, fragments: tuple[str, ...]
+) -> None:
+    text = path.read_text(encoding="utf-8")
+    for fragment in fragments:
+        assert fragment in text
 
 
 @pytest.mark.parametrize("path", _fixture_files(), ids=lambda p: p.relative_to(FIXTURE).as_posix())
 def test_every_file_is_under_the_precommit_size_cap(path: Path) -> None:
     assert path.stat().st_size <= _size_cap_bytes()
-
-
-def test_the_notice_names_the_vendored_data() -> None:
-    notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
-    assert "tests/fixtures/openxal_linac/" in notice
-    assert "Open XAL Collaboration" in notice
 
 
 def test_the_deck_resolves_the_gate_a_path() -> None:
@@ -93,7 +107,9 @@ def test_the_deck_resolves_the_gate_a_path() -> None:
     assert elements
     start, _ = deck.path_span(list(GATE_A_PATH))
     assert start == pytest.approx(RUN_START_S)
-    assert not [c for c in deck.cavities_on(list(GATE_A_PATH)) if c.field_map_file is not None]
+    cavities = deck.cavities_on(list(GATE_A_PATH))
+    assert cavities
+    assert not [c for c in cavities if c.field_map_file is not None]
 
 
 def test_the_deck_resolves_the_gate_b_path() -> None:
@@ -128,11 +144,11 @@ def test_each_run_reads_with_named_columns(run: int, current_ma: float) -> None:
     assert data.rows.shape[1] == len(data.columns)
 
 
-def test_the_offset_runs_start_off_axis() -> None:
-    for run, sign in ((5, 1.0), (6, -1.0)):
-        data = read_tracewin(FIXTURE / f"tracewin.{run}.out")
-        assert data.column("x0")[0] == pytest.approx(sign * 0.1)
-        assert data.column("y0")[0] == pytest.approx(sign * 0.1)
+@pytest.mark.parametrize(("run", "sign"), [(5, 1.0), (6, -1.0)])
+def test_the_offset_runs_start_off_axis(run: int, sign: float) -> None:
+    data = read_tracewin(FIXTURE / f"tracewin.{run}.out")
+    assert data.column("x0")[0] == pytest.approx(sign * 0.1)
+    assert data.column("y0")[0] == pytest.approx(sign * 0.1)
 
 
 def test_an_unknown_column_names_the_known_ones() -> None:

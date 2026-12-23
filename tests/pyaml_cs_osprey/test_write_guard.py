@@ -1,15 +1,18 @@
-"""pyAML writes only inside a ``run_tool`` call; everywhere else they are refused.
+"""pyAML writes only inside a ``pyaml_measure`` or ``pyaml_apply`` run; elsewhere they are refused.
 
-``execute`` holds the target's run lock and nothing more, so a pyAML set inside it
-is refused before anything is read or written. The same set inside ``run_tool``
-has its prior value read, then is written, and is listed unless the runtime
-showed its write never went out (no attempt, or ``refused``). With no
-guarded-run directory the run stops before the tool is called.
+A run lock held as ``execute`` holds it admits no pyAML write: a set, a set inside
+``run_tool`` and a set inside a run the script opens itself are each refused
+before anything is read or written. Under a hold admitted for ``pyaml_measure``
+the same set inside ``run_tool`` has its prior value read, then is written, and
+is listed unless the runtime showed its write never went out (no attempt, or
+``refused``). With no run lock held the run stops before the tool is called.
 """
 
 from __future__ import annotations
 
 import copy
+import json
+import textwrap
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -19,7 +22,6 @@ import pytest
 from pyaml.accelerator import Accelerator
 
 import osprey.runtime
-from osprey.runtime.guarded_run import GuardedRunDirError, lock
 from osprey_connectors.control_system._base import ChannelWriteResult, WriteOutcome
 from osprey_connectors.control_system._limits_validator import (
     ChannelLimitsConfig,
@@ -31,6 +33,7 @@ from osprey_connectors.errors import (
 )
 from osprey_connectors.types import LIMITS_MODE_EXCLUSIVE
 from pyaml_cs_osprey import _run
+from pyaml_cs_osprey._run import OUTSIDE_A_RUN
 from pyaml_cs_osprey.catalog import parse_reference
 from pyaml_cs_osprey.device import OspreyDevice
 from pyaml_cs_osprey.devices import OspreyDeviceList
@@ -40,6 +43,8 @@ from pyaml_cs_osprey.errors import (
     OspreyWriteRefused,
 )
 from pyaml_cs_osprey.run_tool import run_tool
+from tests._guarded_run import measure_hold
+from tests.mcp_server.python_executor.test_approved_call_forwarding import _Sandbox
 from tests.pyaml_cs_osprey.conftest import DictConnector, RunRecord
 
 MAGNET = "QF_001"
@@ -114,15 +119,15 @@ def _strength(sr: Accelerator) -> Any:
 
 
 class TestExecuteIsReadOnly:
-    """Under the run lock alone, as ``execute`` holds it, a pyAML set is refused."""
+    """Under the run lock as ``execute`` holds it, a pyAML set is refused."""
 
     def test_a_set_under_the_run_lock_is_refused_with_no_put(
         self, sr: Accelerator, connector: _CountingConnector
     ) -> None:
-        with lock("live"), pytest.raises(OspreyWriteRefused) as info:
+        with measure_hold("live", tool="execute"), pytest.raises(OspreyWriteRefused) as info:
             _strength(sr).set(1.5)
 
-        assert info.value.reason == "pyAML writes run only inside pyaml_measure"
+        assert info.value.reason == "pyAML writes run only inside pyaml_measure or pyaml_apply"
         assert info.value.channel_address == SETPOINT
         assert connector.puts == []
         assert connector.reads == []
@@ -136,13 +141,158 @@ class TestExecuteIsReadOnly:
         assert connector.puts == []
 
 
+def _execute_code(body: str) -> str:
+    """User code that runs *body* on the magnet's ``strength``.
+
+    *body* may set ``run`` to a ``run_tool`` result; the code reports how it
+    ended in ``results``.
+    """
+    head = textwrap.dedent(
+        f"""
+        import copy
+        from pyaml.accelerator import Accelerator
+        from pyaml_cs_osprey import _run
+        from pyaml_cs_osprey.errors import OspreyWriteRefused
+        from pyaml_cs_osprey.run_tool import run_tool
+
+        sr = Accelerator.from_dict(copy.deepcopy({CONFIG!r}))
+        strength = sr.live.magnet.get(name={MAGNET!r}).strength
+        run = None
+        try:
+        """
+    )
+    tail = textwrap.dedent(
+        """
+        except OspreyWriteRefused as refused:
+            results = {"refused": refused.reason, "address": refused.channel_address}
+        else:
+            results = {"completed": None if run is None else run.completed}
+        """
+    )
+    return head + textwrap.indent(textwrap.dedent(body).strip(), "    ") + tail
+
+
+#: User code that wraps a pyAML set in ``run_tool`` itself.
+_EXECUTE_CALLS_RUN_TOOL = _execute_code("run = run_tool(strength.set, 1.5)")
+
+#: User code that opens the pyAML run itself and sets inside it.
+_EXECUTE_OPENS_THE_RUN = _execute_code(
+    """
+    with _run.opened():
+        strength.set(1.5)
+    """
+)
+
+
+def _machine(sandbox: _Sandbox) -> dict[str, Any]:
+    """The sandbox machine's values as the run left them."""
+    return json.loads(sandbox.values_path.read_text(encoding="utf-8"))
+
+
+class TestExecuteCannotWriteThroughRunTool:
+    """``run_tool`` called by ``execute`` user code is not a ``pyaml_measure`` run.
+
+    ``execute`` holds the target's run lock with the context the wrapper names;
+    user code that imports ``run_tool`` and passes it a pyAML set, or opens the
+    pyAML run itself, is still an ``execute`` write, so it is refused and
+    nothing reaches the machine.
+    """
+
+    def test_a_readwrite_execute_script_that_calls_run_tool_is_refused_with_no_put(
+        self, tmp_path: Path
+    ) -> None:
+        sandbox = _Sandbox(tmp_path / "repo", {SETPOINT: 1.0, READBACK: 1.0})
+
+        metadata = sandbox.run({}, _EXECUTE_CALLS_RUN_TOOL, tool="execute")
+
+        assert "_results" in metadata, metadata.get("traceback")
+        machine = _machine(sandbox)
+        assert machine[SETPOINT] == 1.0, "the setpoint never moved"
+        assert metadata["_results"] == {"refused": OUTSIDE_A_RUN, "address": SETPOINT}
+
+    def test_a_readwrite_execute_script_that_opens_the_run_itself_is_refused_with_no_put(
+        self, tmp_path: Path
+    ) -> None:
+        sandbox = _Sandbox(tmp_path / "repo", {SETPOINT: 1.0, READBACK: 1.0})
+
+        metadata = sandbox.run({}, _EXECUTE_OPENS_THE_RUN, tool="execute")
+
+        assert "_results" in metadata, metadata.get("traceback")
+        assert _machine(sandbox)[SETPOINT] == 1.0, "the setpoint never moved"
+        assert metadata["_results"] == {"refused": OUTSIDE_A_RUN, "address": SETPOINT}
+
+    def test_run_tool_under_the_lock_as_execute_holds_it_is_refused_with_no_put(
+        self, sr: Accelerator, connector: _CountingConnector
+    ) -> None:
+        refused: OspreyWriteRefused | None = None
+        with measure_hold(tool="execute"):
+            try:
+                run_tool(_strength(sr).set, 1.5)
+            except OspreyWriteRefused as exc:
+                refused = exc
+
+        assert connector.puts == []
+        assert connector._state[SETPOINT] == 1.0
+        assert refused is not None
+        assert refused.reason == OUTSIDE_A_RUN
+
+    def test_a_run_opened_directly_under_the_lock_as_execute_holds_it_is_refused(
+        self, sr: Accelerator, connector: _CountingConnector
+    ) -> None:
+        with (
+            measure_hold(tool="execute"),
+            _run.opened(),
+            pytest.raises(OspreyWriteRefused) as info,
+        ):
+            _strength(sr).set(1.5)
+
+        assert info.value.reason == OUTSIDE_A_RUN
+        assert info.value.channel_address == SETPOINT
+        assert connector.puts == []
+        assert connector.reads == []
+
+
+class TestPyamlMeasureWrites:
+    """A run the executor admitted for ``pyaml_measure`` writes through ``run_tool``."""
+
+    def test_a_wrapped_pyaml_measure_run_moves_the_setpoint(self, tmp_path: Path) -> None:
+        sandbox = _Sandbox(tmp_path / "repo", {SETPOINT: 1.0, READBACK: 1.0})
+
+        metadata = sandbox.run({}, _EXECUTE_CALLS_RUN_TOOL, tool=_run.MEASURE_TOOL)
+
+        assert "_results" in metadata, metadata.get("traceback")
+        assert metadata["_results"] == {"completed": True}
+        assert _machine(sandbox)[SETPOINT] == 1.5
+
+    def test_the_measure_tool_is_the_executors_tool_name(self) -> None:
+        from osprey.mcp_server.python_executor.tools.pyaml_measure import TOOL_NAME
+
+        assert _run.MEASURE_TOOL == TOOL_NAME
+
+    def test_a_wrapped_pyaml_apply_run_moves_the_setpoint(self, tmp_path: Path) -> None:
+        sandbox = _Sandbox(tmp_path / "repo", {SETPOINT: 1.0, READBACK: 1.0})
+
+        metadata = sandbox.run({}, _EXECUTE_CALLS_RUN_TOOL, tool=_run.APPLY_TOOL)
+
+        assert "_results" in metadata, metadata.get("traceback")
+        assert metadata["_results"] == {"completed": True}
+        assert _machine(sandbox)[SETPOINT] == 1.5
+
+    def test_the_apply_tool_is_the_executors_tool_name(self) -> None:
+        from osprey.mcp_server.python_executor.tools.pyaml_apply import TOOL_NAME
+
+        assert _run.APPLY_TOOL == TOOL_NAME
+        assert _run.ADMITTED_TOOLS == {_run.MEASURE_TOOL, _run.APPLY_TOOL}
+
+
 class TestRunToolWrites:
     """Inside ``run_tool`` the same set has its prior value read, then is written."""
 
     def test_the_sets_first_value_is_read_before_it_is_written(
         self, sr: Accelerator, connector: _CountingConnector
     ) -> None:
-        run = run_tool(lambda: _strength(sr).set(1.5))
+        with measure_hold():
+            run = run_tool(lambda: _strength(sr).set(1.5))
 
         assert run.completed is True
         first_put = connector.served.index(("put", SETPOINT))
@@ -150,23 +300,16 @@ class TestRunToolWrites:
         assert run.moved == {SETPOINT: 1.0}
         assert connector.puts == [(SETPOINT, 1.5)]
 
-    def test_no_guarded_run_directory_stops_the_run_before_the_tool(
-        self,
-        sr: Accelerator,
-        connector: _CountingConnector,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
+    def test_no_run_lock_held_stops_the_run_before_the_tool(
+        self, sr: Accelerator, connector: _CountingConnector
     ) -> None:
-        bare = tmp_path / "bare"
-        bare.mkdir()
-        monkeypatch.chdir(bare)
         called: list[str] = []
 
         def tool() -> None:
             called.append("ran")
             _strength(sr).set(1.5)
 
-        with pytest.raises(GuardedRunDirError, match="guarded runs need var/guarded_run"):
+        with pytest.raises(OspreyWriteRefused, match="only inside pyaml_measure"):
             run_tool(tool)
 
         assert called == []
@@ -177,7 +320,7 @@ class TestRunToolWrites:
     ) -> None:
         connector.read_error = TimeoutError("timed out")
 
-        with lock("live"), _run.opened("live"), pytest.raises(OspreyReadFailed) as info:
+        with measure_hold("live"), _run.opened(), pytest.raises(OspreyReadFailed) as info:
             _strength(sr).set(1.5)
 
         assert SETPOINT in str(info.value)
@@ -484,7 +627,7 @@ class TestMovedListsOnlyWhatMoved:
             raise AssertionError(f"an interrupt is never mapped: {exc!r}")
 
         with pytest.raises(KeyboardInterrupt) as info:
-            _run.write(BATCH, write, unmapped, map_read=unmapped, confirm=None)
+            _run.write(BATCH_HOME, write, unmapped, map_read=unmapped, confirm=None)
 
         assert info.value is interrupt, "the interrupt propagates unchanged"
         assert guarded.moved == BATCH_HOME

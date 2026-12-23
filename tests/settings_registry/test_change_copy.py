@@ -1,0 +1,121 @@
+"""The settings-changes words: one ``change_copy`` block and the ``admin_shows`` flag.
+
+Every word of the settings-changes flow that is not a page section's own lives
+in the manifest's top-level ``change_copy`` block, and which requests row the
+admin's first screen shows is the ``admin_shows`` flag. Both are read from the
+packaged manifest as written: every leaf is a non-empty sentence or word in
+OSPREY's page vocabulary, the block names each part of the flow the page,
+the tray and the pull request print, and the request rows are page sections
+of their own.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from typing import Any
+
+import pytest
+import yaml
+from tests.settings_registry.test_vocabulary import _forbidden_names, _offences
+
+from osprey.settings_registry import CHANGE_MARKS, packaged_manifest_path
+
+#: The parts of the flow ``change_copy`` holds words for.
+CHANGE_COPY_PARTS = frozenset(
+    {
+        "provisional",
+        "faults",
+        "who_can_change",
+        "no_tray",
+        "no_admin",
+        "no_forge",
+        "tray",
+        "review",
+        "incoming",
+        "drafted",
+        "marks",
+        "states",
+        "withdraw",
+        "clear_finished",
+        "requests_empty",
+        "diff",
+        "pull_request",
+    }
+)
+
+#: A request line's states as its sender reads them.
+REQUEST_STATES = frozenset(
+    {"sent", "withdrawn", "accepted", "declined", "preparing", "in_pull_request", "live"}
+)
+
+
+@pytest.fixture(scope="module")
+def manifest() -> Mapping[str, Any]:
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    return yaml.load(packaged_manifest_path().read_text(encoding="utf-8"), Loader=loader)
+
+
+def _leaves(where: str, value: Any) -> Iterator[tuple[str, Any]]:
+    if isinstance(value, Mapping):
+        for name, child in value.items():
+            yield from _leaves(f"{where}.{name}", child)
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            yield from _leaves(f"{where}[{index}]", child)
+    else:
+        yield where, value
+
+
+def _words(manifest: Mapping[str, Any]) -> Mapping[str, Any]:
+    return {name: part for name, part in manifest["change_copy"].items() if name != "provisional"}
+
+
+def test_change_copy_is_provisional_and_holds_every_part(manifest) -> None:
+    block = manifest["change_copy"]
+    assert block["provisional"] is True
+    assert set(block) == CHANGE_COPY_PARTS
+
+
+def test_change_copy_speaks_osprey_words_only(manifest, packaged) -> None:
+    names = _forbidden_names(packaged)
+    offending = [
+        (where, text, offences)
+        for where, text in _leaves("change_copy", _words(manifest))
+        if (offences := _offences(text, names))
+    ]
+    assert not offending, offending
+
+
+def test_every_mark_and_request_state_has_a_word(manifest) -> None:
+    block = manifest["change_copy"]
+    assert set(block["marks"]) == set(CHANGE_MARKS)
+    assert set(block["states"]) == REQUEST_STATES
+
+
+def test_the_pull_request_words_name_its_title_and_file_sections(manifest) -> None:
+    words = manifest["change_copy"]["pull_request"]
+    assert set(words["title"]) == {"prefix", "one", "many"}
+    assert set(words["sections"]) == {"added", "replaced"}
+
+
+@pytest.mark.parametrize(
+    ("section_id", "words"),
+    [
+        ("requests", {"sent", "accepted", "declined", "in_pull_request"}),
+        ("incoming", {"loosens", "accepted"}),
+    ],
+)
+def test_the_request_rows_are_provisional_sections_with_row_words(
+    packaged, section_id, words
+) -> None:
+    section = next(s for s in packaged.sections if s.id == section_id)
+    assert section.provisional is True
+    assert set(section.copy["first_screen"]) == words
+    assert section.copy["empty"]
+
+
+def test_accept_all_says_which_lines_it_skipped(manifest) -> None:
+    """The lines "Accept all" leaves are headed by a sentence saying they were skipped."""
+    sentence = manifest["change_copy"]["incoming"]["accept_all_left"]
+    assert "skipped" in sentence
+    assert sentence.endswith(".")

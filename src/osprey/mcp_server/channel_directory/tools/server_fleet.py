@@ -89,13 +89,14 @@ def _iso(epoch: float | None) -> str | None:
 
 def _control_target(config: Mapping[str, Any]) -> str:
     """The deployment's control target, as the directory service finds it; no query."""
+    from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
     from osprey_connectors import control_context
-    from osprey_connectors.types import baseline_target
+    from osprey_connectors.types import default_target
 
     record = control_context.read_record()
     if record is not None:
-        return record.target
-    return baseline_target(config.get("control_system"))
+        return record.target or NO_TARGET_WORD
+    return default_target(config.get("control_system"))
 
 
 def _check(values: list[str] | None, allowed: type[State] | type[Finding], what: str) -> set[str]:

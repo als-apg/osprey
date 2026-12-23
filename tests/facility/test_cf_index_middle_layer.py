@@ -24,7 +24,7 @@ import pytest
 
 from osprey_facility.records import FacilityRecords
 from tests._census import census
-from tests._facility_file import FACILITY_V4
+from tests._facility_file import FACILITY_V6
 
 if TYPE_CHECKING:
     from tests.facility._mml_built import BuiltModel
@@ -1010,7 +1010,7 @@ def test_a_render_that_selects_another_index_names_none(
 
     written = render_facility_outputs(
         tmp_path,
-        {"schema": FACILITY_V4, "channels": []},
+        {"schema": FACILITY_V6, "channels": []},
         {"channel_finder": {"pipeline_mode": "graph"}},
         tmp_path,
     )

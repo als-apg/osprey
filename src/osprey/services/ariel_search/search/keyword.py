@@ -738,6 +738,9 @@ async def keyword_search(
         filter_clauses.append("source_system = %s")
         filter_params.append(source_system)
 
+    excluded_clauses: list[str] = []
+    excluded_params: list[Any] = []
+
     # The dimension filter (C-FILTER) over alias ``e``, which every tier's
     # statement uses; fuzzy receives the same filter on its own.
     if entry_filter is not None and not entry_filter.is_empty():
@@ -745,13 +748,19 @@ async def keyword_search(
             filter_needs_build_keys,
             store_enhancement_context,
         )
+        from osprey.services.ariel_search.filters import EntryFilter as _EntryFilter
 
         ctx = await store_enhancement_context(
             config, repository, text_embedding=filter_needs_build_keys(entry_filter)
         )
-        dim_clauses, dim_params = entry_filter.to_sql("e", ctx)
+        # The entries the service lists ahead of this search are excluded last
+        # and apart: which tier answers is decided as if they were still in.
+        dim_clauses, dim_params = entry_filter.not_listing(None).to_sql("e", ctx)
         filter_clauses.extend(dim_clauses)
         filter_params.extend(dim_params)
+        if entry_filter.unlisted is not None:
+            excluded = _EntryFilter().not_listing(entry_filter.unlisted)
+            excluded_clauses, excluded_params = excluded.to_sql("e", ctx)
 
     where_clauses.extend(filter_clauses)
     params.extend(filter_params)
@@ -775,13 +784,28 @@ async def keyword_search(
 
     try:
         results = await repository.keyword_search(
-            where_clauses=where_clauses,
-            params=params,
+            where_clauses=[*where_clauses, *excluded_clauses],
+            params=[*params, *excluded_params],
             search_text=probe_text,
             max_results=max_results,
             include_highlights=include_highlights,
             v2=v2,
             **extra,
+        )
+        # A tier whose every match is excluded has still answered.
+        answered = _matched(results) or (
+            bool(excluded_clauses)
+            and bool(
+                await repository.keyword_search(
+                    where_clauses=where_clauses,
+                    params=params,
+                    search_text=probe_text,
+                    max_results=1,
+                    include_highlights=False,
+                    v2=v2,
+                    **{k: v for k, v in extra.items() if k not in page_kwargs},
+                )
+            )
         )
     except PatternError as e:
         raise _name_pattern(e, parsed.pattern_spans) from e
@@ -807,7 +831,7 @@ async def keyword_search(
     # Partial step: no entry holds every plain word. Operator queries already
     # say how their words combine, and a literal pattern is never relaxed.
     if (
-        not _matched(results)
+        not answered
         and search_text.strip()
         and not parsed.pattern_spans
         and not has_boolean_operators(search_text)
@@ -824,8 +848,8 @@ async def keyword_search(
                 )
                 partial_params[:0] = phrase_tsquery[1]
             results = await repository.keyword_partial_search(
-                where_clauses=partial_clauses,
-                params=partial_params,
+                where_clauses=[*partial_clauses, *excluded_clauses],
+                params=[*partial_params, *excluded_params],
                 terms=terms,
                 min_fraction=MIN_TERM_COVERAGE,
                 max_results=max_results,
@@ -833,8 +857,23 @@ async def keyword_search(
                 v2=v2,
                 **page_kwargs,
             )
-            if _matched(results):
+            answered = _matched(results) or (
+                bool(excluded_clauses)
+                and bool(
+                    await repository.keyword_partial_search(
+                        where_clauses=partial_clauses,
+                        params=partial_params,
+                        terms=terms,
+                        min_fraction=MIN_TERM_COVERAGE,
+                        max_results=1,
+                        include_highlights=False,
+                        v2=v2,
+                    )
+                )
+            )
+            if answered:
                 tier = "partial"
+            if _matched(results):
                 diagnostics.append(_partial_diagnostic(results))
                 await _attach_caption_matches(
                     results,
@@ -848,7 +887,7 @@ async def keyword_search(
     # only ever add hits, never remove one. A pattern search never falls back: a
     # literal pattern that matched nothing means nothing matched, not that the
     # spelling was close.
-    if not _matched(results) and fuzzy_fallback and probe_text.strip() and not parsed.pattern_spans:
+    if not answered and fuzzy_fallback and probe_text.strip() and not parsed.pattern_spans:
         # The legacy author/source_system kwargs stay unapplied here, as they
         # always were; only the dimension filter narrows the fuzzy tier.
         fuzzy_extra: dict[str, Any] = dict(page_kwargs)

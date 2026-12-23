@@ -61,7 +61,7 @@ def agent_data_root(tmp_path, monkeypatch):
 
 @pytest.fixture
 def switch_on(agent_data_root):
-    """A record pointed at the baseline target with its switch on."""
+    """A record pointed at the default target with its switch on."""
     write_control_context(agent_data_root, target=BASELINE, switch={BASELINE: "on"})
     reset_verdict_state()
     return agent_data_root
@@ -207,7 +207,7 @@ def _refused_for(reason: str, exc: ChannelWriteBlockedError) -> bool:
 
 @pytest.mark.usefixtures("clear_runtime_state")
 def test_unstamped_write_with_no_record_refuses_switch_off():
-    """An unstamped process is on the baseline target, so no record is a switch that is off."""
+    """An unstamped process is on the default target, so no record is a switch that is off."""
     with pytest.raises(ChannelWriteBlockedError) as exc:
         write_channel("TEST:PV", 1.0)
 
@@ -218,7 +218,7 @@ def test_unstamped_write_with_no_record_refuses_switch_off():
 
 @pytest.mark.usefixtures("clear_runtime_state", "switch_on")
 def test_unstamped_write_with_the_switch_on_lands():
-    """The baseline target's switch on: an unstamped write lands and reads back."""
+    """The default target's switch on: an unstamped write lands and reads back."""
     write_channel("TEST:PV", 7.0)
 
     assert read_channel("TEST:PV") == 7.0

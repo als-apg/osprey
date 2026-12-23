@@ -1,0 +1,1 @@
+A Bluesky plan now holds its target's run lock from its first write to its end, so a plan and a script or pyAML measurement on the same target refuse each other, and the refusal names what holds the target.

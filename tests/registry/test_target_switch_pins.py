@@ -254,7 +254,7 @@ def test_the_approval_hooks_lane_literals_match_the_frameworks() -> None:
 def test_the_approval_hooks_target_literals_match_the_frameworks() -> None:
     """The same drift guard for the target vocabulary the lane map is built on.
 
-    The hook restates ``resolve_baseline_target`` in stdlib terms to give a lane
+    The hook restates ``resolve_default_target`` in stdlib terms to give a lane
     with no declared target the deployment baseline — the substitution the host
     and the bridge both make. That restatement is only correct while these
     literals are the framework's own: rename a connector type and the hook would
@@ -275,8 +275,8 @@ def test_the_approval_hooks_target_literals_match_the_frameworks() -> None:
     assert hook._TARGET_LIVE == TARGET_LIVE
     assert hook._TARGET_STANDIN == TARGET_STANDIN
     assert hook._VIRTUAL_ACCELERATOR_TYPE == connector_types.VIRTUAL_ACCELERATOR
-    assert hook._LIVE_STANDIN_TYPE == connector_types.LIVE_STANDIN
-    assert hook._BASELINE_TARGETS == connector_types._BASELINE_TARGETS
+    assert hook._STANDIN_TYPE == connector_types.STANDIN
+    assert hook._DEFAULT_TARGETS == connector_types._DEFAULT_TARGETS
 
 
 # ---------------------------------------------------------------------------
@@ -323,7 +323,7 @@ def test_the_readers_connector_type_literals_match_the_frameworks() -> None:
     """The type names the target-to-type step and the never-live sets are built on.
 
     The two tuples are the ones ``_live_type`` excludes on both sides of its
-    derivation. Renaming ``live_standin`` upstream without renaming it here
+    derivation. Renaming ``standin`` upstream without renaming it here
     would make the stand-in's block look like an ordinary candidate for
     ``live`` — the one direction a wrong answer must never go.
     """
@@ -332,7 +332,7 @@ def test_the_readers_connector_type_literals_match_the_frameworks() -> None:
     reader = _reader()
 
     assert reader.VIRTUAL_ACCELERATOR_TYPE == connector_types.VIRTUAL_ACCELERATOR
-    assert reader.LIVE_STANDIN_TYPE == connector_types.LIVE_STANDIN
+    assert reader.STANDIN_TYPE == connector_types.STANDIN
     assert reader.SIMULATED_TYPES == connector_types.SIMULATED_TYPES
     assert reader.STANDIN_TYPES == connector_types.STANDIN_TYPES
 
@@ -343,12 +343,12 @@ def test_the_readers_connector_type_literals_match_the_frameworks() -> None:
 _STANDIN_BESIDE_LIVE_CONNECTOR = {
     "epics": {"address_list": "10.0.0.1"},
     "virtual_accelerator": {"port": 5064},
-    "live_standin": {"port": 5074},
+    "standin": {"port": 5074},
 }
 
 #: A deployment whose only block is the stand-in: ``live`` names nothing, and
 #: the framework raises where the reader answers ``None``.
-_STANDIN_ONLY_CONNECTOR = {"live_standin": {"port": 5074}}
+_STANDIN_ONLY_CONNECTOR = {"standin": {"port": 5074}}
 
 
 def _framework_target_type(section: dict, target: str) -> str | None:
@@ -373,7 +373,7 @@ def _framework_target_type(section: dict, target: str) -> str | None:
         pytest.param(_STANDIN_ONLY_CONNECTOR, id="standin-is-the-only-block"),
     ],
 )
-@pytest.mark.parametrize("baseline_type", ["epics", "virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("baseline_type", ["epics", "virtual_accelerator", "standin"])
 def test_the_reader_derives_targets_exactly_as_the_framework_does(connector, baseline_type) -> None:
     """Literal equality is not enough: the DERIVATIONS have to agree too.
 
@@ -388,7 +388,7 @@ def test_the_reader_derives_targets_exactly_as_the_framework_does(connector, bas
     reader = _reader()
     section = {"type": baseline_type, "connector": connector}
 
-    assert reader._baseline_target(section) == connector_types.baseline_target(section)
+    assert reader._default_target(section) == connector_types.default_target(section)
     assert reader._live_type(section) == _framework_target_type(section, "live")
     for target in connector_types.CONTROL_TARGETS:
         assert reader.target_type(section, target) == _framework_target_type(section, target)
@@ -398,7 +398,7 @@ def test_the_reader_reaches_the_standin_only_where_a_deployment_has_one() -> Non
     """``session_types`` restates ``configured_targets``, not the vocabulary.
 
     The reachable set is what ``most_restrictive_limits_posture`` folds over, so a
-    ``standin`` slot on a deployment carrying no ``live_standin`` block would
+    ``standin`` slot on a deployment carrying no ``standin`` block would
     fold in a posture for a soft IOC nobody stood up.
     """
     from osprey_connectors import types as connector_types
@@ -414,7 +414,7 @@ def test_the_reader_reaches_the_standin_only_where_a_deployment_has_one() -> Non
     # framework's ruling, and the reader has to make the same one.
     standin_but_no_va = {
         "type": "epics",
-        "connector": {"epics": {"address_list": "10.0.0.1"}, "live_standin": {"port": 5074}},
+        "connector": {"epics": {"address_list": "10.0.0.1"}, "standin": {"port": 5074}},
     }
 
     for section in (without, with_standin, standin_but_no_va):
@@ -423,11 +423,11 @@ def test_the_reader_reaches_the_standin_only_where_a_deployment_has_one() -> Non
         reachable = (
             connector_types.configured_targets(section)
             if connector_types.switch_capable(section)
-            else [connector_types.baseline_target(section)]
+            else [connector_types.default_target(section)]
         )
         assert sorted(reader.session_types(section)) == sorted(reachable)
     assert "standin" not in reader.session_types(without)
-    assert reader.session_types(with_standin)["standin"] == connector_types.LIVE_STANDIN
+    assert reader.session_types(with_standin)["standin"] == connector_types.STANDIN
 
 
 # ---------------------------------------------------------------------------
@@ -436,7 +436,7 @@ def test_the_reader_reaches_the_standin_only_where_a_deployment_has_one() -> Non
 #
 # ``standin`` joined ``CONTROL_TARGETS`` as a third target, and every enumerator
 # that used to loop that constant now loops ``configured_targets``. So a
-# deployment that configures no ``live_standin`` block must enumerate, and
+# deployment that configures no ``standin`` block must enumerate, and
 # render, exactly as it did before the third name existed. The pins below hold
 # the settings.json half of that. The permissions Claude Code is launched with
 # are keyed on the login tier (``control_system.writes``) alone, which is
@@ -468,7 +468,7 @@ def _with_standin(connector: dict) -> dict:
     block, and copying it keeps this fixture true as the block gains keys.
     """
     connector = copy.deepcopy(connector)
-    connector["live_standin"] = copy.deepcopy(connector["virtual_accelerator"])
+    connector["standin"] = copy.deepcopy(connector["virtual_accelerator"])
     return connector
 
 
@@ -510,7 +510,7 @@ def standin_settings_renders(tmp_path_factory) -> dict:
     * ``two_pre_standin`` — the same config with ``CONTROL_TARGETS``
       monkeypatched back to ``[live, va]``, the vocabulary as it stood before
       the stand-in existed. This is the "before" side of SC-5.
-    * ``three`` — the same config plus a ``live_standin`` block: the render a
+    * ``three`` — the same config plus a ``standin`` block: the render a
       phantom ``standin`` slot on the two-target config would have produced.
     * ``two_never`` — the two-target config on a ``never`` tier, the one input
       the permission render reads.
@@ -581,7 +581,7 @@ def standin_settings_renders(tmp_path_factory) -> dict:
 
 
 def test_a_two_target_deployment_enumerates_exactly_its_two_targets() -> None:
-    """No ``standin`` slot where no ``live_standin`` block was configured.
+    """No ``standin`` slot where no ``standin`` block was configured.
 
     The posture map is the render's input, so this is what the two render pins
     below are downstream of — stated on its own because a phantom slot is worth
@@ -599,7 +599,7 @@ def test_a_two_target_deployment_enumerates_exactly_its_two_targets() -> None:
         "epics": {"address_list": "10.0.0.1"},
     }
     two = {"type": "virtual_accelerator", "writes": "allowed", "connector": connector}
-    three = {**two, "connector": {**connector, "live_standin": {"timeout_s": 5.0}}}
+    three = {**two, "connector": {**connector, "standin": {"timeout_s": 5.0}}}
 
     assert configured_targets(two) == [TARGET_LIVE, TARGET_VA]
     # The mirror: the same deployment WITH a stand-in block does get the slot,
@@ -644,7 +644,7 @@ def test_a_configured_standin_does_reach_the_settings_render(
     """The other side of that pin: the comparison is sensitive, not vacuous.
 
     The permission render is keyed on the tier alone, so a configured
-    ``live_standin`` block — a real third target — changes no byte of it: no
+    ``standin`` block — a real third target — changes no byte of it: no
     target can lift the kill switch. What makes the byte-identity pins above
     worth asserting is that the render does move with the input it reads: the
     same two-target config on a ``never`` tier renders differently, and denies

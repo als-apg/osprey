@@ -431,6 +431,19 @@ class TestMoleBlock:
         assert mole_block(config, "standin") == expected
         assert mole_block(config, "va") == {}
 
+    @pytest.mark.parametrize("target", ["va", "standin", "live", None])
+    def test_a_deployment_that_keeps_no_history_gives_no_target_an_archive(self, target):
+        """``archiver.type: no_archiver``: no trend reader is rendered, whatever
+        the block holds beside the type."""
+        config = {
+            "services": {"virtual_accelerator": {"port": 5064}},
+            "archiver": {
+                "type": "no_archiver",
+                "settings": {"url": "https://archiver.example.org"},
+            },
+        }
+        assert mole_block(config, target) == {}
+
     def test_an_appliance_behind_a_renaming_proxy_is_read_where_the_config_says(self):
         """The panel reads the appliance at the address the connector uses: a
         proxy that renames the retrieval servlet and a management interface
@@ -467,10 +480,10 @@ class TestMoleBlock:
         was built and recorded, and whatever machine the sessions start on —
         the recorder samples the simulator this deployment built."""
         config = {
-            "control_system": {"type": types.LIVE_STANDIN},
+            "control_system": {"type": types.STANDIN},
             "archiver": MONGODB_BLOCK,
-            "services": {"virtual_accelerator": {"port": 5064}, "live_standin": {"port": 5074}},
-            "deployed_services": ["virtual_accelerator", "live_standin", "archiver_recorder"],
+            "services": {"virtual_accelerator": {"port": 5064}, "standin": {"port": 5074}},
+            "deployed_services": ["virtual_accelerator", "standin", "archiver_recorder"],
         }
         assert mole_block(config, "va")
         assert mole_block(config, "standin") == {}
@@ -1062,6 +1075,9 @@ class TestEnvironments:
                 deployment.root / "agent-data" / "alice" / "canopy" / "drafts"
             ),
             "CANOPY_PUSH_DIR": str(deployment.root / "agent-data" / "alice" / "canopy" / "push"),
+            "CANOPY_CAPTURES_DIR": str(
+                deployment.root / "agent-data" / "alice" / "canopy" / "captures"
+            ),
             "CANOPY_CACHE_DIR": str(deployment.root / "agent-data" / "alice" / "canopy" / ".cache"),
             "CANOPY_COLLECTIONS_DIR": str(
                 deployment.root / "agent-data" / "alice" / "canopy" / "collections"

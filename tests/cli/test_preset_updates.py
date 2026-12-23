@@ -33,6 +33,7 @@ from osprey.cli.build_profile_updates import (
     covered_files,
     flatten,
     preset_delta,
+    preset_update_note,
     preset_update_status,
     read_saved_copy,
 )
@@ -40,6 +41,7 @@ from osprey.cli.init_cmd import init
 from osprey.cli.main import cli
 from osprey.cli.set_cmd import set as set_cmd
 from osprey.cli.validate_cmd import validate
+from tests._builds import init_project, strip_machine
 
 PROFILE = "profile.yml"
 ROOT_BASE = "presets/demo.yml"
@@ -49,14 +51,20 @@ PANEL = (
     "  - jupyter         # JUPYTER tab, JupyterLab with kernels that follow the terminal session\n"
 )
 THEME = "  web.theme: light\n"
+#: A saved copy left with conflict markers, which does not parse.
+CONFLICT = "<<<<<<< HEAD\nwatch: []\n=======\nwatch: [a]\n>>>>>>> theirs\n"
+TRIGGERS_BASE = f"{PRESET_BASE_DIR.as_posix()}/triggers.yml"
 
 
 @pytest.fixture(scope="module")
 def materialized(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """One real materialization to edit copies of."""
-    root = tmp_path_factory.mktemp("preset-updates") / "demo"
-    result = CliRunner().invoke(init, [str(root), "--preset", "demo", "--no-git"])
-    assert result.exit_code == 0, result.output
+    """One real materialization to edit copies of.
+
+    It holds no machine: no preset record covers one, and every validate and
+    build here would read it.
+    """
+    root = init_project(tmp_path_factory.mktemp("preset-updates"), "demo", "demo")
+    strip_machine(root)
     return root
 
 
@@ -97,6 +105,11 @@ def _profile(repo: Path) -> dict[str, Any]:
     return yaml.safe_load((repo / PROFILE).read_text(encoding="utf-8"))
 
 
+def _state(repo: Path) -> PresetUpdateState:
+    """What ``validate`` and ``build`` read before they print anything about the preset."""
+    return preset_update_status(repo / PROFILE).state
+
+
 def _without_panel(document: dict[str, Any]) -> None:
     document["web_panels"].remove("jupyter")
 
@@ -128,8 +141,18 @@ def test_init_saves_what_each_covered_file_came_from(materialized: Path) -> None
     ],
     ids=["a-dropped-key", "a-dropped-member", "an-extra-key", "a-changed-value"],
 )
-def test_an_edit_is_neither_refused_nor_mentioned(repo: Path, old: str, new: str) -> None:
+def test_an_edit_is_no_preset_change(repo: Path, old: str, new: str) -> None:
     _edit(repo / PROFILE, old, new)
+
+    assert preset_update_note(repo / PROFILE) is None
+
+
+def test_edits_are_neither_refused_nor_mentioned(repo: Path) -> None:
+    """One edit of each kind: a changed value, a dropped key, a dropped member, an extra key."""
+    setting = CliRunner().invoke(set_cmd, ["--repo", str(repo), "config.web.theme=dark"])
+    assert setting.exit_code == 0, setting.output
+    _edit(repo / PROFILE, "  cli.theme: default\n", "  web.no_such_knob: 1\n")
+    _edit(repo / PROFILE, PANEL, "")
 
     result = _validate(repo)
 
@@ -145,13 +168,6 @@ def test_drift_is_not_an_option_any_more(repo: Path) -> None:
     assert "No such option" in result.output
 
 
-def test_set_knob_then_validate_green(repo: Path) -> None:
-    setting = CliRunner().invoke(set_cmd, ["--repo", str(repo), "config.web.theme=dark"])
-    assert setting.exit_code == 0, setting.output
-
-    assert "Profile is valid" in _validate(repo).output
-
-
 def test_a_changed_preset_is_one_line_pointing_at_revalidate(repo: Path) -> None:
     _older_preset(repo, ROOT_BASE, _without_panel)
 
@@ -162,15 +178,23 @@ def test_a_changed_preset_is_one_line_pointing_at_revalidate(repo: Path) -> None
     assert "jupyter" not in result.output
 
 
-def test_build_prints_the_same_line_and_lists_nothing(repo: Path) -> None:
-    _older_preset(repo, ROOT_BASE, _without_panel)
+def test_build_prints_the_note_and_goes_on(repo: Path) -> None:
+    """Build prints the line ``validate`` prints, whatever it says, and lists nothing.
+
+    The saved copy is one nobody can read, so the line is about a broken record
+    and the build still succeeds.
+    """
+    (repo / TRIGGERS_BASE).write_text(CONFLICT, encoding="utf-8")
     _edit(repo / PROFILE, THEME, "  web.theme: dark\n")
+    note = preset_update_note(repo / PROFILE)
+    assert note is not None and TRIGGERS_BASE in note
     args = ["build", "--repo", str(repo), "--skip-deps", "--skip-lifecycle"]
 
     result = CliRunner().invoke(cli, args)
 
     assert result.exit_code == 0, result.output
-    assert NOTE in result.output
+    assert " ".join(note.split()) in " ".join(result.output.split())
+    assert "Build error" not in result.output
     assert "web.theme" not in result.output
 
 
@@ -182,7 +206,7 @@ def test_a_new_osprey_version_alone_changes_nothing(
     monkeypatch.setattr(build_profile_emit, "__version__", "2099.1.0")
     before = (repo / PROFILE).read_text(encoding="utf-8")
 
-    assert NOTE not in _validate(repo).output
+    assert _state(repo) is PresetUpdateState.CURRENT
     assert "already current" in _revalidate(repo).output
     assert (repo / PROFILE).read_text(encoding="utf-8") == before
 
@@ -196,7 +220,7 @@ def test_a_heavily_edited_profile_with_an_unchanged_preset_is_left_alone(repo: P
     _edit(repo / PROFILE, "  cli.theme: default\n", "")
     before = (repo / PROFILE).read_text(encoding="utf-8")
 
-    assert NOTE not in _validate(repo).output
+    assert _state(repo) is PresetUpdateState.CURRENT
     result = _revalidate(repo)
 
     assert "already current" in result.output
@@ -211,7 +235,7 @@ def test_a_panel_the_preset_added_is_added(repo: Path) -> None:
 
     assert "jupyter" in _profile(repo)["web_panels"]
     assert "profile.yml: added web_panels: jupyter" in result.output
-    assert NOTE not in _validate(repo).output
+    assert _state(repo) is PresetUpdateState.CURRENT
 
 
 def test_a_panel_the_preset_added_that_the_profile_has_is_left_alone(repo: Path) -> None:
@@ -221,7 +245,7 @@ def test_a_panel_the_preset_added_that_the_profile_has_is_left_alone(repo: Path)
     _revalidate(repo)
 
     assert (repo / PROFILE).read_text(encoding="utf-8") == before
-    assert NOTE not in _validate(repo).output
+    assert _state(repo) is PresetUpdateState.CURRENT
 
 
 @pytest.mark.parametrize(("kept", "removed"), [("1", True), ("2", False)])
@@ -339,7 +363,7 @@ def test_a_change_dropped_before_commit_is_not_offered_again(repo: Path) -> None
     # The operator drops that hunk and commits the rest, the saved copy included.
     (repo / PROFILE).write_text(declined, encoding="utf-8")
 
-    assert NOTE not in _validate(repo).output
+    assert _state(repo) is PresetUpdateState.CURRENT
     assert "already current" in _revalidate(repo).output
     assert "jupyter" not in _profile(repo)["web_panels"]
 
@@ -418,14 +442,14 @@ def test_a_repo_from_before_the_saved_copy_with_its_preset_unchanged(repo: Path)
     _edit(repo / PROFILE, PANEL, "")
     before = (repo / PROFILE).read_text(encoding="utf-8")
 
-    assert "predates preset tracking" in _validate(repo).output
+    assert _state(repo) is PresetUpdateState.UNTRACKED
     _revalidate(repo)
 
     # The hash matches: today's preset is the starting point, so the panel the
     # operator dropped is not put back.
     assert (repo / PROFILE).read_text(encoding="utf-8") == before
     assert ROOT_BASE in read_saved_copy(repo)
-    assert "predates" not in _validate(repo).output
+    assert _state(repo) is PresetUpdateState.CURRENT
 
 
 def test_a_repo_from_before_the_saved_copy_with_its_preset_moved_on(repo: Path) -> None:
@@ -438,13 +462,10 @@ def test_a_repo_from_before_the_saved_copy_with_its_preset_moved_on(repo: Path) 
     assert _profile(repo)["config"]["web.theme"] == "light"
     assert "predates preset tracking" in result.output
     assert "added config.web.theme" in result.output
-    assert NOTE not in _validate(repo).output
+    assert _state(repo) is PresetUpdateState.CURRENT
 
 
 # ── a saved copy that does not parse ─────────────────────────────────────────
-
-CONFLICT = "<<<<<<< HEAD\nwatch: []\n=======\nwatch: [a]\n>>>>>>> theirs\n"
-TRIGGERS_BASE = f"{PRESET_BASE_DIR.as_posix()}/triggers.yml"
 
 
 def test_an_unreadable_saved_copy_is_a_note_naming_the_record_not_a_refusal(repo: Path) -> None:
@@ -457,17 +478,6 @@ def test_an_unreadable_saved_copy_is_a_note_naming_the_record_not_a_refusal(repo
     assert "Invalid YAML in triggers.yml" not in result.output
     assert "osprey init --revalidate" in result.output
     assert NOTE not in result.output
-
-
-def test_build_goes_on_past_an_unreadable_saved_copy(repo: Path) -> None:
-    (repo / TRIGGERS_BASE).write_text(CONFLICT, encoding="utf-8")
-    args = ["build", "--repo", str(repo), "--skip-deps", "--skip-lifecycle"]
-
-    result = CliRunner().invoke(cli, args)
-
-    assert result.exit_code == 0, result.output
-    assert TRIGGERS_BASE in result.output
-    assert "Build error" not in result.output
 
 
 def test_the_saved_copy_loader_names_the_record_it_could_not_read(repo: Path) -> None:
@@ -566,7 +576,7 @@ def test_a_tier_from_before_the_saved_copy_whose_login_moved_on_is_listed(repo: 
     shutil.rmtree(repo / ".osprey")
     tier = repo / "tiers" / "admin.yml"
     _edit(tier, "  preset_hash: sha256:", "  preset_hash: sha256:0ld")
-    _edit(tier, "  web.scaffold_gallery.write_enabled: true\n", "")
+    _edit(tier, "  web.terminal: true\n", "")
     _edit(tier, "  web.config_panel.enabled: true\n", "  web.config_panel.enabled: false\n")
     _edit(tier, "  - bluesky ", "  - bluesky-removed ")
     before = yaml.safe_load(tier.read_text(encoding="utf-8"))
@@ -574,7 +584,7 @@ def test_a_tier_from_before_the_saved_copy_whose_login_moved_on_is_listed(repo: 
     first = _revalidate(repo)
 
     left = _left(first.output)
-    assert "tiers/admin.yml: config.web.scaffold_gallery.write_enabled" in left
+    assert "tiers/admin.yml: config.web.terminal" in left
     assert "tiers/admin.yml: config.web.config_panel.enabled" in left
     assert "tiers/admin.yml: web_panels: bluesky:" in left
     assert "tiers/readonly.yml" not in first.output
@@ -653,6 +663,31 @@ def test_a_provider_missing_from_before_the_saved_copy_is_listed_not_added(repo:
     second = _revalidate(repo)
     assert catalog.read_text(encoding="utf-8") == before
     assert LEFT not in second.output
+
+
+#: A key OSPREY has retired, which every profile is refused for spelling.
+RETIRED_KEY = "web.scaffold_gallery.write_enabled"
+
+
+def _preset_once_set_the_retired_key(document: dict[str, Any]) -> None:
+    document["config"][RETIRED_KEY] = False
+
+
+def test_revalidate_reads_a_saved_copy_that_holds_a_key_retired_since(repo: Path) -> None:
+    """The saved copy says what the preset produced then, retired keys included."""
+    _older_preset(repo, ROOT_BASE, _preset_once_set_the_retired_key)
+
+    _revalidate(repo)
+
+    saved = yaml.safe_load((repo / PRESET_BASE_DIR / ROOT_BASE).read_text(encoding="utf-8"))
+    assert RETIRED_KEY not in saved["config"]
+    assert RETIRED_KEY not in _profile(repo)["config"]
+
+
+def test_a_saved_copy_that_holds_a_key_retired_since_reads_as_a_change(repo: Path) -> None:
+    _older_preset(repo, ROOT_BASE, _preset_once_set_the_retired_key)
+
+    assert _state(repo) is PresetUpdateState.CHANGED
 
 
 def test_revalidate_refuses_an_unreadable_saved_copy_and_says_how_to_recover(repo: Path) -> None:
@@ -761,7 +796,7 @@ def test_a_saved_copy_deleted_after_revalidate_recorded_it_leaves_nothing_to_tak
     shutil.rmtree(repo / ".osprey")
     assert preset_update_status(repo / PROFILE).state is PresetUpdateState.UNTRACKED
     assert LEFT not in _revalidate(repo).output
-    assert "preset has changed" not in _validate(repo).output
+    assert _state(repo) is PresetUpdateState.CURRENT
 
 
 # ── A preset switch says what the new preset has, and blames no missing record ─

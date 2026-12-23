@@ -55,12 +55,12 @@ Available Providers
      - OpenAI (proxied)
      - No
      - No
-   * - ``amsc-i2``
-     - American Science Cloud proxy
+   * - ``amsc-mag``
+     - American Science Cloud Model Access Gateway
      - Cloud
-     - ``AMSC_I2_API_KEY``
+     - ``AMSC_MAG_API_KEY``
      - OpenAI (proxied)
-     - No
+     - Yes
      - No
    * - ``argo``
      - ANL Argo proxy
@@ -153,6 +153,19 @@ thinking. A site whose model sees images turns them on for a provider marked
 Setting Up API Keys
 -------------------
 
+.. note::
+
+   ``amsc-mag`` serves most models from more than one cloud. The packaged
+   catalog lists bare ids (``claude-sonnet-5-5``), which leave the choice to
+   the gateway. To pin one, list the id with a vendor suffix in your
+   ``providers.yml``: ``claude-sonnet-5-5@amazon``, ``claude-sonnet-5-5@google``,
+   ``gpt-6-luna@openai`` or ``gpt-6-luna@microsoft``. Models hosted at LBL
+   use ``@cborg``. MAG bills each cloud separately, so pin only a cloud your
+   project holds an allocation for; pinning any other gets a 403 error.
+   Access and API keys are described in
+   the `AmSC Model Access Gateway documentation
+   <https://docs.amsc.energy.gov/model-access-gateway>`_.
+
 Set the API key as an environment variable before running Osprey:
 
 .. code-block:: bash
@@ -165,7 +178,7 @@ Set the API key as an environment variable before running Osprey:
 
    # Institutional proxies
    export CBORG_API_KEY="..."
-   export AMSC_I2_API_KEY="..."
+   export AMSC_MAG_API_KEY="..."
    export ALS_APG_API_KEY="..."
    export ARGO_API_KEY="..."
    export STANFORD_API_KEY="..."
@@ -306,15 +319,15 @@ Each entry in ``providers.yml`` takes ``base_url``, ``default_model`` and
 ``models`` — a list of the model ids the gateway serves, spelled as the gateway
 spells them, which must contain ``default_model`` — plus optional ``api_key``,
 ``health_model`` (the cheapest served id, used by ``osprey health``),
-``claude_code_aliases`` (see :ref:`claude-code-alias-names` below) and
-``requests_per_minute`` (see below). Use the
+``claude_code_aliases`` (see :ref:`claude-code-alias-names` below),
+``requests_per_minute`` and ``context_window`` (see below). Use the
 versioned ids a gateway serves: an unversioned alias such as
 ``anthropic/claude-sonnet`` carries no version for the agent's capability
 detection to match.
 
 ``base_url`` is the endpoint the agent itself talks to. Every entry the shipped
 catalog carries names one, and a value here replaces it: the institutional
-gateways (``cborg``, ``amsc-i2``, ``stanford``, ``als-apg``) and the vendors'
+gateways (``cborg``, ``amsc-mag``, ``stanford``, ``als-apg``) and the vendors'
 own APIs are spelled out, while ``ollama`` and ``argo`` are spelled as a
 variable with the well-known host as its default. For ``als-apg``,
 ``ALS_APG_BASE_URL`` overrides the entry in turn, as above. A gateway a
@@ -333,6 +346,13 @@ channel finder's subagent and the benchmark ReAct loop send the provider at most
 that many model calls a minute and wait when they reach it. The shipped
 ``cborg`` entry sets 18, because its free tier allows 20 a minute per key; raise
 it or delete the line on a paid tier. An entry without it is not paced.
+
+``context_window`` is an optional positive whole number: the context window, in
+tokens, of the model the provider serves. The agent compacts the conversation
+before it fills this window. Without it, Claude Code assumes 200,000 tokens for
+a model it does not know, so on a smaller window the request overflows before
+the agent compacts. Set it for a self-hosted model to the server's limit (vLLM's
+``--max-model-len``). Claude models ignore it.
 
 **Select the active provider** with the profile's two top-level fields:
 
@@ -488,6 +508,12 @@ temperature the model refuses (see :ref:`provider-configuration`). The proxy
 logs one warning per conversation for each kind it leaves out, on the
 ``osprey.infrastructure.proxy`` logger.
 
+When the upstream refuses a request for its context window, the agent receives
+the Anthropic API's own error, ``prompt is too long``, and compacts the
+conversation. A refused stream keeps the upstream's HTTP status. Tool-call
+arguments in the wrong JSON type, such as a number where the tool's schema asks
+for a string, are converted to the schema's type when nothing is lost.
+
 A local model server (``ollama``, ``vllm``, ``ds4``) takes no images until its
 entry says so, because that depends on the model the site serves:
 
@@ -532,7 +558,7 @@ of the agent's request. It never forwards a header it sets itself
 (``Authorization``, ``Content-Type``, ``Host``, ``Content-Length``,
 ``x-api-key``) or a hop-by-hop header, and it logs any such name you declared.
 
-The built-in ``als-apg`` and ``cborg`` providers are LiteLLM proxies and get
+The built-in ``als-apg``, ``amsc-mag`` and ``cborg`` providers are LiteLLM proxies and get
 this automatically; a ``gateway:`` key on one of those names overrides that
 default, and ``gateway: none`` turns attribution off for an entry that points
 the name at a direct endpoint. A custom gateway declares it in its

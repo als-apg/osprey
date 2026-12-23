@@ -1,6 +1,6 @@
 """The control-context record — one file per identity.
 
-Which machine a deployment is pointed at, how many times that has moved, and
+Which control target a deployment is pointed at, how many times that has moved, and
 what one operator has narrowed are properties of the deployment as that
 operator holds it, not of any process tree inside it. They live in a single
 JSON file, :data:`RECORD_FILENAME` inside the acting identity's directory
@@ -24,13 +24,29 @@ somewhere else is worse than no record at all. An unresolvable root makes
 :func:`write_record` raise — a route surfaces that as ``store_unavailable``
 rather than writing where no reader will look.
 
-**2. What a payload must carry.** ``schema`` (exactly
-:data:`_SCHEMA_VERSION`), ``target`` (a member of
+**2. What a payload must carry.** ``schema`` (:data:`_SCHEMA_VERSION`, or
+:data:`_NO_TARGET_SCHEMA_VERSION` for a record on no target, below), ``target`` (a member of
 :data:`~osprey_connectors.types.CONTROL_TARGETS`) and ``generation`` (a
 non-negative integer) are the record's identity. If any of the three is
 absent, of the wrong type, or unrecognised, there is no record: this is a
 file that decides whether a real machine is written to, so a hand-edited or
 future-version payload must not be honoured in part.
+
+``target`` may also be ``null``, and then the payload is schema
+:data:`_NO_TARGET_SCHEMA_VERSION` and must carry a
+``no_target`` block, ``{"targets": [...], "start": <target> | null}``: the
+login this record belongs to may be on the listed targets only and is on none
+of them, because its start was refused or has not been answered yet
+(:class:`NoTarget`). That is a state of the record, not a reading of it: a
+reader that knows nothing about a login's own targets reads ``target`` as
+``None`` and resolves no connector, archiver or lane from it. A ``null``
+target without a usable block is no record, like any other unusable identity,
+and so is a schema-1 payload with a ``null`` target or a schema-2 payload with
+one. A record on a target is written at schema 1 exactly as before, so a login
+whose file names no targets writes the same bytes as a version without them;
+the second schema marks the one shape a reader from before it cannot read.
+Such a reader takes it as no record, as it took a ``null`` target at schema 1:
+the bump states the version, it does not change what an older reader does.
 
 The other fields are annotations on that identity and degrade on their
 own, because each has a meaningful "not stated" value that a reader can act
@@ -42,7 +58,7 @@ on safely:
   the next process take the file over instead of stalling behind a ghost.
 * ``posture`` → ``{}``. A mirror of ``switch`` kept for old readers, never
   an input: :meth:`ControlContext.to_payload` writes ``sandbox`` for every
-  machine in :data:`~osprey_connectors.types.CONTROL_TARGETS` whose position
+  control target in :data:`~osprey_connectors.types.CONTROL_TARGETS` whose position
   is off (:func:`_posture_mirror`), whatever the record it was built
   from carried, and no write decision reads it back. A file written before
   the mirror may still hold an old narrowing; it is parsed by the posture
@@ -55,7 +71,7 @@ on safely:
   write that moves nothing else**: the same target, the same generation, the
   same posture, a new ``last_switch``. That is the whole of how a refusal is
   reported.
-* ``switch`` → ``{}``, every machine's writes off. A per-target map of which
+* ``switch`` → ``{}``, every control target's writes off. A per-target map of which
   only ``"asked"`` and ``"allowed"`` leaves survive, and a target absent from
   it is off. The legacy ``"on"`` reads as ``"asked"``, and any write stores the
   whole map in the new spelling; any other value is dropped on parse, so a
@@ -83,7 +99,7 @@ re-reads the file on disk and writes the caller's record with the on-disk
 ``switch`` and ``switch_epoch`` substituted: whatever a caller read earlier,
 no writer but the person's own switch gesture (:func:`set_switch`,
 which reads, compares and writes in one hold) moves either field, so a
-target switch or a refusal terminus racing a stop cannot turn a machine
+target switch or a refusal terminus racing a stop cannot turn a control target
 back on. A write that finds the record missing or unreadable writes the
 switch empty and stamps a fresh epoch, never 0. What a caller changes in
 the other fields, and whether it is still entitled to, remains the owner's
@@ -111,7 +127,7 @@ files describe a fleet, and one bad file must not blank the others.
 **6. Whether anything may act.** The record says where the deployment is
 pointed; the reports say who has got there. :func:`converged` is the one place
 those two are compared, and it is what the executor's stamp, a notebook cell
-and a controls server's write tools ask before they touch a machine: a swap in
+and a controls server's write tools ask before they touch a control target: a swap in
 flight stops everyone, a server acquiring its first connector stops only its
 own session, a server that could not follow stops only its own session, and
 nothing else stops anybody.
@@ -172,7 +188,9 @@ __all__ = [
     "SWITCH_POSITIONS",
     "SWITCH_REFUSED",
     "ControlContext",
+    "NoTarget",
     "Owner",
+    "opened",
     "ServerReport",
     "StoppedSince",
     "applied_detail",
@@ -205,10 +223,14 @@ __all__ = [
     "RecordUnavailable",
 ]
 
-#: The payload version. There is exactly one, and a payload that does not
-#: spell it is not this record: hooks and record change together, and a
-#: deployment is regenerated rather than migrated.
+#: The payload version of a record on a target. A payload that spells neither
+#: this nor :data:`_NO_TARGET_SCHEMA_VERSION` is not this record: hooks and
+#: record change together, and a deployment is regenerated rather than migrated.
 _SCHEMA_VERSION = 1
+
+#: The payload version of a record on no target (``target`` null, with a
+#: ``no_target`` block). The stdlib hooks restate this literal.
+_NO_TARGET_SCHEMA_VERSION = 2
 
 #: The record's filename inside the state directory. The stdlib hooks restate
 #: this literal.
@@ -260,13 +282,13 @@ _CACHE_MAX_ENTRIES = 128
 
 _Parsed = TypeVar("_Parsed")
 
-#: A machine's three positions. ``off`` is never stored: it is a target absent
+#: A control target's three positions. ``off`` is never stored: it is a target absent
 #: from the map.
 _SWITCH_OFF: Literal["off"] = "off"
 _SWITCH_ASKED: Literal["asked"] = "asked"
 _SWITCH_ALLOWED: Literal["allowed"] = "allowed"
 
-#: The word a record written before the three positions arms a machine with.
+#: The word a record written before the three positions arms a control target with.
 #: Read, and taken by :func:`set_switch`, as :data:`_SWITCH_ASKED`; never written. Every other value a payload
 #: carries under ``switch`` is dropped on parse (rule 2).
 _SWITCH_LEGACY_ON = "on"
@@ -311,6 +333,39 @@ class Owner:
 
 
 @dataclass(frozen=True)
+class NoTarget:
+    """Why a record names no control target: the login's own targets, and its start.
+
+    Attributes:
+        targets: The targets the login may be on, in its login file's order.
+        start: The target the login is started on, or ``None`` when it names
+            none. Whether the start was refused, and why, is the record's
+            ``last_switch``.
+    """
+
+    targets: tuple[str, ...]
+    start: str | None = None
+
+
+def _no_target_payload(block: NoTarget) -> dict[str, object]:
+    """*block* as the record's ``no_target`` object."""
+    return {"targets": list(block.targets), "start": block.start}
+
+
+def _parse_no_target(value: object) -> NoTarget | None:
+    """The ``no_target`` block, or ``None`` when it is absent or unusable."""
+    if not isinstance(value, dict):
+        return None
+    targets = value.get("targets")
+    if not isinstance(targets, list) or not all(isinstance(item, str) for item in targets):
+        return None
+    start = value.get("start")
+    if start is not None and not isinstance(start, str):
+        return None
+    return NoTarget(targets=tuple(targets), start=start)
+
+
+@dataclass(frozen=True)
 class ControlContext:
     """One deployment's control context. Treat an instance as immutable.
 
@@ -320,7 +375,9 @@ class ControlContext:
     process.
 
     Attributes:
-        target: The control target the deployment is pointed at.
+        target: The control target the deployment is pointed at, or ``None``
+            when the login this record belongs to has no control target
+            (:attr:`no_target` says why).
         generation: How many times that has moved. Minted by the owner and
             by nobody else; a reader pins its work to it.
         owner: The process allowed to write this file, or ``None`` when the
@@ -332,22 +389,35 @@ class ControlContext:
             ever stored, and no write decision reads it.
         last_switch: The terminus of the last switch request, verbatim, or
             ``None`` when no request has reached one.
-        switch: The position the person has put each machine at,
+        switch: The position the person has put each control target at,
             ``{target: "asked" | "allowed"}``; an absent target is off, and
             :func:`switch_position` is how it is read. :func:`write_record`
             never changes it — it keeps whatever the file on disk says.
         switch_epoch: The ``time.time_ns()`` stamp of the last stop or loss
             of the record, or ``None`` for a record written before epochs
             existed. Kept by :func:`write_record` like ``switch``.
+        no_target: Set exactly when :attr:`target` is ``None``: the targets the
+            login may be on and its start. A record built with a target drops
+            it, so a switch that lands (:func:`terminus`) clears it.
+
+    Raises:
+        ValueError: On construction, a ``None`` target with no ``no_target``.
     """
 
-    target: str
+    target: str | None
     generation: int
     owner: Owner | None = None
     posture: dict[str, str] = field(default_factory=dict)
     last_switch: dict[str, object] | None = None
     switch: Mapping[str, str] = field(default_factory=dict)
     switch_epoch: int | None = None
+    no_target: NoTarget | None = None
+
+    def __post_init__(self) -> None:
+        if self.target is not None:
+            object.__setattr__(self, "no_target", None)
+        elif self.no_target is None:
+            raise ValueError("A control-context record with no target must say why (no_target)")
 
     def to_payload(self) -> dict[str, object]:
         """This record as the JSON object :func:`write_record` stores.
@@ -359,7 +429,7 @@ class ControlContext:
         never :attr:`posture`: a narrowing is not something a writer can store.
         """
         return {
-            "schema": _SCHEMA_VERSION,
+            "schema": _SCHEMA_VERSION if self.target is not None else _NO_TARGET_SCHEMA_VERSION,
             "owner": None if self.owner is None else self.owner.to_payload(),
             "target": self.target,
             "generation": self.generation,
@@ -367,15 +437,16 @@ class ControlContext:
             "last_switch": None if self.last_switch is None else dict(self.last_switch),
             "switch": dict(self.switch),
             "switch_epoch": self.switch_epoch,
+            **({} if self.no_target is None else {"no_target": _no_target_payload(self.no_target)}),
         }
 
 
 def _posture_mirror(switch: Mapping[str, str]) -> dict[str, str]:
     """The ``posture`` field a record with *switch* stores — ``{target: "sandbox"}``.
 
-    ``sandbox`` for every machine in
+    ``sandbox`` for every control target in
     :data:`~osprey_connectors.types.CONTROL_TARGETS` at off, so an old reader
-    of the field refuses every machine the person has not turned on; ``asked``
+    of the field refuses every control target the person has not turned on; ``asked``
     and ``allowed`` both store no entry, which is how the old grammar spells
     "writes". Derived on every write and never read by a write decision: the
     switch is the state, this is its shadow in the old grammar.
@@ -401,7 +472,7 @@ def switch_position(
 
     Args:
         record: The record, or ``None`` when there is none.
-        target: The machine.
+        target: The control target.
     """
     if record is None:
         return _SWITCH_OFF
@@ -409,7 +480,12 @@ def switch_position(
 
 
 def claimed(
-    record: ControlContext, baseline: str, targets: Collection[str] | None = None
+    record: ControlContext,
+    baseline: str,
+    targets: Collection[str] | None = None,
+    *,
+    own: Sequence[str] | None = None,
+    start: str | None = None,
 ) -> ControlContext:
     """*record* as a process claiming it holds it, given the deployment's *baseline* and *targets*.
 
@@ -420,7 +496,7 @@ def claimed(
 
     The record outlives the build that wrote it. A switched record on a target
     that is not one of *targets*, the targets this deployment configures, names
-    a machine the deployment was rebuilt without: it moves to *baseline* and
+    a control target the deployment was rebuilt without: it moves to *baseline* and
     mints ``generation + 1``, as any move of a switched record does, so nothing
     still bound to the old target reads as arrived. Narrowings, the person's
     switch and the last switch terminus are kept.
@@ -429,7 +505,66 @@ def claimed(
     is returned as it is. So is every switched record when *targets* is not
     given: a caller that does not know what the deployment configures moves
     nothing on that ground.
+
+    *own* is the login's own targets (``None`` when its login file names none)
+    and *start* its start. A claim that would leave the record on a target
+    outside *own* leaves it on no target instead (:func:`_without_target`). A
+    record already on no target stays there while *own* leaves *baseline* out,
+    and moves to *baseline* at a new generation once the login may be on it.
     """
+    if record.target is None:
+        if own is not None and baseline not in own:
+            return _without_target(record, own, start)
+        return replace(record, target=baseline, generation=record.generation + 1)
+    placed = _claimed_on_a_target(record, baseline, targets)
+    if own is not None and placed.target not in own:
+        return _without_target(placed, own, start)
+    return placed
+
+
+def _without_target(
+    record: ControlContext, own: Sequence[str], start: str | None
+) -> ControlContext:
+    """*record* on no control target: the login may be on *own* only and is on none.
+
+    A record that was on a target mints ``generation + 1``, because leaving a
+    target is a move and nothing still bound to it may read as arrived; one
+    already on none keeps its generation and has its block restated.
+    Everything else is kept, the last switch terminus with it, which is where
+    a refused start says why.
+    """
+    block = NoTarget(targets=tuple(own), start=start)
+    if record.target is None:
+        return replace(record, no_target=block)
+    return replace(record, target=None, generation=record.generation + 1, no_target=block)
+
+
+def opened(
+    baseline: str,
+    *,
+    owner: Owner | None = None,
+    own: Sequence[str] | None = None,
+    start: str | None = None,
+) -> ControlContext:
+    """The record a claim starts when there is none: *baseline*, generation 0.
+
+    On no target instead when *own*, the login's own targets, leaves *baseline*
+    out (see :func:`claimed`).
+    """
+    if own is not None and baseline not in own:
+        return ControlContext(
+            target=None,
+            generation=0,
+            owner=owner,
+            no_target=NoTarget(targets=tuple(own), start=start),
+        )
+    return ControlContext(target=baseline, generation=0, owner=owner)
+
+
+def _claimed_on_a_target(
+    record: ControlContext, baseline: str, targets: Collection[str] | None
+) -> ControlContext:
+    """:func:`claimed` for a record on a target, before the login's own targets apply."""
     if record.target == baseline:
         return record
     if record.generation == 0:
@@ -542,7 +677,7 @@ def _parse_switch(value: object) -> dict[str, str]:
     """One ``switch`` value as ``{target: "asked" | "allowed"}`` (rule 2).
 
     Keys are kept whether or not they name a known target, so a turn-off of
-    every machine can see and clear them; a reader only ever asks about the
+    every control target can see and clear them; a reader only ever asks about the
     target it is writing to. Because every write stores what this returned, a
     map spelling ``"on"`` is rewritten in the new words by the next write.
     """
@@ -580,17 +715,25 @@ def parse_record(raw: object) -> ControlContext | None:
             return None
     if not isinstance(raw, dict):
         return None
-    if raw.get("schema") is not _SCHEMA_VERSION:
-        # Identity comparison, so a JSON ``true`` cannot pass for schema 1.
-        return None
+    schema = raw.get("schema")
     target = raw.get("target")
-    if target not in CONTROL_TARGETS:
+    no_target: NoTarget | None = None
+    # Identity comparisons, so a JSON ``true`` cannot pass for schema 1.
+    if schema is _SCHEMA_VERSION:
+        if target not in CONTROL_TARGETS:
+            return None
+    elif schema is _NO_TARGET_SCHEMA_VERSION:
+        no_target = _parse_no_target(raw.get("no_target")) if target is None else None
+        if no_target is None:
+            return None
+    else:
         return None
     generation = raw.get("generation")
     if isinstance(generation, bool) or not isinstance(generation, int) or generation < 0:
         return None
     last_switch = raw.get("last_switch")
     return ControlContext(
+        no_target=no_target,
         target=target,
         generation=generation,
         owner=_parse_owner(raw.get("owner")),
@@ -918,10 +1061,10 @@ def write_record(record: ControlContext, *, path: Path | None = None) -> Path:
     return target_path
 
 
-#: The keyword a person's gesture uses for "every machine": only ever off.
+#: The keyword a person's gesture uses for "every control target": only ever off.
 _ALL_TARGETS = "all"
 
-#: A machine's three positions, narrowest first: a later one widens an earlier
+#: A control target's three positions, narrowest first: a later one widens an earlier
 #: one. The gesture's words and every reader's order. ``"off"`` is not stored
 #: (rule 2).
 SWITCH_POSITIONS: tuple[Literal["off"], Literal["asked"], Literal["allowed"]] = (
@@ -934,7 +1077,7 @@ SWITCH_POSITIONS: tuple[Literal["off"], Literal["asked"], Literal["allowed"]] = 
 class StoppedSince(Exception):
     """A widening refused because a stop, or a lost record, came after it began.
 
-    Rule 3: a person widening a machine names the epoch they saw. A record
+    Rule 3: a person widening a control target names the epoch they saw. A record
     whose epoch differs from it — newer or older —, a gesture that names none,
     a record that has no epoch, and no record at all each mean that what they
     saw is no longer what is on disk, so nothing is armed. The chip retries on
@@ -961,7 +1104,7 @@ class StoppedSince(Exception):
 
 
 def _gesture_targets(targets: Sequence[str] | Literal["all"], state: str) -> list[str] | None:
-    """*targets* checked as named machines, or ``None`` for ``"all"``.
+    """*targets* checked as named control targets, or ``None`` for ``"all"``.
 
     Raises:
         ValueError: Anything that is not ``"all"`` or a non-empty sequence of
@@ -971,7 +1114,9 @@ def _gesture_targets(targets: Sequence[str] | Literal["all"], state: str) -> lis
     """
     if targets == _ALL_TARGETS:
         if state != _SWITCH_OFF:
-            raise ValueError(f'set_switch("all", {state!r}): machines are turned on one at a time')
+            raise ValueError(
+                f'set_switch("all", {state!r}): control targets are turned on one at a time'
+            )
         return None
     if isinstance(targets, str) or not isinstance(targets, Sequence):
         raise ValueError(
@@ -990,7 +1135,7 @@ def _gesture_targets(targets: Sequence[str] | Literal["all"], state: str) -> lis
 
 
 def _widens(state: str, position: str) -> bool:
-    """Whether moving a machine at *position* to *state* widens it."""
+    """Whether moving a control target at *position* to *state* widens it."""
     return SWITCH_POSITIONS.index(state) > SWITCH_POSITIONS.index(position)
 
 
@@ -1029,8 +1174,8 @@ def set_switch(
     stamps a fresh ``time.time_ns()``. Every other field is kept as on disk.
 
     A stop also ends every program authorization (a grant of
-    :mod:`~osprey_connectors.write_authorization`) on the machines it names,
-    or on every machine for ``"all"``: inside the same hold of the record lock,
+    :mod:`~osprey_connectors.write_authorization`) on the control targets it names,
+    or on every control target for ``"all"``: inside the same hold of the record lock,
     after the record is stored, each grant in the ``authorizations`` directory
     beside the record is marked revoked, so the holder's next write refuses.
     ``"all"`` also moves the epoch, which ends every grant issued under the
@@ -1039,8 +1184,8 @@ def set_switch(
 
     A stop fails closed on its marks: when they cannot be written (the grants
     directory locked past the wait, a lock or a grant file this process cannot
-    open), a stop of named machines moves the epoch as well, in the same hold,
-    so every grant on every machine of this record ends — wider than asked,
+    open), a stop of named control targets moves the epoch as well, in the same hold,
+    so every grant on every control target of this record ends — wider than asked,
     never narrower — and the stop is taken. Raising instead would report the
     stop not taken with the switch already stored and the grant still in
     force; revoking before storing would leave the switch on as well. A stop
@@ -1122,7 +1267,7 @@ def set_switch(
             # The marks could not be written, so the stop falls back on the
             # epoch, which ends every grant issued under the old one on every
             # machine of this record: wider than asked, never narrower. A stop
-            # of every machine has moved it already.
+            # of every control target has moved it already.
             stored = replace(
                 stored, switch_epoch=max((stored.switch_epoch or 0) + 1, time.time_ns())
             )
@@ -1143,7 +1288,7 @@ def held_epoch(path: Path, target: str) -> Iterator[int]:
     and writing what it stamps: the block runs inside the lock, and any lock
     the block takes comes after this one. A record that is not there is
     created on *target* with every switch off and a fresh epoch, and an
-    epoch-less record is given one, so that a later stop of every machine has
+    epoch-less record is given one, so that a later stop of every control target has
     an epoch to move past.
 
     Raises:
@@ -1164,10 +1309,10 @@ def held_epoch(path: Path, target: str) -> Iterator[int]:
 
 
 def _revoke_on_stop(record_file: Path, names: list[str] | None, by: str | None) -> None:
-    """Mark every program authorization on the stopped machines revoked. Rule 3.
+    """Mark every program authorization on the stopped control targets revoked. Rule 3.
 
     The stop's second half: the grants beside the record, in its
-    ``authorizations`` directory, on *names* (``None`` is every machine), get
+    ``authorizations`` directory, on *names* (``None`` is every control target), get
     ``revoked: {at_ns, by}``, so the holder's next write refuses
     ``auth_revoked``. The caller holds the record lock; the grants directory's
     own lock is taken inside it — the one lock order every writer of both
@@ -1446,7 +1591,7 @@ def write_terminus(updated: ControlContext, request_id: str) -> bool:
     happened.
 
     The write goes through :func:`write_record`, so it holds the record lock
-    and keeps the on-disk switch: a terminus never turns a machine on or off.
+    and keeps the on-disk switch: a terminus never turns a control target on or off.
 
     Three things have to hold for the answer to be believed: the record is
     still readable, this process still owns it, and the block in it is the one
@@ -1498,7 +1643,7 @@ class ServerReport:
         last_posture_realign: Its last posture realignment, or ``None``.
         targets: Per-target display metadata, ``{}`` when it has none.
         updated_at: When it last wrote, ISO-8601, or ``None``.
-        statement: The machine statement a process that displays the machine
+        statement: The target statement a process that displays the target
             (a panel backend) writes in place of controlling it, ``None`` on a
             controls server's report. ``{"reachable": ..., "writes": ...}``,
             each axis ``None`` until stated: ``reachable`` is
@@ -1604,7 +1749,7 @@ _REACHABLE_STATES: tuple[str, ...] = ("yes", "no")
 _WRITES_STATEMENT_KEYS: tuple[str, ...] = ("allowed", "position", "reason", "kind")
 
 _WRITE_POSITIONS: tuple[str | None, ...] = (None, "asked", "allowed")
-_MACHINE_KINDS: tuple[str | None, ...] = (None, "real", "rehearsal", "simulator")
+_TARGET_KINDS: tuple[str | None, ...] = (None, "real", "rehearsal", "virtual")
 
 
 def write_statement(verdict: posture_store.WriteVerdict) -> dict[str, object]:
@@ -1645,7 +1790,7 @@ def _writes_statement(value: object) -> dict[str, object] | None:
     """*value* as the ``writes`` axis, or ``None`` when it is not a verdict's terms."""
     if not isinstance(value, dict) or not isinstance(value.get("allowed"), bool):
         return None
-    if value.get("position") not in _WRITE_POSITIONS or value.get("kind") not in _MACHINE_KINDS:
+    if value.get("position") not in _WRITE_POSITIONS or value.get("kind") not in _TARGET_KINDS:
         return None
     reason = value.get("reason")
     if not (reason is None or isinstance(reason, str)):

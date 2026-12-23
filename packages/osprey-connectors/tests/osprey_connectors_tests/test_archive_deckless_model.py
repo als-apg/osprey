@@ -27,7 +27,7 @@ def _view(path: Path) -> Path:
         "on": None,
     }
     documents = {
-        "served_models.json": {"models": ["D", "texture"]},
+        "simulated_models.json": {"models": ["D", "texture"]},
         "addresses.json": {"channels": ["T:RB"], "status": ["T:SIM:D:STATUS"]},
         "variables.json": {
             "code": "T",
@@ -35,7 +35,7 @@ def _view(path: Path) -> Path:
                 {
                     "name": "D",
                     "engine": "unregistered",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -43,7 +43,7 @@ def _view(path: Path) -> Path:
             ],
             "channels": [channel],
         },
-        "seeds.json": {"seeds": {"T:RB": {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {"T:RB": {"start": 5.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = path / "simulator"
@@ -64,5 +64,5 @@ def test_a_deckless_model_does_not_stop_the_archive_of_the_other_channels(
     with build(view, []) as archive:
         archived = archive.series("T:RB", times)
 
-    assert Composite(view, model_log=False).status("D") == "no deck"
+    assert Composite(view, model_log=False).status("D") == "no_deck"
     assert archived == [5.0] * len(times)

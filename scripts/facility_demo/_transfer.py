@@ -61,7 +61,7 @@ to 06 already carry 72 frozen channels on 24 frozen devices, and the groups
 emitted, so they keep their text; the table's other rows on the same devices
 (on-statuses, sum signals) are added beside them, and the three groups grow
 by the new devices while keeping their descriptions. Places LTB and BTS are
-machine places spanning their deck from its start marker; BTS keeps its
+system places spanning their deck from its start marker; BTS keeps its
 description and names. Each setpoint pairs with the readback of its field.
 
 Each line is a model: its deck solved single-pass from the launch Twiss, with
@@ -105,6 +105,7 @@ import _standin
 import _tree
 
 from osprey_facility import source_tree
+from osprey_facility.wiring_join import records_by_quantity
 
 #: The transfer lines this module builds, in beam order.
 SECTIONS = ("LTB", "BTS")
@@ -495,7 +496,7 @@ def places() -> list[dict[str, Any]]:
     return [
         {
             "id": "LTB",
-            "level": "machine",
+            "level": "system",
             "description": description,
             "names": list(names),
             "span": _span("LTB"),
@@ -515,7 +516,7 @@ def seeds() -> dict[str, dict[str, Any]]:
     for row in rows():
         value = row.nominal_value()
         if value is not None and not row.wired and row.demo_name not in paired:
-            out[row.demo_name] = {"nominal": value}
+            out[row.demo_name] = {"start": value}
     return out
 
 
@@ -607,7 +608,9 @@ def _row_calibration(
 def wiring(
     section: str, deck_document: dict[str, Any], table: list[_elements.ElementRow] | None = None
 ) -> list[dict[str, Any]]:
-    """The wiring of ``section``'s model, sorted by address.
+    """What each wired address of ``section`` sets or reads, sorted by address.
+
+    :func:`model` joins these into the model's wiring records, one per quantity.
 
     ``table`` defaults to the section's table rows. Every deck corrector,
     quadrupole, monitor and bend must be wired by a row or listed in
@@ -656,6 +659,21 @@ def wiring(
     return sorted(out, key=lambda record: record["address"])
 
 
+def _roles_and_nodes() -> dict[str, dict[str, Any]]:
+    """Each table address with what joins it to a wiring record: its role and its device.
+
+    The frozen channels are in the table too, so their records are joined like
+    the others although this module emits no channel record for them.
+    """
+    return {
+        row.demo_name: {
+            "role": "setpoint" if row.template.writable else "readback",
+            "on": {"device": _standin.device_id(row)},
+        }
+        for row in table_rows()
+    }
+
+
 def model(section: str, deck_document: dict[str, Any]) -> dict[str, Any]:
     """``section``'s model: its deck solved single-pass from the launch Twiss, and its wiring."""
     return {
@@ -663,7 +681,11 @@ def model(section: str, deck_document: dict[str, Any]) -> dict[str, Any]:
         "engine": "pyat",
         "deck": deck_path(section),
         "settings": {"pyat": {"solve": "single_pass", "twiss_in": twiss_in(section)}},
-        "wiring": wiring(section, deck_document),
+        "wiring": records_by_quantity(
+            section,
+            wiring(section, deck_document),
+            _roles_and_nodes(),
+        ),
     }
 
 
@@ -695,7 +717,7 @@ def strip_nominals(path: Path, addresses: set[str]) -> None:
     for address in sorted(committed):
         entry = dict(committed[address])
         if address in addresses:
-            entry.pop("nominal", None)
+            entry.pop("start", None)
         if entry:
             document[address] = {key: entry[key] for key in reseed.KEY_ORDER if key in entry}
     text = _tree.origin_line() + yaml.safe_dump(document, sort_keys=False)
@@ -727,7 +749,7 @@ def write_sources(tree: Path) -> None:
         if record["id"] in SECTIONS
     ]
     _tree.merge(places_path, spanned, "id", ordered=False)
-    strip_nominals(tree / source_tree.path("seeds"), wired_addresses())
+    strip_nominals(tree / source_tree.path("behaviours"), wired_addresses())
 
 
 if __name__ == "__main__":

@@ -116,7 +116,7 @@ def test_no_gateway_port_example_can_steer_an_operator_onto_the_standin():
     """No commented port example ships, so none can name the wrong port.
 
     The shipped build-profile puts the live stand-in VA on the first port of
-    the layout's VA band via ``virtual_accelerator.live_standin``. An example
+    the layout's VA band via ``virtual_accelerator.standin``. An example
     an operator uncomments verbatim would point the primary VA's gateways at
     the stand-in, so the preset documents the override in prose and ships no
     example value at all.
@@ -129,7 +129,7 @@ def test_no_gateway_port_example_can_steer_an_operator_onto_the_standin():
     assert not gateway_ports, f"a gateway port example ships after all: {gateway_ports}"
     assert f"# port: {_STANDIN_PORT}" not in _preset_text(), (
         f"{_STANDIN_PORT} is where the shipped build-profile puts the live "
-        "stand-in VA (virtual_accelerator.live_standin); no example may steer "
+        "stand-in VA (virtual_accelerator.standin); no example may steer "
         "an operator onto it"
     )
 

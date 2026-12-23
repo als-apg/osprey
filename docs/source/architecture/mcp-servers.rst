@@ -66,7 +66,7 @@ safety-limits enforcement on all write operations.
   login moves too (requires human approval).
 
 An application's write tools take the same path: they enter the gate as their server's
-``writes:`` list, the switch's position decides each call, and no per-tool approval policy exists
+``writes:`` list, the write switch's position decides each call, and no per-tool approval policy exists
 for them. See :doc:`/how-to/apps/index`.
 
 
@@ -302,7 +302,7 @@ never names it.
 - ``session_log`` -- Retrieve the structured session activity log.
 - ``submit_response`` -- Submit a formatted response to the web terminal.
 - ``facility_description`` -- Get the hand-written facility description and the build's generated facts page (places with device counts, device classes with their groups, models, and the signals and roles the channels use).
-- ``prior_answer_read`` -- Read the full text of an earlier answer a chat bridge replayed shortened (dispatched runs only).
+- ``prior_answer_read`` -- Read the full text of an earlier answer a chat bridge replayed shortened. Registered only in a dispatched run whose history replayed a shortened answer.
 - ``provenance_locator`` -- Return the telemetry coordinates (session id, service name, time
   window) that locate this session in the agent record, for a filed issue to carry.
 
@@ -310,6 +310,7 @@ never names it.
 
 - ``setup_inspect`` -- Inspect OSPREY agent configuration (config files, env vars, MCP state).
 - ``setup_patch`` -- Modify an OSPREY configuration file (config.yml or .mcp.json).
+- ``draft_setting_change`` -- Add one proposed settings change to this login's own proposed changes on the settings page, tagged as drafted by the assistant. It also drafts a change to an instruction text: called with a text's handle and no value it returns the text as written, and the value it then drafts is the whole new text. It writes no file and no setting and never sends; the person sends it (see :ref:`web-terminal-draft-change` and :ref:`web-terminal-text-change-requests`). Registered only where the login has proposed changes, which is every web-terminal login in a container.
 
 
 Python Executor
@@ -329,12 +330,16 @@ boundary with limits enforcement and timeout protection, not a sandbox; see
 - ``execute`` -- Execute Python code with safety checks, process isolation, and timeout.
 - ``execute_file`` -- Execute a Python file from the workspace with the same safety envelope as ``execute``.
 
-Two more tools are registered only when the render's facility facts record a pyAML view
+Four more tools are registered only when the render's facility facts record a pyAML view
 (see :doc:`/how-to/pyaml/index`):
 
 - ``pyaml_measure`` -- Measure a response matrix or the chromaticity with pyAML on the
   control target. It steps setpoints, so it is a write: see :ref:`A pyAML tool
   <architecture-safety-chain-pyaml-tool>`.
+- ``pyaml_correct`` -- Compute a tune or chromaticity correction and store it as a
+  record. Read-only.
+- ``pyaml_apply`` -- Write a stored correction to the control target. A write, gated
+  like ``pyaml_measure``.
 - ``model_response_matrix`` -- Solve a served model's orbit response to its correctors on
   the model alone. Read-only.
 
@@ -361,6 +366,7 @@ and entry creation with attachments.
 - ``sql_query`` -- Execute a read-only SQL query against the logbook database.
 - ``entry_get`` -- Get a single logbook entry by its ID.
 - ``entries_by_ids`` -- Get multiple logbook entries by their IDs in a single call.
+- ``entry_screen_record`` -- Read one of an entry's screen records in pages: the channels, values and writes of a logged screen.
 - ``attachment_view`` -- Look at one viewable picture attached to an entry (hidden when ``ariel.attachments.view.enabled`` is off).
 - ``entry_open`` -- Show an entry, and optionally one of its pictures enlarged, in the ARIEL web panel.
 - ``attachment_to_artifact`` -- Copy one viewable picture into the artifact gallery and select it there (hidden when ``ariel.attachments.view.enabled`` is off).
@@ -562,7 +568,7 @@ decides whether the operator is asked. See :doc:`/how-to/bluesky/queue`.
 - ``list_runs`` -- List the runs OSPREY queued, newest first.
 - ``get_run`` -- Read one run's lifecycle status.
 - ``get_run_data`` -- Read a bounded window of a run's data.
-- ``get_run_figure`` -- Read a run's figure, bounded to a fixed point budget.
+- ``get_run_figure`` -- Read a run's figure, bounded in points and in size.
 - ``stop_run`` -- Abort the running plan now. Data collected so far is kept. A device
   with a stop command is sent it; one without keeps moving to its target
   (requires human approval).

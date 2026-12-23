@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.errors import FacilityError, ImportStop, MappingProblems
 from osprey_facility.layers.mml.importer import (
     LAYER_DIR,
@@ -49,7 +50,7 @@ SEEDED = (
     "identity.yaml",
     "limits.yaml",
     "simulation/measurement/StorageRing.yaml",
-    "simulation/seeds.yaml",
+    "simulation/behaviours.yaml",
 )
 
 _LTB_TWISS = {
@@ -178,7 +179,14 @@ def test_each_family_is_a_group_of_its_devices(spear3: Path, parsed: Callable[..
     devices = parsed(spear3, "devices.yaml")
     groups = _by_id(parsed(spear3, "groups.yaml"))
     members = {member for group in groups.values() for member in group["members"]}
-    assert members == {device["id"] for device in devices}
+    # A device the import adds to hold a shared address is of no family, so in no group.
+    holders = {
+        channel["on"]["device"]
+        for channel in parsed(spear3, "channels.yaml")
+        if "endpoint_of" in channel and "on" in channel
+    }
+    assert holders
+    assert members == {device["id"] for device in devices} - holders
     hcm = groups["HCM"]
     assert hcm["members"] == sorted(f"StorageRing/{name}" for name in ao["HCM"]["CommonNames"])
     assert hcm["description"]
@@ -288,7 +296,7 @@ def _wired_devices(document: dict[str, Any]) -> set[str]:
     for model in document["models"]:
         if "deck" not in model:
             continue
-        for record in model.get("wiring", []):
+        for record in wired_channels(model.get("wiring", [])):
             on = channels.get(record["address"], {}).get("on") or {}
             own = on.get("device")
             if "element" in record and own is not None:

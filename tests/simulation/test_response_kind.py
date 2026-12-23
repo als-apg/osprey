@@ -338,7 +338,7 @@ class TestFacilityFile:
 
         assert raised.value.message == (
             f"{path} is osprey.facility.facility/3; this reader reads "
-            f"osprey.facility.facility/4 {REBUILD}"
+            f"osprey.facility.facility/6 {REBUILD}"
         )
         assert raised.value.message.count(str(path)) == 1
         assert "osprey build" in raised.value.suggestion

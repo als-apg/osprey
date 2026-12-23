@@ -1,15 +1,84 @@
 ---
 name: diagnose
 description: >
-  Investigate OSPREY tool, agent, or MCP server failures. Use when a tool call
-  returned an error, a subagent failed, or the MCP infrastructure is not
-  responding. NOT for diagnosing accelerator or machine operational issues.
-summary: Investigate OSPREY infrastructure and agent failures
+  What an OSPREY tool error asks of you, and how to investigate a tool, agent
+  or MCP server failure. Use when a tool call returned an error, a subagent
+  failed, or the MCP infrastructure is not responding: the error classes and
+  the reply each needs, when to escalate, the session log, and a structured
+  incident report. NOT for diagnosing accelerator or machine operational
+  issues.
+summary: Error classes, escalation, the session log and OSPREY failure investigation
 ---
 
-# Diagnose — OSPREY Infrastructure Failure Investigation
+# Diagnose — OSPREY Tool Errors and Failure Investigation
 
-Systematically investigate an OSPREY infrastructure failure, gather evidence from all available sources, and produce a structured incident report for developer handoff.
+The always-on Error-Handling Protocol says what every error asks: report it,
+never fix or work around it. This skill adds what each kind of error needs in
+the reply, when to escalate, and, for a failure that needs more than a reply,
+an investigation that ends in a structured incident report for developer
+handoff.
+
+## Error Classes
+
+| Class | Examples | Your Response |
+|-------|----------|---------------|
+| **Connection** | A service OSPREY talks to did not answer or would not serve the request: the Bluesky or Phoebus bridge, the artifact gallery, the web terminal, the logbook search database, the graph store, the agent record, the `python_executor` sandbox, the control system | Name **which** service, from the error's `error_type`, message and `details` (`details.subsystem`, `details.active_target`). Say "control system" only when the envelope names it — `connection_error` / `timeout_error` from the controls server, or a `details.active_target`. A `channel_unreachable` names the channel (`details.channel`) and states, as measured when the channel failed, whether the active target answers (`details.target_reachability`): report both as the envelope states them. Suggest the operator check that service or device. |
+| **Permission** | Writes disabled, approval denied, channel not writable | Explain the restriction. Do NOT retry or suggest workarounds. |
+| **Validation** | Limits violation, invalid channel name, bad parameter | Show the specific violation. Explain what the valid range or format is, if the error says. |
+| **Data** | Channel not found, archiver has no data for range, empty results | Report what was searched and that no data was found. Suggest refining the query. |
+| **Unanswered** | Every item asked for was tried and none answered (`nothing_answered`) | Name each entry of `details.missing` and its text to the operator. Do not retry the same request. |
+| **Execution** | Python code error, runtime exception in execute | Show the traceback. Help the user fix *their* code (not OSPREY's). |
+| **Safety** | Sandbox safety limit tripped (resource cap, write-mode guard), python_executor refused to run | Explain which guard tripped. Help the user understand the constraint. Suggest code that respects the limit. Do NOT modify safety configuration. |
+| **Internal** | Unexpected server error, missing configuration or dependency, malformed response, an error a bridge or gallery answered with | Report the error verbatim, naming the service the envelope names. Suggest the operator check that service's logs. |
+
+## Replying to an Error
+
+1. **State what you tried** — which tool, with what parameters
+2. **Show the error** — the relevant error message (not the full raw JSON unless asked)
+3. **Classify it** — by the table above
+4. **Give actionable next steps** — by class:
+   - Connection/Internal → "The [service the envelope names] appears to be unavailable. An operator may need to check it." Never default to "the control system": an unreachable bridge, gallery or search database is not a control-system fault.
+   - Permission → "This operation is currently restricted. [Explain why from the error message.]"
+   - Validation → "The value/parameter is outside the allowed range. [Show constraints if available.]"
+   - Data → "No results found for [query]. You could try [alternative search terms/time range]."
+   - Unanswered → "None of the [items] answered: [each entry of `details.missing` and its text]."
+   - Execution → "The code raised an error. Here's what went wrong: [explain]. Here's a fix: [suggest]."
+   - Safety → "The execution sandbox refused this code because [explain guard]. To proceed, [rewrite suggestion respecting the constraint]."
+
+## Escalation
+
+Some errors need a human operator's attention:
+
+- **Control system unreachable** (a `connection_error` / `timeout_error` from the controls
+  server, or an envelope with `details.active_target`) → The facility's control system
+  infrastructure may be down. Suggest checking with the control room or operations staff.
+- **One channel unreachable** (`channel_unreachable`) → The envelope measured the active
+  target when the channel failed and states the result (`details.target_reachability`).
+  Report that statement as it stands: `down` — the target is not answering (escalate as
+  above); `reached` — the target answers and only this channel is silent, so name the
+  channel; `unmeasured` — say the channel did not answer and that the target's state is
+  unmeasured. Do not read further channels to decide it.
+  When the envelope also states that the channel directory does not list the name
+  (`details.channel_directory`), the name is probably not a channel: use one of the listed
+  names it offers if one is the channel meant, otherwise look the channel up, before
+  reporting the channel as silent.
+- **Any other service unreachable** (a bridge, the gallery, a search or graph store) → Name
+  that service. Suggest the operator check it; it is not a control-room matter.
+- **Repeated write failures** → Hardware may be in a fault state or in local control mode.
+  Suggest checking the device directly.
+- **Archiver returning no data for known channels** → The archiver service may need attention.
+  Suggest checking the archiver service status.
+- **Authentication/authorization errors** → Credentials or permissions may need updating.
+  Suggest contacting the system administrator.
+
+---
+
+# Investigating a Failure
+
+When a subagent returns unexpected results, a multi-step workflow partially
+fails, or the user asks why something went wrong, systematically investigate,
+gather evidence from all available sources, and produce a structured incident
+report.
 
 Follow these three phases in order. Do not skip phases.
 
@@ -52,6 +121,8 @@ Query the session log in this order:
    - If errors are suspected: `session_log(errors_only=True, last_n=20)`
    - If timing matters: `session_log(since="<timestamp>")`
 
+The session log is a diagnostic tool: read it after a failure, not routinely.
+
 **If session_log returns empty results**, this IS evidence. Record it as a finding and note the possible causes:
 - No MCP tool calls were made (only built-in tools like Read/Write/Bash were used)
 - The transcript hasn't been written yet (session still in progress, no flush)
@@ -82,7 +153,7 @@ never an error). Note which of the two the transcript supports. `osprey health`
 probes the same store from outside (graphdb category: bolt reachability,
 resource count) — cite it when the user has run it.
 
-### 2e. Simulator Models (when the session reads a simulated machine)
+### 2e. Simulator Models (when the login is on a simulator target)
 
 If the failure involves channels served by a simulator — the `va` target, the
 `standin` target (the live stand-in) or the in-process mock — and readings came
@@ -101,7 +172,7 @@ back NaN or INVALID, check each served physics model:
    - the `standin` target: `var/simulator/standin/<model>.log`
    - the `va` target and the in-process mock: `var/simulator/<model>.log`,
      keeping only records whose `instance` is `virtual_accelerator` or
-     `inprocess` (records with instance `live_standin` belong to the stand-in)
+     `in_process` (records with instance `standin` belong to the stand-in)
 
 State a model's failure reason only from its status value, quoted verbatim. A
 log record, or a `<model> (log, instance <i>, pid <p>): ...` line, is context

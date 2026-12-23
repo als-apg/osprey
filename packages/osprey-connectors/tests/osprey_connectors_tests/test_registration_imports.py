@@ -32,7 +32,8 @@ def test_an_archiver_module_imports_without_pandas():
         "import importlib, sys\n"
         "for name in ('_base', '_timerange', '_mock_archiver_connector',\n"
         "             '_epics_archiver_connector', '_mongodb_archiver_connector',\n"
-        "             '_doocs_archiver_connector', '_mya_archiver_connector'):\n"
+        "             '_doocs_archiver_connector', '_mya_archiver_connector',\n"
+        "             '_no_archiver_connector'):\n"
         "    importlib.import_module(f'osprey_connectors.archiver.{name}')\n"
         "    assert 'pandas' not in sys.modules, f'{name} imported pandas'\n"
     )

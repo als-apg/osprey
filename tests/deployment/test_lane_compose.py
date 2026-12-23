@@ -50,6 +50,7 @@ from osprey.deployment.control_identity import (
 )
 from osprey.port_layout import DEFAULT_PORT_BASE, default_port, layout_ports
 from osprey.utils.workspace import SPOOL_DIR_RELPATH, STATE_DIR_RELPATH
+from tests._queueserver_context import queueserver_context
 
 # Rooted at the templates/ PROJECT root, not services/, because service
 # templates import the shared axis macros as "services/_*.j2" — the spelling
@@ -257,12 +258,9 @@ def _context(
         "osprey_service_container_state_dir": f"/app/project/{STATE_DIR_RELPATH}",
         # The registry's second-lane keys, injected unconditionally like `osprey_ports`.
         "bluesky_second_lane_keys": list(SECOND_LANE_KEYS.values()),
-        # The control-identity module's container path and each lane's
-        # identity, injected unconditionally because the generator injects
-        # them unconditionally.
-        "control_identity_container_path": CONTROL_IDENTITY_CONTAINER_PATH,
-        "control_identity_container_dir": CONTROL_IDENTITY_CONTAINER_DIR,
-        "lane_control_identities": {lane: lane_control_identity(lane) for lane in LANE_KEYS},
+        # The queueserver's control identity and guarded-run bind, as the
+        # generator injects them.
+        **queueserver_context(),
         # The write ledger, injected unconditionally like the tree: the template
         # binds it to a lane that binds the tree.
         **_write_ledger_context(),
@@ -489,10 +487,10 @@ def test_only_the_va_lane_waits_on_the_virtual_accelerator(two_lane: dict[str, A
 
 #: The address ``_standin_lane_ca_name_servers`` writes into a ``standin`` lane's
 #: config block: the stand-in soft IOC's compose service key and the port
-#: ``virtual_accelerator.live_standin`` gave it. Same shape as the VA lane's
+#: ``virtual_accelerator.standin`` gave it. Same shape as the VA lane's
 #: ``virtual-accelerator:5064``, because it is the same kind of address — a
 #: container on this network, not a gateway an operator has to supply.
-STANDIN_DIAL = "live-standin:5074"
+STANDIN_DIAL = "standin:5074"
 
 #: A stand-in baseline with ``bluesky.second_lane``, as the injector writes it.
 #: Lane 1 keeps the historical ``bluesky`` key and serves the ``standin`` target;
@@ -507,16 +505,16 @@ STANDIN_BASELINE_LANES = {
     "bluesky_va": _lane_block(SECOND_LANE_PORT, target="va"),
 }
 
-#: What the deploy carries: both plan lanes, plus both soft IOCs. ``live_standin``
+#: What the deploy carries: both plan lanes, plus both soft IOCs. ``standin``
 #: is in ``deployed_services`` because that is what a stand-in render carries —
 #: the VA compose template reads it there to decide whether to render the second
-#: IOC instance, and this template reads it to decide whether ``live-standin`` is
+#: IOC instance, and this template reads it to decide whether ``standin`` is
 #: a service it may name in a ``depends_on`` at all.
 STANDIN_BASELINE_SERVICES = [
     "bluesky",
     "bluesky_va",
     "virtual_accelerator",
-    "live_standin",
+    "standin",
 ]
 
 
@@ -529,7 +527,7 @@ def _standin_baseline_context() -> dict[str, Any]:
 
 @pytest.fixture
 def standin_baseline() -> dict[str, Any]:
-    """A ``live_standin`` baseline with its derived VA second lane."""
+    """A ``standin`` baseline with its derived VA second lane."""
     return _render(_standin_baseline_context())
 
 
@@ -547,11 +545,11 @@ STANDIN_SINGLE_LANE = {
 
 @pytest.fixture
 def standin_single_lane() -> dict[str, Any]:
-    """A ``live_standin`` baseline deploying its single lane."""
+    """A ``standin`` baseline deploying its single lane."""
     return _render(
         _context(
             lanes=STANDIN_SINGLE_LANE,
-            deployed_services=["bluesky", "virtual_accelerator", "live_standin"],
+            deployed_services=["bluesky", "virtual_accelerator", "standin"],
         )
     )
 
@@ -577,7 +575,7 @@ def test_a_standin_single_lane_is_one_stack_pointed_at_the_stand_in(
         assert env["EPICS_CA_NAME_SERVERS"] == STANDIN_DIAL, service
         assert env["EPICS_CA_AUTO_ADDR_LIST"] == "NO", service
         depends = standin_single_lane["services"][service]["depends_on"]
-        assert depends["live-standin"] == {"condition": "service_healthy"}, service
+        assert depends["standin"] == {"condition": "service_healthy"}, service
         assert "virtual-accelerator" not in depends, service
 
 
@@ -664,7 +662,7 @@ def test_the_standin_lane_waits_on_the_stand_in_ioc(
     """
     for service in ("bluesky-bridge", "queueserver"):
         depends = standin_baseline["services"][service]["depends_on"]
-        assert depends["live-standin"] == {"condition": "service_healthy"}, service
+        assert depends["standin"] == {"condition": "service_healthy"}, service
         assert "virtual-accelerator" not in depends, service
 
 
@@ -680,7 +678,7 @@ def test_the_va_lane_waits_on_the_virtual_accelerator_and_not_the_stand_in(
     for service in ("bluesky-va-bridge", "bluesky-va-queueserver"):
         depends = standin_baseline["services"][service]["depends_on"]
         assert depends["virtual-accelerator"] == {"condition": "service_healthy"}, service
-        assert "live-standin" not in depends, service
+        assert "standin" not in depends, service
 
 
 def test_a_standin_deploy_asks_the_operator_for_no_gateway_at_all(
@@ -728,8 +726,8 @@ def test_a_live_baseline_still_asks_for_the_gateway_variable() -> None:
     for service in ("bluesky-bridge", "queueserver"):
         addressing = _env(rendered, service)["EPICS_CA_NAME_SERVERS"]
         assert addressing.startswith(CA_NAME_SERVERS_REQUIRED_PREFIX), service
-        assert "live-standin" not in addressing, service
-        assert "live-standin" not in rendered["services"][service]["depends_on"], service
+        assert "standin" not in addressing, service
+        assert "standin" not in rendered["services"][service]["depends_on"], service
 
 
 def test_a_declared_standin_second_lane_renders_its_own_stack() -> None:
@@ -755,7 +753,7 @@ def test_a_declared_standin_second_lane_renders_its_own_stack() -> None:
                     8190, target="standin", ca_name_servers=STANDIN_DIAL
                 ),
             },
-            deployed_services=["bluesky", "bluesky_standin", "live_standin"],
+            deployed_services=["bluesky", "bluesky_standin", "standin"],
         )
     )
     assert {
@@ -765,7 +763,7 @@ def test_a_declared_standin_second_lane_renders_its_own_stack() -> None:
     } <= set(rendered["services"])
     for service in ("bluesky-standin-bridge", "bluesky-standin-queueserver"):
         assert _env(rendered, service)["EPICS_CA_NAME_SERVERS"] == STANDIN_DIAL, service
-        assert rendered["services"][service]["depends_on"]["live-standin"] == {
+        assert rendered["services"][service]["depends_on"]["standin"] == {
             "condition": "service_healthy"
         }, service
 
@@ -1256,7 +1254,7 @@ def env_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     Every per-lane variable these provisioners read is cleared, so a
     developer's own exported values cannot decide the result.
     """
-    from osprey.bluesky_bridge_connection import LANE_KEYS, lane_env_prefix
+    from osprey.bluesky_bridge_connection import lane_env_prefix
 
     for lane_key in LANE_KEYS:
         prefix = lane_env_prefix(lane_key)

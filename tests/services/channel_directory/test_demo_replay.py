@@ -38,7 +38,7 @@ EXAMPLE_FACILITY = REPO_ROOT / "src/osprey/templates/facilities/example"
 
 LATCHED = "SR:RF:CAVITY:01:TEMPERATURE:RB"
 ACKNOWLEDGED = "SR:VAC:GAUGE:SR03:PRESSURE:RB"
-CLEARED = "ca:SIM:SR:HEARTBEAT"
+CLEARED = "erf:SIM:SR:HEARTBEAT"
 
 
 def _messages() -> list[dict[str, Any]]:
@@ -147,6 +147,34 @@ class TestFold:
             assert config.path is not None and config.path.endswith(f"/{pv}"), pv
             assert config.guidance, pv
             assert config.displays, pv
+
+
+#: The severity names of the feed, by the severity a reading carries.
+SEVERITY_NAMES = {0: "OK", 1: "MINOR", 2: "MAJOR", 3: "INVALID"}
+
+
+class TestSimulatorAgrees:
+    def test_a_channel_the_feed_holds_in_alarm_reads_that_alarm(self, example_view: SimulatorView):
+        """The feed's alarm now and the simulator's reading are one world."""
+        pytest.importorskip("at")
+        from osprey_connectors.simulation.composite import Composite
+
+        now: dict[str, dict[str, Any]] = {}
+        for message in _messages():
+            kind, _, path = message["key"].partition(":")
+            if kind == "state":
+                now[path.rsplit("/", 1)[-1]] = message["value"]
+        in_alarm = {pv: value for pv, value in now.items() if value["current_severity"] != "OK"}
+        assert ACKNOWLEDGED in in_alarm
+
+        composite = Composite(example_view, model_log=False)
+        for pv, value in in_alarm.items():
+            alarm = composite.limit_alarm(pv, composite.get([pv])[pv])
+            assert alarm is not None, f"{pv} states no alarm_limits"
+            assert (f"{alarm.status}_ALARM", SEVERITY_NAMES[alarm.severity]) == (
+                value["current_message"],
+                value["current_severity"],
+            ), pv
 
 
 class TestInstalledLayout:

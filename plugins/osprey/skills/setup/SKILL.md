@@ -265,7 +265,7 @@ ships `code:` only.
    entry's `models` list. The confirmed card goes under Decided, one line per pin or one
    line saying every agent runs the main model. **Control system**: "simulated" is a fork — `virtual_accelerator` with
    `serving: in_process` serves the built facility file's channels in-process with no
-   containers and is what hello-world emits, `serving: served` is a
+   containers and is what hello-world emits, `serving: container` is a
    containerized soft-IOC — or a real one; `osprey init --help` lists every connector.
    **Write access and safety**, where enabling writes forces the limits conversation.
    The ceiling is `control_system.writes`: `never` (what hello-world emits), `asked`

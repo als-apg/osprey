@@ -197,18 +197,18 @@ points it reads.
      - What it does
    * - ``VA_INSTANCE``
      - Which instance the container serves as: ``virtual_accelerator`` or
-       ``live_standin``. Required; a missing or unknown value refuses the
+       ``standin``. Required; a missing or unknown value refuses the
        boot. It is written into the model logs and the model RPC's
        ``status`` reply.
    * - ``VA_DATA_DIR``
      - The data root the simulator view sits under, read as
        ``<VA_DATA_DIR>/simulator/``. Default ``/data``, where the compose file
        mounts the render's ``build/data`` read-only.
-   * - ``VA_POLL_INTERVAL_S``
+   * - ``VA_TICK_S``
      - The pause between the served model's periodic passes, in seconds,
        greater than zero. Set by ``simulation.tick_s``; a project ``.env``
        value is not read.
-   * - ``VA_FAST_INTERVAL_S``
+   * - ``VA_FAST_TICK_S``
      - The fast period, at which the served model publishes its ``fast``
        channels, in seconds, greater than zero. Set by
        ``simulation.fast_tick_s``; a project ``.env`` value is not read.
@@ -220,6 +220,12 @@ points it reads.
      - The secret a model RPC write must present, passed through from the
        project ``.env`` to the virtual accelerator instance only. Unset or
        empty refuses every model write.
+   * - ``VA_TRANSPORTS``
+     - The transports the process serves: ``ca,pva``, the default when
+       unset, or ``ca`` for Channel Access alone. With ``ca`` no PVAccess
+       server is created, so the process opens no PVAccess socket and the
+       model RPC is not served. Any other value refuses the boot. Not passed
+       by the compose file: a process started outside it sets it.
    * - ``VA_PUT_RECORD``
      - A file every Channel Access put is recorded in, on its arrival and
        again with its verdict. A PVAccess put is not recorded. Unset, the

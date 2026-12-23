@@ -13,7 +13,7 @@ requirement, a monitor group and instruments of its own, the stepped corrector
 roles, its own measurement sub-block, a view file, the facts its writer puts in
 each model's kind block, a settings patch of its model's engine, a build stop,
 and a facility-added signal role; its engine marks a record ``command`` and
-refuses a scenario fault on it. The built-in ``orm`` goes through the same
+declares no scenario error on it. The built-in ``orm`` goes through the same
 registry beside it. The tree is a ``facility/`` tree in the deployment
 repository, not a mounted machine repository.
 """
@@ -35,6 +35,7 @@ import pytest
 import yaml
 from click.testing import Result
 
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_connectors.simulation.view import VARIABLES_FILE
 from osprey_facility import kinds
 from osprey_facility.errors import FacilityBuildError
@@ -360,7 +361,11 @@ def test_the_facility_added_signal_role_is_carried(built) -> None:
 
 
 def test_the_engine_marks_the_record_it_fires_command(built) -> None:
-    (record,) = [w for w in _model(built.facility, "SR")["wiring"] if w["address"] == "INJ:REQ"]
+    (record,) = [
+        w
+        for w in wired_channels(_model(built.facility, "SR")["wiring"])
+        if w["address"] == "INJ:REQ"
+    ]
 
     assert (record["engine_role"], record["marks"]) == ("setpoint", ["command"])
     assert _channel(built.facility, "INJ:REQ")["command"] is True
@@ -382,14 +387,14 @@ def test_a_command_step_on_a_channel_the_facility_does_not_mark_stops_the_build(
 
 
 @pytest.mark.usefixtures("installed")
-def test_a_scenario_fault_on_a_record_the_engine_fires_stops_the_build(tmp_path: Path) -> None:
+def test_a_scenario_error_on_a_record_the_engine_fires_stops_the_build(tmp_path: Path) -> None:
+    """The engine declares no errors on a record it fires, so the roster refuses the error."""
     tree = fixture_tree()
-    tree["simulation/scenarios/fire.yaml"] = {"faults": {"SR": {"INJ:REQ": 1.0}}}
+    tree["simulation/scenarios/fire.yaml"] = {"errors": {"channels": {"INJ:REQ": {"offset": 1.0}}}}
 
     assert _stop(tmp_path, tree) == (
-        "facility: engine-invalid: scenario fire — `faults.SR.INJ:REQ`: INJ:REQ is a command "
-        "the engine fires; a scenario holds no command; fix: drop INJ:REQ from the "
-        "scenario's faults"
+        "facility: value-invalid: scenario fire — `errors.channels.INJ:REQ.offset` is not an "
+        "error field of INJ:REQ; fix: remove `offset`; INJ:REQ carries no errors"
     )
 
 
@@ -423,11 +428,15 @@ def test_the_measure_tool_resolves_and_advertises_the_kind(built) -> None:
 
 def test_the_operator_skill_names_the_kind_its_step_keys_and_its_arguments(built) -> None:
     from osprey.cli.templates.manager import TemplateManager
+    from tests._skill_text import skill_template
 
-    template = TemplateManager().jinja_env.get_template(
-        "claude_code/claude/skills/pyaml-tools/SKILL.md.j2"
+    # A skill row renders only its frontmatter; its text is its pieces.
+    template = skill_template(
+        TemplateManager().jinja_env, "claude_code/claude/skills/pyaml-tools/SKILL.md.j2"
     )
-    lines = template.render(pyaml_view_present=True, facility_facts=_facts(built)).splitlines()
+    lines = template.render(
+        pyaml_view_present=True, enabled_servers={"python"}, facility_facts=_facts(built)
+    ).splitlines()
 
     (listed,) = [line for line in lines if line.startswith(f"  - `{KIND}`:")]
     assert (
@@ -484,7 +493,7 @@ def _unregistered_tree() -> dict[str, Any]:
     tree = fixture_tree()
     sr = _sr(tree)
     sr["engine"] = "pyat"
-    sr["wiring"] = [w for w in sr["wiring"] if w["address"] != "INJ:REQ"]
+    sr["wiring"] = [w for w in sr["wiring"] if "INJ:REQ" not in record_addresses(w)]
     return tree
 
 

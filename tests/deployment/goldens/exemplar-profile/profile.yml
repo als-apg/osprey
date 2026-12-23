@@ -90,17 +90,6 @@ hooks:
   - focus-validate    # Strip stale artifact IDs from focus_state.txt on each prompt
   - panels-context    # Inject the web terminal panel inventory into agent context
 
-rules:
-  - safety              # Core safety rules: never write without approval
-  - error-handling      # Standard error handling and retry guidance
-  - artifacts           # Rules for saving diagnostic and tuning artifacts
-  - facility            # Facility-level conventions (naming, units, logbook)
-  - workflows           # Approved workflow patterns (scan, ramp, restore)
-  - timezone            # Always localise timestamps to facility timezone
-  - python-execution    # Rules governing Python executor sandbox usage
-  - data-visualization  # Rules for producing control-room-ready plots
-  - control-system-safety  # EPICS PV safety: alarm limits, soft-IOC guards
-
 skills:
   - diagnose        # Run a structured fault-diagnosis workflow
   - setup-mode      # Toggle between interactive and automated operating modes
@@ -261,10 +250,10 @@ config:
   # write, so allowing writes arms no machine by itself.
   control_system.writes: allowed
   # Operator-facing names for the control targets on the web terminal's
-  # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".
+  # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".
   # control_system.target_display_names.live: Live
   # control_system.target_display_names.standin: Rehearsal
-  # control_system.target_display_names.va: Simulator
+  # control_system.target_display_names.va: Virtual
   # Limits are optional. `enabled: false` = no limits at all. `mode:
   # exclusive` = only channels in the limits file can be written. `mode:
   # optional` = channels in the file are held to their limits, every other
@@ -295,9 +284,9 @@ config:
 
   # Channel Access timeout in seconds.
   control_system.connector.virtual_accelerator.timeout_s: 5.0
-  # Where the simulator runs: `served` is its container over Channel Access; `in_process` is inside this process, with no container.
-  # control_system.connector.virtual_accelerator.serving: served
-  # Milliseconds each read and write takes when the simulator is served in process; unread when served.
+  # Where the virtual accelerator runs: `container` runs it in its own container, over Channel Access; `in_process` runs it inside this process, with no container.
+  # control_system.connector.virtual_accelerator.serving: container
+  # Milliseconds each read and write takes when the virtual accelerator runs in process; unread in its container.
   # control_system.connector.virtual_accelerator.response_delay_ms: 10
   # The build derives `probe_channel`, the channel the target switch reads, from
   # the facility file; a stated line is an override checked against it.
@@ -559,10 +548,6 @@ config:
   claude_code.permissions.deny:
     - mcp__osprey_workspace__setup_patch
   web.config_panel.enabled: false
-  # The scaffold gallery stays READABLE at every tier — browsing the prompt and
-  # skill library is ordinary work. What this turns off is writing to it: the
-  # gallery's edit, create and delete surfaces are shared deployment state.
-  web.scaffold_gallery.write_enabled: false
   # Every agent runs the main model unless it is pinned here. Pin one of
   # Claude Code's alias names, or the model one agent runs, to a model id the
   # provider serves.

@@ -279,9 +279,9 @@ def test_a_build_with_no_route_to_an_index_makes_the_wheel(
 
 #: A stand-in baseline beside the live machine: the container's name server is the stand-in's.
 SWITCHABLE_SECTION = {
-    "type": "live_standin",
+    "type": "standin",
     "connector": {
-        "live_standin": {"gateways": {"read_only": {"address": "localhost", "port": 19090}}},
+        "standin": {"gateways": {"read_only": {"address": "localhost", "port": 19090}}},
         "epics": {"gateways": {"read_only": {"address": "cagw", "port": 5064}}, "timeout_s": 3.0},
     },
 }
@@ -314,9 +314,9 @@ def built(scaffold: ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[dict[st
 
 @pytest.mark.parametrize(
     ("target", "kind", "gateways"),
-    [("standin", "live_standin", False), ("live", "epics", True)],
+    [("standin", "standin", False), ("live", "epics", True)],
 )
-def test_in_a_container_only_the_baseline_target_drops_its_gateways(
+def test_in_a_container_only_the_default_target_drops_its_gateways(
     monkeypatch: pytest.MonkeyPatch,
     built: list[dict[str, Any]],
     target: str,
@@ -328,7 +328,7 @@ def test_in_a_container_only_the_baseline_target_drops_its_gateways(
 
     from scaffold_app import server as backend
 
-    monkeypatch.setenv("EPICS_CA_NAME_SERVERS", "live-standin:19090")
+    monkeypatch.setenv("EPICS_CA_NAME_SERVERS", "standin:19090")
 
     asyncio.run(backend.build_connector(target))
 

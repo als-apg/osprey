@@ -19,7 +19,8 @@ import pytest
 import yaml
 
 from osprey.apps.sdk.testing import calibrated_setting, measured_sr_deck, model
-from osprey.facility.views.pyaml import CONFIGURATION_FILE, LATTICE_FILE
+from osprey.facility.views.pyaml import CONFIGURATION_FILE, LATTICE_FILE, view_names
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.measurement_groups import measurement_groups
 from osprey_facility.records import FacilityRecords
 from tests.facility._pyaml_trees import (
@@ -46,7 +47,7 @@ def _view(built: BuiltProject) -> Path:
 
 def _element_of(document: dict[str, Any], address: str) -> str:
     (model,) = [model for model in document["models"] if model["name"] == "SR"]
-    (entry,) = [entry for entry in model["wiring"] if entry["address"] == address]
+    (entry,) = [entry for entry in wired_channels(model["wiring"]) if entry["address"] == address]
     return str(entry["element"])
 
 
@@ -55,7 +56,7 @@ def _bpm_elements(view: Path) -> dict[str, str]:
     configuration = yaml.safe_load((view / CONFIGURATION_FILE).read_text(encoding="utf-8"))
     found: dict[str, str] = {}
     for device in configuration["devices"]:
-        if device["type"] == "pyaml.diagnostics.bpm.bpm":
+        if device["type"] == "pyaml.diagnostics.bpm":
             (element,) = re.fullmatch(r"list\((.+)\)", device["lattice_names"]).groups()
             found[device["name"]] = element
     return found
@@ -81,15 +82,17 @@ def test_a_design_corrector_step_moves_the_orbit_the_served_kick_does(
     from pyaml.accelerator import Accelerator
 
     document = built_demo.facility
-    address = measurement_groups(FacilityRecords(document), "SR")[role][4]
+    records = FacilityRecords(document)
+    address = measurement_groups(records, "SR")[role][4]
+    (name,) = view_names(records, "SR").magnet_names(address)
     view = _view(built_demo)
     bpms = _bpm_elements(view)
     design = Accelerator.load(str(view / CONFIGURATION_FILE)).design
-    magnet = design.magnet.get(address)
+    magnet = design.magnet.get(name)
     readers = [design.diagnostic.bpm.get(name) for name in bpms]
-    before = np.array([reader.positions.get() for reader in readers])
+    before = np.array([reader.position.get() for reader in readers])
     magnet.strength.set(magnet.strength.get() + KICK)
-    after = np.array([reader.positions.get() for reader in readers])
+    after = np.array([reader.position.get() for reader in readers])
 
     served = _served_response(
         built_demo.facility_dir / "simulation" / "decks" / "SR.json",
@@ -118,9 +121,9 @@ def test_the_lattice_is_the_deck_with_its_driven_kicks_as_polynomials(
     assert [element.Length for element in lattice] == [element.Length for element in held]
 
 
-@pytest.mark.parametrize(("address", "plane"), [("SCOR:H:SP", 0), ("SCOR:V:SP", 1)])
+@pytest.mark.parametrize(("name", "plane"), [("SR_COR1_h", 0), ("SR_COR1_v", 1)])
 def test_a_thin_corrector_steps_the_orbit_the_served_kick_does(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], address: str, plane: int
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, plane: int
 ) -> None:
     """SR's SCOR is zero-length and sits between a BPM and a dipole."""
     from pyaml.accelerator import Accelerator
@@ -131,18 +134,18 @@ def test_a_thin_corrector_steps_the_orbit_the_served_kick_does(
     assert "leaves out" not in capsys.readouterr().err
     view = directory / "SR"
     configuration = yaml.safe_load((view / CONFIGURATION_FILE).read_text(encoding="utf-8"))
-    assert {"SCOR:H:SP", "SCOR:V:SP"} <= {device["name"] for device in configuration["devices"]}
+    assert {"SR_COR1_h", "SR_COR1_v"} <= {device["name"] for device in configuration["devices"]}
     (scor,) = [e for e in at.load_lattice(str(view / LATTICE_FILE)) if e.FamName == "SCOR"]
     assert scor.PassMethod == "ThinMPolePass"
     assert scor.Length == 0.0
 
     bpms = _bpm_elements(view)
     design = Accelerator.load(str(view / CONFIGURATION_FILE)).design
-    magnet = design.magnet.get(address)
+    magnet = design.magnet.get(name)
     readers = [design.diagnostic.bpm.get(name) for name in bpms]
-    before = np.array([reader.positions.get() for reader in readers])
+    before = np.array([reader.position.get() for reader in readers])
     magnet.strength.set(magnet.strength.get() + KICK)
-    after = np.array([reader.positions.get() for reader in readers])
+    after = np.array([reader.position.get() for reader in readers])
 
     served = _served_response(
         tmp_path / "facility" / "simulation" / "decks" / "sr.json",
@@ -166,9 +169,9 @@ def _sr_deck_with_a_thin_multipole(kick: tuple[float, float]) -> Deck:
     return Deck(elements)
 
 
-@pytest.mark.parametrize(("address", "plane"), [("TCOR:H:SP", 0), ("TCOR:V:SP", 1)])
+@pytest.mark.parametrize(("name", "plane"), [("SR_COR2_h", 0), ("SR_COR2_v", 1)])
 def test_a_thin_multipole_s_kick_reads_back_and_a_step_moves_the_orbit_by_the_step_alone(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], address: str, plane: int
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, plane: int
 ) -> None:
     """The deck's kick is the design strength pyAML reads before any write."""
     from pyaml.accelerator import Accelerator
@@ -203,13 +206,13 @@ def test_a_thin_multipole_s_kick_reads_back_and_a_step_moves_the_orbit_by_the_st
 
     bpms = _bpm_elements(view)
     design = Accelerator.load(str(view / CONFIGURATION_FILE)).design
-    magnet = design.magnet.get(address)
+    magnet = design.magnet.get(name)
     held = magnet.strength.get()
     assert held == pytest.approx(np.sin(kick[plane]), rel=1e-9)
     readers = [design.diagnostic.bpm.get(name) for name in bpms]
-    before = np.array([reader.positions.get() for reader in readers])
+    before = np.array([reader.position.get() for reader in readers])
     magnet.strength.set(held + KICK)
-    after = np.array([reader.positions.get() for reader in readers])
+    after = np.array([reader.position.get() for reader in readers])
 
     # SCOR holds no kick and sits where TCOR does, so a step on it alone is the reference.
     served = _served_response(

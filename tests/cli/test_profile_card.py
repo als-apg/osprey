@@ -551,7 +551,7 @@ def test_the_machine_group_reads_connector_archiver_and_channels(
     # The baseline connector type, spelled the way the card spells one
     # (underscores to spaces), then the two simulator ports the preset
     # declares: the sandbox on 5064, which the baseline names, and the
-    # stand-in, which `live_standin: true` places at the layout's stand-in slot.
+    # stand-in, which `standin: true` places at the layout's stand-in slot.
     assert control.split()[1:3] == ["virtual", "accelerator"]
     assert "EPICS :5064" in control
     assert f"live stand-in :{default_port('va_standin')}" in control

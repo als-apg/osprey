@@ -109,13 +109,18 @@ it into ``apps/panel-builder/`` and lists it under ``apps:`` in
 
 The readonly, readwrite and admin tiers get the app without further setup;
 these are the tiers that show the Screens tab. A login whose file under
-``tiers/`` states ``lists: own``, which includes the shared logins, has to
-select the app itself:
+``tiers/`` states ``lists: own``, which includes the shared logins, gets it
+only when the app's line in ``profile.yml`` names it. Once a line is written
+it is the whole list, so keep ``host`` and ``roster`` on it:
 
 .. code-block:: yaml
 
+   # profile.yml
    apps:
-     panel-builder: {shown: true}
+     panel-builder:
+       shown: [host, roster, panels]
+
+``panels`` here is a shared login (see `A login for building screens`_).
 
 A login also needs the Screens tab, because that is where drafts live.
 
@@ -172,11 +177,13 @@ set it nowhere, OSPREY reports it when the deployment starts.
      - The repository that holds the library: ``group/project`` on GitLab,
        ``owner/name`` on GitHub.
    * - ``PANEL_BUILDER_TOKEN``
-     - A token that may push a new branch and open a request, and nothing
-       more: on GitLab a project access token with the ``api`` scope and the
-       Developer role, on GitHub a fine-grained token with read and write
-       access to the repository's contents and pull requests. Protect the base
-       branch on the forge, so the token cannot write to it.
+     - A token that can push a branch and open a request. Give it the least
+       the forge allows for that: on GitLab a project access token with the
+       ``api`` scope and the Developer role, on GitHub a fine-grained token
+       limited to this repository, with read and write access to its contents
+       and pull requests. Either token can do more than that on the
+       repository; protect the base branch on the forge so the token
+       cannot write to it.
    * - ``PANEL_BUILDER_LIBRARY_PATH``
      - The library's folder in the repository. Default ``web/canopy/library``.
    * - ``PANEL_BUILDER_TARGET_DIR``
@@ -193,6 +200,10 @@ set it nowhere, OSPREY reports it when the deployment starts.
 
 If the deployment reaches the forge through a proxy, add its proxy variables
 (``HTTPS_PROXY``, ``NO_PROXY`` and the like) to the same ``env:`` list.
+
+These variables serve screens only. The pull requests that carry accepted
+settings changes come from a separate service with its own variables and its
+own token (:ref:`profile-change-proposals`).
 
 You can also leave the forge out. The deployment then builds and starts as
 usual, people can build screens, and no draft carries a review mark. If
@@ -212,22 +223,17 @@ this as ``tiers/panels.yml``:
 
    name: Panel Builder
    lists: own                    # the lists below are the whole selection
-   claude_md_template: CLAUDE.md.j2
    default_panel: canopy         # the chat builds, the tab shows
    channel_finder_mode: graph
 
    hooks: [approval, error-guidance, memory-guard, notebook-update,
            cf-feedback-capture, config-drift, focus-validate, panels-context,
            workspace-delta, control-context, turn-state]
-   rules: [safety, error-handling, artifacts, facility, timezone]
    skills: [canopy-panel-builder, canopy-operator, canopy-screens]
    agents: [channel-finder, facility-knowledge-graph]
    output_styles: [control-operator]
    web_panels: [canopy, channel-finder]
    mcp_servers: {}
-
-   apps:
-     panel-builder: {shown: true}
 
    config:
      control_system.writes: never
@@ -242,7 +248,8 @@ this as ``tiers/panels.yml``:
      approval.tools.convert_legacy: always
 
 Then name it under ``modules.web_terminals.shared`` in ``profile.yml`` to put
-its card on the landing page.
+its card on the landing page, and add ``panels`` to the app's ``shown`` line
+(`Turn the app on`_).
 
 Everyone who opens a shared login works in the same draft store. That is why
 the example makes each tool that edits a draft ask on every call; on a

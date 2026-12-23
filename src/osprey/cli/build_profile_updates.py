@@ -115,7 +115,7 @@ def _read_record(root: Path, path: Path) -> Any:
     """Parse the record at *path*, naming it by its real place under *root* when it fails."""
     rel = path.relative_to(root).as_posix()
     try:
-        return _parse_profile_document(path.read_text(encoding="utf-8"), rel)
+        return _parse_profile_document(path.read_text(encoding="utf-8"), rel, record=True)
     except BuildProfileError as e:
         raise PresetRecordError(rel, str(e)) from e
     except (OSError, UnicodeDecodeError) as e:

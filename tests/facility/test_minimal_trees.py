@@ -46,10 +46,10 @@ TWO_CHANNELS = {"records/channels.yaml": [{"id": "LAB:TEMP:01"}, {"id": "LAB:TEM
 #: The simulator view's files, every one written whatever the tree holds.
 SIMULATOR_FILES = (
     "addresses.json",
+    "behaviours.json",
     "follows.json",
     "scenarios.json",
-    "seeds.json",
-    "served_models.json",
+    "simulated_models.json",
     "variables.json",
 )
 
@@ -71,14 +71,14 @@ MIXED_NAMESPACE: dict[str, Any] = {
             "id": SR_SETPOINT,
             "role": "setpoint",
             "pair": SR_READBACK,
-            "simulation": {"nominal": 12.5},
+            "simulation": {"start": 12.5},
         },
         {"id": SR_READBACK},
         {
             "id": BTS_SETPOINT,
             "role": "setpoint",
             "pair": BTS_READBACK,
-            "simulation": {"nominal": 0.25},
+            "simulation": {"start": 0.25},
         },
         {"id": BTS_READBACK},
     ],
@@ -180,7 +180,9 @@ def _line_with_a_span() -> dict[str, Any]:
                 "engine": "pyat",
                 "deck": "simulation/decks/line.json",
                 "settings": {"pyat": {"solve": "single_pass", "twiss_in": dict(LINE_TWISS)}},
-                "wiring": [{"address": "LQ:SP", "element": "Q1", "engine": dict(SETTING)}],
+                "wiring": [
+                    {"inputs": [{"address": "LQ:SP"}], "element": "Q1", "engine": dict(SETTING)}
+                ],
             }
         ],
         "simulation/decks/line.json": Deck(
@@ -196,12 +198,13 @@ def _line_with_a_span() -> dict[str, Any]:
     }
 
 
-#: The channel list the tree above is imported under: ``LQ:SP`` is the address its wiring names.
+#: The channel list the tree above is imported under: ``LQ:SP`` is the address its wiring
+#: names, so the list puts it on the line.
 _SPAN_LIST = (
-    "address,role,device,s,model\n"
-    "LQ:SP,setpoint,,,\n"
-    "L:G1:SP,setpoint,L/G1,3.5,LINE\n"
-    "L:G1:RB,,L/G1,3.5,LINE\n"
+    "address,role,device,place,s,model\n"
+    "LQ:SP,setpoint,,LINE,,\n"
+    "L:G1:SP,setpoint,L/G1,,3.5,LINE\n"
+    "L:G1:RB,,L/G1,,3.5,LINE\n"
 )
 
 
@@ -350,7 +353,7 @@ def test_two_authored_addresses_simulate_texture_alone(build_project: Build) -> 
 
     assert result.exit_code == 0, result.output
     view = _simulator_view(project)
-    assert view["served_models.json"]["models"] == [TEXTURE]
+    assert view["simulated_models.json"]["models"] == [TEXTURE]
     assert view["addresses.json"] == {
         "schema": "osprey.facility.addresses/1",
         "channels": ["LAB:TEMP:01", "LAB:TEMP:02"],
@@ -365,10 +368,10 @@ def test_zero_sources_write_the_same_view_set_with_no_channel(build_project: Bui
 
     assert result.exit_code == 0, result.output
     view = _simulator_view(project)
-    assert view["served_models.json"]["models"] == [TEXTURE]
+    assert view["simulated_models.json"]["models"] == [TEXTURE]
     assert (view["addresses.json"]["channels"], view["addresses.json"]["status"]) == ([], [])
     assert view["variables.json"]["channels"] == []
-    assert view["seeds.json"]["seeds"] == {}
+    assert view["behaviours.json"]["behaviours"] == {}
     assert view["scenarios.json"]["scenarios"] == [
         {
             "name": "still",

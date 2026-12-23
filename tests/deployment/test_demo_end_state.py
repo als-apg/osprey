@@ -14,9 +14,10 @@ consumer downstream reads ONE model of it:
     images     = one build per served render
     old words  = no retired key survives into any rendered config
 
-Every row here reads the repo ``osprey init --preset demo`` and
-``osprey build`` actually write — never a hand-built config — so a consumer
-that drifts from the model fails here, on the deployment people run.
+Every row here reads a repo ``osprey build`` actually wrote — never a hand-built
+config — so a consumer that drifts from the model fails here, on the deployment
+people run. The host with every door open is the exemplar of what ``osprey init
+--preset demo`` emits (``tests/fixtures/lifecycle_repo.py``).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import contextlib
 import copy
 import json
 import os
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -33,10 +35,14 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from osprey.apps.rules import deployment_packages
 from osprey.deployment import container_lifecycle
 from osprey.deployment.compose_generator import _dispatch_worker_corpus_mounts
 from osprey.deployment.web_terminals import env_production, render_images, roster
-from osprey.deployment.web_terminals.artifacts import resolve_render_inputs
+from osprey.deployment.web_terminals.artifacts import (
+    config_is_settings_admin,
+    resolve_render_inputs,
+)
 from osprey.deployment.web_terminals.env_production import ensure_env_production
 from osprey.deployment.web_terminals.lint import lint_shared_render, lint_web_terminals
 from osprey.deployment.web_terminals.render_naming import RENDER_KIND_SHARED
@@ -59,21 +65,20 @@ from osprey.deployment.web_terminals.roster import (
     served_renders,
     tier_privileges,
 )
+from osprey.deployment.wheel_build import DEPLOYMENT_PACKAGES_DIRNAME
 from tests._builds import copy_build
-from tests.cli.test_tier_app_presets import _build_layered_stack
-from tests.fixtures.lifecycle_repo import LISTED_APP
+from tests.cli._lifecycle_build import invoke_build
+from tests.fixtures.lifecycle_repo import LISTED_APP, build_exemplar_repo, preserved_environ
 
 #: Each fixture reads a real build of the flagship preset — seconds, not
 #: milliseconds — because the end state is a property of what a build writes.
 pytestmark = pytest.mark.slow
 
-#: The three deployment-editing doors a host may open, as ``osprey init --set``
-#: spells them: the setup tool (an empty deny list), the Config panel and the
-#: gallery's writes.
+#: The doors a host may open, as ``osprey set`` spells them: the setup
+#: tool (an empty deny list), the admin login's switches and the raw terminal.
 OPEN_DOORS = (
     "config.claude_code.permissions.deny=[]",
     "config.web.config_panel.enabled=true",
-    "config.web.scaffold_gallery.write_enabled=true",
     "config.web.terminal=true",
 )
 
@@ -173,7 +178,7 @@ def served(config: dict) -> dict[str, roster.ServedRender]:
 
 @pytest.fixture(scope="module")
 def open_stack(tmp_path_factory) -> Path:
-    """The flagship preset with every deployment-editing door opened on the host.
+    """The flagship's tiers and apps with every deployment-editing door opened on the host.
 
     The headless dispatch worker has no approver, so a build refuses a
     ``dispatch.tier`` whose render holds an open door — and the bundled
@@ -182,10 +187,17 @@ def open_stack(tmp_path_factory) -> Path:
     unset); the refusal itself is pinned by
     :func:`test_open_doors_refuse_a_headless_tier`.
     """
-    repo = tmp_path_factory.mktemp("end-state-open") / "my-facility"
-    created = _init(repo, *OPEN_DOORS, "dispatch.tier=null")
-    assert created.exit_code == 0, created.output
-    return _build_layered_stack(repo)
+    from osprey.cli.main import cli
+
+    with preserved_environ():
+        repo = build_exemplar_repo(tmp_path_factory.mktemp("end-state-open") / "my-facility")
+        opened = CliRunner().invoke(
+            cli, ["set", "--repo", str(repo), *OPEN_DOORS, "dispatch.tier=null"]
+        )
+        assert opened.exit_code == 0, opened.output
+        built = invoke_build(repo)
+    assert built.exit_code == 0, built.output
+    return repo
 
 
 # ---------------------------------------------------------------------------
@@ -316,6 +328,7 @@ def test_reach(stack: Path, config: dict, served: dict[str, roster.ServedRender]
         ),
         "stop_grace_renders": lambda cfg: config_stop_period(cfg) > 0,
         "canopy_renders": lambda cfg: roster.config_declares_panel(cfg, "canopy"),
+        "settings_admin_renders": config_is_settings_admin,
     }
     keyed = {"launch_token_renders", "application_token_renders"}
     assert set(predicates) | keyed == set(grants)
@@ -449,6 +462,55 @@ def app_served(app_config: dict) -> dict[str, roster.ServedRender]:
 def test_the_shipped_preset_runs_only_the_bundled_panel_builder(stack: Path, config: dict) -> None:
     assert [entry.name for entry in (stack / "apps").iterdir()] == ["panel-builder"]
     assert list(config["apps"]) == ["panel-builder"]
+
+
+def test_the_deployment_packages_exactly_the_example(app_stack: Path) -> None:
+    profile = _load(app_stack / "profile.yml")
+    # Beside the application the demo preset carries.
+    assert sorted(profile["apps"]) == [APP, "panel-builder"]
+    assert sorted(path.name for path in (app_stack / "apps").iterdir()) == [APP, "panel-builder"]
+    assert deployment_packages(app_stack, [], apps=[APP]) == [
+        app_stack / "apps" / APP / "pyproject.toml"
+    ]
+
+
+def test_the_build_makes_the_examples_wheel_with_its_panel_and_skill(app_stack: Path) -> None:
+    """Its wheel holds the modules, the panel and the skill, no tests, and no dependency.
+
+    A build makes the wheel whether or not it installs the venv. The full
+    install of the wheel beside osprey, offline, is the ``demo-app`` case of
+    ``tests/integration/test_build_boot.py``.
+    """
+    package = APP.replace("-", "_")
+    [wheel] = (app_stack / "build" / DEPLOYMENT_PACKAGES_DIRNAME).glob(f"{package}-*.whl")
+    assert wheel.name.startswith(f"{package}-0.1.0-")
+    with zipfile.ZipFile(wheel) as archive:
+        names = archive.namelist()
+        metadata = next(name for name in names if name.endswith(".dist-info/METADATA"))
+        requirements = [
+            line
+            for line in archive.read(metadata).decode().splitlines()
+            if line.startswith("Requires-Dist: ")
+        ]
+    assert {
+        f"{package}/__init__.py",
+        f"{package}/server.py",
+        f"{package}/tools.py",
+        f"{package}/panel/index.html",
+        f"{package}/panel/panel.js",
+        f"{package}/panel/panel.css",
+        f"{package}/skills/{APP}/SKILL.md",
+    } <= set(names)
+    assert not [
+        name
+        for name in names
+        if "/tests/" in name or "__pycache__" in name or name.endswith(".test.js")
+    ]
+    assert requirements == []
+
+
+def test_a_skip_deps_build_records_the_example_for_the_image(app_stack: Path) -> None:
+    assert f"{APP}==0.1.0" in (app_stack / "build" / "Dockerfile").read_text()
 
 
 def test_the_example_runs_on_the_bridge_against_the_simulator(

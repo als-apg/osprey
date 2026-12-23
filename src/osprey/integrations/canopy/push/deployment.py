@@ -37,7 +37,7 @@ from osprey.integrations.canopy.library import (
     library_is_fresh,
     regeneration_command,
 )
-from osprey_connectors.config import load_project_config
+from osprey_connectors.config import load_project_config, load_project_dotenv
 
 from .refusals import (
     EXIT_BAD_USER,
@@ -141,6 +141,10 @@ def _load_deployment(repo: str | None, library: str | None) -> Deployment:
     config_path = root / "build" / "config.yml"
     if not config_path.is_file():
         raise Refusal(EXIT_NO_DEPLOYMENT, f"no build in {root}: {config_path} does not exist")
+    # The push verbs are a process entry point of their own, not a subcommand of
+    # the CLI's root group: the deployment's env chain is loaded here, before its
+    # rendered config is read, because reading it never loads one.
+    load_project_dotenv(root)
     try:
         config = load_project_config(config_path)
     except Exception as exc:

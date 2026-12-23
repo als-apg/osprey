@@ -67,12 +67,8 @@ TIERS = ("asked", "allowed", "never")
 
 
 def _quiet_login(tier: str) -> str:
-    """A login file at *tier* showing nothing of the deployment's applications."""
-    return (
-        f"name: Quiet {tier}\n"
-        f"config:\n  control_system.writes: {tier}\n"
-        "apps:\n  knob:\n    shown: false\n"
-    )
+    """A login file at *tier*; the profile's ``apps.knob.shown`` line leaves it out."""
+    return f"name: Quiet {tier}\nconfig:\n  control_system.writes: {tier}\n"
 
 
 def _knob(**changes: Any) -> dict[str, Any]:
@@ -109,6 +105,22 @@ def _roster_less(repo: Path, tier: str = "allowed") -> Path:
     profile["config"]["modules.web_terminals.enabled"] = False
     profile["config"]["control_system.writes"] = tier
     profile["dispatch"].pop("tier", None)
+    (repo / "profile.yml").write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
+    return repo
+
+
+def _one_card(repo: Path) -> Path:
+    """The exemplar with one roster card, alice's: the smallest build of a roster deployment."""
+    for login in (repo / "tiers").glob("*.yml"):
+        if login.stem != "readwrite":
+            login.unlink()
+    profile = yaml.safe_load((repo / "profile.yml").read_text(encoding="utf-8"))
+    terminals = profile["config"]["modules.web_terminals"]
+    terminals["default_tier"] = "readwrite"
+    terminals["users"] = [card for card in terminals["users"] if card["name"] == "alice"]
+    del terminals["shared"]
+    profile["agent_record"].pop("readers")
+    profile["dispatch"]["tier"] = "readwrite"
     (repo / "profile.yml").write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
     return repo
 
@@ -416,6 +428,16 @@ def roster_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
         repo,
         {
             "knob": {
+                # The host, the roster tiers, the asker and the shared logbook
+                # see it; the quiet logins and the other shared logins do not.
+                "shown": [
+                    "host",
+                    "tier:readwrite",
+                    "tier:readonly",
+                    "tier:admin",
+                    "tier:asker",
+                    "logbook",
+                ],
                 "config": {"gain": 3},
                 "services": {"knob": {"env": ["KNOB_EXTRA"]}},
             }
@@ -426,9 +448,7 @@ def roster_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     (repo / "tiers" / "asker.yml").write_text(
         "name: Asker\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"
     )
-    # A shared login showing the application, which it can never arm.
-    with (repo / "tiers" / "logbook.yml").open("a", encoding="utf-8") as logbook:
-        logbook.write("\napps:\n  knob:\n    shown: true\n")
+    # The shared logbook shows the application (its line above), but never arms it.
     # A directory the profile does not list: reported, not built.
     _write_app(
         repo,
@@ -509,7 +529,7 @@ def test_the_root_of_a_roster_deployment_is_projected_too(roster_repo: Path) -> 
 def test_the_root_of_a_roster_deployment_follows_its_tier(
     lifecycle_repo: Path, tier: str, routes: list[dict[str, str]], token: bool
 ) -> None:
-    _with_knob(lifecycle_repo)
+    _with_knob(_one_card(lifecycle_repo))
     _set_config(lifecycle_repo, "control_system.writes", tier)
 
     panel = _knob_panel(rendered_config(_built(lifecycle_repo)))
@@ -718,16 +738,16 @@ def test_build_and_regenerate_write_the_same_bytes(lifecycle_repo: Path) -> None
 
 
 def test_a_deployment_with_no_applications_renders_no_application_key(
-    lifecycle_repo: Path,
+    built_lifecycle_repo: Path,
 ) -> None:
-    render = rendered_config(_built(lifecycle_repo))
+    render = rendered_config(built_lifecycle_repo)
 
     assert "apps" not in render
     assert "denied_app_tools" not in (render.get("dispatch") or {})
 
 
 def test_a_host_variant_listing_an_application_reaches_every_render(lifecycle_repo: Path) -> None:
-    _write_app(lifecycle_repo, _knob())
+    _write_app(_one_card(lifecycle_repo), _knob())
     variants = lifecycle_repo / "profiles"
     variants.mkdir(exist_ok=True)
     (variants / "lab.yml").write_text("apps:\n  knob: {}\n", encoding="utf-8")
@@ -736,14 +756,14 @@ def test_a_host_variant_listing_an_application_reaches_every_render(lifecycle_re
     _built(lifecycle_repo)
 
     assert panel_spec_enabled(_knob_panel(rendered_config(lifecycle_repo)))
-    assert panel_spec_enabled(_knob_panel(_render(lifecycle_repo, "admin")))
+    assert panel_spec_enabled(_knob_panel(_render(lifecycle_repo, "readwrite")))
 
 
 # --- host bindings -----------------------------------------------------------------
 
 
 def test_a_host_network_runtime_container_declares_its_bind_variable(lifecycle_repo: Path) -> None:
-    _with_knob(lifecycle_repo, {"services": {"knob": {"network": "host"}}})
+    _with_knob(_roster_less(lifecycle_repo), {"services": {"knob": {"network": "host"}}})
 
     render = rendered_config(_built(lifecycle_repo))
 
@@ -759,7 +779,7 @@ def test_a_bridge_network_runtime_container_declares_nothing(roster_repo: Path) 
 
 
 def test_the_scratch_reading_and_the_render_project_the_same_services(
-    lifecycle_repo: Path, tmp_path: Path
+    roster_repo: Path, tmp_path: Path
 ) -> None:
     from dataclasses import replace
 
@@ -767,18 +787,17 @@ def test_the_scratch_reading_and_the_render_project_the_same_services(
     from osprey.cli.build_cmd import _inject_services
     from osprey.cli.build_profile import resolve_build_document
 
-    _with_knob(lifecycle_repo)
-    render = rendered_config(_built(lifecycle_repo))
-    profile = resolve_build_document(lifecycle_repo / "profile.yml", None, ()).profile
+    render = rendered_config(roster_repo)
+    profile = resolve_build_document(roster_repo / "profile.yml", None, ()).profile
 
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     (scratch / "config.yml").write_text("services: {}\n", encoding="utf-8")
     _inject_services(
         replace(profile, deploy_services=True),
-        lifecycle_repo,
+        roster_repo,
         scratch,
-        app_manifests=load(lifecycle_repo),
+        app_manifests=load(roster_repo),
     )
     reading = yaml.safe_load((scratch / "config.yml").read_text(encoding="utf-8"))
 
@@ -789,8 +808,9 @@ def test_the_scratch_reading_and_the_render_project_the_same_services(
 def test_an_attached_render_is_told_the_panel_port_from_the_scratch_reading(
     lifecycle_repo: Path,
 ) -> None:
-    _with_knob(lifecycle_repo)
+    _with_knob(_one_card(lifecycle_repo))
     text = (lifecycle_repo / "profile.yml").read_text(encoding="utf-8")
+    assert text.count("deploy_services: true") == 1
     (lifecycle_repo / "profile.yml").write_text(
         text.replace("deploy_services: true", "deploy_services: false"), encoding="utf-8"
     )
@@ -873,7 +893,9 @@ GUIDE_SKILL = "---\nname: guide-tune\ndescription: Tune the guide.\n---\n\nGentl
 
 @pytest.fixture(scope="module")
 def containerless_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    repo = build_exemplar_repo(tmp_path_factory.mktemp("containerless") / EXEMPLAR_DIRNAME)
+    repo = _roster_less(
+        build_exemplar_repo(tmp_path_factory.mktemp("containerless") / EXEMPLAR_DIRNAME)
+    )
     _write_app(repo, DIAL_TOOLS)
     skill = _write_app(repo, GUIDE) / "skills" / "guide-tune"
     skill.mkdir(parents=True)

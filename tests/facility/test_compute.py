@@ -27,6 +27,8 @@ QUAD = "Quadrupole"
 BPM = "BeamPositionMonitor"
 SETTING = {"attribute": "PolynomB", "index": 1}
 READING = {"attribute": "PolynomB", "index": 0}
+#: Another quantity of an element than :data:`SETTING`, for a second record that writes it.
+OTHER_QUANTITY = {"attribute": "PolynomA", "index": 1}
 
 #: The periodic deck: QF split in two halves at its start and end.
 QF_HALF = 0.25
@@ -111,12 +113,12 @@ def _tree() -> dict[str, Any]:
                 "deck": "simulation/decks/sr.json",
                 "wiring": [
                     {
-                        "address": "QF:SP",
+                        "inputs": [{"address": "QF:SP"}],
                         "slices": [{"element": "QFA"}, {"element": "QFB"}],
                         "engine": SETTING,
                     },
-                    {"address": "QD:SP", "element": "QD", "engine": SETTING},
-                    {"address": "BPM1:X", "element": "BPM1", "engine": READING},
+                    {"inputs": [{"address": "QD:SP"}], "element": "QD", "engine": SETTING},
+                    {"reads": [{"address": "BPM1:X"}], "element": "BPM1", "engine": READING},
                 ],
             },
             {
@@ -129,7 +131,7 @@ def _tree() -> dict[str, Any]:
                         "twiss_in": {"beta": [5.0, 3.0], "alpha": [0.0, 0.0]},
                     }
                 },
-                "wiring": [{"address": "LQ:SP", "element": "Q1", "engine": SETTING}],
+                "wiring": [{"inputs": [{"address": "LQ:SP"}], "element": "Q1", "engine": SETTING}],
             },
         ],
     }
@@ -207,9 +209,9 @@ class TestPositions:
         files["records/channels.yaml"].append(_setpoint("LP:SP", "LINE/PAIR"))
         _model(files, "LINE")["wiring"].append(
             {
-                "address": "LP:SP",
+                "inputs": [{"address": "LP:SP"}],
                 "slices": [{"element": "Q1"}, {"element": "M0"}],
-                "engine": SETTING,
+                "engine": OTHER_QUANTITY,
             }
         )
         pair = _devices(_ok(tmp_path, files))["LINE/PAIR"]
@@ -553,7 +555,7 @@ class TestWiringConflicts:
     def test_an_address_wired_by_two_models(self, tmp_path):
         files = _tree()
         _model(files, "LINE")["wiring"].append(
-            {"address": "QD:SP", "element": "Q1", "engine": SETTING}
+            {"inputs": [{"address": "QD:SP"}], "element": "Q1", "engine": OTHER_QUANTITY}
         )
         assert ("wiring-conflict", "channel", "QD:SP") in _stops(tmp_path, files)
 
@@ -561,30 +563,35 @@ class TestWiringConflicts:
         files = _tree()
         files["records/channels.yaml"].append(_setpoint("QD2:SP", "SR/QD"))
         _model(files, "LINE")["wiring"].append(
-            {"address": "QD2:SP", "element": "Q1", "engine": SETTING}
+            {"inputs": [{"address": "QD2:SP"}], "element": "Q1", "engine": OTHER_QUANTITY}
         )
         assert _stops(tmp_path, files) == [("wiring-conflict", "device", "SR/QD")]
 
     def test_a_wired_element_repeated_in_its_deck(self, tmp_path):
         files = _tree()
         _model(files, "SR")["wiring"][0]["slices"].append({"element": "D"})
-        assert _stops(tmp_path, files) == [("wiring-conflict", "wiring", "SR/QF:SP")]
+        assert _stops(tmp_path, files) == [
+            ("wiring-conflict", "wiring", "SR/SR/QF/QFA+2.PolynomB[1]")
+        ]
 
 
 def _wire_element(files: dict[str, Any], where: str, element: str) -> str:
-    """Point one wiring record's element at ``element``; return the record's id."""
+    """Point one wiring record's element at ``element``; return the record's id.
+
+    The id names the record's first element and how many more it sets.
+    """
     wiring = _model(files, "SR")["wiring"]
     if where == "element":
         wiring[1]["element"] = element
-        return "SR/QD:SP"
+        return f"SR/SR/QD/{element}.PolynomB[1]"
     if where == "first slice":
         wiring[0]["slices"][0]["element"] = element
-        return "SR/QF:SP"
+        return f"SR/SR/QF/{element}+1.PolynomB[1]"
     if where == "later slice":
         wiring[0]["slices"].append({"element": element})
-        return "SR/QF:SP"
+        return "SR/SR/QF/QFA+2.PolynomB[1]"
     wiring[2]["element"] = element
-    return "SR/BPM1:X"
+    return f"SR/SR/BPM1/{element}.PolynomB[0]"
 
 
 _PLACES = ("element", "first slice", "later slice", "readback")
@@ -624,7 +631,8 @@ class TestEngineStops:
             root, project_name="p", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS
         )
         assert _lines(result) == [
-            "facility: engine-invalid: wiring SR/QF:SP — element GHOST is not in the deck "
+            "facility: engine-invalid: wiring SR/SR/QF/QFA+2.PolynomB[1] — element GHOST is not "
+            "in the deck "
             "of model SR; fix: name an element the deck holds"
         ]
 
@@ -650,13 +658,13 @@ class TestModelConflicts:
 
     @pytest.mark.parametrize("model", ["SR", "texture"])
     @pytest.mark.parametrize("signal", ["HEARTBEAT", "UPTIME", "ENGINEER"])
-    def test_a_channel_on_an_ioc_health_address(self, tmp_path, model, signal):
+    def test_a_channel_on_a_server_health_address(self, tmp_path, model, signal):
         address = f"p:SIM:{model}:{signal}"
         files = _tree()
         files["records/channels.yaml"].append({"id": address})
         assert _stops(tmp_path, files) == [("model-conflict", "channel", address)]
 
-    def test_every_ioc_health_address_is_guarded(self, tmp_path):
+    def test_every_server_health_address_is_guarded(self, tmp_path):
         files = _tree()
         files["records/channels.yaml"].extend(
             {"id": address} for address in server_health_addresses("p", "SR")
@@ -712,15 +720,15 @@ class TestNominalBand:
         files = _tree()
         files["limits.yaml"] = {"records": [{"address": "QD:SP", "min_value": 0, "max_value": 1}]}
         result = _run(tmp_path, files)
-        assert [(e.kind, e.record_id) for e in result.errors] == [("seed-invalid", "QD:SP")]
+        assert [(e.kind, e.record_id) for e in result.errors] == [("behaviour-invalid", "QD:SP")]
         assert "below `min_value` 0" in result.errors[0].detail
 
     def test_an_unwired_nominal_outside_its_band_stops(self, tmp_path):
         files = _tree()
-        files["records/channels.yaml"].append({"id": "T:X", "simulation": {"nominal": 7.0}})
+        files["records/channels.yaml"].append({"id": "T:X", "simulation": {"start": 7.0}})
         files["limits.yaml"] = {"records": [{"address": "T:X", "min_value": 0, "max_value": 5}]}
         result = _run(tmp_path, files)
-        assert [(e.kind, e.record_id) for e in result.errors] == [("seed-invalid", "T:X")]
+        assert [(e.kind, e.record_id) for e in result.errors] == [("behaviour-invalid", "T:X")]
         assert "nominal 7 lies above `max_value` 5" in result.errors[0].detail
         assert result.errors[0].sources == ("limits.yaml", "records/channels.yaml")
 
@@ -731,21 +739,17 @@ class TestNominalBand:
 
     def test_a_nominal_off_its_band_prints_every_digit_it_carries(self, tmp_path):
         files = _tree()
-        files["records/channels.yaml"].append(
-            {"id": "T:X", "simulation": {"nominal": -52.57394123}}
-        )
+        files["records/channels.yaml"].append({"id": "T:X", "simulation": {"start": -52.57394123}})
         files["limits.yaml"] = {
             "records": [{"address": "T:X", "min_value": -52.5739, "max_value": 0}]
         }
         result = _run(tmp_path, files)
-        assert [(e.kind, e.record_id) for e in result.errors] == [("seed-invalid", "T:X")]
+        assert [(e.kind, e.record_id) for e in result.errors] == [("behaviour-invalid", "T:X")]
         assert "nominal -52.57394123 lies below `min_value` -52.5739" in result.errors[0].detail
 
     def test_widening_the_edge_to_the_stated_nominal_builds(self, tmp_path):
         files = _tree()
-        files["records/channels.yaml"].append(
-            {"id": "T:X", "simulation": {"nominal": -52.57394123}}
-        )
+        files["records/channels.yaml"].append({"id": "T:X", "simulation": {"start": -52.57394123}})
         record = {"address": "T:X", "min_value": -52.5739, "max_value": 0}
         files["limits.yaml"] = {"records": [record]}
         (error,) = _run(tmp_path / "stopped", files).errors
@@ -779,7 +783,7 @@ def _ab_tree(root: Path, **extra: Any) -> Path:
                 "settings": {"pyat": {"solve": "single_pass", "twiss_in": TWISS_IN}},
                 "wiring": [
                     {
-                        "address": "Q1:SP",
+                        "inputs": [{"address": "Q1:SP"}],
                         "slices": [{"element": "A", "weight": 2}, {"element": "B"}],
                         "engine": SETTING,
                         "calibration": {"curve": {"linear": {"gain": GAIN, "offset": OFFSET}}},
@@ -810,7 +814,7 @@ def _ab_tree(root: Path, **extra: Any) -> Path:
 def _with_readback_nominal(root: Path, nominal: float) -> Path:
     tree = _ab_tree(root)
     channels = yaml.safe_load((tree / "records/channels.yaml").read_text())
-    channels[1]["simulation"] = {"nominal": nominal}
+    channels[1]["simulation"] = {"start": nominal}
     (tree / "records/channels.yaml").write_text(yaml.safe_dump(channels), encoding="utf-8")
     return tree
 
@@ -821,7 +825,7 @@ class TestBuildFacility:
             _ab_tree(tmp_path / "facility"), project_name="p", extra_checks=FRAMEWORK_CHECKS
         )
         record = document["models"][0]["wiring"][0]
-        assert record["default"] == pytest.approx(INVERTED, abs=1e-12)
+        assert record["inputs"][0]["default"] == pytest.approx(INVERTED, abs=1e-12)
         device = document["devices"][0]
         assert (device["s"], device["length"]) == pytest.approx((1.0, 2.2), abs=1e-12)
 
@@ -830,7 +834,7 @@ class TestBuildFacility:
         root = _ab_tree(tmp_path / "facility", **{"limits.yaml": band})
         with pytest.raises(FacilityBuildError) as caught:
             build_facility(root, project_name="p", extra_checks=FRAMEWORK_CHECKS)
-        assert (caught.value.kind, caught.value.record_id) == ("seed-invalid", "Q1:RB")
+        assert (caught.value.kind, caught.value.record_id) == ("behaviour-invalid", "Q1:RB")
 
     def test_an_unwired_readback_at_its_setpoint_default_builds(self, tmp_path):
         root = _with_readback_nominal(tmp_path / "facility", INVERTED)
@@ -842,8 +846,8 @@ class TestBuildFacility:
             root, project_name="p", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS
         )
         assert _lines(report) == [
-            f"facility: seed-invalid: channel Q1:RB — `nominal` 0.5 differs from its setpoint "
-            f"Q1:SP's {INVERTED}; fix: remove `nominal` from Q1:RB; a paired readback starts "
+            f"facility: behaviour-invalid: channel Q1:RB — `start` 0.5 differs from its setpoint "
+            f"Q1:SP's {INVERTED}; fix: remove `start` from Q1:RB; a paired readback starts "
             "at its setpoint's value"
         ]
 

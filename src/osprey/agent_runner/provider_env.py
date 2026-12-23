@@ -32,7 +32,11 @@ from urllib.parse import urlsplit
 
 from osprey.build.claude_code_telemetry import TELEMETRY_ENV_VARS, record_telemetry_env
 from osprey.models.display import CLAUDE_CODE_ALIASES, claude_code_alias_candidates
-from osprey.models.provider_registry import PROVIDER_API_KEYS, get_provider_registry
+from osprey.models.provider_registry import (
+    PROVIDER_API_KEYS,
+    get_provider_registry,
+    retired_provider_notice,
+)
 from osprey.models.spend_attribution import apply_attribution_env, gateway_for
 from osprey_connectors import yaml_loader
 from osprey_connectors.config import apply_env_chain, is_unresolved_placeholder
@@ -198,6 +202,9 @@ MANAGED_ENV_VARS = frozenset(
         "ANTHROPIC_DEFAULT_FABLE_MODEL",
         "ANTHROPIC_SMALL_FAST_MODEL",
         "CLAUDE_CODE_SUBAGENT_MODEL",
+        # The served model's context window, from the entry's context_window: a
+        # stale value sizes compaction for a model the agent is not running.
+        "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
         # Backend selectors — no OSPREY provider sets these; Bedrock and friends
         # are reached through a proxy base_url, never Claude Code's native backend.
         "CLAUDE_CODE_USE_BEDROCK",
@@ -798,7 +805,7 @@ class ClaudeCodeModelSpec:
         shell_exports: Shell export lines the user must add to their profile
             (e.g. ``export ANTHROPIC_AUTH_TOKEN="$CBORG_API_KEY"``).
         gateway: ``"litellm"`` when a LiteLLM proxy fronts the provider, else
-            ``None``; the built-ins ``als-apg`` and ``cborg`` are, and a custom
+            ``None``; the built-ins ``als-apg``, ``amsc-mag`` and ``cborg`` are, and a custom
             provider declares it with ``gateway: litellm``.
         supports_images: The provider entry's own ``supports_images``, or
             ``None`` when the entry says nothing and the adapter's declaration
@@ -869,6 +876,30 @@ def _declared_supports_images(provider_name: str, api_providers: Mapping[str, An
         return value
     raise ValueError(
         f"api.providers.{provider_name}.supports_images is {value!r}; expected true or false."
+    )
+
+
+def _declared_context_window(provider_name: str, api_providers: Mapping[str, Any]) -> int | None:
+    """The ``context_window`` a provider entry declares, or ``None`` when it says nothing.
+
+    The catalog loader refuses a bad value; this check stays for an
+    ``api.providers`` block that reaches a launch without passing through the
+    catalog, as :func:`_declared_supports_images` does.
+
+    Raises:
+        ValueError: If the entry declares a value that is not a positive whole number.
+    """
+    from osprey.profiles.providers import is_context_window
+
+    entry = api_providers.get(provider_name) if api_providers else None
+    if not isinstance(entry, Mapping) or "context_window" not in entry:
+        return None
+    value = entry["context_window"]
+    if is_context_window(value):
+        return value
+    raise ValueError(
+        f"api.providers.{provider_name}.context_window is {value!r}; expected a positive "
+        f"whole number of tokens."
     )
 
 
@@ -1141,8 +1172,9 @@ class ClaudeCodeModelResolver:
             Resolved spec, or ``None`` when no provider is configured.
 
         Raises:
-            ValueError: If the provider serves no chat, if the provider name
-                is not in CLAUDE_CODE_PROVIDERS and not in api_providers, if a provider that declares
+            ValueError: If the provider is retired, if it serves no chat, if
+                the provider name is not in CLAUDE_CODE_PROVIDERS and not in
+                api_providers, if a provider that declares
                 ``requires_base_url`` resolves no endpoint, if no main model can
                 be named, or if a configured model is a bare alias word.
         """
@@ -1151,6 +1183,12 @@ class ClaudeCodeModelResolver:
             return None
 
         api_providers = api_providers or {}
+
+        # A retired name is refused with its migration steps, even when an
+        # api.providers entry left over from an old build still names it.
+        notice = retired_provider_notice(provider_name)
+        if notice:
+            raise ValueError(notice)
 
         registry = get_provider_registry()
         if not registry.is_chat(provider_name):
@@ -1300,6 +1338,13 @@ class ClaudeCodeModelResolver:
         # ANTHROPIC_MODEL: override any shell-level value so the project's
         # main model is authoritative.
         env_block["ANTHROPIC_MODEL"] = main_model
+
+        # The served window of a model Claude Code does not know. Unset, it
+        # assumes 200,000 tokens and compacts too late for a smaller window.
+        # Claude Code ignores it for a Claude model, whose window it knows.
+        context_window = _declared_context_window(provider_name, api_providers)
+        if context_window is not None:
+            env_block["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = str(context_window)
 
         # ── Proxy detection ───────────────────────────────────────
         from osprey.infrastructure.proxy.lifecycle import is_proxy_needed

@@ -1,13 +1,13 @@
 """The texture model: the simulator's value for every channel no served model wires.
 
 :class:`TextureModel` is a ``LUMEModel`` built from two documents of the
-simulator view, ``variables.json`` and ``seeds.json``. It owns the VALUE of a
+simulator view, ``variables.json`` and ``behaviours.json``. It owns the VALUE of a
 channel whose ``owner`` is ``texture`` or names a model the view marks
 unserved, and the MOTION (keyed noise and drift) and clamp of every channel
 the view declares, so a served model's readbacks can carry the same motion.
 
 A texture channel reads ``clamp(held + drift(t) + couplings(t) + noise(t))``.
-``held`` starts at the channel's nominal: the seed's ``nominal``, else the
+``held`` starts at the channel's nominal: the behaviour's ``start``, else the
 unserved model's wiring ``default``, else the zero of the channel's
 ``value_type``. A paired readback starts at its setpoint's nominal. A
 ``linear`` channel holds the weighted sum of its inputs' held values, a
@@ -34,12 +34,12 @@ A waveform channel whose seed states ``pulse: {driver, enable}`` reads
 the driver's held value and switched by the enable channel's held label, so
 it moves on every read. Every other waveform channel reads its held array.
 
-A float channel whose seed states ``topoff: {ceiling, lifetime_h, period_s}``
-holds the level ``ceiling * m`` of :mod:`~osprey_connectors.simulation.topoff`
-and carries the tooth ``level * (s(t) / m - 1)`` as motion on that level, so
-it reads ``ceiling * s(t)`` at the held level and a stilled one serves the
-level. A channel whose seed states ``topoff_lifetime: {of}`` holds the named
-``topoff`` seed's ``lifetime_h``.
+A float channel whose behaviour states ``topoff: {ceiling, lifetime_h, period_s}``
+has the steady value ``ceiling * m`` of :mod:`~osprey_connectors.simulation.topoff`
+and carries the tooth ``steady * (s(t) / m - 1)`` as motion on that steady
+value, so it reads ``ceiling * s(t)`` and a stilled one serves the steady
+value. A channel whose behaviour states ``topoff_lifetime: {of}`` holds the
+named ``topoff`` behaviour's ``lifetime_h``.
 
 A channel whose seed states ``gate: {inputs, gated}`` holds its gated value
 while any input holds its blocking label, and its value by the rules above
@@ -76,7 +76,9 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Final, Literal
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -91,12 +93,16 @@ from lume.variables import (
 )
 from typing_extensions import override
 
-from osprey_connectors.simulation import pulse, series, topoff, values
+from osprey_connectors.simulation import _frame as frame
+from osprey_connectors.simulation import _typed_arrays, pulse, series, topoff, values
 from osprey_connectors.simulation.envelope import declares_motion
-from osprey_connectors.simulation.view import SETPOINT
+from osprey_connectors.simulation.view import SETPOINT, retired_behaviours_spelling
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
+        AlarmLimitsRecord,
+        BehaviourRecord,
+        BehavioursDocument,
         ChannelRecord,
         GateRecord,
         LinearTerm,
@@ -106,8 +112,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
         PulseRecord,
         ResolvedCoupling,
         RespondsRecord,
-        SeedRecord,
-        SeedsDocument,
+        StreamRecord,
         VariablesDocument,
     )
 
@@ -134,6 +139,11 @@ _INT_UNBOUNDED = 2**63 - 1
 def channel_value_type(channel: ChannelRecord) -> str:
     """A channel record's ``value_type``, ``float`` when it states none."""
     return channel.get("value_type") or values.DEFAULT_VALUE_TYPE
+
+
+def _channel_dtype(channel: ChannelRecord) -> np.dtype[np.generic[object]]:
+    """The dtype of a waveform channel's array: its ``element_type``, ``float64`` without one."""
+    return np.dtype(channel.get("element_type") or "float64")
 
 
 def is_float_channel(channel: ChannelRecord) -> bool:
@@ -202,14 +212,35 @@ def _gate_inputs(inputs: Mapping[str, object] | None) -> list[tuple[str, object]
     return pairs
 
 
+def _condition(stated: Mapping[str, object]) -> tuple[str, object]:
+    """``(address, label)`` of a ``frame`` seed's ``{<address>: <label>}``.
+
+    The value may also be the record ``{label: <label>}``.
+    """
+    ((address, label),) = stated.items()
+    if isinstance(label, Mapping):
+        label = label["label"]
+    return str(address), label
+
+
+@dataclass(frozen=True, eq=False)
+class _Shown:
+    """The picture a ``frame`` channel shows: its grid point and what it was computed from."""
+
+    point: int
+    background: _typed_arrays.StoredArray
+    spot: frame.Spot | None
+    array: _typed_arrays.StoredArray
+
+
 def channel_variable(channel: ChannelRecord, nominal: values.StoredValue) -> Variable:
     """The LUME variable of one channel of the view's ``variables.json``.
 
     A setpoint the view marks writable is settable; every other channel is
     read-only. ``value_type`` picks the class: an ``EnumVariable`` over the
     channel's labels for ``bool`` and ``enum``, a ``StrVariable`` for
-    ``string``, an ``NDVariable`` of the channel's ``shape`` for
-    ``waveform``, an ``IntVariable`` for ``int`` and a ``ScalarVariable``
+    ``string``, an ``NDVariable`` of the channel's ``shape`` and
+    ``element_type`` for ``waveform``, an ``IntVariable`` for ``int`` and a ``ScalarVariable``
     otherwise, each bounded by the view's ``value_range``.
 
     Args:
@@ -237,10 +268,12 @@ def channel_variable(channel: ChannelRecord, nominal: values.StoredValue) -> Var
         )
     if value_type == "waveform":
         shape = tuple(int(size) for size in channel["shape"])
+        dtype = _channel_dtype(channel)
         return NDVariable(
             name=address,
             shape=shape,
-            default_value=np.asarray(nominal, dtype=np.float64).reshape(shape),
+            dtype=dtype,
+            default_value=np.asarray(nominal, dtype=dtype).reshape(shape),
             unit=unit,
             read_only=read_only,
         )
@@ -271,28 +304,42 @@ class TextureModel(LUMEModel):
     Args:
         variables: The view's ``variables.json`` document (``models[]`` and
             ``channels[]``).
-        seeds: The view's ``seeds.json`` document (``seeds`` by address).
+        seeds: The view's ``behaviours.json`` document (``behaviours`` by address).
         clock: Returns the current instant in epoch seconds.
+        view_dir: The view's directory, which a seed's ``start_array`` is
+            read from; ``None`` for a view whose seeds name no array.
+
+    Raises:
+        ValueError: ``seeds`` states a key under a retired name (``seeds``
+            for ``behaviours``, a record's ``nominal`` for ``start``); or a
+            seed's ``start_array`` is not its channel's array: it
+            is no NumPy array file, or of another shape or element type; or a
+            seed names one and ``view_dir`` is ``None``.
     """
 
     def __init__(
         self,
         variables: VariablesDocument,
-        seeds: SeedsDocument,
+        seeds: BehavioursDocument,
         *,
         clock: Callable[[], float] = time.time,
+        view_dir: Path | None = None,
     ) -> None:
+        retired = retired_behaviours_spelling(seeds)
+        if retired is not None:
+            raise ValueError(f"behaviours.json: {retired}")
         self._clock = clock
+        self._view_dir = view_dir
         self._motion_clock = clock
-        self._seeds: dict[str, SeedRecord] = {
-            str(address): seed for address, seed in (seeds.get("seeds") or {}).items()
+        self._seeds: dict[str, BehaviourRecord] = {
+            str(address): seed for address, seed in (seeds.get("behaviours") or {}).items()
         }
         self._channels: dict[str, ChannelRecord] = {
             str(channel["address"]): channel for channel in variables.get("channels", [])
         }
         models = variables.get("models", [])
         unserved_defaults = self._unserved_wiring_defaults(models)
-        unserved = {str(model["name"]) for model in models if not model.get("served")}
+        unserved = {str(model["name"]) for model in models if not model.get("simulated")}
 
         owned = sorted(
             address
@@ -333,6 +380,51 @@ class TextureModel(LUMEModel):
                 self._momentary[address] = float(momentary["for_s"])
         self._pressed: dict[str, float] = {}
 
+        #: Each waveform posted at a rate: its posts per second and the channel
+        #: that switches them, ``None`` for one that is always posted.
+        self._streams: dict[str, tuple[float, str | None]] = {}
+        for address in owned:
+            stream: StreamRecord | None = (self._seeds.get(address) or {}).get("stream")
+            if stream and values.is_waveform(channel_value_type(self._channels[address])):
+                enable = stream.get("enable")
+                self._streams[address] = (
+                    float(stream["rate_hz"]),
+                    None if enable is None else str(enable),
+                )
+        #: Each counter's stream, and each stream's counters.
+        self._counts: dict[str, str] = {}
+        self._counters: dict[str, list[str]] = {}
+        for address in owned:
+            counted = (self._seeds.get(address) or {}).get("counts")
+            if counted is not None and str(counted) in self._streams:
+                self._counts[address] = str(counted)
+                self._counters.setdefault(str(counted), []).append(address)
+        #: Each stream's posts since the last reset, the epoch second its next
+        #: post is due (absent while it is off or not yet on its grid), and the
+        #: streams posted since the last drain.
+        self._posts: dict[str, int] = dict.fromkeys(self._streams, 0)
+        self._stream_due: dict[str, float] = {}
+        self._stream_pending: set[str] = set()
+
+        #: Each array file a typed waveform's seed names, loaded once and held read-only.
+        self._seed_arrays: dict[str, _typed_arrays.StoredArray] = {}
+        #: Each stream whose array is computed at each post, with its backgrounds:
+        #: every alternative with its condition, then the default with ``None``.
+        self._frames: dict[str, frame.FrameRecord] = {}
+        self._backgrounds: dict[
+            str, list[tuple[tuple[str, object] | None, _typed_arrays.StoredArray]]
+        ] = {}
+        for address in self._streams:
+            # ``frame`` is no key of the seed record's type, whose keys are fixed.
+            stated = cast("Mapping[str, frame.FrameRecord | None]", self._seeds.get(address) or {})
+            if "frame" in stated and self._is_picture(address):
+                self._frames[address] = stated["frame"] or {}
+                self._backgrounds[address] = self._frame_backgrounds(address)
+        #: Each such stream's last posted grid point and the picture it shows, and
+        #: what reads a channel this model does not hold.
+        self._frame_points: dict[str, int] = {}
+        self._frame_shown: dict[str, _Shown] = {}
+        self._others: Callable[[str], object] | None = None
         self._nominals: dict[str, values.StoredValue] = {
             address: self._nominal(address, unserved_defaults.get(address)) for address in owned
         }
@@ -353,12 +445,15 @@ class TextureModel(LUMEModel):
     def _unserved_wiring_defaults(models: Sequence[ModelEntry]) -> dict[str, object]:
         defaults: dict[str, object] = {}
         for model in models:
-            if model.get("served"):
+            if model.get("simulated"):
                 continue
             for record in model.get("wiring") or []:
-                if "default" in record:
-                    for address in (record["address"], *(record.get("also") or ())):
-                        defaults.setdefault(str(address), record["default"])
+                for side in ("inputs", "reads"):
+                    for entry in cast("list[dict[str, object]]", record.get(side) or []):
+                        if "default" in entry:
+                            also = cast("list[str]", entry.get("also") or [])
+                            for address in (entry["address"], *also):
+                                defaults.setdefault(str(address), entry["default"])
         return defaults
 
     def _echoed(
@@ -386,9 +481,65 @@ class TextureModel(LUMEModel):
 
     def _coerce(self, address: str, value: object) -> values.StoredValue:
         channel = self._channels[address]
+        if _typed_arrays.is_typed(channel):
+            return _typed_arrays.stored(value, channel.get("shape"), channel["element_type"])
         return values.coerce(
-            value, channel_value_type(channel), channel.get("options"), channel.get("shape")
+            value.tolist() if isinstance(value, np.ndarray) else value,
+            channel_value_type(channel),
+            channel.get("options"),
+            channel.get("shape"),
+            channel.get("element_type"),
         )
+
+    def _seed_array(self, address: str, named: str) -> values.StoredValue:
+        """The array file ``named`` under the view, as the start value of ``address``.
+
+        The file is the channel's array: of its element type, and of its shape
+        or as many elements in one dimension. It is loaded without unpickling.
+        A channel that states its element type holds the loaded array itself,
+        read-only, and every such channel whose seed names the same file holds
+        that one array.
+
+        Raises:
+            ValueError: The file is not that array, or the model has no view
+                directory to read it from.
+        """
+        channel = self._channels[address]
+        if self._view_dir is None:
+            raise ValueError(
+                f"the seed of {address} names the array {named}, and the model was given "
+                "no view directory to read it from"
+            )
+        array = self._seed_arrays.get(named)
+        if array is None:
+            try:
+                array = np.load(self._view_dir / named, allow_pickle=False)
+            except (OSError, ValueError) as refusal:
+                raise ValueError(
+                    f"the seed of {address} names {named}, which is no NumPy array file of "
+                    f"numbers: {refusal}"
+                ) from None
+        shape = [int(size) for size in channel.get("shape") or ()]
+        dtype = _channel_dtype(channel)
+        if not isinstance(array, np.ndarray) or array.dtype != dtype:
+            raise ValueError(
+                f"the seed of {address} names {named}, which holds "
+                f"{getattr(array, 'dtype', type(array).__name__)}, and the channel is {dtype}"
+            )
+        if list(array.shape) not in (shape, [math.prod(shape)]):
+            raise ValueError(
+                f"the seed of {address} names {named}, which holds an array of shape "
+                f"{array.shape}, and the channel's shape is {shape}"
+            )
+        if array.dtype.kind == "f" and not np.isfinite(array).all():
+            raise ValueError(
+                f"the seed of {address} names {named}, which holds a number that is not finite"
+            )
+        if not _typed_arrays.is_typed(channel):
+            stored: list[float] = array.astype(np.float64, copy=False).reshape(-1).tolist()
+            return stored
+        self._seed_arrays[named] = array
+        return _typed_arrays.frozen(array)
 
     def _nominal(self, address: str, wiring_default: object) -> values.StoredValue:
         channel = self._channels[address]
@@ -396,10 +547,16 @@ class TextureModel(LUMEModel):
         held = topoff.held_value(seed, self._seeds.get)
         if held is not None:
             return self._coerce(address, held)
-        if seed.get("nominal") is not None:
-            return self._coerce(address, seed["nominal"])
+        if seed.get("start") is not None:
+            return self._coerce(address, seed["start"])
+        if seed.get("start_array") is not None:
+            return self._seed_array(address, seed["start_array"])
+        if address in self._frames:
+            return self._backgrounds[address][-1][1]
         if wiring_default is not None:
             return self._coerce(address, wiring_default)
+        if _typed_arrays.is_typed(channel):
+            return _typed_arrays.zeros(channel.get("shape"), channel["element_type"])
         return values.zero(
             channel_value_type(channel), channel.get("options"), channel.get("shape")
         )
@@ -414,12 +571,18 @@ class TextureModel(LUMEModel):
     def reset(self) -> None:
         """Return every texture-owned channel to its nominal, then apply the active writes.
 
-        Every running response ends, and every momentary command's time.
+        Every running response ends, and every momentary command's time. Every
+        stream's count returns to zero, and a post not yet drained is dropped.
         """
         self._fired = {}
         self._pressed = {}
         self._held = {address: self._nominals[address] for address in self._variables}
         self.write(self._active, at=None)
+        self._posts = dict.fromkeys(self._streams, 0)
+        self._stream_due = {}
+        self._stream_pending = set()
+        self._frame_points = {}
+        self._frame_shown = {}
 
     def set_active(self, writes: Mapping[str, object]) -> None:
         """Make the active scenarios' writes the start state, and reset to it.
@@ -501,7 +664,13 @@ class TextureModel(LUMEModel):
         return self._derived(address, self._held)
 
     def _derived(self, address: str, held: Mapping[str, values.StoredValue]) -> values.StoredValue:
-        """A channel's value from ``held``: its weighted sum, then its response, then its gate."""
+        """A channel's value from ``held``: its weighted sum, then its response, then its gate.
+
+        A channel that counts a stream reads the stream's posts instead.
+        """
+        counted = self._counts.get(address)
+        if counted is not None:
+            return self._posts[counted]
         return self._gated(
             address, self._responding(address, self._weighted_sum(address, held)), held
         )
@@ -736,12 +905,230 @@ class TextureModel(LUMEModel):
             enable = self._held_value(enable_address) == labels[-1]
         return pulse.trace(address, t_s, driver, enable)
 
+    # -- waveforms posted at a rate -------------------------------------------
+    #
+    # A stream posts on the grid of its rate, counted from the epoch: the n-th
+    # grid point is ``n / rate_hz``. Which point an instant falls after is a
+    # function of the instant alone, so a later model that shows another frame
+    # at each post can take the frame's index from it.
+
+    def _stream_on(self, address: str) -> bool:
+        """Whether the stream at ``address`` is switched on; one with no switch always is."""
+        enable = self._streams[address][1]
+        if enable is None:
+            return True
+        if enable not in self._held:
+            return False
+        return bool(self._held_value(enable) == values.channel_labels(self._channels[enable])[-1])
+
+    def _advance_streams(self, t_s: float, *, post: bool = True) -> None:
+        """Post every stream whose next post is due by ``t_s``.
+
+        A stream that is on and has no post due yet joins its grid: its first
+        post is the next grid point after ``t_s``. One that is due is posted
+        once, however many grid points have passed, and counted unless its
+        last post is not drained yet. One that is off leaves its grid. With
+        ``post`` unset the streams join and leave their grids and none is
+        posted, so one that is due stays due.
+        """
+        for address, (rate_hz, _) in self._streams.items():
+            if not self._stream_on(address):
+                self._stream_due.pop(address, None)
+                continue
+            due = self._stream_due.get(address)
+            if due is None:
+                self._stream_due[address] = (math.floor(t_s * rate_hz) + 1) / rate_hz
+                continue
+            if not post or t_s < due:
+                continue
+            if address not in self._stream_pending:
+                self._stream_pending.add(address)
+                self._posts[address] += 1
+            # The grid point after ``t_s``; never the one just posted, whatever
+            # the rounding of ``t_s * rate_hz`` at a grid point.
+            point = max(math.floor(t_s * rate_hz), round(due * rate_hz))
+            self._stream_due[address] = (point + 1) / rate_hz
+            if address in self._frames:
+                self._frame_points[address] = point
+
+    def _stream_deadline(self) -> float | None:
+        """The earliest epoch second a stream's post is due, ``None`` when none is."""
+        return min(self._stream_due.values(), default=None)
+
+    def _drain_streams(self) -> set[str]:
+        """The streams posted since the last call and the channels that count them, drained."""
+        posted = self._stream_pending
+        self._stream_pending = set()
+        return posted.union(*(self._counters.get(address, ()) for address in posted))
+
+    def _stream_posts(self, names: Sequence[str]) -> dict[str, int]:
+        """The posts since the last reset of each of ``names`` that is a stream."""
+        return {name: self._posts[name] for name in names if name in self._posts}
+
+    # -- frames computed at each post -------------------------------------------
+    #
+    # A stream whose seed states ``frame`` shows a picture computed for a grid
+    # point of its rate: the point of its last post, and before any post the
+    # point at or before the read. The picture of one point is computed once
+    # and shown until the next, so a post and a later read of it are equal.
+
+    def _is_picture(self, address: str) -> bool:
+        """Whether ``address`` is a waveform of two dimensions and an integer element type."""
+        channel = self._channels[address]
+        return (
+            _typed_arrays.is_typed(channel)
+            and len(channel.get("shape") or ()) == 2
+            and np.dtype(channel["element_type"]).kind in "iu"
+        )
+
+    def _frame_ceiling(self, address: str) -> int:
+        """The most a pixel of the ``frame`` at ``address`` holds."""
+        stated = self._frames[address].get("ceiling")
+        if stated is not None:
+            return int(stated)
+        return int(np.iinfo(np.dtype(self._channels[address]["element_type"])).max)
+
+    def _frame_backgrounds(
+        self, address: str
+    ) -> list[tuple[tuple[str, object] | None, _typed_arrays.StoredArray]]:
+        """The backgrounds of the ``frame`` at ``address``, each cut to 0 and the ceiling."""
+        channel = self._channels[address]
+        ceiling = self._frame_ceiling(address)
+
+        def loaded(named: str) -> _typed_arrays.StoredArray:
+            array = self._seed_array(address, named)
+            if not isinstance(array, np.ndarray):
+                raise ValueError(f"the seed of {address} names {named}, which is no typed array")
+            if array.size and (array.min() < 0 or array.max() > ceiling):
+                return _typed_arrays.frozen(np.clip(array, 0, ceiling))
+            return array
+
+        stated = self._frames[address].get("background")
+        if not stated:
+            return [(None, _typed_arrays.zeros(channel.get("shape"), channel["element_type"]))]
+        backgrounds: list[tuple[tuple[str, object] | None, _typed_arrays.StoredArray]] = [
+            (_condition(alternative["used_while"]), loaded(alternative["array"]))
+            for alternative in stated.get("alternatives") or ()
+        ]
+        backgrounds.append((None, loaded(stated["array"])))
+        return backgrounds
+
+    def _read_others_with(self, read: Callable[[str], object]) -> None:
+        """Read a channel this model does not hold through ``read``, for a ``frame``.
+
+        The composite that owns this model hands it the read of a channel
+        another model serves: its value, or ``None`` when it has none.
+        """
+        self._others = read
+
+    def _frame_input(self, address: str) -> object:
+        """What the channel a ``frame`` names reads now, ``None`` when nothing serves it."""
+        if address in self._variables:
+            return self._get([address])[address]
+        return None if self._others is None else self._others(address)
+
+    def _frame_reads(self, address: str, label: object) -> bool:
+        """Whether the channel a ``frame`` names reads ``label``."""
+        value = self._frame_input(address)
+        if value is None or address not in self._channels:
+            return False
+        try:
+            return bool(self._coerce(address, value) == self._coerce(address, label))
+        except ValueError:
+            return False
+
+    def _frame_number(self, address: object) -> float:
+        """The number the channel a ``frame`` names reads now, NaN when it reads none."""
+        value = self._frame_input(str(address))
+        if isinstance(value, bool) or not isinstance(value, (int, float, np.number)):
+            return math.nan
+        return float(value)
+
+    def _frame_spot(self, stated: frame.FrameSpot | None) -> frame.Spot | None:
+        """The spot of a ``frame`` as its channels state it now, ``None`` when none is drawn."""
+        if not stated:
+            return None
+        shown_while = stated.get("shown_while")
+        if shown_while and not self._frame_reads(*_condition(shown_while)):
+            return None
+        spot = frame.Spot(
+            x=self._frame_number(stated["centre"]["x"]),
+            y=self._frame_number(stated["centre"]["y"]),
+            size_x=self._frame_number(stated["size"]["x"]),
+            size_y=self._frame_number(stated["size"]["y"]),
+            counts=self._frame_number(stated["intensity"]) * float(stated["counts_per_unit"]),
+        )
+        return spot if spot.drawn else None
+
+    def _frame(self, address: str, t_s: float) -> _typed_arrays.StoredArray:
+        """The picture the ``frame`` at ``address`` shows to a read at ``t_s``.
+
+        A stream that is off shows the picture it showed last. With no noise
+        and nothing changed since the picture before, that array is shown again.
+        """
+        shown = self._frame_shown.get(address)
+        if shown is not None and not self._stream_on(address):
+            return shown.array
+        rate_hz = self._streams[address][0]
+        point = self._frame_points.get(address)
+        if point is None:
+            point = math.floor(t_s * rate_hz)
+        if shown is not None and shown.point == point:
+            return shown.array
+        record = self._frames[address]
+        background = next(
+            array
+            for condition, array in self._backgrounds[address]
+            if condition is None or self._frame_reads(*condition)
+        )
+        stated = record.get("spot")
+        spot = self._frame_spot(stated)
+        noise = float(record.get("noise") or 0.0)
+        if (
+            not noise
+            and shown is not None
+            and shown.background is background
+            and shown.spot == spot
+        ):
+            array = shown.array
+        else:
+            rows, columns = (int(size) for size in self._channels[address]["shape"])
+            window = None
+            if spot is not None and stated is not None:
+                lengths, pixel, flip = (
+                    stated["length_per_pixel"],
+                    stated.get("centre_pixel"),
+                    stated.get("flip") or {},
+                )
+                window = frame.spot_window(
+                    spot,
+                    (rows, columns),
+                    length_per_pixel=(float(lengths["x"]), float(lengths["y"])),
+                    centre_pixel=None if not pixel else (float(pixel["x"]), float(pixel["y"])),
+                    flip=(bool(flip.get("x")), bool(flip.get("y"))),
+                )
+            array = frame.compose(
+                background,
+                (rows, columns),
+                window,
+                noise=noise,
+                key=series.channel_key_bytes(address),
+                t_s=point / rate_hz,
+                ceiling=self._frame_ceiling(address),
+            )
+        self._frame_shown[address] = _Shown(point, background, spot, array)
+        return array
+
     def clamp(self, address: str, value: float) -> float:
         """Clamp a float into the seed's ``clamp`` band; a null side is unbounded."""
         band = self._seeds.get(address, {}).get("clamp")
         if not band:
             return value
         return series.clamp(value, band[0], band[1])
+
+    def alarm_limits(self, address: str) -> AlarmLimitsRecord | None:
+        """The seed's ``alarm_limits``, or ``None`` for a channel that states none."""
+        return self._seeds.get(address, {}).get("alarm_limits") or None
 
     def _read_motion_at(self, clock: Callable[[], float]) -> None:
         """Take the motion and pulse traces of a read at ``clock``'s instant from now on.
@@ -763,9 +1150,13 @@ class TextureModel(LUMEModel):
                 level = values._real(held)
                 outputs[name] = self.clamp(name, level + float(self.motion(name, t_s, base=level)))
             elif values.is_waveform(channel_value_type(channel)):
-                record = self._pulse(name)
-                array = held if record is None else self._pulse_trace(name, record, t_s)
-                outputs[name] = np.asarray(array, dtype=np.float64).reshape(
+                array: values.StoredValue
+                if name in self._frames:
+                    array = self._frame(name, t_s)
+                else:
+                    record = self._pulse(name)
+                    array = held if record is None else self._pulse_trace(name, record, t_s)
+                outputs[name] = np.asarray(array, dtype=_channel_dtype(channel)).reshape(
                     tuple(int(size) for size in channel["shape"])
                 )
             else:
@@ -798,7 +1189,7 @@ class TextureModel(LUMEModel):
             ValueError: A value is refused for its channel.
         """
         coerced = {
-            name: self._coerce(name, value.tolist() if isinstance(value, np.ndarray) else value)
+            name: self._coerce(name, value)
             for name, value in values_by_name.items()
             if name in self._variables
         }

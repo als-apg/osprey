@@ -77,7 +77,7 @@ function mountFullShell() {
       </div>
       <div id="sidebar-target" class="sidebar-target">
         <button class="control-target-chip" aria-expanded="false">
-          <span class="ctc-short">Simulator</span><span class="ctc-state">writes on</span>
+          <span class="ctc-short">Virtual</span><span class="ctc-state">writes on</span>
         </button>
       </div>
       <button id="command-palette-btn" class="osprey-search"></button>
@@ -442,7 +442,7 @@ describe('steps', () => {
 
   test('the first card says exactly what first contact derives', () => {
     document.body.innerHTML = '<div class="terminal-card"></div>';
-    serve({ kind: 'simulator', capabilities: ['make plots'] });
+    serve({ kind: 'virtual', capabilities: ['make plots'] });
     startTour();
 
     // Not a substring of the tour's own composing: the whole sentence, so the
@@ -453,7 +453,7 @@ describe('steps', () => {
 
   test('a simulator deployment is never described as reading the real machine', () => {
     document.body.innerHTML = '<div class="terminal-card"></div>';
-    serve({ kind: 'simulator', capabilities: ['make plots'] });
+    serve({ kind: 'virtual', capabilities: ['make plots'] });
     startTour();
 
     // The one claim the derivation exists to prevent.
@@ -478,7 +478,8 @@ describe('steps', () => {
 
     const body = document.querySelector('.tour-body')?.textContent ?? '';
     expect(body).toContain('currently on Rehearsal — writes off.');
-    for (const word of ['live machine', 'rehearsal', 'simulator']) expect(body).toContain(word);
+    for (const word of ['live machine', 'rehearsal', 'virtual accelerator'])
+      expect(body).toContain(word);
     expect(body).toContain('turn writes on or off');
     expect(body).not.toMatch(/stand-in|sandbox/i);
   });
@@ -593,7 +594,7 @@ describe('prompt chips', () => {
   }
 
   test("the chips are first contact's starter prompts, in its order", () => {
-    serve({ kind: 'simulator', logbook: true });
+    serve({ kind: 'virtual', logbook: true });
     reachTryIt();
 
     expect(chipTexts()).toEqual(starterPrompts());

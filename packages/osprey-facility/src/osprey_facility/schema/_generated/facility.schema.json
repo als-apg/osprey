@@ -1,5 +1,44 @@
 {
   "$defs": {
+    "AlarmLimits": {
+      "description": "The warning and alarm limits of a channel. A reading at or beyond a `warning` side is in MINOR alarm (LOW or HIGH), one at or beyond an `alarm` side in MAJOR alarm (LOLO or HIHI); any other reading is in no alarm. A seed states at least one of the two.",
+      "properties": {
+        "alarm": {
+          "anyOf": [
+            {
+              "items": {},
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "[low, high] in the channel's unit, at or outside `warning`; either side may be null.",
+          "title": "Alarm"
+        },
+        "warning": {
+          "anyOf": [
+            {
+              "items": {},
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "[low, high] in the channel's unit; either side may be null.",
+          "title": "Warning"
+        }
+      },
+      "title": "AlarmLimits",
+      "type": "object"
+    },
     "Alias": {
       "description": "One name of a record in one naming scheme.",
       "properties": {
@@ -62,6 +101,232 @@
       ],
       "title": "BasisEnum",
       "type": "string"
+    },
+    "Behaviour": {
+      "description": "What the facility states about how one channel is simulated apart from any model: motion (noise, drift), clamp, responses to other channels, and, on a channel no model wires, its start value.",
+      "properties": {
+        "alarm_limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AlarmLimits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The limits a float channel's reading is held against: each read carries the alarm severity that follows from its value."
+        },
+        "clamp": {
+          "anyOf": [
+            {
+              "items": {},
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "[low, high]; either side may be null.",
+          "title": "Clamp"
+        },
+        "counts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On an int channel: the address of the waveform channel whose `stream` posts this channel counts. It starts at 0, so it carries no `start`.",
+          "title": "Counts"
+        },
+        "drift": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Drift"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "follows": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a readback a setpoint names as its `pair`: the setpoint the simulation copies a write from into this readback, or `none` for no setpoint. Without it the simulation follows the readback when exactly one setpoint names it and the two hold values of one type.",
+          "title": "Follows"
+        },
+        "frame": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Frame"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a waveform channel of two dimensions and an integer `element_type` that states `stream`: each post is a frame computed at the post, a background plus a spot plus noise, in place of a held value. The channel carries no `start` and no `start_file`."
+        },
+        "gate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Gate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the channel does while any of `inputs` reads its blocking label, beside `start`."
+        },
+        "linear": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "$ref": "#/$defs/LinearTerm"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The value as a weighted sum of other channels, `{<address>: <coefficient>}`.",
+          "title": "Linear"
+        },
+        "momentary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Momentary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a command: after each write the simulated channel reads the written value for `for_s` seconds, then its `start`."
+        },
+        "noise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Noise"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pulse": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Pulse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The trace of a waveform channel, shaped in code and scaled by a driving channel."
+        },
+        "responds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Responds"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a status: after each write to the command `to` the simulated channel reads `value` for `for_s` seconds, then its `idle`."
+        },
+        "start": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The value at start, of the channel's value_type.",
+          "title": "Start"
+        },
+        "start_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a waveform channel, in place of `start`: a text file of the value at start, relative to the facility tree. Its numbers are separated by commas or white space, in the order of an inline list.",
+          "title": "Start File"
+        },
+        "stream": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Stream"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a waveform channel: the simulated channel is posted again at `rate_hz` at an unchanged value, as a detector posts each frame it acquires."
+        },
+        "topoff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Topoff"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A stored current refilled every `period_s` and decaying between refills with lifetime `lifetime_h`; it holds the level the decay averages to, so it carries no `start`."
+        },
+        "topoff_lifetime": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TopoffLifetime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The lifetime of a `topoff` channel, read as a constant."
+        }
+      },
+      "title": "Behaviour",
+      "type": "object"
     },
     "Calibration": {
       "properties": {
@@ -136,6 +401,18 @@
           "default": null,
           "description": "What this channel is. When a source states none and the channel names a `signal`, the build composes one from its owner, its signal and its unit, and records it in `provenance.defaults`.",
           "title": "Description"
+        },
+        "element_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ElementTypeEnum"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The type of one element of a waveform channel. Absent means float64. Only on a waveform channel."
         },
         "endpoint_of": {
           "anyOf": [
@@ -321,7 +598,7 @@
         "simulation": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Seed"
+              "$ref": "#/$defs/Behaviour"
             },
             {
               "type": "null"
@@ -863,6 +1140,21 @@
       "title": "Drift",
       "type": "object"
     },
+    "ElementTypeEnum": {
+      "description": "The type of one element of a waveform channel.",
+      "enum": [
+        "float64",
+        "float32",
+        "uint8",
+        "int8",
+        "uint16",
+        "int16",
+        "uint32",
+        "int32"
+      ],
+      "title": "ElementTypeEnum",
+      "type": "string"
+    },
     "EnergyScalingEnum": {
       "description": "How a calibration scales with the reference energy.",
       "enum": [
@@ -1071,6 +1363,323 @@
       ],
       "title": "FixOpEnum",
       "type": "string"
+    },
+    "Frame": {
+      "description": "The frame a waveform channel posts, computed at each post: the background, plus the spot, plus noise, limited to 0 and `ceiling` and rounded to the channel's `element_type`. A channel named here is read as it stands at the post, whichever model serves it.",
+      "properties": {
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrameBackground"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The counts without a spot. Absent, zero."
+        },
+        "ceiling": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The most counts a pixel reads, as of a 12-bit camera in a 16-bit word. Absent, the most the `element_type` holds.",
+          "title": "Ceiling"
+        },
+        "noise": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The rms of the noise in counts, drawn anew for each pixel at each post. Absent, none.",
+          "title": "Noise"
+        },
+        "spot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrameSpot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A Gaussian spot whose place, size and brightness channels state."
+        }
+      },
+      "title": "Frame",
+      "type": "object"
+    },
+    "FrameAlternative": {
+      "description": "A background used while a channel reads a label.",
+      "properties": {
+        "file": {
+          "description": "A NumPy array file of the channel's `shape` and `element_type`, relative to the facility tree.",
+          "title": "File",
+          "type": "string"
+        },
+        "used_while": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/FrameCondition"
+              }
+            ]
+          },
+          "description": "`{<address>: <label>}`, one bool or enum channel and one of its labels.",
+          "title": "Used While",
+          "type": "object"
+        }
+      },
+      "required": [
+        "file",
+        "used_while"
+      ],
+      "title": "FrameAlternative",
+      "type": "object"
+    },
+    "FrameBackground": {
+      "description": "The background of a frame: `file`, or the file of the first of `alternatives` whose channel reads its label.",
+      "properties": {
+        "alternatives": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/FrameAlternative"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Backgrounds that stand in for `file`; the first that applies wins.",
+          "title": "Alternatives"
+        },
+        "file": {
+          "description": "A NumPy array file of the channel's `shape` and `element_type`, relative to the facility tree.",
+          "title": "File",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "title": "FrameBackground",
+      "type": "object"
+    },
+    "FrameChannels": {
+      "description": "One float or int channel for each axis of a frame.",
+      "properties": {
+        "x": {
+          "description": "The address of the channel along the columns.",
+          "title": "X",
+          "type": "string"
+        },
+        "y": {
+          "description": "The address of the channel along the rows.",
+          "title": "Y",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "FrameChannels",
+      "type": "object"
+    },
+    "FrameCondition": {
+      "properties": {
+        "address": {
+          "title": "Address",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "label"
+      ],
+      "title": "FrameCondition",
+      "type": "object"
+    },
+    "FrameFlip": {
+      "properties": {
+        "x": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A centre that grows moves the spot to a lower column.",
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A centre that grows moves the spot to a lower row.",
+          "title": "Y"
+        }
+      },
+      "title": "FrameFlip",
+      "type": "object"
+    },
+    "FrameLengths": {
+      "description": "One length for each axis of a frame.",
+      "properties": {
+        "x": {
+          "description": "Along the columns; above 0.",
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "description": "Along the rows; above 0.",
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "FrameLengths",
+      "type": "object"
+    },
+    "FramePixel": {
+      "description": "A place on a frame, in pixels counted from 0; it may lie between two.",
+      "properties": {
+        "x": {
+          "description": "The column.",
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "description": "The row.",
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "FramePixel",
+      "type": "object"
+    },
+    "FrameSpot": {
+      "description": "A Gaussian spot. Its centre and its rms size are read from channels in one unit of length, and `length_per_pixel` places them on the pixels; the counts of the whole spot are the reading of `intensity` times `counts_per_unit`.",
+      "properties": {
+        "centre": {
+          "$ref": "#/$defs/FrameChannels",
+          "description": "The channels that read the spot's centre."
+        },
+        "centre_pixel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FramePixel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The pixel a centre of 0 falls on, counted from 0. Absent, the middle of the frame."
+        },
+        "counts_per_unit": {
+          "description": "The counts of the whole spot per unit of the `intensity` reading; above 0.",
+          "title": "Counts Per Unit",
+          "type": "number"
+        },
+        "flip": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrameFlip"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which axes run against the pixel count. Absent, `x` grows with the column and `y` with the row."
+        },
+        "intensity": {
+          "description": "The address of the float or int channel the spot's counts follow, a charge for one.",
+          "title": "Intensity",
+          "type": "string"
+        },
+        "length_per_pixel": {
+          "$ref": "#/$defs/FrameLengths",
+          "description": "The length one pixel spans, in the unit of the `centre` and `size` channels."
+        },
+        "shown_while": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/$defs/FrameCondition"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`{<address>: <label>}`, one bool or enum channel and one of its labels: the spot is in the frame only while the channel reads the label. Absent, always.",
+          "title": "Shown While"
+        },
+        "size": {
+          "$ref": "#/$defs/FrameChannels",
+          "description": "The channels that read the spot's rms size."
+        }
+      },
+      "required": [
+        "centre",
+        "size",
+        "intensity",
+        "counts_per_unit",
+        "length_per_pixel"
+      ],
+      "title": "FrameSpot",
+      "type": "object"
     },
     "Gate": {
       "description": "Applies `gated` to a channel while any listed input reads its blocking label; otherwise the channel behaves as its other seed keys say.",
@@ -1709,7 +2318,7 @@
       "type": "object"
     },
     "Momentary": {
-      "description": "A command that does not hold what is written to it: the written value for `for_s` seconds, then the command's `nominal`.",
+      "description": "A command that does not hold what is written to it: the written value for `for_s` seconds, then the command's `start`.",
       "properties": {
         "for_s": {
           "description": "The seconds the command reads a written value; above 0.",
@@ -2419,7 +3028,7 @@
             }
           ],
           "default": null,
-          "description": "`{<address>: stuck | frozen | disconnected}`: faults of the channel itself while the scenario is active. `stuck` holds a setpoint's writes; `frozen` holds a reading at the value it served when the scenario became active; `disconnected` reads not-a-number with an undefined alarm and holds writes.",
+          "description": "`{stuck | frozen | disconnected | unreachable: [<address> | <selection>, ...]}`: faults of the channel itself while the scenario is active, keyed by the fault word; a selection is as in `still`. `stuck` holds a setpoint's writes; `frozen` holds a reading at the value it served when the scenario became active; `disconnected` reads not-a-number with an undefined alarm and holds writes; `unreachable` gives no answer to a read or a write.",
           "title": "Channel Faults"
         },
         "clock": {
@@ -2469,7 +3078,7 @@
           "description": "`{<driver>: {kind, amplitude, period_s}}`, slow signals shared by the channels `couple` names, so those channels move together.",
           "title": "Drivers"
         },
-        "faults": {
+        "errors": {
           "anyOf": [
             {},
             {
@@ -2477,8 +3086,8 @@
             }
           ],
           "default": null,
-          "description": "`{<model>: {<address or engine variable>: <value>}}`, where a value is a scalar or a map `{<fault field>: <value>}`.",
-          "title": "Faults"
+          "description": "What is physically wrong in the simulated facility, by where it sits: `channels` `{<address>: {<field>: <value>}}`, `devices` `{<device>: {<field>: <value>}}`, `elements` `{<place>: {<element>: {<field>: <value>}}}` and `places` `{<place>: {<field>: <value>}}`. The build resolves each to a model.",
+          "title": "Errors"
         },
         "logbook": {
           "anyOf": [
@@ -2548,35 +3157,6 @@
           "description": "`[{slug, title, when, parts: [{title, turns: [{prompt, at_offset_s, channels, logbook_ids, steps, artifacts?}]}]}]`, past conversations with the agent. A step is `{tool: {server, name}, input, result, approved?}` or `{answer}`. `channels` lists every channel a turn names, `logbook_ids` every logbook entry it cites, from `nominal` or this scenario.",
           "title": "Sessions"
         },
-        "start": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "True puts the scenario in the start set of every simulator instance the deployment runs, the scenarios an instance activates when it first comes up; absent means false.",
-          "title": "Start"
-        },
-        "start_on": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The simulator targets (`va`, `standin`) whose instances start in the scenario, for a scenario that starts on some instances and not on others; stated in place of `start: true`.",
-          "title": "Start On"
-        },
         "still": {
           "anyOf": [
             {},
@@ -2585,24 +3165,8 @@
             }
           ],
           "default": null,
-          "description": "`all`, or a list of addresses and selections: while the scenario is active, those readings serve without drift, couplings or noise. A selection is `{model|place, group, signal, engine_role, plane}` and names a model or a place.",
+          "description": "`all`, or a list of addresses and selections: while the scenario is active, those readings serve without drift, couplings or noise. A selection is `{place, group, signal, engine_role, plane}`, names a place or a group, and never a model.",
           "title": "Still"
-        },
-        "stopped_servers": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Simulated IOCs (`sim-<model>`, `sim-texture`) stopped while the scenario is active: none of their channels answers a reader, the one exception to the rule that a simulated read always answers.",
-          "title": "Stopped Servers"
         },
         "writes_per_step": {
           "anyOf": [
@@ -2634,183 +3198,6 @@
       "title": "ScenarioClockEnum",
       "type": "string"
     },
-    "Seed": {
-      "description": "How an unwired channel behaves when simulated.",
-      "properties": {
-        "clamp": {
-          "anyOf": [
-            {
-              "items": {},
-              "maxItems": 2,
-              "minItems": 2,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "[low, high]; either side may be null.",
-          "title": "Clamp"
-        },
-        "drift": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Drift"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "follows": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "On a readback a setpoint names as its `pair`: the setpoint the simulation copies a write from into this readback, or `none` for no setpoint. Without it the simulation follows the readback when exactly one setpoint names it and the two hold values of one type.",
-          "title": "Follows"
-        },
-        "gate": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Gate"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "What the channel does while any of `inputs` reads its blocking label, beside `nominal`."
-        },
-        "linear": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "$ref": "#/$defs/LinearTerm"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The value as a weighted sum of other channels, `{<address>: <coefficient>}`.",
-          "title": "Linear"
-        },
-        "momentary": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Momentary"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "On a command: after each write the simulated channel reads the written value for `for_s` seconds, then its `nominal`."
-        },
-        "noise": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Noise"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "nominal": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The value at start, of the channel's value_type.",
-          "title": "Nominal"
-        },
-        "nominal_file": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "On a waveform channel, in place of `nominal`: a text file of the value at start, relative to the facility tree. Its numbers are separated by commas or white space, in the order of an inline list.",
-          "title": "Nominal File"
-        },
-        "pulse": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Pulse"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The trace of a waveform channel, shaped in code and scaled by a driving channel."
-        },
-        "responds": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Responds"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "On a status: after each write to the command `to` the simulated channel reads `value` for `for_s` seconds, then its `idle`."
-        },
-        "topoff": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Topoff"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "A stored current refilled every `period_s` and decaying between refills with lifetime `lifetime_h`; it holds the level the decay averages to, so it carries no `nominal`."
-        },
-        "topoff_lifetime": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TopoffLifetime"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The lifetime of a `topoff` channel, read as a constant."
-        }
-      },
-      "title": "Seed",
-      "type": "object"
-    },
     "Slice": {
       "properties": {
         "curve": {
@@ -2835,7 +3222,7 @@
             }
           ],
           "default": null,
-          "description": "Absent means the channel's device.",
+          "description": "Absent means the record's node, when that is a device.",
           "title": "Device"
         },
         "element": {
@@ -2916,30 +3303,32 @@
       "title": "StandingEnum",
       "type": "string"
     },
-    "SumInput": {
-      "description": "One further input of a sum input and its weight.",
+    "Stream": {
+      "description": "The posts of a waveform channel that is posted at a rate. Each post is a monitor event of the channel at its held value, and a channel whose seed states `counts` counts them.",
       "properties": {
-        "address": {
-          "description": "A written record of the same model, in the record's unit.",
-          "title": "Address",
-          "type": "string"
-        },
-        "weight": {
+        "enable": {
           "anyOf": [
-            {},
+            {
+              "type": "string"
+            },
             {
               "type": "null"
             }
           ],
           "default": null,
-          "description": "A finite number, or the address of a written record of the same model whose value is the weight; absent means 1.",
-          "title": "Weight"
+          "description": "The address of the bool channel that switches the posts on; while it is off nothing is posted and the count holds. Absent, the channel is always posted.",
+          "title": "Enable"
+        },
+        "rate_hz": {
+          "description": "The posts per second; above 0, and at most 2 on a waveform of more than 100000 elements.",
+          "title": "Rate Hz",
+          "type": "number"
         }
       },
       "required": [
-        "address"
+        "rate_hz"
       ],
-      "title": "SumInput",
+      "title": "Stream",
       "type": "object"
     },
     "TableCurve": {
@@ -3057,28 +3446,8 @@
       "type": "string"
     },
     "Wiring": {
-      "description": "One model variable: a channel's address driven by or read from `element` or `slices`, never both.",
+      "description": "One model quantity of a node: what `element` or `slices` (never both) take from the written channels under `inputs` and give to the channels under `reads`. A record states at least one of `inputs` and `reads`; a model wires one quantity of one node once.",
       "properties": {
-        "address": {
-          "title": "Address",
-          "type": "string"
-        },
-        "also": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Further channel addresses of the same variable. Each serves what `address` serves, and a write to a settable one writes the variable.",
-          "title": "Also"
-        },
         "calibration": {
           "anyOf": [
             {
@@ -3090,17 +3459,6 @@
           ],
           "default": null
         },
-        "default": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Computed; the operating point from the deck.",
-          "title": "Default"
-        },
         "direction": {
           "anyOf": [
             {
@@ -3111,7 +3469,7 @@
             }
           ],
           "default": null,
-          "description": "Computed from the channel's role.",
+          "description": "Computed: `write` for a record with inputs, else `read`.",
           "title": "Direction"
         },
         "element": {
@@ -3134,7 +3492,7 @@
             }
           ],
           "default": null,
-          "description": "The engine's own words for the variable.",
+          "description": "The engine's own words for the quantity.",
           "title": "Engine"
         },
         "engine_role": {
@@ -3150,9 +3508,25 @@
           "description": "Computed; what the model's engine says the record is."
         },
         "id": {
-          "description": "`<model>/<address>`, split at the first `/`.",
+          "description": "Computed: `<model>/<node>/<quantity>`, the node's id and the quantity as `<element>.<attribute>[<index>]`, `.<axis>` or the engine's other words. Fixes and refusals name a record by it.",
           "title": "Id",
           "type": "string"
+        },
+        "inputs": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/WiringInput"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The written channels the quantity is set from: its value is the sum of each input's written value times its weight. Every input is a served, written channel of the model, in one unit. An input may feed several records of one model.",
+          "title": "Inputs"
         },
         "marks": {
           "anyOf": [
@@ -3169,6 +3543,18 @@
           "default": null,
           "description": "Computed; the marks the engine sets on the record, absent for none.",
           "title": "Marks"
+        },
+        "on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OnTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The device or place whose quantity this is. Absent in a source means the node every channel of the record is on."
         },
         "plane": {
           "anyOf": [
@@ -3192,6 +3578,22 @@
             }
           ],
           "default": null
+        },
+        "reads": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/WiringRead"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The channels the quantity is read back on.",
+          "title": "Reads"
         },
         "refresh": {
           "anyOf": [
@@ -3221,11 +3623,11 @@
           "description": "The first slice is the element read from.",
           "title": "Slices"
         },
-        "sum": {
+        "value_range": {
           "anyOf": [
             {
               "items": {
-                "$ref": "#/$defs/SumInput"
+                "type": "number"
               },
               "type": "array"
             },
@@ -3234,8 +3636,50 @@
             }
           ],
           "default": null,
-          "description": "A sum input: the record's elements take its own written value plus each listed address's written value times its weight. The record serves what is written to it; the readback paired with it reads the sum. Each address is a written record of the same model, other than this one, that states no sum of its own.",
-          "title": "Sum"
+          "description": "Computed from the limits record of the one input of weight 1; absent on a record with several inputs or a weighted one, where each input carries its own.",
+          "title": "Value Range"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Wiring",
+      "type": "object"
+    },
+    "WiringInput": {
+      "description": "One written channel of a wiring record and its weight.",
+      "properties": {
+        "address": {
+          "description": "A channel of the facility, in the unit of the record's other inputs.",
+          "title": "Address",
+          "type": "string"
+        },
+        "also": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Further addresses of this channel. Each serves what `address` serves, and a write to a settable one writes the input.",
+          "title": "Also"
+        },
+        "default": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Computed; the value the channel starts at.",
+          "title": "Default"
         },
         "unit": {
           "anyOf": [
@@ -3263,15 +3707,25 @@
             }
           ],
           "default": null,
-          "description": "Computed from the channel's limits record.",
+          "description": "Computed from the channel's limits record, on a record with several inputs or a weighted one: the range a write to this channel is held to.",
           "title": "Value Range"
+        },
+        "weight": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A finite number other than 0, or the address of a written channel whose value is the weight; absent means 1.",
+          "title": "Weight"
         }
       },
       "required": [
-        "id",
         "address"
       ],
-      "title": "Wiring",
+      "title": "WiringInput",
       "type": "object"
     },
     "WiringMarkEnum": {
@@ -3281,9 +3735,75 @@
       ],
       "title": "WiringMarkEnum",
       "type": "string"
+    },
+    "WiringRead": {
+      "description": "One channel a wiring record is read back on.",
+      "properties": {
+        "address": {
+          "title": "Address",
+          "type": "string"
+        },
+        "also": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Further addresses of this channel. Each serves what `address` serves.",
+          "title": "Also"
+        },
+        "calibration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Calibration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "This channel's own conversion; absent means the record's `calibration`."
+        },
+        "default": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Computed; the value the channel starts at.",
+          "title": "Default"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Computed from the channel.",
+          "title": "Unit"
+        }
+      },
+      "required": [
+        "address"
+      ],
+      "title": "WiringRead",
+      "type": "object"
     }
   },
-  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/4.schema.json",
+  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/6.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The whole facility file.",
   "properties": {
@@ -3446,7 +3966,7 @@
       "title": "Scenarios"
     },
     "schema": {
-      "const": "osprey.facility.facility/4",
+      "const": "osprey.facility.facility/6",
       "description": "The file header, `osprey.facility.<doc>/<version>`.",
       "title": "Schema",
       "type": "string"

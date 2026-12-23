@@ -286,9 +286,9 @@ analysis says which quantities each one reads.
 
 Neither analysis is computed or cached. Each answer is the state the simulator
 serves when it is read: a fresh read through a connector to the deployment's
-baseline target, stamped with its ``read_at`` time, so two reads can differ.
-The panel names that time under the toolbar. The baseline target must be the
-virtual accelerator. Whatever stops a read (another baseline target, a model
+default target, stamped with its ``read_at`` time, so two reads can differ.
+The panel names that time under the toolbar. The default target must be the
+virtual accelerator. Whatever stops a read (another default target, a model
 the simulator no longer serves, a simulator that refuses, fails or does not
 answer within 4 s) makes the analysis *unavailable* with its reason, never a
 failure; the next request reads again. The model has no energy, so a

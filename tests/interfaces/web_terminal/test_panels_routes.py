@@ -113,9 +113,6 @@ def test_project_key_does_not_disturb_existing_fields(tmp_path):
         "feedback_email",
         "feedback_deployment",
         "feedback_escalation_url",
-        "config_panel_enabled",
-        "scaffold_write_enabled",
-        "config_unreadable_path",
         "tour",
         "personal_login",
         "loopback_ports",
@@ -183,18 +180,6 @@ def test_blank_utility_targets_reach_the_browser_as_blank(tmp_path):
     assert body["docs_url"] == ""
     assert body["feedback_trackers"] == []
     assert body["feedback_email"] == ""
-
-
-def test_a_flagless_app_advertises_no_gated_surface(tmp_path):
-    """The Config panel and the scaffold write controls are opt-in, never default-on.
-
-    Their routes refuse when ``config_panel_enabled`` / ``scaffold_write_enabled``
-    is absent from ``app.state``, so the payload must say ``False`` too: a
-    browser told otherwise paints controls whose every request answers 403.
-    """
-    body = _panels(_make_app(tmp_path))
-    assert body["config_panel_enabled"] is False
-    assert body["scaffold_write_enabled"] is False
 
 
 # ---- Focus is a person's report ---- #

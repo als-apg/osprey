@@ -86,8 +86,8 @@ today and what is left to you.
    `skills:` entry together) when they do. A **subagent** is optional too:
    `agents:` lists each `agents/<name>.md`, installed where the app is shown.
    The check refuses a listed agent with no file, a name two apps share, a
-   name of one of OSPREY's own agents, a `model`, `hooks`, `permissionMode` or
-   `mcpServers` key in its frontmatter, an `mcp__<app>__<tool>` the app does
+   name of one of OSPREY's own agents, a `model`, `hooks`, `permissionMode`,
+   `mcpServers` or `omitClaudeMd` key in its frontmatter, an `mcp__<app>__<tool>` the app does
    not declare, a `delegates` tool the agent does not hold, `delegates`
    without `{delegated_tools}` in its `delegation` note, and the placeholder
    with no `delegates`.
@@ -147,7 +147,10 @@ osprey app check          # the scaffold passes as copied
 
 `new` copies the scaffold to `apps/<name>/` (its `app.yml` already declares
 the current contract number), renames the app and its Python package, lists it under `apps:` in `profile.yml` (listing turns it on) and
-git-ignores fetched panel files. A name an installed package already gives an
+git-ignores fetched panel files. Who sees it is the entry's `shown` line in
+`profile.yml` (members such as `host`, `roster`, `tier:<tier>`, a card name);
+with none, the host and every login under `lists: add` show it. A login file
+under `tiers/` holds no `apps:`. A name an installed package already gives an
 application is refused. A repo that still holds a path of the retired
 layout is refused by both commands with the script that moves it; run that
 script first. Read the copied files before changing them:
@@ -208,6 +211,13 @@ Application Contract*; this skill does not restate it.
   install) reach a `runtime: osprey` container through the deployment's
   `apps.<name>.services.<container>.mounts`, always read-only. Read their
   paths from the app's config; the app does not name host paths.
+- An app that proposes files to a repository for review (a GitLab merge
+  request or a GitHub pull request) uses `osprey.apps.sdk.forge`, the one
+  forge client: `from_env(env, prefix=..., profile_env_key=..., not_set_up=...)`
+  reads `<PREFIX>_FORGE`, `_FORGE_URL`, `_PROJECT` and `_TOKEN` from the
+  backend container's environment, never the tool server's. Text a person or
+  a draft wrote goes into a title or description only through its `clean_line`,
+  `clean_block`, `code` or `fenced`. Tests hand `create_app` a fake forge.
 - `create_app(connector_for=..., config=...)` takes a fake connector and a
   config, so routes are testable without a machine.
 
@@ -244,6 +254,9 @@ Application Contract*; this skill does not restate it.
   only after the load has answered. No spinner of the app's own.
 - Primitives first; `panel.css` holds only the app's own layout, on design
   tokens (`var(--space-2)`), with a rule for every class you introduce.
+- A time window is one field: `attachRangePicker(button, …)` from
+  `/design-system/js/components/range-picker.js`, whose value is facility
+  wall-clock text, not two `datetime-local` inputs.
 - The panel's root scrolls: the design system pins `html` and `body` to the
   tile and hides their overflow, so keep the root's `height: 100%` and
   `overflow-y: auto` from the scaffold, or content below the tile is cut off.
@@ -267,7 +280,8 @@ A subagent instead, when the task reads a lot to answer a little: one file
 wildcard), `delegation` (the brief's note) and optionally `delegates` (the
 app's tools the main agent is told to leave to it, named where
 `{delegated_tools}` stands). The body is copied as written; the build adds the
-`model:` line.
+`model:` and `omitClaudeMd: true` lines and, after the body, the instructions
+every reader is given.
 
 ### 8. Verify
 
@@ -307,8 +321,8 @@ Hold to these, and take their exact rule names from the summary:
   state-field names only.
 - A write tool that binds fetched state cannot run in a dispatch job. Set
   `deny_in_jobs: true` when no tool of the app should.
-- A login arms the app when it shows it and its tier is `asked` or `allowed`;
-  write routes and the launch token exist only there.
+- A login arms the app when its `shown` line selects it and its tier is
+  `asked` or `allowed`; write routes and the launch token exist only there.
 
 ## Actions outside the control system
 

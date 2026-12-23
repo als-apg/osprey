@@ -24,9 +24,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import pytest
 import yaml as pyyaml
 
-from osprey.cli.build_injectors import _inject_va
+from osprey.cli.build_injectors import _carry_authored_keys, _inject_va
 from osprey.cli.build_profile_schema import VAConfig
 from osprey.mcp_server.control_system.target_eligibility import (
     REASON_PROBE_CHANNEL_MISSING,
@@ -249,7 +250,7 @@ def test_services_write_is_unchanged(tmp_path):
 def test_a_named_pva_port_lands_on_instance_one_only(tmp_path):
     """The pvAccess port is instance 1's alone; the stand-in's block never carries it."""
     (tmp_path / "config.yml").write_text(CONFIG_WITHOUT_VA_BLOCK, encoding="utf-8")
-    _inject_va(VAConfig(port=5064, pva_port=15075, live_standin=5074), tmp_path)
+    _inject_va(VAConfig(port=5064, pva_port=15075, standin=5074), tmp_path)
 
     services = pyyaml.safe_load((tmp_path / "config.yml").read_text(encoding="utf-8"))["services"]
     assert services["virtual_accelerator"] == {
@@ -257,7 +258,7 @@ def test_a_named_pva_port_lands_on_instance_one_only(tmp_path):
         "port": 5064,
         "pva_port": 15075,
     }
-    assert "pva_port" not in services["live_standin"]
+    assert "pva_port" not in services["standin"]
 
 
 def test_a_non_mapping_connector_entry_is_left_alone(tmp_path):
@@ -298,7 +299,7 @@ def test_injected_config_is_eligible_once_the_probe_channel_is_named(tmp_path):
 
     # And the roster reports it available from a session sitting on the live
     # baseline — the "va ELIGIBLE in the roster" half of the criterion.
-    availability = target_availability(config, "va", control_target="live", baseline_target="live")
+    availability = target_availability(config, "va", control_target="live", default_target="live")
     assert availability.eligible
     assert availability.available_now
 
@@ -323,12 +324,12 @@ def test_the_only_thing_missing_after_injection_is_the_probe_channel(tmp_path):
 # The live stand-in: a second instance of the same service, a THIRD target
 # ---------------------------------------------------------------------------
 #
-# ``virtual_accelerator.live_standin: <port>`` deploys a SECOND soft-IOC
+# ``virtual_accelerator.standin: <port>`` deploys a SECOND soft-IOC
 # container and gives the deployment a THIRD control target, ``standin``, so an
 # operator can rehearse against something that cannot move a magnet. Two writes
 # make that work with no hand editing, and each of them is pinned below:
 #
-# * ``services.live_standin`` — same ``path`` as ``virtual_accelerator``,
+# * ``services.standin`` — same ``path`` as ``virtual_accelerator``,
 #   because it is a second instance of one template, not a second service;
 # * ``deployed_services`` — the compose template reads its instance list from
 #   there, so a block that is not deployed conjures no container.
@@ -350,7 +351,7 @@ def test_the_only_thing_missing_after_injection_is_the_probe_channel(tmp_path):
 #: Channel Access port of the stand-in in these tests. Not 5064: the two
 #: instances serve different machines and may never share a port. An arbitrary
 #: operator-chosen number, deliberately NOT the layout's ``va_standin`` slot —
-#: every use passes it explicitly as ``VAConfig(live_standin=<port>)``, which is
+#: every use passes it explicitly as ``VAConfig(standin=<port>)``, which is
 #: the "a facility placed the second soft-IOC somewhere specific" branch, so
 #: nothing here reads it as a default.
 STANDIN_PORT = 5074
@@ -405,7 +406,7 @@ def _inject_standin(tmp_path, template: str | None = None, *, port: int | None =
     if template is None:
         template = CONFIG_DEPLOYING_VA
     (tmp_path / "config.yml").write_text(template, encoding="utf-8")
-    _inject_va(VAConfig(port=5064, live_standin=port), tmp_path)
+    _inject_va(VAConfig(port=5064, standin=port), tmp_path)
     return (tmp_path / "config.yml").read_text(encoding="utf-8")
 
 
@@ -414,7 +415,7 @@ def _target_switch(text: str) -> Any:
 
 
 class TestNoStandinChangesNothing:
-    """``live_standin`` unset is the shipped default, and it has to be inert."""
+    """``standin`` unset is the shipped default, and it has to be inert."""
 
     def test_the_rendered_config_is_what_it_was_before_the_stand_in_existed(self, tmp_path):
         template = CONFIG_DEPLOYING_VA
@@ -425,8 +426,8 @@ class TestNoStandinChangesNothing:
     def test_no_stand_in_service_and_no_stand_in_entry(self, tmp_path):
         config = pyyaml.safe_load(_inject_standin(tmp_path, port=None))
 
-        assert "live_standin" not in config["services"]
-        assert "live_standin" not in config["deployed_services"]
+        assert "standin" not in config["services"]
+        assert "standin" not in config["deployed_services"]
         assert "virtual_accelerator" in config["deployed_services"]
 
     def test_the_target_switch_block_is_left_exactly_as_the_config_carried_it(self, tmp_path):
@@ -447,18 +448,18 @@ class TestStandinServiceRegistration:
         """One template, one path, two containers — not a second service tree."""
         services = pyyaml.safe_load(_inject_standin(tmp_path))["services"]
 
-        assert services["live_standin"] == {
+        assert services["standin"] == {
             "path": "./services/virtual_accelerator",
             "port": STANDIN_PORT,
         }
-        assert services["virtual_accelerator"]["path"] == services["live_standin"]["path"]
+        assert services["virtual_accelerator"]["path"] == services["standin"]["path"]
 
     def test_both_instances_are_deployed_exactly_once(self, tmp_path):
         """The compose template reads its instance list off ``deployed_services``."""
         deployed = pyyaml.safe_load(_inject_standin(tmp_path))["deployed_services"]
 
         assert deployed.count("virtual_accelerator") == 1
-        assert deployed.count("live_standin") == 1
+        assert deployed.count("standin") == 1
 
     def test_an_authored_env_passthrough_survives_the_block_replacement(self, tmp_path):
         """``_carry_authored_keys`` covers the second instance too.
@@ -470,14 +471,48 @@ class TestStandinServiceRegistration:
         """
         template = CONFIG_DEPLOYING_VA.replace(
             "services:\n",
-            "services:\n  live_standin:\n    env:\n      - MY_HOST_VAR\n",
+            "services:\n  standin:\n    env:\n      - MY_HOST_VAR\n",
             1,
         )
 
         services = pyyaml.safe_load(_inject_standin(tmp_path, template))["services"]
 
-        assert services["live_standin"]["env"] == ["MY_HOST_VAR"]
-        assert services["live_standin"]["port"] == STANDIN_PORT
+        assert services["standin"]["env"] == ["MY_HOST_VAR"]
+        assert services["standin"]["port"] == STANDIN_PORT
+
+    @pytest.mark.parametrize("instance_key", ["virtual_accelerator", "standin"])
+    def test_an_authored_image_survives_the_block_replacement(self, tmp_path, instance_key):
+        """``services.<instance>.image`` reaches config.yml, on either instance.
+
+        The compose template runs a named image with no ``build:`` block, and it
+        reads the name off this block. A dotted ``config:`` override puts it there
+        before the injector runs, so a replacement that dropped it would leave the
+        instance building the VA recipe with no error to say the image was ignored.
+        """
+        authored = "    image: registry.example.com/site-va:1\n"
+        if instance_key == "virtual_accelerator":
+            anchor = "  virtual_accelerator:\n"
+            template = CONFIG_DEPLOYING_VA.replace(anchor, anchor + authored, 1)
+        else:
+            template = CONFIG_DEPLOYING_VA.replace(
+                "services:\n", f"services:\n  {instance_key}:\n{authored}", 1
+            )
+
+        services = pyyaml.safe_load(_inject_standin(tmp_path, template))["services"]
+
+        assert services[instance_key]["image"] == "registry.example.com/site-va:1"
+        assert services[instance_key]["path"] == "./services/virtual_accelerator"
+
+    @pytest.mark.parametrize("key", ["image", "tiled_image", "redis_image"])
+    def test_every_image_key_is_carried_and_never_overwrites_the_new_block(self, key):
+        """The rule is the injectors' shared one, so it holds for any service block."""
+        services = {"bluesky": {key: "registry.example.com/site:1", "port": 1}}
+
+        assert _carry_authored_keys(services, "bluesky", {"port": 2}) == {
+            "port": 2,
+            key: "registry.example.com/site:1",
+        }
+        assert _carry_authored_keys(services, "bluesky", {key: "other:2"}) == {key: "other:2"}
 
     def test_the_gateway_rows_still_carry_no_port(self, tmp_path):
         """Ledger 56 holds with a stand-in deployed: the port is derived, not written."""
@@ -566,7 +601,7 @@ class TestTheAcknowledgmentIsNeverWritten:
 
     def test_a_rebuild_reproduces_the_file_byte_for_byte(self, tmp_path):
         once = _inject_standin(tmp_path)
-        _inject_va(VAConfig(port=5064, live_standin=STANDIN_PORT), tmp_path)
+        _inject_va(VAConfig(port=5064, standin=STANDIN_PORT), tmp_path)
         twice = (tmp_path / "config.yml").read_text(encoding="utf-8")
 
         assert twice == once
@@ -595,15 +630,15 @@ class TestTheStandinPostBuildHint:
         assert "`standin` target" in text
 
     def test_the_hint_names_how_to_start_a_deployment_on_the_stand_in(self, tmp_path, caplog):
-        assert "osprey set connector=live_standin" in self._hint(tmp_path, caplog)
+        assert "osprey set connector=standin" in self._hint(tmp_path, caplog)
 
     def test_the_hint_no_longer_asks_for_a_profile_edit_and_a_rebuild(self, tmp_path, caplog):
-        """The old ritual — delete ``live_standin``, repoint gateways, rewrite the key."""
+        """The old ritual — delete ``standin``, repoint gateways, rewrite the key."""
         text = self._hint(tmp_path, caplog)
 
         assert "Going live" not in text
         assert "live_gateway_acknowledged" not in text
-        assert "delete `virtual_accelerator.live_standin`" not in text
+        assert "delete `virtual_accelerator.standin`" not in text
 
     def test_no_stand_in_prints_no_stand_in_hint(self, tmp_path, caplog):
         with caplog.at_level(logging.DEBUG, logger="build"):

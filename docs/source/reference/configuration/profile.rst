@@ -116,14 +116,6 @@ Profile YAML reference
        fails the build. The
        ``label: [ids]`` list form fails the build with the layout to write.
        Renders ``web.presets``.
-   * - ``claude_md_template``
-     - string
-     - ``CLAUDE.md.j2``
-     - The bundled ``templates/claude_code/`` template rendered as the
-       project's ``CLAUDE.md``, for a preset that ships an alternate render. A
-       name that is not a bundled render is refused. The project copy is the
-       build's, so a hand-written ``CLAUDE.md`` in the ``ops/project/`` mirror is
-       refused.
    * - ``config``
      - mapping
      - ``{}``
@@ -137,7 +129,7 @@ Profile YAML reference
      - ``{}``
      - Entries to subtract from what this profile would otherwise bring
        (see :ref:`profile-exclude`).
-   * - ``hooks`` / ``rules`` / ``skills`` / ``agents`` / ``output_styles``
+   * - ``hooks`` / ``skills`` / ``agents`` / ``output_styles``
      - list
      - ``[]``
      - Built-in artifacts to install. Your own files go in the matching
@@ -170,13 +162,13 @@ Profile YAML reference
    * - ``virtual_accelerator``
      - mapping
      - absent
-     - Declares a simulated machine the deployment runs — and, optionally, a
+     - Declares a simulator the deployment runs — and, optionally, a
        second copy of it standing in for the live target
        (see :ref:`profile-virtual-accelerator`).
    * - ``va_archiver``
      - mapping
      - absent
-     - Declares a stored archive for a simulated machine: a MongoDB store and a
+     - Declares a stored archive for a simulator: a MongoDB store and a
        recorder the deploy stands up, seeds and records into
        (see :ref:`profile-va-archiver`).
    * - ``dispatch``
@@ -206,6 +198,12 @@ Profile YAML reference
        panel and relays its writes to the optimizer service; needs an
        ``optimizer:`` block. Its one key, ``port``, defaults to the port
        layout's ``optimizer_web`` slot (see :ref:`reference-ports`).
+   * - ``change_proposals``
+     - mapping
+     - absent
+     - Deploys the ``change-proposals`` service, which turns the settings
+       changes the admin accepted into one pull request on the deployment's
+       repository (see :ref:`profile-change-proposals`).
    * - ``nextcloud_bridge`` / ``gchat_bridge`` / ``teams_bridge`` / ``slack_bridge``
      - mapping
      - absent
@@ -238,11 +236,13 @@ Profile YAML reference
      - ``{}``
      - The applications the deployment runs, by name; each one's files live in
        ``apps/<name>/`` beside the profile or in an installed package (see
-       :doc:`/how-to/apps/index`). In
-       a login file, which of them the login's card shows, and with
-       ``apps.<name>.access`` who on that login sees and opens the panel, in a
-       shared roster card's words; absent, every user of the login. The tier
-       alone decides writes.
+       :doc:`/how-to/apps/index`). ``apps.<name>.shown`` lists the members
+       the application is shown to: ``host``, ``roster``, ``tier:<tier>``, a
+       card name, ``user:<id>``; ``[]`` is nobody, and with no line it is
+       shown on the host and under ``lists: add``. ``panel_hidden`` and
+       ``access`` map members to ``true``/``false`` and to an access set.
+       Root profile only; a login file carries no ``apps:``
+       (:ref:`how-to-apps-logins`). The tier alone decides writes.
    * - ``lists``
      - string
      - ``add``
@@ -324,7 +324,7 @@ the framework reads and what it falls back to when no line spells it.
      # Control system: which backend the deployment talks to. Required — see
      # the posture floor below.
      control_system.type: virtual_accelerator
-     # The tier key: how far a login's switch may go. `never`, `asked` or
+     # The tier key: how far a login's write switch may go. `never`, `asked` or
      # `allowed` (silence is `never`); each login still arms a machine from the chip.
      control_system.writes: asked
      # Limits checking. This pair is the deployment's, and every type
@@ -355,8 +355,8 @@ the framework reads and what it falls back to when no line spells it.
 That is the shape ``osprey init --preset demo`` writes, with the
 timezone changed and a per-type limits block added. Pointing the same deployment at a real machine
 (``control_system.type: epics``) is a larger edit than the one line, because
-the ``va_archiver:`` block the preset ships records a machine the deployment
-would no longer be baselined on. ``osprey build`` refuses it rather than
+the ``va_archiver:`` block the preset ships records the virtual accelerator,
+which would no longer be the default target. ``osprey build`` refuses it rather than
 rendering it. The tier key needs no change: it is target-blind
 (:ref:`write-safety-config`). See
 :doc:`/how-to/control-systems/use-virtual-accelerator`.
@@ -401,6 +401,71 @@ rendering it. The tier key needs no change: it is target-blind
    reaches ``config.yml`` depends on key order. ``osprey build`` and ``osprey
    validate`` refuse that pair by name too. Built-in types have no dots and take
    the flat form.
+
+
+.. _profile-layer-scope:
+
+What a tier file and a person file may set
+==========================================
+
+A multi-user deployment renders each login from up to three files, merged in
+this order: ``profile.yml``, then the login's file under ``tiers/`` (its
+access level), then — for a person who has one — the person file
+``users/<name>.yml`` (:ref:`multi-user-person-file`). Each later file wins
+where it may set something.
+
+Every config key has a **scope**, the narrowest file allowed to set it:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 42 40
+
+   * - Scope
+     - Means
+     - Set in
+   * - ``deployment``
+     - One value for every login: the roster, connections, images, the
+       time zone, service paths
+     - ``profile.yml`` only
+   * - ``tier``
+     - One value per access level: the write ceiling
+       (``control_system.writes``), the approval switch and default, hook
+       declarations (``claude_code.hooks``), simulation models
+     - ``profile.yml`` or a file under ``tiers/``
+   * - ``login``
+     - One value per person: per-action approval choices
+       (``approval.tools.<tool>``)
+     - Any of the three, a person file included
+
+A key nested under another takes the scope of the nearest key that has one.
+
+The ``control_system.target_switch`` block is the exception. Its ``start``,
+the target a tier's logins start on, is ``tier`` scope and refused in
+``profile.yml``, where ``control_system.type`` is the start
+(:ref:`switch-login-start`). Its other keys, ``live_gateway_acknowledged``,
+``drain_timeout_s``, ``probe_timeout_s`` and ``probe_interval_s``, are
+``deployment`` scope: the gateway table and the machines' timing are the
+same for every login.
+
+**A tier file** carries the top-level keys :doc:`/how-to/build-profiles` lists
+for a login, and under ``config:`` any key of scope ``tier`` or ``login``.
+``osprey build`` and ``osprey validate`` refuse a key of scope ``deployment``,
+naming its line and ``profile.yml`` as its home.
+
+**A person file** carries two top-level keys and nothing else:
+
+- ``config:`` — keys of scope ``login`` only, each ``always`` (ask first),
+  ``skip`` (run without asking) or ``refuse`` (never run), for an action the
+  person's tier serves. ``approval.tools.setup_patch`` and the tools the write
+  switch decides are refused.
+- ``skills:`` — skills to turn **on**: a library skill by its bare name, or
+  one of the deployment's own as ``skills/<name>``, kept at
+  ``agent/skills/<name>/SKILL.md``. A skill that grants tools of its own, or
+  edits the deployment's settings on a tier without the setup tool, is
+  refused. Turning a skill off is done in the tier file.
+
+Anything else is refused, naming the line. ``osprey validate
+users/<name>.yml`` checks one person file.
 
 
 .. _profile-derived-keys:
@@ -487,7 +552,8 @@ lists the ids the gateway serves, spelled as it spells them, and
 anthropic`` marks an Anthropic-native endpoint rather than an
 OpenAI-compatible one. ``supports_images: true`` or ``false`` says whether
 images reach the model on the provider's OpenAI route. Absent, the provider's
-own declaration answers.
+own declaration answers. ``context_window`` is the served model's context
+window in tokens, which the agent compacts against.
 
 Three rules follow from the catalog being the one home for these facts:
 
@@ -724,10 +790,8 @@ Each entry under ``mcp_servers:`` takes these keys:
        in ``permissions.ask``, or in ``permissions.allow`` with a destructive
        marker in its name, fails the build until it is listed. ``[]`` declares
        that no tool writes; absent leaves gating to the server's ``hooks`` and
-       ``permissions``. A write tool named like a framework tool the write
-       hooks recognise by name (``execute``, ``execute_file``, ``pyaml_measure``,
-       ``channel_write``, ``queue_*``) is refused. The build never asks the
-       server for its tool list, so a name it does not serve is not caught.
+       ``permissions``. The build never asks the server for its tool list, so
+       a name it does not serve is not caught.
    * - ``condition``
      - absent
      - A render-context key that must be truthy for the server to render. A
@@ -837,9 +901,9 @@ are overridable per facility from ``config:``, using dotted keys:
    in ``permissions.deny`` nor matched by a ``PreToolUse`` hook matcher. A
    ``remove_deny: ["Bash"]`` with nothing put in its place is therefore a build
    failure, not a silent widening. (The shipped presets gate ``Write`` and
-   ``NotebookEdit`` with the ``memory-guard`` hook rather than denying them, so
-   ordinary memory and notebook writes still work.) ``Edit`` is the exception:
-   lifting it needs no hook of yours, because the build wires its own (see
+   ``NotebookEdit`` with the ``memory-guard`` hook rather than denying them; see
+   :ref:`profile-memory-guard`.) ``Edit`` is the exception: lifting it needs no
+   hook of yours, because the build wires its own (see
    :ref:`profile-edit-guard`).
 
    The build checks that a covering rule *exists*, not that the hook behind it
@@ -849,6 +913,45 @@ are overridable per facility from ``config:``, using dotted keys:
    really denies. Matchers are read the way the agent runtime reads them: the
    bare tool name, a ``|`` alternation, any regex that matches the name
    (unanchored), or ``*``/``.*``/empty for every tool.
+
+.. _profile-memory-guard:
+
+The memory guard
+----------------
+
+The ``memory-guard`` hook gates ``Write`` and ``NotebookEdit``, the two
+file-writing tools the deny floor leaves reachable:
+
+- ``Write`` reaches only the agent's notebook: ``MEMORY.md`` and the topic
+  notes directly in Claude Code's memory directory for the project, plus the
+  plan file while the session is planning. Every other target is refused.
+- A write to the notebook is a note, and the hook lets none through without
+  the person's approval. It asks, showing only the notes the write adds,
+  changes or removes, and says so when it changes or removes a note someone
+  added on the settings page (:ref:`web-terminal-notes`). An approved note is
+  recorded as the assistant's, approved by the terminal's login when the
+  session knows it. Where nobody can answer --- a dispatch run, or a session
+  in ``bypassPermissions``, ``dontAsk`` or any mode outside ``default``,
+  ``acceptEdits`` and ``plan`` --- the write is refused. No setting loosens
+  this, and no login drops it: as a ``PreToolUse`` guard the deployment
+  selects, it reaches every login render (:ref:`profile-custom-hooks`).
+- ``NotebookEdit`` is held to the agent-data ``artifacts/`` and ``notebooks/``
+  trees.
+
+Each ask and each refusal is recorded on the ``hook_memory_guard`` surface of
+:doc:`the agent record </reference/contracts/audit-trail>`.
+
+.. admonition:: What the memory guard does not do
+   :class: warning
+
+   - A shell writes the notebook without asking. A render with ``Bash``
+     reachable --- the development-box waiver
+     :ref:`dangerously_allow_bash <config-dangerously-allow-bash>` among
+     them --- bypasses note approval along with every other path check.
+   - The python executor refuses executed code that writes Claude Code's
+     projects tree, notebook included, even inside the agent-data root. That
+     refusal is defence in depth, not a boundary: code built to evade the
+     executor's guard can still write there.
 
 .. _profile-edit-guard:
 
@@ -975,7 +1078,7 @@ generated, not authored, and no ``remove_deny`` reaches them. A ``never`` profil
 which is the point. A read-only posture that a later edit could quietly lift
 would not be a posture at all.
 
-An armed tier renders differently. The login's switch decides each write
+An armed tier renders differently. The login's write switch decides each write
 at run time, so nothing is denied up front. A write tool whose rule carries
 both the writes-check hook and an approval hook leaves ``ask``: with the switch
 off, writes-check refuses it before any operator is offered an approval for a
@@ -1333,7 +1436,7 @@ resolves every live client's endpoint the way the client does and knocks on it
 The ``virtual_accelerator`` block
 =================================
 
-Declaring ``virtual_accelerator:`` gives the deployment a simulated machine: a
+Declaring ``virtual_accelerator:`` gives the deployment a simulator: a
 soft-IOC container that speaks EPICS over a real Channel Access port, brought up
 by ``osprey up`` and served from the lattice the build renders (see
 :doc:`/how-to/control-systems/use-virtual-accelerator`).
@@ -1342,7 +1445,7 @@ by ``osprey up`` and served from the lattice the build renders (see
 
    virtual_accelerator:
      port: 5064
-     live_standin: true
+     standin: true
 
 .. list-table::
    :header-rows: 1
@@ -1355,13 +1458,14 @@ by ``osprey up`` and served from the lattice the build renders (see
      - ``5064``
      - Channel Access port the simulator serves on. The connector block the
        build writes follows this value, so changing it moves both.
-   * - ``live_standin``
+   * - ``standin``
      - absent
      - Deploy a **second** copy of the simulator as a third control target of
        its own, ``standin``. ``true`` puts it on the port layout's
        ``va_standin`` slot (``10090`` at the default base — see
        :ref:`reference-ports`); a number pins it somewhere else. Absent means
-       one machine, as before.
+       one machine. The old name ``live_standin`` is refused;
+       ``osprey init --revalidate`` renames it.
    * - ``pva_port``
      - ``5075``
      - pvAccess port the simulator publishes its model surface on. Like
@@ -1369,7 +1473,7 @@ by ``osprey up`` and served from the lattice the build renders (see
        deployment on the same host that runs a simulator sets its own. The
        build writes it to ``services.virtual_accelerator.pva_port`` and refuses
        that key in ``config:``. A value that collides with ``port``,
-       ``live_standin`` or another port the profile spends is refused.
+       ``standin`` or another port the profile spends is refused.
 
 Where the simulator runs
 ------------------------
@@ -1386,13 +1490,16 @@ block (see :ref:`va-two-venues`):
      - Default
      - Meaning
    * - ``control_system.connector.virtual_accelerator.serving``
-     - ``served``
-     - ``served`` reaches the container over Channel Access and PVAccess;
+     - ``container``
+     - The venue. ``container`` reaches the simulator's container over Channel
+       Access and PVAccess;
        ``in_process`` runs the same simulator inside the process that asks,
        with no network and no container. A ``control_system`` section that
        states no ``type`` gets the simulator in process, and this key is not
        read. ``in_process`` is refused on a deployment whose own type is not
-       ``virtual_accelerator``.
+       ``virtual_accelerator``. ``served``, the old name of ``container``, is
+       refused. The stand-in always runs in its container, and a ``serving``
+       key under ``control_system.connector.standin`` is refused.
    * - ``control_system.connector.virtual_accelerator.response_delay_ms``
      - ``10``
      - Milliseconds the simulator in process waits before it answers. Read in
@@ -1406,15 +1513,14 @@ block (see :ref:`va-two-venues`):
 The live stand-in
 -----------------
 
-``live_standin`` deploys a second simulator container on its own Channel Access
+``standin`` deploys a second simulator container on its own Channel Access
 port and gives the deployment a third control target, ``standin``, dialled
-through its own ``control_system.connector.live_standin`` block. Both containers
+through its own ``control_system.connector.standin`` block. Both containers
 run one image over the same simulator view, and each holds an active scenario
-set of its own (``osprey sim apply --target``). The
-two machines are told apart by a write to the sandbox not showing on the
-stand-in and by the model RPC status naming its instance.
+set of its own (``osprey sim apply --target``). A
+write on ``va`` does not show on the stand-in.
 
-The stand-in is a machine of its own, **not** a rewrite of ``live``. The build
+The stand-in is a control target of its own, **not** a rewrite of ``live``. The build
 never writes a key under ``control_system.connector.epics``, so ``live`` means
 the gateways the facility authored on a stand-in deployment exactly as on one
 without: a facility already pointed at its own control system can stand a
@@ -1425,7 +1531,7 @@ risk — ``control_target_set standin`` moves a session onto it, and
 
 **One fact, one home.** The key is where the stand-in is described, and the build
 derives exactly seven keys from it, all under
-``control_system.connector.live_standin``:
+``control_system.connector.standin``:
 
 - the six ``gateways.*`` keys — ``address``, ``port`` and ``use_name_server``
   for each of the ``read_only`` and ``write_access`` roles, pointing both lanes
@@ -1440,7 +1546,7 @@ name at build time rather than silently having the derived copy win: two homes
 for one fact are free to disagree, and an address left in ``config:`` reads as
 the endpoint the ``standin`` target dials while every session on it is somewhere
 else. The refusal is scoped to those leaves; the rest of the
-``control_system.connector.live_standin`` block is yours to write.
+``control_system.connector.standin`` block is yours to write.
 
 **What the block does not decide.** Write posture, limits checking and the
 operator acknowledgment are the profile's, on a stand-in deployment exactly as on
@@ -1455,22 +1561,22 @@ it:
      control_system.limits_checking.mode: optional
 
 The build writes no ``limits_checking`` block under
-``control_system.connector.live_standin``. See :ref:`limits-checking-config`
+``control_system.connector.standin``. See :ref:`limits-checking-config`
 for the two modes and the per-type block.
 
 ``control_system.target_switch.live_gateway_acknowledged`` stays the live
-machine's alone — the stand-in's equivalent is the ``live_standin`` line itself.
+machine's alone — the stand-in's equivalent is the ``standin`` line itself.
 
 **What the build refuses.** Beside the duplicate-key refusal above:
 
 - a stand-in port that collides with ``virtual_accelerator.port``, with another
   port this profile spends, or with a hand-authored virtual-accelerator gateway
   port — the simulator and its stand-in are two endpoints, never one;
-- ``control_system.type: live_standin`` on a profile that sets no
-  ``virtual_accelerator.live_standin`` — a baseline naming a machine the
-  deployment does not stand up;
-- a ``va_archiver`` block beside a stand-in on a baseline that is neither
-  simulated nor the stand-in, since the recorder would sample one machine into a
+- ``control_system.type: standin`` on a profile that sets no
+  ``virtual_accelerator.standin`` — a default target the deployment does
+  not stand up;
+- a ``va_archiver`` block beside a stand-in when the default target is
+  ``live``, since the recorder would sample one machine into a
   store the deployment reads as another's.
 
 On a laptop the second container is a real cost — a second simulator runs
@@ -1485,7 +1591,7 @@ The ``va_archiver`` block
 A deployment that serves simulated channels still needs somewhere to keep what
 those channels did. Declaring ``va_archiver:`` is what gives it one: the build
 adds a MongoDB store and a recorder to the service stack, ``osprey up``
-seeds the store with history and then records the running machine into it, and
+seeds the store with history and then records the running simulator into it, and
 the ``mongodb_archiver`` connector reads it back.
 
 .. code-block:: yaml
@@ -1537,6 +1643,42 @@ presence is the decision, not its contents.
      - How often the recorder re-reads the deployment's config to decide whether
        to record at all. It records only for a ``virtual_accelerator`` control
        system, and this is what lets that flip take effect without a restart.
+   * - ``waveform_max_elements``
+     - ``500000``
+     - The most elements a waveform channel may have to be archived as it is.
+       The archive stores a trace as one document, and one document holds
+       1,000,000 elements, which is also the largest value this key takes; the
+       default is half of that. The build names every channel that exceeds
+       the limit.
+   * - ``waveform_oversize``
+     - ``omit``
+     - What happens to a waveform larger than ``waveform_max_elements``. ``omit``
+       leaves the channel out of the archive. ``downsample`` stores it as block
+       means over its ``shape``, and every read reports the stored shape and the
+       reduction (see :ref:`va-archive-waveform-size`).
+   * - ``waveform_reduced_elements``
+     - ``waveform_max_elements``
+     - The most elements the block means of a waveform larger than
+       ``waveform_max_elements`` may have, at most that limit. The limit says
+       which waveform is reduced, this key to what: a waveform no larger than
+       the limit is archived whole (see :ref:`va-archive-waveform-size`).
+   * - ``waveform_reduced_cadence_sec``
+     - ``tail_cadence_sec``
+     - Seconds between the archived traces of a waveform stored as block means.
+       A whole multiple of ``tail_cadence_sec``. A waveform archived whole keeps
+       one trace every ``tail_cadence_sec``. The seed and the recorder both
+       follow it, every trace is kept for ``retention_days``, and the build
+       states what the archived waveforms cost (see
+       :ref:`va-archive-waveform-cadence`).
+   * - ``waveform_reduce_images``
+     - ``false``
+     - Whether an image, a waveform whose ``shape`` has two or more axes longer
+       than one, is archived by its dimensions and not by its size: as block
+       means of at most ``waveform_reduced_elements`` elements (whole where it
+       has no more), every ``waveform_reduced_cadence_sec``, whatever
+       ``waveform_max_elements`` and ``waveform_oversize`` say. It needs
+       ``waveform_reduced_elements``. A waveform of one axis keeps the rule of
+       its size (see :ref:`va-archive-waveform-images`).
    * - ``freshness_channel``
      - derived
      - Canary channel for a derived ``archiver_freshness`` health check. The
@@ -1610,12 +1752,15 @@ store and then reads something else beside it.
 
    ``osprey build`` **refuses** a profile that pairs a ``virtual_accelerator``
    control system served from its container with the mock archiver, or with no
-   ``archiver.type`` at all (which resolves to the mock): a simulated machine
+   ``archiver.type`` at all (which resolves to the mock): a simulator
    whose history is synthesized at read time reports a past that never
    happened, and nothing can catch it. The error names the fix — declare this
    block and select ``mongodb_archiver``, or point the archiver at a store you
-   run yourself. A project meant to be honestly storeless serves the simulator
-   in process instead
+   run yourself. A project meant to keep no history states it,
+   ``config: {archiver.type: no_archiver}``: the build then renders no store,
+   recorder or seed job, every archive reader answers that there is none, and
+   the build refuses this block beside that type. A project may also serve the
+   simulator in process
    (``control_system.connector.virtual_accelerator.serving: in_process``), which
    has no recorder and so may keep the mock archiver. See
    :doc:`/how-to/control-systems/use-virtual-accelerator`.
@@ -1847,7 +1992,7 @@ build** and prints the valid set:
        in the facility file applies on every lane whenever it is wider. A
        setpoint without one settles, on a lane that serves the simulator,
        within its readback's motion band, ``|drift.amplitude|`` + 6 × the
-       noise sigma (a ``relative`` sigma taken at the seed's ``nominal``), and
+       noise sigma (a ``relative`` sigma taken at the behaviour's ``start``), and
        on a live or stand-in lane within this floor; the build warns once per
        such lane with the count. The default is a float-noise bound, right for
        a readback that a controller echoes back exactly.
@@ -1873,6 +2018,27 @@ build** and prints the valid set:
 Whether a deployment can execute plans at all is not set here: it follows from
 the control system the deployment runs. See :doc:`/how-to/bluesky/queue` for
 what the stack looks like when it is up.
+
+**The machine a plan lane runs on.** The build writes it as
+``services.bluesky.target`` from the lane's wiring: ``va`` beside a deployed
+virtual accelerator, ``standin`` on a stand-in deployment. Two shapes are
+wired outside the build:
+
+- a lane whose Channel Access address comes from the host
+  (``services.bluesky.env`` lists ``EPICS_CA_NAME_SERVERS`` or
+  ``EPICS_CA_ADDR_LIST``);
+- a lane fronting an external queue server (``external`` above).
+
+There you declare it under ``config:``, as ``live``, ``va`` or ``standin``:
+
+.. code-block:: yaml
+
+   config:
+     services.bluesky.target: live
+
+The build refuses either shape without the key, a declaration that
+contradicts the wiring it knows, a Channel Access lane with no address at all,
+and a host address passed through to a lane the build already addresses.
 
 .. _profile-optimizer:
 
@@ -1922,7 +2088,7 @@ The agent reaches the service through the ``optimizer`` MCP server
 ``claude_code.servers.optimizer.enabled: true`` under ``config:``.
 
 A run writes only under one **write authorization** (:ref:`how-to-write-from-a-program`),
-never under the owner's switch alone, so the switch can stay off for the whole
+never under the owner's write switch alone, so the switch can stay off for the whole
 run and turning it on does not widen the run:
 
 * **What it asks for.** The setpoint channels the run writes, each with the
@@ -1934,7 +2100,7 @@ run and turning it on does not widen the run:
   just under 24 hours) and a lease the run renews every 20 seconds. An
   evaluation whose objective is re-measured only reads it again: it writes
   once and spends one step.
-* **How it gets it.** While the owner's switch for the machine stands at
+* **How it gets it.** While the owner's write switch for the target stands at
   *allowed*, the run writes its own. Otherwise it writes a request, its job's
   ``write_authorization.state`` reads ``awaiting``, and the owner approves it
   from the chip or with ``osprey write-authorization approve``. A request that
@@ -1974,7 +2140,7 @@ What these rules do not cover:
   plugins you would trust with the machine.
 * **The owner header is trusted.** ``X-Osprey-Owner`` is taken as given from
   any caller holding the launch token: a token holder can start runs, and
-  make manual writes while that login's switch is at *allowed*, as any login.
+  make manual writes while that login's write switch is at *allowed*, as any login.
   While the switch is at *allowed* a run issues its own write authorization,
   so the person who clicks Start is the only reviewer of its plan.
 * **Drafts are open to any caller.** Any caller that can reach the service can
@@ -2002,3 +2168,125 @@ there; every write is then refused ``auth_unreadable``.
 
    optimizer:
      environments_dir: optimizer/environments
+
+.. _profile-change-proposals:
+
+change_proposals
+================
+
+The ``change_proposals:`` section deploys the ``change-proposals`` service.
+On :ref:`the settings page <web-terminal-settings-page>`, people propose
+setting changes and send them to the admin; this service is what turns the
+changes the admin accepted into one pull request on the deployment's
+repository (:ref:`web-terminal-accept-change-request`). The block's presence
+is the switch, so an empty block turns it on:
+
+.. code-block:: yaml
+
+   change_proposals: {}
+
+It accepts one key; a misspelled or unknown key **fails the build** and prints
+the valid set:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Key
+     - What it does
+   * - ``port``
+     - The service's port. Defaults to its slot in the port layout, ``10086``
+       at the default base (:ref:`reference-ports`). The port is published on
+       the host's loopback address only.
+
+Without the block, people can still propose, send, accept and decline
+changes; only previewing and preparing the pull request are refused, with a
+sentence saying that pull requests are not set up.
+
+The service runs in a container of its own and is the one place the forge
+token for settings changes lives: no web terminal and no agent container is
+handed it. Only an admin's terminal can reach it, and it reads the change
+requests without writing them.
+
+Name the forge in the deployment's ``.env``. The token is a secret and must
+not go into a committed file. These variables reach this service's container
+only, with no list to keep in ``profile.yml``. Run ``osprey up`` again after
+changing them.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Variable
+     - Value
+   * - ``CHANGE_PROPOSALS_FORGE``
+     - ``gitlab`` or ``github``.
+   * - ``CHANGE_PROPOSALS_FORGE_URL``
+     - The forge's address. Required for GitLab (``https://gitlab.com`` or your
+       own server). For GitHub it defaults to ``https://api.github.com``; set
+       it to the API address of a GitHub Enterprise server.
+   * - ``CHANGE_PROPOSALS_PROJECT``
+     - The deployment's repository: ``group/project`` on GitLab, ``owner/name``
+       on GitHub.
+   * - ``CHANGE_PROPOSALS_TOKEN``
+     - A token that can push a branch and open a request. Give it the least
+       the forge allows for that: on GitLab a project access token with the
+       ``api`` scope and the Developer role, on GitHub a fine-grained token
+       limited to this repository, with read and write access to its contents
+       and pull requests. Either token can do more than that on the
+       repository; protect the base branch on the forge so the token
+       cannot write to it.
+   * - ``CHANGE_PROPOSALS_BASE_BRANCH``
+     - The branch pull requests are opened against. Default ``main``.
+   * - ``CHANGE_PROPOSALS_PROFILE_DIR``
+     - The folder in the repository that holds ``profile.yml``. Default ``.``,
+       the repository's root.
+
+With the block present and the forge left unset, the service still starts,
+and preparing a pull request is refused with the same sentence. Before it opens
+a pull request, the service checks each change against the base branch and runs
+the build's checks on the files it would write; a refusal opens nothing and
+returns the changes to accepted, as does a pull request that fails to open
+(the branch it made is deleted). A preparation holding a limits change for
+limits kept in a separate machine repository is refused. The image is built
+locally on the first ``osprey up``; set ``OSPREY_CHANGE_PROPOSALS_IMAGE`` to
+run a published one.
+
+.. _profile-live-switches:
+
+live-switches
+=============
+
+The ``live-switches`` service keeps the admin's own-login safety switches: a
+check an admin turned off for their own login under :ref:`Settings › Checks
+<web-terminal-live-switches>`, with its end time and reason when there are
+ones, and the history of every move and every expiry. It holds one directory
+per admin login under ``var/live_switches/`` at the repository root, outside
+the render, so a rebuild keeps every switch.
+
+No profile key turns it on. ``osprey build`` adds it to a multi-user
+deployment whose roster has an access level with the admin flag
+(``web.config_panel.enabled``), and never to a single-user deployment. A
+single-user terminal keeps its switches in its own process, so a switch-off
+there ends when the terminal restarts.
+
+It is the one container that writes the switch store, and only an admin's
+terminal can reach it. An admin's terminal
+reads only its own login's directory and moves a switch by relaying the move to
+the service, which writes only that admin's directory; no other container sees
+the store. A move made on the agent's panel credential is refused before it
+reaches the service. Every move and every expiry is recorded in :doc:`the agent
+record </reference/contracts/audit-trail>` under the service's own name.
+
+Its port is the port layout's ``live_switches`` slot, ``10087`` at the default
+base (:ref:`reference-ports`), published on the host's loopback address only.
+The build writes it to ``services.live_switches.port`` in the rendered
+``config.yml``. The image is built locally on the first ``osprey up``; set
+``services.live_switches.image``, or ``OSPREY_LIVE_SWITCHES_IMAGE`` for one
+shell, to run a published one.
+
+Two things the service does not cover: the admin's terminal holds the
+per-login secret it relays moves with, as it does for ``change-proposals``,
+so whatever can act as that terminal process can move that admin's switches;
+and under ``auth.method: none`` a move rests on open mode's egress gate
+(:ref:`open mode <multi-user-open-mode>`).

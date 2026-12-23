@@ -62,10 +62,10 @@ NEVER_SECTION = {key: value for key, value in VA_SECTION.items() if key != "writ
 
 def phrase(reason: str) -> str:
     """The words a refusal on the simulator is answered in."""
-    return refusal_phrase(reason, "simulator")
+    return refusal_phrase(reason, "virtual")
 
 
-STANDIN_ONLY_SECTION = {"type": types.LIVE_STANDIN, "connector": {types.LIVE_STANDIN: {}}}
+STANDIN_ONLY_SECTION = {"type": types.STANDIN, "connector": {types.STANDIN: {}}}
 
 CHANNEL = "SR:QF:01:SP"
 ORIGIN = {"screen": "sr/overview", "rev": "r7"}
@@ -462,7 +462,7 @@ class TestConnectorRows:
         def unreadable(_section, target, **_kwargs):
             # What the verdict answers for a record it cannot read; it never raises.
             return posture_store.WriteVerdict(
-                allowed=False, reason="record_unavailable", target=target, kind="simulator"
+                allowed=False, reason="record_unavailable", target=target, kind="virtual"
             )
 
         monkeypatch.setattr(posture_store, "write_verdict", unreadable)

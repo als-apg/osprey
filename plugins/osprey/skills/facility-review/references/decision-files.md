@@ -14,7 +14,7 @@ machine repository.
 | --- | --- | --- |
 | `provenance/fixes.yaml` | The maintainer's decisions about records | Writes confirmed rulings |
 | `provenance/policy.yaml` | The maintainer's ranking rules | Writes confirmed rulings |
-| `records/*.yaml`, `provenance/documents.yaml`, `vocabulary/classes.yaml`, `vocabulary/signals.yaml`, `simulation/models.yaml`, `limits.yaml`, `simulation/seeds.yaml`, `simulation/measurement/`, `simulation/scenarios/`, `knowledge/` | Hand-written (layer `authored`) | Proposes a diff, edits after approval |
+| `records/*.yaml`, `provenance/documents.yaml`, `vocabulary/classes.yaml`, `vocabulary/signals.yaml`, `simulation/models.yaml`, `limits.yaml`, `simulation/behaviours.yaml`, `simulation/measurement/`, `simulation/scenarios/`, `knowledge/` | Hand-written (layer `authored`) | Proposes a diff, edits after approval |
 | `imported/<layer>/` | `osprey facility import`, replaced whole on each import | Reads only |
 
 The files under `imported/<layer>/` include byte copies of the tables an import was

@@ -15,9 +15,8 @@ Design notes:
     steering the prompt toward the tool.
   * Poll tier ONLY. The test never invokes or depends on ``health_check_full``
     (that tool is approval-gated; e2e must not depend on approval flows).
-  * ``@flaky(reruns=2)`` mirrors the other multi-step agentic e2e tests
-    (e.g. ``test_rf_cavity_correlation_scenario``) to absorb rare stochastic
-    LLM misses without weakening the contract.
+  * No rerun marker: a Tier 1 test runs on Haiku and is scored on its first
+    attempt.
 
 Budget: max_turns=4, max_budget_usd=0.25 (per the preset-agentic convention).
 """
@@ -90,7 +89,6 @@ def _unwrap_health_payload(raw: str) -> dict | None:
     asks="Is the machine healthy right now?",
     passes_if="the health check runs and its result is reported",
 )
-@pytest.mark.flaky(reruns=2)  # multi-step agentic; absorb rare stochastic LLM misses
 @pytest.mark.asyncio
 async def test_health_poll_tier_from_operator_prompt(tmp_path: Path) -> None:
     """Operator asks 'is the machine healthy?'; agent runs the poll-tier check.

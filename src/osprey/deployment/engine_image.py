@@ -1041,6 +1041,9 @@ def _profile_config(build_profile: Any, project_name: str) -> dict[str, Any]:
         getattr(build_profile, "deploy", None),
         getattr(build_profile, "config", None) or {},
         project_name,
+        # No repo root here, so no render to project: the image identity reads
+        # none of them.
+        groups=(),
     )
     config = _expand_dotted(view)
     config["project_name"] = project_name

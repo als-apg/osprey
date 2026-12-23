@@ -3,8 +3,8 @@
 In Channel Access ``<record>.VAL`` is the record itself. A view states the
 record once, and the served virtual accelerator answers under both names with
 one channel: a read, a put, a monitor and the alarm state under either name
-are the record's, the put record states the record, and a record withheld for
-a stopped IOC answers under neither. PVAccess provides the same channel under
+are the record's, the put record states the record, and a record withheld as
+``unreachable`` answers under neither. PVAccess provides the same channel under
 both names.
 
 The entrypoint is booted over a stub view in a spawned process, with a put
@@ -97,8 +97,8 @@ BAND = [-10.0, 10.0]
 REBUILD = "zz-vf-rebuild"
 #: The scenario that makes :data:`RECORD` read as disconnected, which carries an alarm.
 LOST = "zz-vf-lost"
-#: The scenario that stops the IOC of every channel of this view.
-STOPPED = "zz-vf-stopped"
+#: The scenario that makes :data:`RECORD` and :data:`SPARE` unreachable.
+STOPPED = "zz-vf-unreachable"
 #: The alarm severity of a reading with no valid value.
 INVALID = 3
 
@@ -141,7 +141,7 @@ def _write_view(data_dir: Path) -> Path:
         _channel(SPARE),
     ]
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [],
@@ -152,7 +152,7 @@ def _write_view(data_dir: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "deck": None,
                     "settings": {},
                     "wiring": [],
@@ -160,13 +160,15 @@ def _write_view(data_dir: Path) -> Path:
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {name: {"nominal": value} for name, value in START.items()}},
+        "behaviours.json": {
+            "behaviours": {name: {"start": value} for name, value in START.items()}
+        },
         "scenarios.json": {
             "scenarios": [
                 {"name": "nominal"},
                 {"name": REBUILD},
                 {"name": LOST, "channel_faults": {RECORD: "disconnected"}},
-                {"name": STOPPED, "stopped_servers": ["sim-texture"]},
+                {"name": STOPPED, "channel_faults": {RECORD: "unreachable", SPARE: "unreachable"}},
             ]
         },
     }
@@ -408,7 +410,7 @@ def served(
             "VA_DATA_DIR": str(root / "data"),
             "VA_STATE_DIR": str(state),
             "VA_INSTANCE": INSTANCE,
-            "VA_POLL_INTERVAL_S": str(TICK_S),
+            "VA_TICK_S": str(TICK_S),
             "VA_PUT_RECORD": str(record),
             "EPICS_PVAS_SERVER_PORT": str(pvas_port),
             "EPICS_PVAS_BROADCAST_PORT": str(pvas_broadcast_port),
@@ -624,10 +626,10 @@ class TestPvAccess:
         assert _pva_try(at_start, "ZZVF:K:NONE" + VAL) == "TimeoutError"
 
 
-class TestAStoppedIoc:
-    """Last in the module: a held client finds a restarted channel on its own backoff."""
+class TestAnUnreachableRecord:
+    """Last in the module: a held client finds a reachable-again channel on its own backoff."""
 
-    def test_a_stopped_iocs_record_answers_under_neither_name_then_under_both_again(
+    def test_an_unreachable_record_answers_under_neither_name_then_under_both_again(
         self, at_start: _Served
     ) -> None:
         held = (RECORD, RECORD + VAL)

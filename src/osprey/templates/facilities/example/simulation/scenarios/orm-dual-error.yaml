@@ -1,0 +1,15 @@
+# Bundled with OSPREY: the example facility. Delete this line to make the file yours.
+description: 'Two independent errors live at once, each invisible to single-channel telemetry: BPM 17''s
+  horizontal and vertical readbacks have an inverted polarity (a wiring or cabling error), and corrector HCM01 is desensitized
+  to half its nominal gain (a stuck/degraded driver). Neither shows up as an out-of-range channel -- both
+  only surface as an orbit-response measurement (ORM) that fails to converge, or converges to a lattice-inconsistent
+  model. Both errors are in the model as soon as the scenario is applied; an orbit response measurement
+  resolves both affected devices.'
+errors:
+  channels:
+    SR:DIAG:BPM:17:POSITION:X:
+      polarity: -1
+    SR:DIAG:BPM:17:POSITION:Y:
+      polarity: -1
+    SR:MAG:HCM:01:CURRENT:SP:
+      cal_factor: 0.5

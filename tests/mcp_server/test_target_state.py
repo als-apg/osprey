@@ -38,19 +38,16 @@ TARGETS_META = {
     "live": {
         "label": "Example storage ring",
         "endpoint": "gateway.example.com:5064",
-        "real_machine": True,
         "probe_channel": "SR:BeamCurrent",
     },
     "va": {
         "label": "Virtual accelerator",
         "endpoint": "localhost:5074",
-        "real_machine": False,
         "probe_channel": "VA:BeamCurrent",
     },
     "standin": {
         "label": "Live stand-in",
         "endpoint": "localhost:5084",
-        "real_machine": False,
         "probe_channel": "STANDIN:BeamCurrent",
     },
 }
@@ -179,9 +176,9 @@ class TestWriteServerRecord:
 
         targets = target_state.read(1234)["targets"]
         assert set(targets) == set(target_state.TARGET_NAMES)
-        assert targets["live"] == {"label": "Live", "endpoint": "", "real_machine": False}
-        assert targets["va"] == {"label": "", "endpoint": "", "real_machine": False}
-        assert targets["standin"] == {"label": "", "endpoint": "", "real_machine": False}
+        assert targets["live"] == {"label": "Live", "endpoint": ""}
+        assert targets["va"] == {"label": "", "endpoint": ""}
+        assert targets["standin"] == {"label": "", "endpoint": ""}
 
     def test_target_names_has_three_slots(self):
         assert target_state.TARGET_NAMES == ("live", "va", "standin")
@@ -189,12 +186,12 @@ class TestWriteServerRecord:
 
     def test_unconfigured_standin_is_absent_as_empty_like_va(self):
         """A deployment with no stand-in still carries the slot, empty."""
-        meta = {"live": {"label": "Live", "endpoint": "gw:5064", "real_machine": True}}
+        meta = {"live": {"label": "Live", "endpoint": "gw:5064"}}
         target_state.write_server_record(meta, server_pid=1234)
 
         targets = target_state.read(1234)["targets"]
         assert targets["standin"] == targets["va"]
-        assert targets["standin"] == {"label": "", "endpoint": "", "real_machine": False}
+        assert targets["standin"] == {"label": "", "endpoint": ""}
 
     def test_creates_the_state_directory(self, state_root):
         assert not state_dir_under(state_root).exists()
@@ -220,9 +217,9 @@ class TestProbeChannel:
 
     def test_absent_probe_channel_stays_absent(self):
         meta = {
-            "live": {"label": "Live", "endpoint": "gw:5064", "real_machine": True},
-            "va": {"label": "VA", "endpoint": "localhost:5074", "real_machine": False},
-            "standin": {"label": "Stand-in", "endpoint": "localhost:5084", "real_machine": False},
+            "live": {"label": "Live", "endpoint": "gw:5064"},
+            "va": {"label": "VA", "endpoint": "localhost:5074"},
+            "standin": {"label": "Stand-in", "endpoint": "localhost:5084"},
         }
         target_state.write_server_record(meta, server_pid=1234)
 
@@ -257,7 +254,7 @@ class TestProbeChannel:
 
 
 # ---------------------------------------------------------------------------
-# machine_kind round-tripping (C-KIND)
+# target_kind round-tripping (C-KIND)
 # ---------------------------------------------------------------------------
 
 
@@ -268,8 +265,8 @@ class TestMachineKindRoundTrip:
 
     def test_each_published_kind_is_kept_exactly(self):
         meta = {
-            name: {**TARGETS_META[name], "machine_kind": kind}
-            for name, kind in (("live", "real"), ("va", "simulator"), ("standin", "rehearsal"))
+            name: {**TARGETS_META[name], "target_kind": kind}
+            for name, kind in (("live", "real"), ("va", "virtual"), ("standin", "rehearsal"))
         }
         target_state.write_server_record(meta, server_pid=1234)
 
@@ -283,17 +280,17 @@ class TestMachineKindRoundTrip:
 
     @pytest.mark.parametrize("bogus", ["", None, "Rehearsal", "stand-in", True, ["rehearsal"]])
     def test_an_unknown_kind_is_dropped_never_stringified(self, bogus):
-        meta = {"standin": {**TARGETS_META["standin"], "machine_kind": bogus}}
+        meta = {"standin": {**TARGETS_META["standin"], "target_kind": bogus}}
         target_state.write_server_record(meta, server_pid=1234)
 
-        assert "machine_kind" not in target_state.read(1234)["targets"]["standin"]
+        assert "target_kind" not in target_state.read(1234)["targets"]["standin"]
 
     def test_the_kind_survives_a_switch(self):
-        meta = {"standin": {**TARGETS_META["standin"], "machine_kind": "rehearsal"}}
+        meta = {"standin": {**TARGETS_META["standin"], "target_kind": "rehearsal"}}
         target_state.write_server_record(meta, server_pid=1234)
         target_state.publish_switch("standin", 1, server_pid=1234)
 
-        assert target_state.read(1234)["targets"]["standin"]["machine_kind"] == "rehearsal"
+        assert target_state.read(1234)["targets"]["standin"]["target_kind"] == "rehearsal"
 
 
 # ---------------------------------------------------------------------------
@@ -308,19 +305,16 @@ class TestSelectedRole:
         "live": {
             "label": "Example storage ring",
             "endpoint": "gateway.example.com:5064",
-            "real_machine": True,
             "selected_role": "read_only",
         },
         "va": {
             "label": "Virtual accelerator",
             "endpoint": "localhost:5074",
-            "real_machine": False,
             "selected_role": "writes",
         },
         "standin": {
             "label": "Live stand-in",
             "endpoint": "localhost:5084",
-            "real_machine": False,
             "selected_role": "read_only",
         },
     }
@@ -656,7 +650,7 @@ class TestDisplayOnlyReport:
                             "allowed": True,
                             "position": "allowed",
                             "reason": None,
-                            "kind": "simulator",
+                            "kind": "virtual",
                         },
                     },
                 }
@@ -845,13 +839,13 @@ class TestServerStartClaimsTheRecord:
         self, control_context_root, write_control_context
     ):
         """An unswitched record follows a deployment baselined on the simulator in process."""
-        from osprey_connectors.types import baseline_target
+        from osprey_connectors.types import default_target
 
         section = {"connector": {"epics": {"gateways": {"read_only": {"address": "gw"}}}}}
         write_control_context(control_context_root, target="live", generation=0, owned_by=None)
 
         claimed = server_context.claim_control_context(
-            baseline=baseline_target(section), targets=CONTROL_TARGETS
+            baseline=default_target(section), targets=CONTROL_TARGETS
         )
 
         assert claimed is not None
@@ -873,13 +867,13 @@ class TestServerStartClaimsTheRecord:
         self, control_context_root, write_control_context
     ):
         """The record outlives a rebuild; the target it was switched to may not."""
-        from osprey_connectors.types import baseline_target, configured_targets
+        from osprey_connectors.types import configured_targets, default_target
 
         section: dict = {}  # the simulator in process, and no other target
         write_control_context(control_context_root, target="standin", generation=2, owned_by=None)
 
         claimed = server_context.claim_control_context(
-            baseline=baseline_target(section), targets=configured_targets(section)
+            baseline=default_target(section), targets=configured_targets(section)
         )
 
         assert claimed is not None

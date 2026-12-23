@@ -168,7 +168,17 @@ class BridgeContext:
         operator needs to hear about the misrender. The two operations that put
         hardware in motion never rely on this fallback at all:
         ``tools/queue.py`` refuses outright in that case.
+
+        A login with no control target is refused here, whichever lane is named
+        and however many the deployment renders: every lane serves a target,
+        and none of them is this login's to read.
+
+        Raises:
+            ToolError: ``no_control_target``, while the login has no control target.
         """
+        from osprey.mcp_server.control_system.target_banner import refuse_without_a_target
+
+        refuse_without_a_target(subject="The plan-lane call")
         if lane is not None:
             return lane
         if not self.multi_lane:

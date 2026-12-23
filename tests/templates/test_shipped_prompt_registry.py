@@ -16,6 +16,7 @@ import re
 from pathlib import Path
 
 import yaml
+from tests._skill_text import skill_template
 from tests.agent_runner.test_tool_name_conformance import tools_every_build_has
 
 import osprey
@@ -75,7 +76,14 @@ _TOOL_MENTION = re.compile(r"`(?:mcp__[a-z_]+__)?([A-Za-z][A-Za-z0-9_]*|\*)`")
 
 
 def _render_templates() -> list[Path]:
-    return sorted(CLAUDE_CODE_TEMPLATES.glob("CLAUDE*.md.j2"))
+    """The sources of each login's role piece and of the identity every session reads."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    return sorted(
+        CLAUDE_CODE_TEMPLATES / piece.source
+        for piece in instruction_pieces().all()
+        if piece.name == "identity" or piece.name.endswith("-assistant")
+    )
 
 
 def test_every_tool_a_render_names_is_registered() -> None:
@@ -114,7 +122,7 @@ def test_tool_mention_pattern_still_matches_its_examples() -> None:
 # 5. Every Hot/Cold key setup-mode lists has a manifest entry
 # ---------------------------------------------------------------------------
 
-_SETUP_MODE_SKILL = CLAUDE_CODE_TEMPLATES / "claude" / "skills" / "setup-mode" / "SKILL.md.j2"
+_SETUP_MODE_SKILL = skill_template(None, "claude_code/claude/skills/setup-mode/SKILL.md.j2")
 _HOT_COLD_HEADING = "## Hot vs. Cold Changes"
 
 #: A config key: dotted, lower-case, possibly carrying ``<placeholder>``

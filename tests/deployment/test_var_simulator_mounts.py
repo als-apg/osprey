@@ -66,16 +66,16 @@ def test_both_va_instances_mount_their_log_directory(tmp_path: Path) -> None:
         tmp_path,
         {
             "control_system": LIVE_AND_VA,
-            "deployed_services": ["virtual_accelerator", "live_standin"],
+            "deployed_services": ["virtual_accelerator", "standin"],
             "services": {
                 "virtual_accelerator": {"port": 5064},
-                "live_standin": {"port": 5074},
+                "standin": {"port": 5074},
             },
         },
     )
 
     assert _simulator_mounts(services["virtual-accelerator"]) == ["./var/simulator:/var/simulator"]
-    assert _simulator_mounts(services["live-standin"]) == ["./var/simulator/standin:/var/simulator"]
+    assert _simulator_mounts(services["standin"]) == ["./var/simulator/standin:/var/simulator"]
 
 
 def _worker(tmp_path: Path, control_system: dict[str, Any] | None) -> dict[str, Any]:

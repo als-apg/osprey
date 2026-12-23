@@ -1,23 +1,14 @@
-"""The faults a scenario writes into a model, and the logbook it narrates.
+"""The errors a model's engine declares for a scenario, and the logbook a scenario narrates.
 
-A scenario faults a model in two spellings, both under ``faults.<model>``:
-
-* by channel address, ``{<address>: {<fault field>: <value>}}``;
-* by the engine's own fault name, ``{<engine variable>: <value>}``.
-
-An engine may also declare faults keyed by something other than a channel --
-the pyat engine's element errors, ``<element>/dx`` and the like, keyed by the
-served deck element's name, and its ring-length error,
-``lattice/circumference_error``, keyed by the word ``lattice``. Those take
-the engine-name spelling, or the map spelling with the element or ``lattice``
-in place of the address, ``{<element>: {dx: ...}}``.
-
-The engine plug-in names what a model built from a wiring declares through
-``fault_variables(wiring, settings)``: fault name -> a slot carrying ``address``,
-``field``, ``value_range`` and ``options``. A plug-in is reached through the
-``osprey_connectors.simulation.engines`` entry-point group, never by import. Every value
-is coerced as a float and must lie inside its slot's ``value_range`` or equal
-one of its ``options``.
+A scenario states its errors under ``errors``, by where each sits
+(:mod:`osprey_facility.scenario_errors` resolves them). The engine plug-in names
+what a model built from a wiring can carry through ``error_variables(wiring,
+settings)``: error name -> a slot carrying ``address``, ``field``,
+``value_range``, ``options``, ``element`` and ``scope``; :func:`error_roster`
+reads it as an :class:`ErrorRoster`. A plug-in is reached through the
+``osprey_connectors.simulation.engines`` entry-point group, never by import.
+Every value is coerced as a float and must lie inside its slot's
+``value_range`` or equal one of its ``options``.
 
 A scenario's ``logbook`` block reads as :class:`ScenarioLogEntry` records
 through :func:`scenario_logbook`; each entry's ``when`` is ``{days_ago,
@@ -40,7 +31,6 @@ stops the build. :data:`REQUEST_KINDS` is the kinds a request may be.
 
 from __future__ import annotations
 
-import difflib
 import json
 from collections.abc import Iterator, Mapping, Set
 from datetime import time
@@ -57,15 +47,13 @@ from osprey_facility.sessions import SessionTurn, parse_sessions
 
 __all__ = [
     "REQUEST_KINDS",
-    "FaultRoster",
+    "ErrorRoster",
     "ScenarioLogEntry",
     "check_scenario_attachments",
-    "check_scenario_engines",
     "check_scenario_events",
     "check_scenario_sessions",
     "engine_plugin",
-    "fault_roster",
-    "map_fault_errors",
+    "error_roster",
     "scenario_logbook",
 ]
 
@@ -168,15 +156,15 @@ def _relative_timestamp(prefix: str, raw: Any) -> RelativeTimestamp:
     return RelativeTimestamp(days_ago=days_ago, time=parsed)
 
 
-class FaultRoster:
-    """The faults one model's engine declares, by fault name and by address.
+class ErrorRoster:
+    """The errors one model's engine declares, by error name and by target.
 
     Attributes:
         engine: The engine's name.
-        slots: Fault name -> slot (``address``, ``field``, ``value_range``,
-            ``options``, ``element``).
+        slots: Error name -> slot (``address``, the target it is keyed by;
+            ``field``, ``value_range``, ``options``, ``element``, ``scope``).
         refusal: The engine's own words when it refused to declare the
-            model's faults (the roster then has no slot), else ``None``.
+            model's errors (the roster then has no slot), else ``None``.
     """
 
     def __init__(
@@ -194,47 +182,33 @@ class FaultRoster:
         self._wiring = list(wiring or [])
         self._scenario_stops = scenario_stops
 
-    def stops(self, faults: Mapping[str, Any]) -> list[tuple[str, str, str]]:
-        """The engine's refusals of one scenario's faults on this model.
+    def stops(self, errors: Mapping[str, Any]) -> list[tuple[str, str, str]]:
+        """The engine's refusals of one scenario's errors on this model.
 
         Args:
-            faults: The scenario's faults on the model, by key, channel-keyed
-                ones included.
+            errors: The scenario's errors on the model, ``{<target>: {<field>:
+                <value>}}``.
 
         Returns:
-            ``(fault, detail, remedy)`` per refusal; none when the plug-in
+            ``(target, detail, remedy)`` per refusal; none when the plug-in
             states no ``scenario_stops``.
         """
         if self._scenario_stops is None:
             return []
         return [
-            (str(fault), str(detail), str(remedy))
-            for fault, detail, remedy in self._scenario_stops(self._wiring, dict(faults))
+            (str(target), str(detail), str(remedy))
+            for target, detail, remedy in self._scenario_stops(self._wiring, dict(errors))
         ]
 
-    def fields(self, address: str) -> dict[str, Any]:
-        """The fault fields ``address`` carries, each with its slot."""
-        return {slot.field: slot for slot in self.slots.values() if slot.address == address}
+    def fields(self, target: str) -> dict[str, Any]:
+        """The error fields ``target`` carries, each with its slot."""
+        return {slot.field: slot for slot in self.slots.values() if slot.address == target}
 
-    def element(self, address: str) -> str | None:
-        """The element ``address`` is wired to, as its fault slots name it."""
+    def element(self, target: str) -> str | None:
+        """The element ``target`` is wired to, as its error slots name it."""
         for slot in self.slots.values():
-            if slot.address == address and getattr(slot, "element", None) is not None:
+            if slot.address == target and getattr(slot, "element", None) is not None:
                 return str(slot.element)
-        return None
-
-    def sibling(self, address: str, field: str) -> str | None:
-        """The address on the same element that carries ``field``, if another does."""
-        element = self.element(address)
-        if element is None:
-            return None
-        for slot in self.slots.values():
-            if (
-                slot.field == field
-                and slot.address != address
-                and getattr(slot, "element", None) == element
-            ):
-                return str(slot.address)
         return None
 
 
@@ -256,13 +230,14 @@ def engine_plugin(name: str) -> EnginePlugin | None:
     return lookup_engine(name)
 
 
-def fault_roster(
-    model: Mapping[str, Any], channels: Mapping[str, Mapping[str, Any]]
-) -> FaultRoster | None:
-    """The faults ``model``'s engine declares for its wiring and settings.
+def error_roster(
+    model: Mapping[str, Any],
+    channels: Mapping[str, Mapping[str, Any]],  # noqa: ARG001
+) -> ErrorRoster | None:
+    """The errors ``model``'s engine declares for its wiring and settings.
 
-    A wiring record without a ``direction`` takes ``write`` when its channel
-    is a setpoint, else ``read``.
+    A wiring record without a ``direction`` takes ``write`` when it names an
+    input, else ``read``.
 
     Args:
         model: The model record.
@@ -270,9 +245,9 @@ def fault_roster(
 
     Returns:
         The roster; ``None`` when no plug-in is registered under the model's
-        engine name. A plug-in without ``fault_variables`` declares no faults;
+        engine name. A plug-in without ``error_variables`` declares no errors;
         one without ``scenario_stops`` refuses no scenario. A plug-in whose
-        ``fault_variables`` raises ``ValueError`` refuses the model: the
+        ``error_variables`` raises ``ValueError`` refuses the model: the
         roster has no slot and carries the text as its ``refusal``.
     """
     from osprey_connectors.simulation.engine_runtime import lookup_engine
@@ -282,17 +257,17 @@ def fault_roster(
     if plugin is None:
         return None
     wiring = [
-        {**record, "direction": record.get("direction", _direction(channels, record))}
+        {**record, "direction": record.get("direction", _direction(record))}
         for record in model.get("wiring") or []
         if isinstance(record, dict)
     ]
-    declare = getattr(plugin, "fault_variables", None)
+    declare = getattr(plugin, "error_variables", None)
     refusal = None
     try:
         slots = declare(wiring, model.get("settings")) if declare is not None else {}
     except ValueError as exc:
         slots, refusal = {}, str(exc)
-    return FaultRoster(
+    return ErrorRoster(
         name,
         slots,
         wiring=wiring,
@@ -301,9 +276,8 @@ def fault_roster(
     )
 
 
-def _direction(channels: Mapping[str, Mapping[str, Any]], record: Mapping[str, Any]) -> str:
-    channel = channels.get(str(record.get("address")), {})
-    return "write" if channel.get("role") == "setpoint" else "read"
+def _direction(record: Mapping[str, Any]) -> str:
+    return "write" if record.get("inputs") else "read"
 
 
 def _error(kind: str, name: str, files: list[str], detail: str, remedy: str) -> FacilityBuildError:
@@ -311,9 +285,9 @@ def _error(kind: str, name: str, files: list[str], detail: str, remedy: str) -> 
 
 
 def _value_errors(
-    name: str, files: list[str], slot: str, value: Any, fault: Any
+    name: str, files: list[str], slot: str, value: Any, error: Any
 ) -> Iterator[FacilityBuildError]:
-    """Coerce one fault value as a float and hold it to its slot's range or options."""
+    """Coerce one error value as a float and hold it to its slot's range or options."""
     from osprey_connectors.simulation.values import coerce
 
     try:
@@ -323,89 +297,33 @@ def _value_errors(
             "value-invalid", name, files, f"`{slot}`: {exc}", f"write a float value for `{slot}`"
         )
         return
-    options = getattr(fault, "options", None)
+    options = getattr(error, "options", None)
     if options is not None:
         if number in options:
             return
         listing = ", ".join(f"{o:g}" for o in options)
         yield _error(
-            "seed-invalid",
+            "behaviour-invalid",
             name,
             files,
             f"`{slot}` {number:g} is not one of {listing}",
             f"write one of {listing}",
         )
         return
-    bounds = fault.value_range
+    bounds = error.value_range
     if bounds is None:
         return
     low, high = bounds
     if low <= number <= high:
         return
     yield _error(
-        "seed-invalid",
+        "behaviour-invalid",
         name,
         files,
         f"`{slot}` {exact_number(number)} lies {'below' if number < low else 'above'} its range "
         f"[{exact_number(low)}, {exact_number(high)}]",
         f"write a value inside [{exact_number(low)}, {exact_number(high)}]",
     )
-
-
-def map_fault_errors(
-    name: str,
-    files: list[str],
-    model: str,
-    address: str,
-    value: Mapping[str, Any],
-    roster: FaultRoster,
-) -> list[FacilityBuildError]:
-    """Check a ``{<fault field>: <value>}`` map a scenario writes on one address.
-
-    Args:
-        name: The scenario's name.
-        files: The scenario's file.
-        model: The model the map sits under.
-        address: The faulted channel's address.
-        value: The map.
-        roster: The model's fault roster.
-
-    Returns:
-        One stop per field that is not a fault field of ``address``, whose
-        value is not a float, or whose value lies outside its range or is not
-        one of its options.
-    """
-    errors: list[FacilityBuildError] = []
-    fields = roster.fields(address)
-    for field_name in sorted(value, key=str):
-        field = str(field_name)
-        slot = f"faults.{model}.{address}.{field}"
-        fault = fields.get(field)
-        if fault is None:
-            errors.append(_unknown_field(name, files, slot, address, field, fields, roster))
-            continue
-        errors.extend(_value_errors(name, files, slot, value[field_name], fault))
-    return errors
-
-
-def _unknown_field(
-    name: str,
-    files: list[str],
-    slot: str,
-    address: str,
-    field: str,
-    fields: Mapping[str, Any],
-    roster: FaultRoster,
-) -> FacilityBuildError:
-    detail = f"{slot} is not a fault field of {address}"
-    sibling = roster.sibling(address, field)
-    if sibling is not None:
-        remedy = f"move `{field}` to {sibling}, which carries it for {roster.element(address)}"
-    elif fields:
-        remedy = f"use one of {', '.join(sorted(fields))}"
-    else:
-        remedy = f"write a value for {address} itself; it carries no fault fields"
-    return _error("value-invalid", name, files, detail, remedy)
 
 
 def check_scenario_attachments(
@@ -942,67 +860,7 @@ def _relative_when(value: Any) -> bool:
     return _time_of_day(value.get("time")) is not None
 
 
-def check_scenario_engines(document: Mapping[str, Any]) -> list[FacilityBuildError]:
-    """Check every scenario fault keyed by an engine variable rather than a channel.
-
-    A key under ``faults.<model>`` that names no channel must be one of the
-    fault names the model's engine declares (``engine-invalid`` otherwise);
-    its value is coerced as a float and held to that fault's range. The
-    engine's optional ``scenario_stops(wiring, faults)`` sees every fault of
-    the model, channel-keyed ones included, and each refusal it returns is an
-    ``engine-invalid`` stop carrying the plug-in's remedy. A model whose
-    engine refuses to declare its faults at all is one ``engine-invalid`` stop
-    on the model, whether or not a scenario names it, and none of its
-    scenario faults is judged.
-
-    Args:
-        document: The combined document, its wiring slots filled.
-
-    Returns:
-        Every stop, in scenario, model and key order.
-    """
-    channels = {str(c["id"]): c for c in document.get("channels") or [] if isinstance(c, dict)}
-    models = {str(m["name"]): m for m in document.get("models") or [] if isinstance(m, dict)}
-    rosters = {name: fault_roster(model, channels) for name, model in models.items()}
-    errors = [
-        _roster_refused(models[name], roster)
-        for name, roster in rosters.items()
-        if roster is not None and roster.refusal is not None
-    ]
-    for scenario in document.get("scenarios") or []:
-        if not isinstance(scenario, dict) or not isinstance(scenario.get("faults"), dict):
-            continue
-        name = str(scenario.get("name"))
-        files = [source_tree.keyed_file("scenarios", name)]
-        for model_name, targets in sorted(scenario["faults"].items(), key=lambda kv: str(kv[0])):
-            model = models.get(str(model_name))
-            if model is None or not isinstance(targets, dict):
-                continue
-            roster = rosters[str(model_name)]
-            if roster is not None and roster.refusal is not None:
-                continue
-            if roster is not None:
-                errors.extend(
-                    _error(
-                        "engine-invalid",
-                        name,
-                        files,
-                        f"`faults.{model_name}.{fault}`: {detail}",
-                        remedy,
-                    )
-                    for fault, detail, remedy in roster.stops(targets)
-                )
-            keys = sorted((k for k in targets if str(k) not in channels), key=str)
-            if not keys:
-                continue
-            for key in keys:
-                errors.extend(
-                    _named_fault(name, files, str(model_name), str(key), targets[key], roster)
-                )
-    return errors
-
-
-def _roster_refused(model: Mapping[str, Any], roster: FaultRoster) -> FacilityBuildError:
+def _roster_refused(model: Mapping[str, Any], roster: ErrorRoster) -> FacilityBuildError:
     from osprey_facility.validate import stating_files
 
     return FacilityBuildError(
@@ -1010,42 +868,7 @@ def _roster_refused(model: Mapping[str, Any], roster: FaultRoster) -> FacilityBu
         str(model.get("name")),
         stating_files(model, None, fallback=source_tree.path("models")),
         f"correct the model's settings or wiring so its {roster.engine} engine can declare its "
-        "faults",
+        "errors",
         record_kind="model",
         detail=str(roster.refusal),
     )
-
-
-def _named_fault(
-    name: str,
-    files: list[str],
-    model: str,
-    key: str,
-    value: Any,
-    roster: FaultRoster | None,
-) -> Iterator[FacilityBuildError]:
-    slots = roster.slots if roster is not None else {}
-    slot = f"faults.{model}.{key}"
-    if isinstance(value, Mapping) and roster is not None and roster.fields(key):
-        yield from map_fault_errors(name, files, model, key, value, roster)
-        return
-    fault = slots.get(key)
-    if fault is None:
-        engine = roster.engine if roster is not None else "engine"
-        article = "an" if engine[:1] in "aeiou" else "a"
-        remedy = (
-            f"name a channel address or {article} {engine} variable "
-            "(<address>/<field>, or <element>/<field> for an element error)"
-        )
-        closest = difflib.get_close_matches(key, sorted(slots), n=3)
-        if closest:
-            remedy += f"; closest: {', '.join(closest)}"
-        yield _error(
-            "engine-invalid",
-            name,
-            files,
-            f"{slot} names no channel and no {engine} variable",
-            remedy,
-        )
-        return
-    yield from _value_errors(name, files, slot, value, fault)

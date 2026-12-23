@@ -114,8 +114,15 @@ def _write(root: Path, files: dict[str, str]) -> None:
 
 
 def _retire(facility: Path) -> None:
-    """Put the bundled hello-world facility tree back into the retired layout."""
-    (facility / "simulation" / "seeds.yaml").rename(facility / "seeds.yaml")
+    """Put the bundled hello-world facility tree back into the retired layout.
+
+    The behaviours file goes back to ``seeds.yaml`` with its retired ``nominal`` key.
+    """
+    behaviours = facility / "simulation" / "behaviours.yaml"
+    text = behaviours.read_text(encoding="utf-8")
+    assert "  start: " in text, text
+    (facility / "seeds.yaml").write_text(text.replace("  start: ", "  nominal: "), encoding="utf-8")
+    behaviours.unlink()
     (facility / "simulation").rmdir()
 
 
@@ -159,7 +166,7 @@ def test_tracked_moves_keep_their_history(tmp_path: Path) -> None:
     staged = _git(root, "diff", "--cached", "--name-status", "-M")
     for old, new in (
         ("classes.yaml", "vocabulary/classes.yaml"),
-        ("seeds.yaml", "simulation/seeds.yaml"),
+        ("seeds.yaml", "simulation/behaviours.yaml"),
         ("decks/sr.json", "simulation/decks/sr.json"),
         ("benchmarks/cross_paradigm/queries/tree.json", "benchmarks/channel_finder/tree.json"),
     ):
@@ -234,6 +241,80 @@ def test_deck_values_are_spliced_on_their_lines(tmp_path: Path) -> None:
 
     text = (root / _FACILITY / "simulation" / "models.yaml").read_text(encoding="utf-8")
     assert text == _NEW_MODELS
+
+
+def test_behaviour_keys_are_renamed_with_the_move(tmp_path: Path) -> None:
+    """The moved behaviours file reads as the bundled one: ``nominal`` became ``start``."""
+    root = _plant(tmp_path, git=True)
+
+    result = _revalidate(root)
+
+    assert result.exit_code == 0, result.output
+    moved = root / _FACILITY / "simulation" / "behaviours.yaml"
+    bundled = init_project(tmp_path / "fresh", "hello-world", "plant") / _FACILITY
+    assert moved.read_text(encoding="utf-8") == (
+        bundled / "simulation" / "behaviours.yaml"
+    ).read_text(encoding="utf-8")
+    assert "-  nominal: " in result.output and "+  start: " in result.output, result.output
+
+
+#: An imported layer whose channel records still write the retired behaviour keys.
+_OLD_LAYER = (
+    "- id: SR:V\n  simulation: {nominal: 4.0}\n- id: SR:W\n  simulation:\n    nominal_file: w.npy\n"
+)
+_NEW_LAYER = (
+    "- id: SR:V\n  simulation: {start: 4.0}\n- id: SR:W\n  simulation:\n    start_file: w.npy\n"
+)
+
+
+def test_an_imported_layer_is_renamed_and_a_scenario_reshape_is_left_by_hand(
+    tmp_path: Path,
+) -> None:
+    root = init_project(tmp_path, "hello-world", "plant")
+    facility = root / _FACILITY
+    _write(
+        facility,
+        {
+            "imported/mml/channels.yaml": _OLD_LAYER,
+            "simulation/scenarios/warm.yaml": "faults: {SR: {}}\n",
+        },
+    )
+    _git(root, "init", "-q")
+    _commit_all(root, "retired keys")
+
+    result = _revalidate(root)
+
+    assert result.exit_code == 0, result.output
+    assert (facility / "imported/mml/channels.yaml").read_text(encoding="utf-8") == _NEW_LAYER
+    assert "rewrite each by hand" in result.output
+    assert f"{_FACILITY}/simulation/scenarios/warm.yaml: `faults`" in result.output
+    assert find_retired(facility).empty
+
+
+def test_a_mounted_machine_gets_the_imported_renames_and_the_reshape_printed(
+    tmp_path: Path,
+) -> None:
+    machine = tmp_path / "machine"
+    _write(
+        machine,
+        {
+            "identity.yaml": "name: Plant\n",
+            "imported/mml/channels.yaml": _OLD_LAYER,
+            "simulation/scenarios/warm.yaml": "stopped_servers: [a]\n",
+        },
+    )
+    _git(machine, "init", "-q")
+    _commit_all(machine, "machine facts")
+    root = init_project(tmp_path, "hello-world", "plant")
+    _mount(root, "../machine")
+
+    result = _revalidate(root)
+
+    assert result.exit_code == 0, result.output
+    assert "nothing to rewrite here" in result.output
+    output = result.output
+    assert "imported/mml/channels.yaml" in output and "perl " in output, output
+    assert f"{(machine / 'simulation/scenarios/warm.yaml').resolve()}: `stopped_servers`" in output
 
 
 def test_a_current_tree_has_nothing_to_do(tmp_path: Path) -> None:

@@ -206,3 +206,21 @@ describe('Mine switch', () => {
     });
   });
 });
+
+describe('channel operator', () => {
+  test('lifts the whole name, case kept, with or without dimensions', () => {
+    for (const dims of [null, [{ name: 'author' }]]) {
+      expect(liftOperators('trip channel:SR01C:BPM1:X', dims, { final: true })).toEqual({
+        query: 'trip',
+        filters: { channel: ['SR01C:BPM1:X'] },
+        unknown: [],
+      });
+    }
+  });
+
+  test('taking it back leaves a name that differs in case', () => {
+    const filter = { channel: ['SR01:X', 'sr01:x'] };
+    expect(removeLifted(filter, { channel: ['sr01:x'] })).toEqual({ channel: ['SR01:X'] });
+    expect(holdsLifted({ channel: ['SR01:X'] }, { channel: ['sr01:x'] })).toBe(false);
+  });
+});

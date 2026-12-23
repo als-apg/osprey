@@ -6,10 +6,10 @@ Testing
 
 OSPREY is a harness around an agent that can reach a machine, so the suite has to
 prove several different things: that the code is correct, that the presets it ships
-build and boot, that the simulated machine behaves like one, that an agent with a
+build and boot, that the simulated facility behaves like the real one, that an agent with a
 real model does the job, and that the whole thing comes up as containers the way a
 facility runs it. This page is the inventory: what tests exist, when each of them
-runs, how a fault is staged for the agent to find, what the markers do, and what
+runs, how a problem is staged for the agent to find, what the markers do, and what
 the benchmarks measure. How to write a test and the fixture house style are in the
 repository's ``tests/README.md``; how to run the agentic suite is in
 ``tests/e2e/README.md``.
@@ -186,22 +186,22 @@ are CI's, so a green ``quick`` says nothing about them.
 :doc:`/contributing/workflow` and :doc:`/contributing/development-setup` have
 the commands.
 
-Scenarios: how a fault is staged
-================================
+Scenarios: how a problem is staged
+==================================
 
 A scenario is what makes an agentic test more than a smoke test. The agent is given
-an operator's question and a machine with a fault in it, and has to find the fault
-from the instruments, the history and the logbook, the way an operator would. The
-machinery that stages the fault is the same one a facility uses to run demos and
+an operator's question and a simulated facility with a problem in it, and has to find
+the problem from the instruments, the history and the logbook, the way an operator
+would. The machinery that stages the problem is the same one a facility uses to run demos and
 training sessions on the :doc:`Virtual Accelerator <virtual-accelerator>`.
 
 .. raw:: html
    :file: ../_diagrams/testing-scenario-pipeline.html
 
 **The scenario file.** A scenario is one YAML file,
-``facility/simulation/scenarios/<name>.yaml``, and says how the machine departs from
-its baseline: ``overrides`` set live values, ``faults`` write a fault into a
-physics model, ``channel_faults`` make a channel stuck, frozen or disconnected,
+``facility/simulation/scenarios/<name>.yaml``, and says how the simulated facility departs from
+the base scenario: ``overrides`` set live values, ``errors`` state what is
+physically wrong where it sits, ``channel_faults`` make a channel stuck, frozen, disconnected or unreachable,
 ``archiver`` events shape a channel's history, ``drivers`` and ``couple`` give
 several channels one slow shared cause, and ``logbook`` entries narrate it, dated
 in days ago and not on a calendar. ``osprey build`` puts the scenarios into the
@@ -210,8 +210,12 @@ simulator view under ``build/data/simulator/``. Every key is in
 
 **Composition and one clock.** ``osprey sim apply <names>`` makes the names the
 active set; ``nominal`` is always in it. Two scenarios compose only when no two
-of them write the same target, a channel or a model's fault, and a set that
-breaks the rule is refused before anything is written. Archive events are not a
+of them write the same target, a channel or one field of a channel's or an
+element's error, and a set that breaks the rule is refused before anything is
+written. Two fields of one error target compose, and so do an override and an
+error on one channel. An error target is a target of its model: two models
+that each hold an element of one name are two
+machines, and a scenario of each composes with the other. Archive events are not a
 target, so ``vacuum-burst`` and ``rf-thermal``, which both script the beam
 current, compose. Apply fixes one anchor time and resolves everything against
 it: an archive event placed with ``at_when`` and the logbook entry that narrates
@@ -222,10 +226,12 @@ reproducible.
 ``var/agent_data/simulation/active_scenarios`` for the ``va`` instance, or
 ``var/agent_data/simulation/standin/active_scenarios`` for ``--target
 standin``. For the ``va`` set, the ARIEL logbook is purged and reseeded from
-the active scenarios' own entries, and the affected windows of the stored
-archive are rewritten from their archive events, so live values, history and
-narrative tell one story. A set applied to the stand-in changes nothing
-stored.
+the active scenarios' own entries, the stored archive is rebuilt for the set
+up to the apply time, and the past sessions are replaced with the set's, so
+live values, history and narrative tell one story. A set applied to the
+stand-in changes nothing stored. ``tests/e2e/sdk_helpers.activate_scenarios``
+rewrites only the set's event windows of the archive and leaves the sessions
+alone, so a lane does not pay for a full archive seed per activation.
 
 **Two venues, one simulator.** The simulator serves the same view in process and
 from its container over Channel Access (:ref:`va-two-venues`). Either re-reads
@@ -242,9 +248,9 @@ do anything weird around then?"* No channel names, no time-window shape, no hint
 which subsystem to look at. The test builds a project from the ``demo`` preset
 and calls ``activate_scenarios``, which applies the scenario and seeds the
 logbook against one clock. Then it closes the cheap route to a right answer. The
-scenario file's ``description`` names the fault outright and the agent's working
+scenario file's ``description`` names the problem outright and the agent's working
 directory is the render, so the agent loses ``Bash``, ``Glob`` and ``Grep`` for
-the run. A test whose fault already lives in a running container's own view also
+the run. A test whose problem already lives in a running container's own view also
 deletes the scenario's files from the repo (``conceal_scenario_ground_truth``);
 a scenario the in-process simulator serves cannot be deleted, because the
 simulator reads it on every pass. Grading is the two layers every agentic test
@@ -272,7 +278,7 @@ never the prompt.
    :widths: 18 44 38
 
    * - Scenario
-     - The fault
+     - The problem
      - Tested by
    * - ``nominal``
      - None. It carries the background logbook of the weeks before.
@@ -293,7 +299,7 @@ never the prompt.
      - BPM 17 reads inverted. No single channel is out of range.
      - ``tests/simulation/test_sim_apply_live.py``,
        ``tests/va/e2e/test_sim_apply_va.py``
-   * - ``orm-dual-fault``
+   * - ``orm-dual-error``
      - The BPM inversion and corrector HCM01 at half gain at once.
      - ``tests/facility/test_scenarios.py``
    * - ``demo-history``
@@ -403,6 +409,9 @@ keys a developer has exported.
        basic: the stack works and a simple workflow goes through. Tier 2,
        benchmark: a harder task a capable model may still miss. The text
        fields say in plain words what the operator asks and what passes.
+       Tier 1 is built so Haiku passes every test on its first attempt: a
+       Tier 1 test runs on the model the project was built with, Haiku in
+       CI, and carries no ``flaky`` marker.
      - the benchmark board, which runs only these tests; collection refuses an
        incomplete marker
    * - ``harness_benchmark``
@@ -436,7 +445,8 @@ test (``tests/benchmark/test_matrix_lanes.py``). Every test under
      - the conftest that installs the stub
    * - ``flaky``
      - Rerun on failure, for nondeterminism outside the process: model sampling
-       in e2e, OS event delivery in a watcher test. Not for a flaky unit test.
+       in e2e, OS event delivery in a watcher test. Not for a flaky unit test,
+       and not for a Tier 1 test, which collection refuses.
      - pytest-rerunfailures; the board turns reruns off
    * - ``xdist_group``
      - Pins a set of files to one worker, for example everything that starts a

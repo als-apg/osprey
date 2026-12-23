@@ -264,6 +264,40 @@ def test_gid_is_read_off_the_provisioned_directory(tmp_path):
     assert shared_corpus_gid(target) == provisioned
 
 
+def test_a_rootless_runtime_lists_no_host_gid(tmp_path, monkeypatch):
+    """Under a rootless runtime the host gid names another group in the container.
+
+    The user namespace maps the deploy user's own group to gid 0 and every
+    other container gid into its subordinate range, so the directory's host gid
+    either names a group that owns nothing or is not mapped at all, which stops
+    the container at ``setgroups``. The entrypoint joins the mounted directory's
+    group as the container sees it, so nothing is listed.
+    """
+    from osprey.deployment import compose_generator, runtime_helper
+    from osprey.deployment.compose_generator import ensure_shared_corpus_dir
+
+    target = tmp_path / "kb"
+    provisioned = ensure_shared_corpus_dir(target)
+
+    monkeypatch.setattr(runtime_helper, "runtime_is_rootless", lambda _config=None: False)
+    assert compose_generator.shared_corpus_group_add(target, {}) == provisioned
+
+    monkeypatch.setattr(runtime_helper, "runtime_is_rootless", lambda _config=None: True)
+    assert compose_generator.shared_corpus_group_add(target, {}) is None
+
+
+def test_an_unprovisioned_directory_never_asks_the_runtime(tmp_path, monkeypatch):
+    """No gid, no question: a render with nothing to list starts no runtime probe."""
+    from osprey.deployment import compose_generator, runtime_helper
+
+    def _boom(_config=None):
+        raise AssertionError("the runtime was asked")
+
+    monkeypatch.setattr(runtime_helper, "runtime_is_rootless", _boom)
+
+    assert compose_generator.shared_corpus_group_add(tmp_path / "absent", {}) is None
+
+
 def test_shadowing_is_documented_in_the_rendered_artifact():
     """A render-baked bundle disappearing under this mount is the most likely
     confusion the feature produces, so the reason must be readable in the file an

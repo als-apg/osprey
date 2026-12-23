@@ -166,6 +166,10 @@ FAILURE_KIND_TIMEOUT = "timeout"
 #: the switch lands — which is what makes it neither a setup failure (the
 #: service is healthy) nor a script error (the code is fine).
 FAILURE_KIND_SWITCH_IN_PROGRESS = "switch_in_progress"
+#: :attr:`ExecutionResult.failure_kind` for a run that was never admitted
+#: because the login has no control target: the record names none, so there is
+#: no machine to stamp the sandbox with, and nothing falls back to the default.
+FAILURE_KIND_NO_CONTROL_TARGET = "no_control_target"
 #: :attr:`ExecutionResult.failure_kind` for a guarded call that was never
 #: admitted: its tool needs an approval record (a governed tool always does),
 #: and the approval hook left no matching record for this call. Nothing ran.
@@ -202,6 +206,7 @@ NOT_STARTED_FAILURE_KINDS = frozenset(
     {
         FAILURE_KIND_SETUP,
         FAILURE_KIND_SWITCH_IN_PROGRESS,
+        FAILURE_KIND_NO_CONTROL_TARGET,
         FAILURE_KIND_APPROVAL_MISSING,
         FAILURE_KIND_APPROVAL_CONFIG_INVALID,
         FAILURE_KIND_GUARDED_RUN_BUSY,
@@ -672,6 +677,21 @@ class _SwitchInProgress(Exception):
         super().__init__(switch_in_progress_message(pids))
 
 
+class _NoControlTarget(_SwitchInProgress):
+    """A run that cannot be admitted because the login has no control target.
+
+    Handled where :class:`_SwitchInProgress` is, with its own
+    :attr:`failure_kind`, so the run is declined in the start's own words
+    rather than stamped with the deployment's default.
+    """
+
+    failure_kind = FAILURE_KIND_NO_CONTROL_TARGET
+
+    def __init__(self, sentence: str) -> None:
+        self.pids = ()
+        Exception.__init__(self, f"{FAILURE_KIND_NO_CONTROL_TARGET}. {sentence}")
+
+
 def switch_in_progress_message(pids: tuple[int, ...]) -> str:
     """The refusal text for a run declined while a switch is in flight.
 
@@ -860,10 +880,15 @@ def _apply_target_stamp(sandbox_env: dict[str, str]) -> str:
         sandbox_env.pop(name, None)
 
     record = _control_context_record()
+    if record is not None and record.target is None:
+        from osprey.mcp_server.control_system.login_start import from_record
+
+        no_target = from_record(record)
+        raise _NoControlTarget("" if no_target is None else no_target.sentence)
     if record is not None and (blocking := _blocking_pids(record)):
         raise _SwitchInProgress(blocking)
 
-    if record is None or not _target_is_resolvable(record.target):
+    if record is None or record.target is None or not _target_is_resolvable(record.target):
         sandbox_env[ENV_LAUNCH_POSTURE] = _launch_posture(None)
         return CONTROL_TARGET_BASELINE
 
@@ -891,9 +916,10 @@ def _check_approved_call(
     this tool call exists, names *tool*, and records every approved field the
     call carries with the same value — whichever approver filed it: a
     ``write_switch`` stamp from the ``allowed`` position is a record like a
-    ``human`` one; the call must carry the target, ``pyaml_measure`` the view
-    digest too (:func:`~osprey.mcp_server.approval_record.required_fields`
-    for a guarded run), and that target must name the guarded-run directory
+    ``human`` one; the call must carry the target, ``pyaml_measure`` and
+    ``pyaml_apply`` the view digest too
+    (:func:`~osprey.mcp_server.approval_record.required_fields` for a guarded
+    run), and that target must name the guarded-run directory
     *control_target* does. Nothing of the stamp reaches the sandbox. The
     record check is :func:`~osprey.mcp_server.approval_record.require_approval_record`;
     the guarded-run target check is this executor's own.
@@ -1073,7 +1099,7 @@ def admission_refusal(code: str, mode: str, tool: str, approved: Mapping[str, st
 
 def _guarded_run_name(target: str) -> str | None:
     """The guarded-run directory name *target* resolves to, ``None`` when it names none."""
-    from osprey.runtime.guarded_run import guarded_run_target
+    from osprey_connectors.run_lock import guarded_run_target
 
     try:
         return guarded_run_target(target)
@@ -1308,7 +1334,7 @@ async def _execute_via_local(
             execution_method_used=EXECUTION_METHOD_SUBPROCESS,
             execution_time_seconds=0.0,
             error_message=str(in_flight),
-            failure_kind=FAILURE_KIND_SWITCH_IN_PROGRESS,
+            failure_kind=getattr(in_flight, "failure_kind", FAILURE_KIND_SWITCH_IN_PROGRESS),
         )
     if refusal is not None:
         return ExecutionResult(
@@ -1358,6 +1384,10 @@ async def _execute_via_local(
         # renderer's caveat rather than any stronger one this module could
         # claim.
         perimeter_denied_ports=_perimeter_denied_ports(os.environ),
+        # The tool _check_approved_call admitted above. The sandbox's lock
+        # context names it, and pyAML accepts a write only under a context
+        # that names pyaml_measure or pyaml_apply.
+        tool=tool,
     )
     wrapped_code = wrapper.create_wrapper(code, execution_folder)
 

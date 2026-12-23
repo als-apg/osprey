@@ -51,6 +51,10 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("src/osprey/agent_record/writer.py", "write_batch"): (
         "seals a fresh spool segment under a new name, never over an existing file"
     ),
+    ("src/osprey/interfaces/web_terminal/scenario_sessions.py", "_claim"): (
+        "takes the scenario-session seed under a claimed name so a file written "
+        "meanwhile is not deleted unread; the newer seed replaces a stale claim whole"
+    ),
     ("src/osprey/cli/app_cmd.py", "_toolchain"): "moves a finished install directory into place",
     ("src/osprey/cli/app_cmd.py", "_rename"): (
         "renames a freshly copied entry to the new application's name, never over an existing file"
@@ -78,6 +82,12 @@ ALLOWED: dict[tuple[str, str], str] = {
     ),
     ("src/osprey/cli/init_revalidate.py", "_move_retired_layer_dir"): (
         "moves an existing layer directory or its files where git does not track them"
+    ),
+    ("src/osprey/cli/init_revalidate.py", "_planned_wiring"): (
+        "moves a file inside a scratch copy of the tree, where the pending moves are tried out"
+    ),
+    ("packages/osprey-facility/src/osprey_facility/wiring_rewrite.py", "_replace"): (
+        "puts several staged files in place together, after every one of them was written"
     ),
     ("src/osprey/cli/scaffold_cmd.py", "claim_into_profile"): "moves an existing tree",
     ("src/osprey/deployment/container_lifecycle.py", "_generate_bluesky_curve_certs"): (
@@ -108,9 +118,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ),
     ("src/osprey/integrations/canopy/stage.py", "stage"): (
         "swaps the staged payload directory, setting the previous one aside"
-    ),
-    ("src/osprey/interfaces/web_terminal/ownership.py", "OwnershipStore._quarantine"): (
-        "sets a corrupt index aside"
     ),
     ("src/osprey/interfaces/web_terminal/routes/chat_attachments.py", "upload_chat_attachment"): (
         "moves a streamed upload into place; atomic_replace takes bytes"

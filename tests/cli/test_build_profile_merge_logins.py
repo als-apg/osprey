@@ -206,7 +206,6 @@ def _guarded_repo(tmp_path: Path, *, shared: bool, lists: str = "own") -> Path:
         {
             "name": "Logbook",
             "lists": lists,
-            "claude_md_template": "CLAUDE.logbook.md.j2",
             "hooks": ["hook-log"],
             "config": {"claude_code.servers.controls.enabled": False},
         },

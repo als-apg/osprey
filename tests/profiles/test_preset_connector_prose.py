@@ -55,7 +55,7 @@ FULL_LIST_POINTER = "osprey config --defaults"
 #: The built-in archivers: the names ``archiver.type`` takes without a dotted path.
 BUILTIN_ARCHIVERS = frozenset(c.name for c in BUILTIN_CONNECTORS if c.kind == "archiver")
 
-#: ``live_standin`` is settable but not initable, so prose may name it while the
+#: ``standin`` is settable but not initable, so prose may name it while the
 #: CLI choice list does not carry it.
 SHIPPED = {
     "control_system.type": frozenset(SET_CONTROL_SYSTEM_TYPES),
@@ -81,6 +81,9 @@ STANZA_PREFIX = {
 
 #: The block every archiver's settings are written under.
 ARCHIVER_SETTINGS_PREFIX = "archiver.settings."
+
+#: The archivers that take no settings: the line selecting one is its whole stanza.
+ARCHIVERS_WITHOUT_SETTINGS = frozenset({"no_archiver"})
 
 _QUOTED_TOKEN_RE = re.compile(r'"([a-z][a-z0-9_]*)"')
 #: The ledger writes prose, and prose quotes a name in backticks.
@@ -121,7 +124,8 @@ def _stanza_lines(preset: str, key: str, name: str) -> list[str]:
     A key is written only at the head of a line, so prose that names a block in
     passing ("its coordinates, ``archiver.mongodb_archiver.*``, are derived")
     does not count as showing one. An archiver's type line counts only when the
-    line after it writes the shared settings block.
+    line after it writes the shared settings block, unless the archiver takes
+    no settings.
     """
     lines = (PRESET_DIR / f"{preset}.yml").read_text().splitlines()
     prefix = STANZA_PREFIX[key].format(name=name)
@@ -130,7 +134,11 @@ def _stanza_lines(preset: str, key: str, name: str) -> list[str]:
     return [
         line
         for line, following in zip(lines, lines[1:], strict=False)
-        if _written(line) == prefix and _written(following).startswith(ARCHIVER_SETTINGS_PREFIX)
+        if _written(line) == prefix
+        and (
+            name in ARCHIVERS_WITHOUT_SETTINGS
+            or _written(following).startswith(ARCHIVER_SETTINGS_PREFIX)
+        )
     ]
 
 

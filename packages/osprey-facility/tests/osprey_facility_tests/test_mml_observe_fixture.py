@@ -18,7 +18,6 @@ These tests hold that fixture without MATLAB:
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import re
@@ -28,12 +27,15 @@ from typing import Any
 import pytest
 
 from osprey_facility.layers.mml import record
+from osprey_facility_tests._harness._paths import PACKAGE_ROOT
+from osprey_facility_tests._mml_selftest import (
+    host_paths,
+    listed_sources,
+    stale_sources,
+)
 
 #: The fixture folder.
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "mml_observe"
-
-#: The package root, which the paths in ``sources.sha256`` are relative to.
-PACKAGE = Path(__file__).resolve().parents[2]
 
 #: The observer.
 OBSERVE_DIR = "src/osprey_facility/layers/mml/matlab/observe"
@@ -181,7 +183,7 @@ def hits(case: str) -> list[dict[str, Any]]:
 
 def driver_module():
     spec = importlib.util.spec_from_file_location(
-        "mml_observe_driver", PACKAGE / OBSERVE_DIR / "mml_observe_driver.py"
+        "mml_observe_driver", PACKAGE_ROOT / OBSERVE_DIR / "mml_observe_driver.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -266,7 +268,7 @@ class TestTheSelfTest:
             for p in FIXTURE.rglob("*")
             if p.is_file() and p.suffix in {".json", ".txt", ".sha256"}
         )
-        assert not re.search(r"(^|[\s\"])/(home|Users|tmp|remote)/", text, re.M)
+        assert host_paths(text) == []
 
 
 class TestTheDriver:
@@ -307,7 +309,7 @@ class TestTheDriver:
 
     def test_a_breakpoint_listed_twice_is_refused(self):
         config = dict(self.CONFIG, fallbacks=[{"file": "m/f.m", "line": 4}] * 2)
-        with pytest.raises(SystemExit):
+        with pytest.raises(SystemExit, match="a breakpoint is listed twice"):
             driver_module().breakpoints(config)
 
     def test_the_hit_line_steps_onto_a_catch_and_otherwise_continues(self):
@@ -317,26 +319,17 @@ class TestTheDriver:
 class TestStaleness:
     @pytest.fixture(scope="class")
     def sources(self) -> dict[str, str]:
-        listed: dict[str, str] = {}
-        for line in (FIXTURE / "sources.sha256").read_text(encoding="ascii").splitlines():
-            match = re.fullmatch(r"([0-9a-f]{64})  (\S+)", line)
-            assert match, f"sources.sha256 has a line that is not '<sha256>  <path>': {line!r}"
-            listed[match.group(2)] = match.group(1)
-        return listed
+        return listed_sources(FIXTURE)
 
     def test_every_source_of_the_observer_and_the_fixture_is_listed(self, sources):
         on_disk = {
-            str(p.relative_to(PACKAGE))
-            for root in (PACKAGE / OBSERVE_DIR, FIXTURE)
+            str(p.relative_to(PACKAGE_ROOT))
+            for root in (PACKAGE_ROOT / OBSERVE_DIR, FIXTURE)
             for p in root.rglob("*")
             if p.suffix in {".m", ".py"} or p.name == "mask.json"
         }
         assert on_disk <= set(sources), STALE
 
     def test_each_listed_source_is_unchanged(self, sources):
-        stale = []
-        for path, digest in sources.items():
-            file = PACKAGE / path
-            if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
-                stale.append(path)
+        stale = stale_sources(sources)
         assert not stale, f"{STALE}: {', '.join(stale)}"

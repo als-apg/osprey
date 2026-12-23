@@ -12,7 +12,7 @@
  * What they pin down, in the order a reviewer would ask about it:
  *
  * - machines are named by consequence (`Live`, `Rehearsal`,
- *   `Simulator`), the deployment's configured `display_name` wins, and the
+ *   `Virtual`), the deployment's configured `display_name` wins, and the
  *   server's implementation label survives only on the tooltip;
  * - NO PROCESS CLAIMS: nothing rendered — rows, card, either confirm — states
  *   whether a write asks for approval or what limits apply, because that is
@@ -22,7 +22,7 @@
  *   focus; `off` is never disabled; a held armed option is disabled with its
  *   reason on `title`; arrows and Home/End move focus and Space/Enter commit;
  * - every widening raises a confirm and every narrowing does NOT; only a move
- *   to `asked` on the rehearsal or simulator can be waived;
+ *   to `asked` on the rehearsal or virtual target can be waived;
  * - every gesture posts C-POST `{session_id, target, state, epoch, waived}`
  *   carrying the `switch_epoch` the chip read; a stamped 409 is retried once
  *   with its epoch, any other 409 re-reads and wants a new click, and a 503 on
@@ -83,28 +83,25 @@ const KINDS = {
     target: 'live',
     label: 'Live — writes move hardware',
     short_label: 'LIVE',
-    machine_kind: 'real',
+    target_kind: 'real',
     display_name: '',
     endpoint: 'gw.example.org:5064',
-    real_machine: true,
   },
   standin: {
     target: 'standin',
     label: 'Rehearsal — nothing moves',
-    short_label: 'STAND-IN',
-    machine_kind: 'rehearsal',
+    short_label: 'REHEARSAL',
+    target_kind: 'rehearsal',
     display_name: '',
     endpoint: '127.0.0.1:10090',
-    real_machine: true,
   },
   va: {
     target: 'va',
-    label: 'Simulator — nothing moves',
+    label: 'Virtual — nothing moves',
     short_label: 'VIRTUAL',
-    machine_kind: 'simulator',
+    target_kind: 'virtual',
     display_name: '',
     endpoint: '127.0.0.1:10064',
-    real_machine: false,
   },
 };
 
@@ -607,7 +604,7 @@ describe('built on the design-system primitives', () => {
     const titles = [...pop.querySelectorAll(':scope > .osprey-popover-title')].map(
       (n) => n.textContent
     );
-    expect(titles).toEqual(['The agent is on', 'Other machines']);
+    expect(titles).toEqual(['The agent is on', 'Other targets']);
     expect(pop.querySelectorAll(':scope > .osprey-popover-sep').length).toBeGreaterThan(0);
 
     const row = /** @type {HTMLElement} */ (rowEl('live'));
@@ -689,13 +686,13 @@ describe('names', () => {
   test('every machine is named by what it is, not how it is wired', async () => {
     await bootOpen();
     expect(rowEl('live')?.querySelector('.ctc-name')?.textContent).toBe('Live');
-    expect(rowEl('va')?.querySelector('.ctc-name')?.textContent).toBe('Simulator');
+    expect(rowEl('va')?.querySelector('.ctc-name')?.textContent).toBe('Virtual');
     // No raw server label reaches a resting surface — the labels live only
     // inside the ⓘ tooltips.
     const atRest = /** @type {HTMLElement} */ (popEl()?.cloneNode(true));
     for (const tip of atRest.querySelectorAll('.ctc-tip')) tip.remove();
     expect(atRest.textContent).not.toContain('Live — writes move hardware');
-    expect(atRest.textContent).not.toContain('Simulator — nothing moves');
+    expect(atRest.textContent).not.toContain('Virtual — nothing moves');
   });
 
   test("the deployment's configured display_name wins over the default", async () => {
@@ -725,7 +722,7 @@ describe('names', () => {
   test('the ⓘ is a keyboard-reachable button carrying both hidden facts', async () => {
     await bootOpen();
     const info = /** @type {HTMLButtonElement} */ (rowEl('va')?.querySelector('.ctc-info'));
-    expect(info.getAttribute('aria-label')).toBe('About Simulator');
+    expect(info.getAttribute('aria-label')).toBe('About Virtual');
     const tip = /** @type {HTMLElement} */ (info.querySelector('.ctc-tip'));
     expect(tip.getAttribute('role')).toBe('tooltip');
     // Consequence first, then identity — one place for "what is this?".
@@ -981,7 +978,7 @@ describe('the switch under a lock', () => {
     expect(checked('va')).toEqual(['asked']);
     expect(optionEl('va', 'asked')?.disabled).toBe(true);
     expect(optionEl('va', 'allowed')?.disabled).toBe(true);
-    expect(toggle.title).toBe('Turn writes off for Simulator — applies now');
+    expect(toggle.title).toBe('Turn writes off for Virtual — applies now');
 
     toggle.click();
     await flush();
@@ -1021,7 +1018,7 @@ describe('the switch under a lock', () => {
     const toggle = /** @type {HTMLButtonElement} */ (optionEl('va', 'off'));
     expect(toggle.disabled).toBe(false);
     expect(checked('va')).toEqual(['asked']);
-    expect(toggle.title).toBe('Turn writes off for Simulator — applies now');
+    expect(toggle.title).toBe('Turn writes off for Virtual — applies now');
     expect(switchWord('va')?.textContent).toBe('asked');
   });
 
@@ -1108,13 +1105,13 @@ describe('turning writes off and on', () => {
     expect(body).toContain('Writes to Live will still prompt');
   });
 
-  test('the simulator turns on with its own banner, toned by where the move lands', async () => {
+  test('the virtual target turns on with its own banner, toned by where the move lands', async () => {
     await bootOpen(viewOf({ targets: [rowOf(KINDS.va, { ...STATES.off })] }));
     optionEl('va', 'asked')?.click();
     await flush();
-    expect(confirmTitle()).toBe('Set writes to asked on Simulator?');
+    expect(confirmTitle()).toBe('Set writes to asked on Virtual?');
     expect(confirmEl()?.querySelector('.posture-modal-live')?.textContent).toBe(
-      'Simulator — nothing moves'
+      'Virtual — nothing moves'
     );
     expect(inConfirm('.posture-modal').dataset.to).toBe('asked');
   });
@@ -1478,7 +1475,7 @@ describe('switching', () => {
     switchEl('va')?.click();
     await flush();
 
-    expect(confirmTitle()).toBe('Switch to Simulator?');
+    expect(confirmTitle()).toBe('Switch to Virtual?');
     expect(confirmBtn()?.textContent).toBe('Switch');
 
     // The first line states the consequence; the second names the write state
@@ -1894,7 +1891,7 @@ describe("don't ask again", () => {
     expect(localStorage.getItem('osprey-ctc-skip-confirm:switch')).toBeNull();
     switchEl('va')?.click();
     await flush();
-    expect(confirmTitle()).toBe('Switch to Simulator?');
+    expect(confirmTitle()).toBe('Switch to Virtual?');
   });
 
   test('Shift re-shows a waived dialog, pre-ticked, and unticking there is the undo', async () => {
@@ -1903,7 +1900,7 @@ describe("don't ask again", () => {
     shiftClick(switchEl('va'));
     await flush();
 
-    expect(confirmTitle()).toBe('Switch to Simulator?');
+    expect(confirmTitle()).toBe('Switch to Virtual?');
     expect(skipBox()?.checked).toBe(true);
 
     /** @type {HTMLInputElement} */ (skipBox()).click();
@@ -2014,7 +2011,7 @@ describe('rows for each position and ceiling', () => {
 
   test('the group and its options carry the radio roles, labelled by the machine', async () => {
     await bootOpen(oneRow(STATES.allowed));
-    expect(groupEl('va')?.getAttribute('aria-label')).toBe('writes allowed for Simulator');
+    expect(groupEl('va')?.getAttribute('aria-label')).toBe('writes allowed for Virtual');
     const options = [...(groupEl('va')?.children ?? [])];
     expect(options.map((n) => n.getAttribute('role'))).toEqual(['radio', 'radio', 'radio']);
     expect(options.map((n) => n.textContent)).toEqual(['off', 'asked', 'allowed']);
@@ -2078,7 +2075,7 @@ describe('confirm and waiver paths', () => {
   const skipBox = () => confirmEl()?.querySelector('.posture-modal-skip input') ?? null;
 
   test.each([
-    ['simulator', KINDS.va],
+    ['virtual', KINDS.va],
     ['rehearsal', KINDS.standin],
   ])('off to asked on the %s confirms and offers the waiver', async (kindName, kind) => {
     await bootOpen(only(kind, STATES.off));
@@ -2115,7 +2112,7 @@ describe('confirm and waiver paths', () => {
   });
 
   test('a waiver under the retired writes-on key answers for nothing', async () => {
-    localStorage.setItem('osprey-ctc-skip-confirm:writes-on:va:simulator', '1');
+    localStorage.setItem('osprey-ctc-skip-confirm:writes-on:va:virtual', '1');
     await bootOpen(only(KINDS.va, STATES.off));
     optionEl('va', 'asked')?.click();
     await flush();
@@ -2124,7 +2121,7 @@ describe('confirm and waiver paths', () => {
   });
 
   test.each([
-    ['simulator', KINDS.va, STATES.asked],
+    ['virtual', KINDS.va, STATES.asked],
     ['rehearsal', KINDS.standin, STATES.off],
     ['real', KINDS.live, STATES.asked],
   ])('a move to allowed on the %s confirms and offers the waiver', async (kindName, kind, row) => {
@@ -2161,7 +2158,7 @@ describe('confirm and waiver paths', () => {
     await bootOpen();
     switchEl('va')?.click();
     await flush();
-    expect(confirmTitle()).toBe('Switch to Simulator?');
+    expect(confirmTitle()).toBe('Switch to Virtual?');
   });
 
   test('Ask again shows only while a waiver stands, and clears both', async () => {
@@ -2297,7 +2294,7 @@ describe('the keyboard model', () => {
     await flush();
     // Prevented, or the button's native click would commit the press again.
     expect(event.defaultPrevented).toBe(true);
-    expect(confirmTitle()).toBe('Set writes to asked on Simulator?');
+    expect(confirmTitle()).toBe('Set writes to asked on Virtual?');
     expect(posts()).toHaveLength(0);
   });
 
@@ -2561,7 +2558,7 @@ describe('a landed switch', () => {
     expect(isOpen()).toBe(true);
     expect(outcomes('va')).not.toContain('switching…');
     const toast = document.querySelector('.ctc-anchor .osprey-toast');
-    expect(toast?.textContent).toBe('Switched to Simulator');
+    expect(toast?.textContent).toBe('Switched to Virtual');
     expect(toast?.getAttribute('role')).toBe('status');
   });
 

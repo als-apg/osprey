@@ -7,13 +7,10 @@ from pathlib import Path
 import pytest
 
 from osprey.agent_runner.build_artifacts.catalog import (
-    DEFAULT_CLAUDE_MD_TEMPLATE,
-    INSTRUCTIONS_OUTPUT,
     LONE_SCRIPTS,
     BuildArtifact,
     BuildArtifactCatalog,
     LoneScript,
-    bundled_claude_md_templates,
 )
 
 
@@ -44,25 +41,18 @@ class TestBuildArtifactCatalogDefault:
         assert len(registry.all_artifacts()) > 0
 
     def test_get_known_artifact(self, registry):
-        art = registry.get("claude-md")
+        art = registry.get("mcp-json")
         assert art is not None
-        assert art.output_path == "CLAUDE.md"
-        assert art.template_path == "CLAUDE.md.j2"
+        assert art.output_path == ".mcp.json"
+        assert art.template_path == "mcp.json.j2"
 
     def test_get_unknown_returns_none(self, registry):
         assert registry.get("nonexistent/artifact") is None
 
-    def test_all_names_sorted(self, registry):
-        names = registry.all_names()
-        assert names == sorted(names)
-
-    def test_all_names_nonempty(self, registry):
-        assert len(registry.all_names()) > 0
-
     def test_get_by_output(self, registry):
-        art = registry.get_by_output("CLAUDE.md")
+        art = registry.get_by_output(".mcp.json")
         assert art is not None
-        assert art.canonical_name == "claude-md"
+        assert art.canonical_name == "mcp-json"
 
     def test_get_by_output_unknown(self, registry):
         assert registry.get_by_output("nonexistent.md") is None
@@ -71,7 +61,6 @@ class TestBuildArtifactCatalogDefault:
     @pytest.mark.parametrize(
         "name",
         [
-            "claude-md",
             "mcp-json",
             "settings-json",
             "agents/channel-finder",
@@ -83,6 +72,7 @@ class TestBuildArtifactCatalogDefault:
             "rules/error-handling",
             "rules/artifacts",
             "rules/facility",
+            "rules/identity",
             "hooks/approval",
             "hooks/writes-check",
             "hooks/error-guidance",
@@ -122,7 +112,8 @@ class TestBuildArtifactCatalogDefault:
     def test_facility_exists(self, registry):
         art = registry.get("rules/facility")
         assert art is not None
-        assert art.description == "Operator guidance for the facility"
+        assert art.template_path == "claude/rules/facility.md"
+        assert art.description == "The operator's own guidance for working at the facility"
 
 
 class TestRegistryMatchesTemplateDirectory:
@@ -194,50 +185,19 @@ class TestCustomRegistry:
     def test_empty_registry(self):
         reg = BuildArtifactCatalog([])
         assert reg.all_artifacts() == []
-        assert reg.all_names() == []
         assert reg.get("anything") is None
 
     def test_custom_artifacts(self):
         art = BuildArtifact("my/thing", "my.j2", "my.md", "My thing")
         reg = BuildArtifactCatalog([art])
         assert reg.get("my/thing") is art
-        assert reg.all_names() == ["my/thing"]
-
-
-_RENDERS = [
-    ("CLAUDE.md.j2", "claude-md"),
-    ("CLAUDE.logbook.md.j2", "claude-md-logbook"),
-    ("CLAUDE.knowledge.md.j2", "claude-md-knowledge"),
-    ("CLAUDE.channel-finder.md.j2", "claude-md-channel-finder"),
-]
 
 
 class TestInstructionsRender:
-    """CLAUDE.md resolves to the render the catalog is built for."""
+    """CLAUDE.md is composed from pieces, so no artifact renders it."""
 
-    def test_the_default_tier_is_the_control_system_instructions(self):
-        catalog = BuildArtifactCatalog.default()
-        art = catalog.get_by_output("CLAUDE.md")
-        assert art is not None
-        assert art.canonical_name == "claude-md"
-        assert catalog.claude_md_template == DEFAULT_CLAUDE_MD_TEMPLATE
-
-    @pytest.mark.parametrize(("template", "name"), _RENDERS)
-    def test_each_bundled_render_resolves_claude_md(self, template, name):
-        catalog = BuildArtifactCatalog.default(claude_md_template=template)
-        art = catalog.get_by_output(INSTRUCTIONS_OUTPUT)
-        assert art is not None
-        assert art.canonical_name == name
-        for _, render in _RENDERS:
-            assert catalog.get(render) is not None
-
-    def test_the_bundled_renders_are_every_claude_md_render(self):
-        assert bundled_claude_md_templates() == tuple(sorted(t for t, _ in _RENDERS))
-
-    def test_an_unknown_tier_is_refused_by_name(self):
-        with pytest.raises(ValueError, match=r"CLAUDE\.nope\.md\.j2") as excinfo:
-            BuildArtifactCatalog.default(claude_md_template="CLAUDE.nope.md.j2")
-        assert "CLAUDE.logbook.md.j2" in str(excinfo.value)
+    def test_no_artifact_renders_claude_md(self):
+        assert BuildArtifactCatalog.default().get_by_output("CLAUDE.md") is None
 
     def test_a_second_artifact_on_one_output_is_refused(self):
         first = BuildArtifact("my/first", "first.j2", "shared.md", "First")
@@ -247,16 +207,11 @@ class TestInstructionsRender:
         assert "my/first" in str(excinfo.value)
         assert "my/second" in str(excinfo.value)
 
-    def test_a_catalog_with_no_render_takes_the_default_argument(self):
-        catalog = BuildArtifactCatalog([BuildArtifact("my/thing", "my.j2", "my.md", "x")])
-        assert catalog.get_by_output("CLAUDE.md") is None
-
-    def test_only_the_instructions_output_is_shared(self):
+    def test_no_output_is_shared(self):
         counts: dict[str, int] = {}
         for art in BuildArtifactCatalog.default().all_artifacts():
             counts[art.output_path] = counts.get(art.output_path, 0) + 1
-        shared = {path: n for path, n in counts.items() if n > 1}
-        assert shared == {INSTRUCTIONS_OUTPUT: 4}
+        assert {path: n for path, n in counts.items() if n > 1} == {}
 
 
 # ---------------------------------------------------------------------------
@@ -346,6 +301,7 @@ def test_helpers_are_the_rows_something_requires():
     assert BuildArtifactCatalog.default().helpers() == {
         "hooks/hook-config",
         "hooks/hook-log",
+        "hooks/notes-entries",
         "hooks/plan-mode",
         "hooks/prompt-render",
         "hooks/safety-file",

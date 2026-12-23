@@ -47,6 +47,7 @@ from tests.e2e.sdk_helpers import (
     is_claude_code_available,
     render_dir,
     run_sdk_query_with_hooks,
+    subagent_tool_calls,
 )
 
 # ---------------------------------------------------------------------------
@@ -63,6 +64,8 @@ pytestmark = [
 _PY_EXEC_TOOL = "mcp__python__execute"
 # The tool a subagent files its answer with.
 _SUBMIT_RESPONSE = "mcp__osprey_workspace__submit_response"
+# The subagent under test.
+_SPECIALIST = "pyat-specialist"
 
 
 # ---------------------------------------------------------------------------
@@ -108,7 +111,6 @@ def _print_trace_debug(test_name: str, result: SDKWorkflowResult) -> None:
     ),
 )
 @pytest.mark.asyncio
-@pytest.mark.flaky(reruns=2)
 async def test_pyat_specialist_delegation(tmp_path: Path) -> None:
     """A computational lattice question routes to pyat-specialist, not the orchestrator.
 
@@ -267,20 +269,26 @@ def _ground_truth(render: Path) -> dict:
 
 
 def _filed_answer(sdk_result: SDKWorkflowResult) -> str:
-    """The answer the subagent filed with ``submit_response``: its deliverable.
+    """The answer pyat-specialist filed with ``submit_response``: its deliverable.
 
     Under the hand-back contract the artifact is the answer and the parent's
     reply only points at it, so a parent that writes "see artifact" in place of
     the numbers is following the contract, not failing it.
+
+    The main agent may delegate to other subagents beside pyat-specialist, each
+    filing its own answer, so only a filing whose parent is a pyat-specialist
+    delegation counts; of several, the last.
     """
-    filed = [
-        t.input.get("content") or ""
-        for t in sdk_result.tool_traces
-        if t.name == _SUBMIT_RESPONSE and t.parent_tool_use_id is not None
-    ]
+    delegations, calls = subagent_tool_calls(sdk_result, _SPECIALIST, _SUBMIT_RESPONSE)
+    assert delegations, (
+        f"the main agent never delegated to {_SPECIALIST}. Tools called: {sdk_result.tool_names}"
+    )
+    filed = [t.input.get("content") or "" for t in calls]
     assert filed, (
-        f"pyat-specialist never filed its answer with {_SUBMIT_RESPONSE}. "
-        f"Tools called: {sdk_result.tool_names}"
+        f"{_SPECIALIST} never filed its answer with {_SUBMIT_RESPONSE}. Filings by other "
+        f"subagents: "
+        f"{[t.parent_tool_use_id for t in sdk_result.tool_traces if t.name == _SUBMIT_RESPONSE]}; "
+        f"{_SPECIALIST} delegations: {sorted(delegations)}. Tools called: {sdk_result.tool_names}"
     )
     return filed[-1]
 
@@ -311,10 +319,8 @@ def _to_workflow_result(query: str, sdk_result: SDKWorkflowResult) -> WorkflowRe
     ),
 )
 @pytest.mark.asyncio
-# The retries absorb the LLM's turn-to-turn variance and nothing else. A verdict
-# that fails on every attempt is a real regression in what the subagent computes
-# or reports — widen neither the retries nor the tolerances.
-@pytest.mark.flaky(reruns=2)
+# Scored on the first attempt, like every Tier 1 test. A miss is a regression in
+# what the subagent computes or reports — do not widen the tolerances.
 async def test_pyat_specialist_grounding(tmp_path: Path) -> None:
     """The numbers in the subagent's answer match ground truth, and it says where
     they came from.

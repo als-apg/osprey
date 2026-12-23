@@ -5,9 +5,9 @@ pyAML's ``Accelerator``, ``StepMeasurement`` and ``run_tool`` are replaced by
 fakes that record what they are handed, and ``osprey.runtime.channel_limits``
 answers from a dict; the facts record, the digests, the copy and the reference
 grammar are the real ones. The stop cases run the real ``run_tool`` in a
-throwaway deployment repo, to show a stopped or failed measurement ends the
-script with its result listing every setpoint it moved, and nothing written
-back. The round-trip cases hand the script's stdout to the parser.
+throwaway deployment repo under a ``pyaml_measure`` hold, to show a stopped or
+failed measurement ends the script with its result listing every setpoint it
+moved and which of them it wrote back. The round-trip cases hand the script's stdout to the parser.
 """
 
 from __future__ import annotations
@@ -47,14 +47,23 @@ from osprey.mcp_server.python_executor.tools._pyaml_measure_script import (
 )
 from osprey_facility.kinds import registered
 from pyaml_cs_osprey.run_tool import ToolRun, run_tool
+from tests._guarded_run import measure_hold
 from tests.pyaml_cs_osprey.conftest import FakeRuntime, guarded_repo  # noqa: F401
 
 #: The real ``run_tool``, which the ``runs`` fixture replaces.
 REAL_RUN_TOOL = run_tool
 
+
+@pytest.fixture
+def measured(guarded_repo: Path) -> Iterator[None]:  # noqa: ARG001, F811 - the lock needs its repo
+    """The run lock held as the sandbox wrapper holds it for a ``pyaml_measure`` run."""
+    with measure_hold():
+        yield
+
+
 MODEL = "SR"
 VIEW_PATH = f"data/pyaml/{MODEL}/configuration.yaml"
-CONFIGURATION = "type: pyaml.accelerator\nmachine: SR\nlattice: ${path:lattice.json}\n"
+CONFIGURATION = "type: pyaml.accelerator\nmachine: SR\nlattice: $path(lattice.json)\n"
 H_NAMES = ("SR:HCM:01:SP", "SR:HCM:02:SP")
 V_NAMES = ("SR:VCM:01:SP",)
 QUADS = ("SR:QF:01:SP", "SR:QF:02:SP")
@@ -227,10 +236,10 @@ class FakeHolder:
         self.tool = SimpleNamespace(
             orm=orm, dispersion=dispersion, trm=trm, crm=crm, get=self._get_tool
         )
-        self.magnets = SimpleNamespace(get=self.arrays.__getitem__)
+        self.magnet = SimpleNamespace(get_array=self.arrays.__getitem__)
         self.rf = SimpleNamespace(get=lambda name: self.rf_plant)
         self.diagnostic = SimpleNamespace(
-            bpms=SimpleNamespace(get=lambda name: FakeArray([FakeMagnet("SR_BPM01")]))
+            bpm=SimpleNamespace(get_array=lambda name: FakeArray([FakeMagnet("SR_BPM01")]))
         )
 
     def _get_tool(self, name: str) -> FakeMonitor:
@@ -734,7 +743,7 @@ def test_a_stopped_measurement_ends_with_its_result_listing_what_it_moved(
     execution,
     capsys,
     holder,
-    guarded_repo,  # noqa: ARG001, F811 - the run lock needs its repo
+    measured,  # noqa: ARG001 - the run lock held for pyaml_measure
     monkeypatch,
 ):
     machine = _stop_after_the_first_magnet(holder, monkeypatch)
@@ -746,8 +755,44 @@ def test_a_stopped_measurement_ends_with_its_result_listing_what_it_moved(
     assert result["completed"] is False
     assert result["missing"] == {QUADS[1]: None}
     assert result["moved"] == [[QUADS[0], 0.0], [QUADS[1], 0.0]]
+    assert result["restored"] == []
     assert "GUARDED_RUN_RESTORE" not in captured.out + captured.err
     assert machine.values == dict.fromkeys(QUADS, 0.5), "nothing is written back"
+
+
+def test_a_stopped_measurement_that_put_its_setpoint_back_says_which(
+    render,
+    execution,
+    capsys,
+    holder,
+    measured,  # noqa: ARG001 - the run lock held for pyaml_measure
+    monkeypatch,
+):
+    """As pyAML's interrupted bipolar orm does: the stepped setpoint goes back, and is named."""
+    monkeypatch.setattr(run_tool_module, "run_tool", REAL_RUN_TOOL)
+    machine = FakeRuntime(dict.fromkeys(QUADS, 0.0)).install(
+        monkeypatch, ("read_channels", "write_channel", "channel_limits")
+    )
+
+    def stop_and_put_back(callback: Any) -> None:
+        machine.set(QUADS[0], 0.5)
+        machine.set(QUADS[0], 0.0)
+        callback(Action.RESTORE, {"idx": 0, "magnet": QUADS[0], "dtune": [0.1, 0.2]})
+        machine.set(QUADS[1], 0.5)
+        machine.set(QUADS[1], 0.0)
+
+    holder.tool.trm.on_measure = stop_and_put_back
+    holder.tool.trm.outcome = False
+
+    captured = _execute(render, execution, capsys, kind="trm", by="magnet")
+
+    (line,) = [line for line in captured.out.splitlines() if line.startswith(RESULT_TAG + " ")]
+    result = json.loads(line[len(RESULT_TAG) + 1 :])
+    assert result["completed"] is False
+    assert result["moved"] == [[QUADS[0], 0.0], [QUADS[1], 0.0]]
+    assert result["restored"] == [QUADS[0], QUADS[1]]
+    assert machine.values == dict.fromkeys(QUADS, 0.0)
+    assert parse_measure_result(captured.out, "trm", matrix=True)["restored"] == list(QUADS[:2])
 
 
 def test_a_tool_that_raises_prints_a_stopped_line_then_fails(
@@ -755,7 +800,7 @@ def test_a_tool_that_raises_prints_a_stopped_line_then_fails(
     execution,
     capsys,
     holder,
-    guarded_repo,  # noqa: ARG001, F811 - the run lock needs its repo
+    measured,  # noqa: ARG001 - the run lock held for pyaml_measure
     monkeypatch,
 ):
     monkeypatch.setattr(run_tool_module, "run_tool", REAL_RUN_TOOL)
@@ -778,6 +823,7 @@ def test_a_tool_that_raises_prints_a_stopped_line_then_fails(
     result = json.loads(line[len(RESULT_TAG) + 1 :])
     assert result["completed"] is False
     assert result["moved"] == [[QUADS[0], 0.0]]
+    assert result["restored"] == []
     assert result["missing"] == {QUADS[1]: "the tune readback went away"}
     assert parse_measure_result(out, "trm", matrix=True)["missing"] == {
         QUADS[1]: "the tune readback went away"
@@ -790,7 +836,7 @@ def test_a_tool_that_raises_after_its_last_column_names_the_kind_missing(
     execution,
     capsys,
     holder,
-    guarded_repo,  # noqa: ARG001, F811 - the run lock needs its repo
+    measured,  # noqa: ARG001 - the run lock held for pyaml_measure
     monkeypatch,
 ):
     monkeypatch.setattr(run_tool_module, "run_tool", REAL_RUN_TOOL)
@@ -1061,7 +1107,7 @@ def test_a_stopped_measurements_printed_result_reaches_the_parser(
     execution,
     capsys,
     holder,
-    guarded_repo,  # noqa: ARG001, F811 - the run lock needs its repo
+    measured,  # noqa: ARG001 - the run lock held for pyaml_measure
     monkeypatch,
 ):
     machine = _stop_after_the_first_magnet(holder, monkeypatch)

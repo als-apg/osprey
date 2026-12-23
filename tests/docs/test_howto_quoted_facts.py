@@ -28,12 +28,12 @@ import pytest
 import yaml
 
 from osprey.agent_runner.write_tools import _custom_server_side_effect_tools
-from osprey.apps.rules import HOOK_DISPATCHED_TOOLS, QUEUE_TOOL_PREFIX
 from osprey.cli.build_posture_check import CODE_REVIEW_HOOKS, check_code_review
 from osprey.cli.build_profile_archiver import _expand_dotted
 from osprey.cli.build_profile_load import load_profile
 from osprey.cli.build_profile_schema import McpServerDef
 from osprey.port_layout import default_port
+from osprey.registry.mcp import facility_write_tools, framework_server_prefixes, resolve_servers
 from osprey.services.code_review.settings import DEFAULT_PROMPT
 from osprey_connectors.archiver._mya_archiver_connector import _REQUIRED_CLIENT
 from osprey_connectors.errors import BuildProfileError
@@ -137,6 +137,64 @@ def test_the_retired_mock_refusal_is_quoted_word_for_word():
     assert quoted == retired_type_message("mock")
 
 
+def test_the_large_waveform_example_is_the_rule_s_own_words_and_numbers():
+    """The build's line, the reduction a reader sees and the two defaults are
+    what the archive's size rule answers for the frame the page describes."""
+    from osprey.cli.build_profile_archiver import VAArchiverConfig
+    from osprey_connectors.simulation.archive import SeedKnobs
+
+    knobs = SeedKnobs(waveform_oversize="downsample")
+    frame = [1038, 1390]
+
+    quoted = _code_block(VA_PAGE, "text", "for a reduced one, the factors")
+    assert quoted == knobs.waveform_note("CAM:image", frame)
+
+    reduction = json.loads(_code_block(VA_PAGE, "json", "**What a reader sees.**"))
+    assert reduction == knobs.stored_waveform("CAM:image", frame).metadata()
+
+    hourly = SeedKnobs(
+        **yaml.safe_load(_code_block(VA_PAGE, "yaml", "apart from the cadence"))["va_archiver"]
+    )
+    cost = _code_block(VA_PAGE, "text", "trace of 1,024 elements:")
+    assert hourly.stored_waveform("CAM:image", frame).stored_shape == (104, 139)
+    assert not hourly.stored_waveform("SCOPE:trace", [131_072]).reduced
+    assert cost.splitlines() == hourly.waveform_cost_notes(
+        {"CAM:image": frame, "SCOPE:trace": [1024]}
+    )
+    # The page's sizes of a whole trace of 131,072 elements, a document a minute.
+    (whole,) = [
+        line
+        for line in hourly.waveform_cost_notes({"SCOPE:trace": [131_072]})
+        if line.startswith("1 archived")
+    ]
+    assert "about 85.8 GB" in whole
+
+    by_dimension = SeedKnobs(
+        **yaml.safe_load(_code_block(VA_PAGE, "yaml", "apart by their dimensions"))["va_archiver"]
+    )
+    counted = _code_block(VA_PAGE, "text", "two cameras and a trace of 1,024 elements:")
+    assert counted.splitlines() == by_dimension.waveform_cost_notes(
+        {"CAM:image": frame, "CAM:spot": [300, 300], "SCOPE:trace": [1024]}
+    )
+    assert not by_dimension.stored_waveform("SCOPE:trace", [1, 131_072]).reduced
+
+    smaller = yaml.safe_load(_code_block(VA_PAGE, "yaml", "The third key states it"))
+    assert (
+        SeedKnobs(**smaller["va_archiver"])
+        .waveform_note("CAM:image", frame)
+        .endswith(
+            "stored shape [104, 139], 14,456 elements (va_archiver.waveform_oversize: downsample, "
+            "va_archiver.waveform_reduced_elements: 16,000)"
+        )
+    )
+
+    block = yaml.safe_load(_code_block(VA_PAGE, "yaml", "Large waveforms"))["va_archiver"]
+    assert block == {
+        "waveform_max_elements": VAArchiverConfig.waveform_max_elements,
+        "waveform_oversize": VAArchiverConfig.waveform_oversize,
+    }
+
+
 # ---------------------------------------------------------------------------
 # import-mml-export.rst
 # ---------------------------------------------------------------------------
@@ -192,11 +250,17 @@ def test_a_read_only_run_blocks_the_tools_a_server_lists_under_writes(tmp_path: 
     assert "mcp__my-server__read_data" not in blocked
 
 
-def test_the_reserved_write_tool_names_the_page_lists_are_the_refused_ones():
+def test_a_server_tool_named_like_a_framework_tool_is_gated_as_the_servers_own():
+    """add-mcp-server.rst: a server's ``execute`` is gated as that server's write tool."""
     page = " ".join(ADD_SERVER_PAGE.read_text().split())
-    sentence = page[page.index("A write tool may not take") :].split("the build refuses it")[0]
-    listed = re.findall(r"``([a-z_*]+)``", sentence)
-    assert listed == [*HOOK_DISPATCHED_TOOLS, f"{QUEUE_TOOL_PREFIX}*"]
+    assert "the hooks tell framework tools by full name (``mcp__python__execute``)" in page
+    servers = resolve_servers(
+        {"servers": {"my-server": {"command": "my-server", "writes": ["execute"]}}}, {}
+    )
+    prefixes = framework_server_prefixes(servers)
+    assert "mcp__python__" in prefixes
+    assert "mcp__my-server__" not in prefixes
+    assert "mcp__my-server__execute" in facility_write_tools(servers)
 
 
 # ---------------------------------------------------------------------------

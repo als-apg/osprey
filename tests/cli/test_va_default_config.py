@@ -2,7 +2,7 @@
 
 A freshly scaffolded Demo project must:
   1. Start on the live stand-in (the preset declares
-     ``virtual_accelerator.live_standin``, so a second copy of the soft IOC is
+     ``virtual_accelerator.standin``, so a second copy of the soft IOC is
      deployed as the deployment's own third control target and is the baseline
      a session sits on — a machine that behaves like hardware and moves
      nothing). The virtual accelerator ships beside it, one ``osprey set``
@@ -46,8 +46,8 @@ from tests.facility.served_tree import in_process_config
 # own values, verbatim, and the same block
 # tests/templates/test_preset_va_block.py pins on the raw render as
 # SHIPPED_EPICS_BLOCK. The stand-in has its own connector block —
-# `control_system.connector.live_standin`, seven leaves the build derives from
-# `virtual_accelerator.live_standin` — so `epics:` stays the machine the
+# `control_system.connector.standin`, seven leaves the build derives from
+# `virtual_accelerator.standin` — so `epics:` stays the machine the
 # facility authors. `live` means that machine on a deployment running a
 # stand-in exactly as on one that is not, which is why pointing this repo at a
 # real facility is one edit here and nothing else. The gateways, the
@@ -199,7 +199,7 @@ class TestEpicsBlockRemainsUntouched:
 
     The class finally tests what its name says. A deployment that stands up a
     stand-in derives seven leaves under
-    ``control_system.connector.live_standin`` and writes nothing at all under
+    ``control_system.connector.standin`` and writes nothing at all under
     ``epics:`` — so the gateways a fresh render carries are the app template's
     own, and the one edit that points this repo at a real facility is the one
     the template invites."""

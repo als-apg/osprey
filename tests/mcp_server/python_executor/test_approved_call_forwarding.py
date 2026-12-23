@@ -24,7 +24,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 import yaml
 
-import osprey.runtime.guarded_run as guarded_run
+import osprey_connectors.run_lock as run_lock
 from osprey.mcp_server.approval_record import (
     ANSWERED_AT_KEY,
     APPROVAL_CONFIG_INVALID,
@@ -74,9 +74,9 @@ _SITECUSTOMIZE = textwrap.dedent(
     osprey.runtime.channel_limits = lambda address: None
 
     if os.environ.get("LOCK_CALLS"):
-        import osprey.runtime.guarded_run as _guarded_run
+        import osprey_connectors.run_lock as run_lock
 
-        _lock = _guarded_run.lock
+        _lock = run_lock.lock
 
         def _counted_lock(*args, **kwargs):
             context = kwargs.get("context")
@@ -84,7 +84,7 @@ _SITECUSTOMIZE = textwrap.dedent(
                 handle.write(json.dumps(None if context is None else context.__dict__) + "\\n")
             return _lock(*args, **kwargs)
 
-        _guarded_run.lock = _counted_lock
+        run_lock.lock = _counted_lock
     """
 )
 
@@ -250,7 +250,7 @@ def test_the_approved_fields_are_named_like_the_hook() -> None:
 
 
 #: The tool modules whose calls the approval prompt binds to their target.
-_TOOLS_DIR = Path(guarded_run.__file__).parents[1] / "mcp_server" / "python_executor" / "tools"
+_TOOLS_DIR = Path(executor.__file__).parent / "tools"
 
 
 @pytest.mark.parametrize(
@@ -719,10 +719,15 @@ class _Sandbox:
     def write_config(self, config: dict[str, Any]) -> None:
         self.config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
 
-    def run(self, env_extra: dict[str, str], code: str = _PROBE) -> dict[str, Any]:
+    def run(
+        self, env_extra: dict[str, str], code: str = _PROBE, *, tool: str | None = None
+    ) -> dict[str, Any]:
+        """Run *code* wrapped readwrite, its lock context naming *tool*; return its record."""
         script = self.folder / "wrapped_script.py"
         script.write_text(
-            ExecutionWrapper(execution_mode="readwrite").create_wrapper(code, self.folder),
+            ExecutionWrapper(execution_mode="readwrite", tool=tool).create_wrapper(
+                code, self.folder
+            ),
             encoding="utf-8",
         )
         env = child_env(self.site)
@@ -811,12 +816,12 @@ def test_a_busy_raised_by_the_scripts_own_lock_is_the_scripts_error(
 ) -> None:
     """User code that asks for the lock its own run holds fails as its own code."""
     sandbox = _Sandbox(tmp_path / "repo", {"Q": 9.0})
-    code = "from osprey.runtime.guarded_run import lock\nwith lock(None):\n    pass\n"
+    code = "from osprey_connectors.run_lock import lock\nwith lock(None):\n    pass\n"
 
     metadata = sandbox.run({}, code)
     result = _filed(tmp_path, monkeypatch, sandbox, metadata)
 
-    assert metadata["error_type"] == guarded_run.OspreyRunBusy.__name__, metadata.get("traceback")
+    assert metadata["error_type"] == run_lock.OspreyRunBusy.__name__, metadata.get("traceback")
     assert "failure_kind" not in metadata
     assert result.failure_kind is None, "a script's own error stays the script's"
     assert _envelope(result)["details"]["kind"] == "script_error"
@@ -826,9 +831,9 @@ def test_a_busy_raised_by_the_scripts_own_lock_is_the_scripts_error(
 _HOLD_PROBE = textwrap.dedent(
     """
     import json
-    import osprey.runtime._run_state as _run_state
-    from osprey.runtime.guarded_run import LOCK_FILE_NAME
-    hold = _run_state.STATE.hold
+    import osprey_connectors.run_lock as run_lock
+    from osprey_connectors.run_lock import LOCK_FILE_NAME
+    hold = run_lock._STATE.hold
     with open(hold.directory / LOCK_FILE_NAME) as handle:
         record = json.load(handle)
     results = {"context": hold.context.__dict__, "record": record}
@@ -847,7 +852,7 @@ _HOLD_PROBE = textwrap.dedent(
 def test_a_readwrite_run_fills_one_action_context(
     tmp_path: Path, env_extra: dict[str, str], owner: str | None
 ) -> None:
-    """The wrapper's one lock entry carries the stamped target, the owner and that target."""
+    """The wrapper's one lock entry carries the stamped target, the owner, that target, the tool."""
     sandbox = _Sandbox(tmp_path / "repo", {"Q": 9.0})
     calls = tmp_path / "lock_calls.jsonl"
     env = {**env_extra, "LOCK_CALLS": str(calls)}
@@ -856,10 +861,16 @@ def test_a_readwrite_run_fills_one_action_context(
         tree.mkdir()
         env["OSPREY_CONTROL_CONTEXT_TREE"] = str(tree)
 
-    metadata = sandbox.run(env, _HOLD_PROBE)
+    metadata = sandbox.run(env, _HOLD_PROBE, tool="execute")
 
     assert metadata["success"] is True, metadata.get("traceback")
-    expected = {"target": "live", "owner": owner, "approved_target": "live", "limits_off": False}
+    expected = {
+        "target": "live",
+        "owner": owner,
+        "approved_target": "live",
+        "limits_off": False,
+        "tool": "execute",
+    }
     lines = calls.read_text(encoding="utf-8").splitlines()
     assert [json.loads(line) for line in lines] == [expected], "exactly one context per run"
     results = metadata["_results"]

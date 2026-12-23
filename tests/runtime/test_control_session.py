@@ -49,21 +49,21 @@ VA_SECTION = {
 
 #: A deployment whose baseline is the stand-in, with a virtual accelerator beside it.
 STANDIN_WITH_VA_SECTION = {
-    "type": types.LIVE_STANDIN,
+    "type": types.STANDIN,
     "connector": {
-        types.LIVE_STANDIN: {},
+        types.STANDIN: {},
         types.VIRTUAL_ACCELERATOR: {"response_delay_ms": 0},
     },
 }
 
 #: A stand-in baseline with one real machine and no virtual accelerator.
 STANDIN_WITH_LIVE_SECTION = {
-    "type": types.LIVE_STANDIN,
-    "connector": {types.LIVE_STANDIN: {}, types.EPICS: {"response_delay_ms": 0}},
+    "type": types.STANDIN,
+    "connector": {types.STANDIN: {}, types.EPICS: {"response_delay_ms": 0}},
 }
 
 #: A stand-in with no simulator beside it and no real machine named: ``live`` has no answer.
-STANDIN_ONLY_SECTION = {"type": types.LIVE_STANDIN, "connector": {types.LIVE_STANDIN: {}}}
+STANDIN_ONLY_SECTION = {"type": types.STANDIN, "connector": {types.STANDIN: {}}}
 
 
 class _CountingFake(FakeConnector):
@@ -381,7 +381,7 @@ class TestWriteBudgetAndProcessMark:
         monkeypatch.setattr(sys, "argv", ["/tmp/some_server.py"])
         monkeypatch.setenv("OSPREY_EXECUTION_MODE", "readonly")
         refused = posture_store.WriteVerdict(
-            allowed=False, reason="readonly_run", target="va", kind="simulator"
+            allowed=False, reason="readonly_run", target="va", kind="virtual"
         )
         before = connector_base._verdict_refusal("TEST:CHANNEL:SP", 1.0, refused)
         assert "readonly execution mode" in before.error_message
@@ -711,7 +711,7 @@ class TestWritesAreRefused:
         result = session.refuse("TEST:CHANNEL:SP", 1.0, "switching", origin=None)
 
         assert (result.outcome, result.reason) == ("target_changed", "switching")
-        assert result.message == refusal_phrase("switching", "simulator")
+        assert result.message == refusal_phrase("switching", "virtual")
         assert calls == []
         await session.close()
 
@@ -1117,3 +1117,26 @@ class TestSessionMovedOverPinVerdict:
 
         assert session.moved() is True
         await session.close()
+
+
+@pytest.mark.usefixtures("state_dir")
+@pytest.mark.parametrize(
+    ("targets", "expected"),
+    [(["va"], None), (["live", "va"], "live")],
+    ids=["list-leaves-the-default-out", "list-holds-the-default"],
+)
+def test_before_any_record_a_login_s_own_targets_decide_what_is_served(
+    monkeypatch, targets, expected
+):
+    """No owner has written the record yet: the default is served only to a login that may use it."""
+    _serve(
+        monkeypatch,
+        {
+            "type": types.EPICS,
+            "target_switch": {"targets": targets},
+            "connector": {types.EPICS: {"response_delay_ms": 0}},
+        },
+    )
+
+    assert control_context.read_record() is None
+    assert served_target() == expected

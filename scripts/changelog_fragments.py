@@ -74,7 +74,9 @@ included, and the report says what to stage.
 Check
 -----
 ``check`` reads one pull request's diff and asks three things of it: a change
-under a gated directory brings a fragment with it, ``## [Unreleased]`` is not
+under a gated directory brings a fragment with it (but for the dependency
+manifests in ``RELEASE_LISTED``, whose updates ``scripts/dependency_changes.py``
+writes up at the release), ``## [Unreleased]`` is not
 written by hand, and fragments come out only in a shape that keeps their text.
 Two shapes keep it — the release rotation, which empties ``[Unreleased]`` into
 a new dated section, and the pre-tag top-up, which folds fragments that landed
@@ -141,6 +143,13 @@ HEADING_FOR = {type_: type_.capitalize() for type_ in RENDERED_TYPES}
 HEADING_ORDER = tuple(HEADING_FOR.values())
 # plugins/ holds the shipped skills.
 GATED_PREFIXES = ("src/", "packages/", "plugins/")
+#: Gated files that need no fragment: scripts/dependency_changes.py lists what
+#: they change, for every release, from the release tag before it. A test holds
+#: this to that script's own list.
+RELEASE_LISTED = (
+    "src/osprey/apps/js_check/package.json",
+    "src/osprey/apps/js_check/package-lock.json",
+)
 FRAGMENT_DIR = "changelog.d"
 CHANGELOG = "CHANGELOG.md"
 KEEP = "README.md"
@@ -617,8 +626,10 @@ def needs_fragment(changed: Iterable[str], gated: Sequence[str] = GATED_PREFIXES
     The prefixes carry their trailing slash, so the test is directory-scoped:
     ``src/osprey/cli.py`` is gated, ``srcs/x.py`` and ``docs/source/x.rst`` are
     not, and neither is a ``src/`` nested somewhere below the repo root.
+
+    A ``RELEASE_LISTED`` file is not: the release writes its entry itself.
     """
-    return any(path.startswith(tuple(gated)) for path in changed)
+    return any(path.startswith(tuple(gated)) for path in changed if path not in RELEASE_LISTED)
 
 
 def _fragment_dir_paths(paths: Iterable[str]) -> list[str]:

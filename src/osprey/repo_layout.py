@@ -290,6 +290,15 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         retired_paths=("personas",),  # retired-spelling
     ),
     RootEntry(
+        "users",
+        "users",
+        _DIR,
+        "The person files, one <name>.yml each, laid over that person's login.",
+        zone=Zone.SOURCE,
+        init=InitRole.UNTOUCHED,
+        image_excluded=True,
+    ),
+    RootEntry(
         "apps",
         "apps",
         _DIR,
@@ -317,7 +326,7 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "rules",
         "agent/rules",
         _DIR,
-        "Agent behavior rules",
+        "Instruction pieces, built into CLAUDE.md, helpers and skills",
         zone=Zone.SOURCE,
         convention=True,
         init=InitRole.FACILITY_RULE,

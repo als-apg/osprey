@@ -375,7 +375,7 @@ DEFAULT_LANE = "bluesky"
 # The one-line flip that turns a browse-only deployment into an executing one.
 # Carried in the capability detail so the refusal tells the operator exactly
 # what to do rather than only what went wrong.
-FLIP_COMMAND = "osprey set config.control_system.connector.virtual_accelerator.serving=served"
+FLIP_COMMAND = "osprey set config.control_system.connector.virtual_accelerator.serving=container"
 
 # Same exception set `_resolve_control_system_type` treats as "no readable
 # config" — see `_resolve_connector_type` for why this module probes for it
@@ -429,25 +429,6 @@ def _resolve_lane_transport(connector_type: str) -> str | None:
         return TRANSPORT_IN_PROCESS
 
 
-def _baseline_lane_target() -> str:
-    """The target a lane with no declared one serves: the deployment baseline.
-
-    ``va`` for the simulator in either venue, ``standin`` for the live
-    stand-in, and ``live`` for everything else. That is
-    not this module's rule to invent: it is exactly what
-    ``target_banner.resolve_baseline_target`` answers host-side, and the host is
-    what refuses ``queue_add`` when the recorded control target differs from the
-    lane's. Two rules would let a deployment be refused over a mismatch neither
-    side really has. The host module itself lives in the controls MCP server, which
-    the bridge image does not carry, so this reads the one predicate both of
-    them share — :func:`osprey_connectors.types.baseline_target` — rather than
-    respelling it; a test still pins the two answers equal.
-    """
-    from osprey_connectors import types as connector_types
-
-    return connector_types.baseline_target(_control_system_section())
-
-
 def _control_system_section() -> dict[str, Any]:
     """The mounted config's ``control_system:`` mapping, or an empty one.
 
@@ -488,9 +469,9 @@ def resolve_lane_connector_type() -> tuple[str, str | None]:
     deployment's own ``control_system.type`` are two different facts and a
     two-lane deployment is exactly where they disagree:
 
-    1. The lane declares NO target — every single-lane deployment — so
-       ``control_system.type`` is the whole answer, unchanged from before the
-       lane axis existed.
+    1. The lane declares NO target — an older render, or a config the bridge
+       cannot read — so ``control_system.type`` is the answer. Such a lane
+       cannot execute plans (see :func:`require_lane_target`).
     2. The lane declares a target that RESOLVES on this deployment: that type.
        It is also the key of the block the connector's settings come from, so
        a VA lane beside a live baseline is built from
@@ -561,7 +542,7 @@ def lane_tier_allows(section: Any) -> bool:
     return backstop_verdict(section).allowed and resolve_lane_connector_type()[1] is None
 
 
-def resolve_lane_identity() -> tuple[str, str]:
+def resolve_lane_identity() -> tuple[str, str | None]:
     """This bridge's lane and the control target that lane serves.
 
     STATIC, and deliberately so. Both halves come from things fixed when the
@@ -575,21 +556,35 @@ def resolve_lane_identity() -> tuple[str, str]:
     which it alone can see. A lane identity that moved on a switch would make
     the two layers disagree about a fact only one of them is entitled to.
 
+    The build writes every lane's target or refuses the render, so a lane with
+    none is an older render or an unreadable config. Its target is ``None``,
+    never a guess: :func:`require_lane_target` refuses what needs one.
+
     Never raises: a lane identity is part of a fail-closed record, so an
-    unreadable config yields the same answer an unswitchable deployment gets
-    rather than a half-built capability.
+    unreadable config yields a lane with no target rather than a half-built
+    capability.
 
     Returns:
-        ``(lane, lane_target)`` — the lane's service key, and ``live``/``va``.
+        ``(lane, lane_target)`` — the lane's service key, and the target its
+        block declares, or ``None`` when it declares none.
     """
     lane = os.environ.get(LANE_ENV) or DEFAULT_LANE
-    declared = _declared_lane_target(lane)
-    if declared is not None:
-        return lane, declared
-    # No declared target is the single-lane deployment: it has never had a
-    # reason to name a target, because it serves the only one the deployment
-    # has.
-    return lane, _baseline_lane_target()
+    return lane, _declared_lane_target(lane)
+
+
+def require_lane_target(action: str) -> str:
+    """This lane's target, or a refusal of *action* naming the missing key.
+
+    Raises:
+        RuntimeError: The lane's block declares no target.
+    """
+    lane, target = resolve_lane_identity()
+    if target is None:
+        raise RuntimeError(
+            f"refusing to {action}: services.{lane}.target is not set, so the machine "
+            f"this lane runs plans on is not known. Rebuild the project."
+        )
+    return target
 
 
 class QueueBackendError(Exception):
@@ -717,9 +712,10 @@ class Capability:
         lane: The plan lane this bridge is — its own service key
             (``bluesky``/``bluesky_va``/``bluesky_live``).
         lane_target: The control target that lane serves, one of
-            :data:`~osprey_connectors.types.CONTROL_TARGETS`. Fixed at render time;
-            see :func:`resolve_lane_identity` for why it can never be the
-            DEPLOYMENT's target.
+            :data:`~osprey_connectors.types.CONTROL_TARGETS`, or ``None`` when its
+            block declares none (and then the lane cannot execute). Fixed at
+            render time; see :func:`resolve_lane_identity` for why it can never
+            be the DEPLOYMENT's target.
         lane_degraded: ``None`` on a lane whose declared target resolves to a
             connector type this deployment configured, which is every lane that
             is fully described. Otherwise the sentence naming what the lane
@@ -733,7 +729,7 @@ class Capability:
     reason: str
     detail: str
     lane: str
-    lane_target: str
+    lane_target: str | None
     lane_degraded: str | None = None
 
     def __post_init__(self) -> None:
@@ -1044,6 +1040,21 @@ class QueueBackend:
         history = await self._call("history_get", reload=True)
         candidates.extend(history.get("items") or [])
         for item in candidates:
+            if isinstance(item, dict) and run_id_of(item) == run_id:
+                return item
+        return None
+
+    async def held_item(self, run_id: str) -> dict[str, Any] | None:
+        """The pending or running item that carries *run_id*, or ``None``.
+
+        Read with ``reload=True``. History is not searched: a finished or
+        aborted run's history entry is not held by the queue.
+
+        Raises:
+            QueueBackendError: The manager could not be read.
+        """
+        queue_state = await self._call("queue_get", reload=True)
+        for item in [*(queue_state.get("items") or []), queue_state.get("running_item")]:
             if isinstance(item, dict) and run_id_of(item) == run_id:
                 return item
         return None
@@ -1710,6 +1721,17 @@ class QueueBackend:
         from osprey_connectors.types import TRANSPORT_CA, TRANSPORT_IN_PROCESS
 
         lane, lane_target = resolve_lane_identity()
+        if lane_target is None:
+            return Capability(
+                can_execute=False,
+                reason=REASON_CONFIG_UNREADABLE,
+                lane=lane,
+                lane_target=None,
+                detail=(
+                    f"services.{lane}.target is not set, so the bridge does not know "
+                    "which machine this lane runs plans on. Rebuild the project."
+                ),
+            )
         if _resolve_connector_type() is None:
             return Capability(
                 can_execute=False,

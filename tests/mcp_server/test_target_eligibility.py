@@ -50,7 +50,7 @@ STANDIN = "standin"
 
 EPICS_TYPE = "epics"
 VA_TYPE = "virtual_accelerator"
-STANDIN_TYPE = "live_standin"
+STANDIN_TYPE = "standin"
 
 #: A control system the switch has no way to dial. Any type for which
 #: ``speaks_channel_access`` is false would do; this one is a real connector a facility
@@ -58,7 +58,7 @@ STANDIN_TYPE = "live_standin"
 UNSWITCHABLE_TYPE = "doocs"
 
 #: The port this deployment's stand-in soft IOC serves, as
-#: ``services.live_standin.port`` projects it and as the stand-in's own gateways
+#: ``services.standin.port`` projects it and as the stand-in's own gateways
 #: dial it. Deliberately not 5064: a stand-in on the Channel Access default
 #: would let a block that simply never set a port pass the deployed check.
 STANDIN_PORT = 5094
@@ -179,7 +179,7 @@ def _standin_config(
     """A rendered config for a deployment that co-deploys the stand-in.
 
     Three top-level facts beyond :func:`_config`: the stand-in's own connector
-    block, the ``services.live_standin.port`` the build projects when a profile
+    block, the ``services.standin.port`` the build projects when a profile
     asked for a stand-in, and the ``deployed_services`` list. ``recorder``
     lists the ``archiver_recorder`` there — the store is then written, and it
     is the virtual accelerator's; no gate reads it, which the tests that pass
@@ -194,7 +194,7 @@ def _standin_config(
         }
     config = _config(connector=connector, **kwargs)
     if standin_port is not None:
-        config["services"] = {"live_standin": {"port": standin_port}}
+        config["services"] = {"standin": {"port": standin_port}}
     config["deployed_services"] = ["mcp_server"] + (["archiver_recorder"] if recorder else [])
     return config
 
@@ -635,7 +635,7 @@ def test_a_standin_block_pointed_at_a_gateway_is_not_this_deployments_standin() 
 
     assert verdict.eligible is False
     assert verdict.reason == te.REASON_STANDIN_NOT_DEPLOYED
-    assert "services.live_standin.port" in verdict.detail
+    assert "services.standin.port" in verdict.detail
     assert "gw.example.org" in verdict.detail
 
 
@@ -688,7 +688,7 @@ def test_the_standin_beside_a_mock_archiver_invents_history_too() -> None:
 
 
 def test_switching_to_the_standin_needs_no_operator_acknowledgment() -> None:
-    """``virtual_accelerator.live_standin`` is the stand-in's acknowledgment: the
+    """``virtual_accelerator.standin`` is the stand-in's acknowledgment: the
     operator already said which machine this is, at build time."""
     verdict = _eligibility(_standin_config(limits="strict", ack=False), STANDIN)
 
@@ -765,7 +765,7 @@ def test_the_return_exemption_does_not_excuse_the_standins_deployed_check() -> N
     assert verdict.reason == te.REASON_STANDIN_NOT_DEPLOYED
 
 
-# The roster on a live_standin baseline, written out per row rather than
+# The roster on a standin baseline, written out per row rather than
 # computed: session on the stand-in it was built for, and the two other machines
 # judged from there. The ``live`` row is the one that moves, and it moves on
 # the acknowledgment alone: the recorder writes the virtual accelerator's store
@@ -797,7 +797,7 @@ def test_the_roster_on_a_standin_baseline(
             config,
             target,
             control_target=STANDIN,
-            baseline_target=STANDIN,
+            default_target=STANDIN,
             writes_enabled=False,
             readonly_run=False,
         )
@@ -823,7 +823,7 @@ def test_the_roster_reports_a_repointed_standin_block_as_not_deployed() -> None:
         config,
         STANDIN,
         control_target=VA,
-        baseline_target=STANDIN,
+        default_target=STANDIN,
         writes_enabled=False,
         readonly_run=False,
     )
@@ -1173,12 +1173,8 @@ def test_the_eligibility_default_is_the_verdict_not_the_tier(verdict_root, monke
 
     monkeypatch.setattr(te, "derive_endpoints", spy)
 
-    te.target_availability(
-        config, VA, control_target=LIVE, baseline_target=LIVE, readonly_run=False
-    )
-    te.target_availability(
-        config, LIVE, control_target=VA, baseline_target=LIVE, readonly_run=False
-    )
+    te.target_availability(config, VA, control_target=LIVE, default_target=LIVE, readonly_run=False)
+    te.target_availability(config, LIVE, control_target=VA, default_target=LIVE, readonly_run=False)
 
     assert set(seen) == {(VA, True), (LIVE, False)}
 
@@ -1337,7 +1333,7 @@ def test_the_active_target_reports_already_active() -> None:
         _config(),
         LIVE,
         control_target=LIVE,
-        baseline_target=LIVE,
+        default_target=LIVE,
         writes_enabled=False,
         readonly_run=False,
     )
@@ -1358,7 +1354,7 @@ def test_already_active_does_not_hide_that_the_target_is_misconfigured() -> None
         config,
         LIVE,
         control_target=LIVE,
-        baseline_target=LIVE,
+        default_target=LIVE,
         writes_enabled=False,
         readonly_run=False,
     )
@@ -1379,7 +1375,7 @@ def test_eligible_from_baseline_is_the_static_view_of_a_live_baseline() -> None:
         config,
         LIVE,
         control_target=VA,
-        baseline_target=LIVE,
+        default_target=LIVE,
         writes_enabled=False,
         readonly_run=False,
     )
@@ -1389,7 +1385,7 @@ def test_eligible_from_baseline_is_the_static_view_of_a_live_baseline() -> None:
 
 
 @pytest.mark.parametrize(
-    ("target", "control_target", "baseline_target", "expected"),
+    ("target", "control_target", "default_target", "expected"),
     [
         (LIVE, VA, LIVE, te.DIRECTION_BACK),
         (VA, LIVE, VA, te.DIRECTION_BACK),
@@ -1397,7 +1393,7 @@ def test_eligible_from_baseline_is_the_static_view_of_a_live_baseline() -> None:
         (LIVE, VA, VA, te.DIRECTION_AWAY),
         (VA, LIVE, LIVE, te.DIRECTION_AWAY),
         (VA, VA, VA, te.DIRECTION_AWAY),
-        # A live_standin baseline is a baseline like any other: coming home to
+        # A standin baseline is a baseline like any other: coming home to
         # it from either of the other two machines is a return.
         (STANDIN, LIVE, STANDIN, te.DIRECTION_BACK),
         (STANDIN, VA, STANDIN, te.DIRECTION_BACK),
@@ -1407,9 +1403,9 @@ def test_eligible_from_baseline_is_the_static_view_of_a_live_baseline() -> None:
     ],
 )
 def test_switch_direction(
-    target: str, control_target: str, baseline_target: str, expected: str
+    target: str, control_target: str, default_target: str, expected: str
 ) -> None:
-    assert te.switch_direction(target, control_target, baseline_target) == expected
+    assert te.switch_direction(target, control_target, default_target) == expected
 
 
 # ---------------------------------------------------------------------------
@@ -1486,12 +1482,12 @@ def test_availability_matrix(
     va_available: bool,
     va_reason: str | None,
 ) -> None:
-    baseline_target = LIVE if baseline == "live" else VA
-    other = VA if baseline_target == LIVE else LIVE
-    control_target = baseline_target if direction == "away" else other
+    default_target = LIVE if baseline == "live" else VA
+    other = VA if default_target == LIVE else LIVE
+    control_target = default_target if direction == "away" else other
 
     config = _config(
-        control_system_type=EPICS_TYPE if baseline_target == LIVE else VA_TYPE,
+        control_system_type=EPICS_TYPE if default_target == LIVE else VA_TYPE,
         limits=limits,
         ack=ack,
     )
@@ -1500,7 +1496,7 @@ def test_availability_matrix(
         config,
         LIVE,
         control_target=control_target,
-        baseline_target=baseline_target,
+        default_target=default_target,
         writes_enabled=False,
         readonly_run=False,
     )
@@ -1508,7 +1504,7 @@ def test_availability_matrix(
         config,
         VA,
         control_target=control_target,
-        baseline_target=baseline_target,
+        default_target=default_target,
         writes_enabled=False,
         readonly_run=False,
     )

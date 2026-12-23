@@ -294,18 +294,18 @@ def test_a_base_without_the_package_contributes_no_prior_values(tmp_path: Path) 
 def test_adding_a_read_is_additive(tmp_path: Path) -> None:
     repo = Scratch(tmp_path)
     repo.commit(_table_text([READ_4]))
-    repo.commit(_table_text([READ_4, "osprey.facility.facility/5"]))
+    repo.commit(_table_text([READ_4, "osprey.facility.facility/6"]))
 
-    reads = frozenset({READ_4, "osprey.facility.facility/5"})
+    reads = frozenset({READ_4, "osprey.facility.facility/6"})
     assert check(repo.package, reads, "1.1", CI) == []
 
 
 def test_a_recorded_retirement_passes(tmp_path: Path) -> None:
     repo = Scratch(tmp_path)
     repo.commit(_table_text([READ_4], emits="1.1"))
-    repo.commit(_table_text(["osprey.facility.facility/5"], emits="1.2", retired=[READ_4, "1.1"]))
+    repo.commit(_table_text(["osprey.facility.facility/6"], emits="1.2", retired=[READ_4, "1.1"]))
 
-    assert check(repo.package, frozenset({"osprey.facility.facility/5"}), "1.2", CI) == []
+    assert check(repo.package, frozenset({"osprey.facility.facility/6"}), "1.2", CI) == []
 
 
 def test_deleting_the_whole_table_fails(tmp_path: Path) -> None:

@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.build import LATER_STAGES, build_facility
 from osprey_facility.errors import FacilityBuildError, ImportStop
 from osprey_facility.layers import HEADER
@@ -93,7 +94,7 @@ def _wired(facility: Path) -> set[str]:
     return {
         record["address"]
         for model in _load(facility / LAYER_DIR / "models.yaml")
-        for record in model.get("wiring", [])
+        for record in wired_channels(model.get("wiring", []))
     }
 
 
@@ -176,7 +177,7 @@ def spear3(imports: Callable[[str], _Imported]) -> Path:
 
 def test_every_seeded_file_opens_with_the_header(imported: _Imported) -> None:
     authored = _authored(imported.facility)
-    assert {"limits.yaml", "simulation/seeds.yaml", "vocabulary/classes.yaml"} <= set(authored)
+    assert {"limits.yaml", "simulation/behaviours.yaml", "vocabulary/classes.yaml"} <= set(authored)
     for name, content in authored.items():
         assert content.decode("utf-8").splitlines()[0] == HEADER, name
     assert HEADER.startswith("# ")
@@ -208,10 +209,10 @@ def test_a_file_a_person_wrote_is_never_overwritten(tmp_path: Path) -> None:
     facility = mapped_facility(tmp_path, "synthetic")
     authored = {
         "limits.yaml": "records: []\n",
-        "simulation/seeds.yaml": "{}\n",
+        "simulation/behaviours.yaml": "{}\n",
         "vocabulary/classes.yaml": "- {class: SkewQuadrupole, parent: Quadrupole}\n",
         "simulation/measurement/SR.yaml": "kinds: []\n",
-        "simulation/scenarios/readout.yaml": "faults: {}\n",
+        "simulation/scenarios/readout.yaml": "errors: {}\n",
     }
     for name, text in authored.items():
         (facility / name).parent.mkdir(parents=True, exist_ok=True)
@@ -352,7 +353,7 @@ def test_the_build_stops_on_a_nominal_outside_its_range(synthetic: Path) -> None
     with pytest.raises(FacilityBuildError) as stop:
         build_facility(synthetic, project_name="demo", extra_checks=FRAMEWORK_CHECKS)
     assert (stop.value.kind, stop.value.record_kind, stop.value.record_id) == (
-        "seed-invalid",
+        "behaviour-invalid",
         "channel",
         OUTSIDE,
     )
@@ -364,14 +365,14 @@ def test_the_planted_nominal_is_the_only_stop_of_the_synthetic_tree(synthetic: P
         synthetic, project_name="demo", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS
     )
     assert [(error.kind, error.record_kind, error.record_id) for error in report.errors] == [
-        ("seed-invalid", "channel", OUTSIDE)
+        ("behaviour-invalid", "channel", OUTSIDE)
     ]
 
 
 def test_an_unseeded_setpoint_whose_band_holds_zero_is_no_stop(synthetic: Path) -> None:
     row = _limits(synthetic)["QK:IDGAP:1:CUR:SP"]
     assert row["min_value"] <= 0.0 <= row["max_value"]
-    assert "QK:IDGAP:1:CUR:SP" not in _load(synthetic / "simulation" / "seeds.yaml")
+    assert "QK:IDGAP:1:CUR:SP" not in _load(synthetic / "simulation" / "behaviours.yaml")
 
 
 def test_a_later_import_reports_each_differing_range_and_applies_none(
@@ -573,32 +574,34 @@ def test_the_seed_writes_what_the_rule_answers(synthetic: Path) -> None:
         )
 
 
-# --- seeds.yaml ---------------------------------------------------------------------
+# --- behaviours.yaml----------------------------------------------------------------
 
 
 def test_seeds_hold_golden_values_of_unwired_channels_only(imported: _Imported) -> None:
-    seeds = _load(imported.facility / "simulation" / "seeds.yaml")
+    seeds = _load(imported.facility / "simulation" / "behaviours.yaml")
     assert seeds
     assert list(seeds) == sorted(seeds)
     assert not set(seeds) & imported.wired
     assert set(seeds) <= set(imported.roles)
     for address, seed in seeds.items():
-        assert list(seed) == ["nominal"], address
-        assert isinstance(seed["nominal"], float), address
+        assert list(seed) == ["start"], address
+        assert isinstance(seed["start"], float), address
 
 
 def test_a_seed_is_the_nominal_the_export_states_for_its_device(synthetic: Path) -> None:
     va = json.loads((FIXTURES / "synthetic" / "quokka.sr.va.json").read_text(encoding="utf-8"))
     values = va["families"]["BSOFT"]["nominals"]["Setpoint"]["values"]
-    seeds = _load(synthetic / "simulation" / "seeds.yaml")
-    assert [seeds[f"QK:BSOFT:{n}:CUR:SP"]["nominal"] for n in (1, 2)] == values
+    seeds = _load(synthetic / "simulation" / "behaviours.yaml")
+    assert [seeds[f"QK:BSOFT:{n}:CUR:SP"]["start"] for n in (1, 2)] == values
 
 
 def test_a_nominal_that_is_no_number_is_no_seed(synthetic: Path) -> None:
     va = json.loads((FIXTURES / "synthetic" / "quokka.sr.va.json").read_text(encoding="utf-8"))
     assert va["families"]["IDGAP"]["nominals"]["Setpoint"]["values"] == ["NaN", "NaN"]
     assert not [
-        address for address in _load(synthetic / "simulation" / "seeds.yaml") if "IDGAP" in address
+        address
+        for address in _load(synthetic / "simulation" / "behaviours.yaml")
+        if "IDGAP" in address
     ]
 
 
@@ -606,7 +609,9 @@ def test_a_nominal_in_physics_units_is_no_seed(synthetic: Path) -> None:
     va = json.loads((FIXTURES / "synthetic" / "quokka.sr.va.json").read_text(encoding="utf-8"))
     assert va["families"]["SEPTUM"]["nominals"]["Monitor"]["units"] == "Physics"
     assert not [
-        address for address in _load(synthetic / "simulation" / "seeds.yaml") if "SEPTUM" in address
+        address
+        for address in _load(synthetic / "simulation" / "behaviours.yaml")
+        if "SEPTUM" in address
     ]
 
 
@@ -776,11 +781,36 @@ def test_the_import_names_a_role_the_export_tags_no_corrector_for(
 MM_PER_M = 1000.0
 
 
-def _readout_rows(facility: Path) -> dict[str, dict[str, float]]:
+def _readout_errors(facility: Path) -> dict[str, dict[str, dict[str, float]]]:
     document = _load(facility / READOUT_FILE)
-    assert list(document) == ["description", "faults"]
-    (rows,) = document["faults"].values()
-    return rows
+    assert list(document) == ["description", "errors"]
+    return document["errors"]
+
+
+def _engine_errors(
+    document: dict[str, Any], errors: dict[str, dict[str, dict[str, float]]]
+) -> dict[str, float]:
+    """The seeded errors as the engine keys them: a reading by address, a monitor by element."""
+    device_of = {c["id"]: (c.get("on") or {}).get("device") for c in document["channels"]}
+    element_of = {
+        device_of.get(record["address"]): record["element"]
+        for model in document["models"]
+        for record in wired_channels(model.get("wiring") or ())
+        if record.get("element")
+    }
+    keyed = {
+        f"{address}/{name}": value
+        for address, fields in errors.get("channels", {}).items()
+        for name, value in fields.items()
+    }
+    keyed.update(
+        {
+            f"{element_of[device]}/{name}": value
+            for device, fields in errors.get("devices", {}).items()
+            for name, value in fields.items()
+        }
+    )
+    return keyed
 
 
 def test_the_spear3_offsets_are_in_the_conversion_and_seed_no_scenario(
@@ -830,7 +860,7 @@ def _served_and_model_readings(
     deck = facility / model["deck"]
     monitors = {
         record["address"]
-        for record in wiring
+        for record in wired_channels(wiring)
         if "axis" in record["engine"] and "attribute" not in record["engine"]
     }
 
@@ -842,7 +872,7 @@ def _served_and_model_readings(
     position = read(
         [
             {key: value for key, value in record.items() if key != "calibration"}
-            if record["address"] in monitors
+            if monitors.intersection(record_addresses(record))
             else record
             for record in wiring
         ]
@@ -872,18 +902,14 @@ def test_the_middle_layer_correction_of_a_served_spear3_reading_is_the_model_pos
     facility, document, wiring = built.facility, built.document, built.wiring
     monitors = {
         record["address"]: record
-        for record in wiring
+        for record in wired_channels(wiring)
         if "axis" in record["engine"] and "attribute" not in record["engine"]
     }
     assert set(stated) <= set(monitors)
     assert {monitors[address]["unit"] for address in stated} == {"mm"}
 
-    seeded = _readout_rows(facility) if (facility / READOUT_FILE).exists() else {}
-    applied = {
-        f"{address}/{name}": value
-        for address, fields in seeded.items()
-        for name, value in fields.items()
-    }
+    seeded = _readout_errors(facility) if (facility / READOUT_FILE).exists() else {}
+    applied = _engine_errors(document, seeded)
     raw, position = _served_and_model_readings(facility, document, "StorageRing", applied)
     # The Middle Layer corrects a reading as Gain x (Raw - Offset); with whatever
     # readout the import seeded applied, the served reading carries the offset once.
@@ -909,19 +935,22 @@ def test_the_middle_layer_correction_of_a_served_synthetic_bpmx_reading_is_the_m
     widen(facility, {OUTSIDE: ("max_value", 2.0)})
     document = build_facility(facility, project_name="demo", extra_checks=FRAMEWORK_CHECKS)
 
-    seeded = _readout_rows(facility)
+    seeded = _readout_errors(facility)
+    device_of = {c["id"]: c["on"]["device"] for c in document["channels"] if c.get("on")}
+    # A roll is the monitor's, so it is stated on the monitor's device.
     assert seeded == {
-        address: {"roll": pytest.approx(roll)} for address, roll in rolls.items() if roll != 0
+        "devices": {
+            device_of[address]: {"roll": pytest.approx(roll)}
+            for address, roll in rolls.items()
+            if roll != 0
+        }
     }
-    applied = {
-        f"{address}/{name}": value
-        for address, fields in seeded.items()
-        for name, value in fields.items()
-    }
+    applied = _engine_errors(document, seeded)
+    rolled = {address for address in addresses if rolls[address] != 0}
 
     raw, position = _served_and_model_readings(facility, document, "SR", applied)
     _, unrolled = _served_and_model_readings(facility, document, "SR", {})
-    assert any(MM_PER_M * abs(position[address] - unrolled[address]) > 1e-9 for address in seeded)
+    assert any(MM_PER_M * abs(position[address] - unrolled[address]) > 1e-9 for address in rolled)
     # The roll turns the beam position before the monitor's conversion, so the
     # Middle Layer correction Gain x (Raw - Offset) of a served reading is the
     # rolled model position.
@@ -941,10 +970,9 @@ def test_a_readout_the_engine_cannot_carry_is_named_and_not_written(
         "import mml: readout not carried: SR: family BPMx (crunch, gain)",
         "import mml: readout not carried: SR: family BPMy (crunch, gain, roll)",
     ]
-    rows = _readout_rows(facility)
-    assert rows
-    assert {field for fields in rows.values() for field in fields} == {"roll"}
-    assert not [address for address in rows if "Y" in address]
+    errors = _readout_errors(facility)
+    assert list(errors) == ["devices"]
+    assert {field for fields in errors["devices"].values() for field in fields} == {"roll"}
 
 
 def _engines_registered(monkeypatch: pytest.MonkeyPatch, plugins: dict[str, Any]) -> None:
@@ -979,19 +1007,19 @@ def test_a_model_whose_engine_has_no_plugin_stops_the_import(
     assert "pyat" in line
 
 
-def test_the_readout_roster_calls_the_plugins_fault_variables_on_the_raw_wiring(
+def test_the_readout_roster_calls_the_plugins_error_variables_on_the_raw_wiring(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[Any, Any]] = []
 
-    def fault_variables(wiring: Any, settings: Any = None) -> dict[str, Any]:
+    def error_variables(wiring: Any, settings: Any = None) -> dict[str, Any]:
         calls.append((wiring, settings))
         return {"s": types.SimpleNamespace(address="BPM:1:X", field="roll")}
 
     plugin = types.ModuleType("plugin")
-    plugin.fault_variables = fault_variables  # type: ignore[attr-defined]
+    plugin.error_variables = error_variables  # type: ignore[attr-defined]
     _engines_registered(monkeypatch, {"pyat": plugin})
-    wiring = [{"address": "BPM:1:X", "element": "BPM1"}]
+    wiring = [{"reads": [{"address": "BPM:1:X"}], "element": "BPM1"}]
     settings = {"pyat": {"solve": "ring"}}
 
     roster = seed_module._roster(
@@ -1005,18 +1033,18 @@ def test_the_readout_roster_calls_the_plugins_fault_variables_on_the_raw_wiring(
 def test_the_readout_roster_lets_the_plugins_refusal_propagate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fault_variables(*_: Any) -> dict[str, Any]:
+    def error_variables(*_: Any) -> dict[str, Any]:
         raise ValueError("wiring refused")
 
     plugin = types.ModuleType("plugin")
-    plugin.fault_variables = fault_variables  # type: ignore[attr-defined]
+    plugin.error_variables = error_variables  # type: ignore[attr-defined]
     _engines_registered(monkeypatch, {"pyat": plugin})
 
     with pytest.raises(ValueError, match="wiring refused"):
         seed_module._roster({"name": "SR", "engine": "pyat", "wiring": []})
 
 
-def test_a_plugin_without_fault_variables_declares_no_readout_fault(
+def test_a_plugin_without_error_variables_declares_no_readout_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _engines_registered(monkeypatch, {"pyat": types.ModuleType("plugin")})
@@ -1184,7 +1212,7 @@ def test_a_transport_quadrupole_the_deck_holds_the_other_way_carries_its_polarit
     records = {
         record["address"]: record
         for model in _load(facility / LAYER_DIR / "models.yaml")
-        for record in model.get("wiring", [])
+        for record in wired_channels(model.get("wiring", []))
     }
     assert [line for line in printed.splitlines() if "polarity" in line] == [
         f"import mml: polarity: LTB: family Q device {addresses.index(address) + 1}; "
@@ -1207,7 +1235,7 @@ def test_a_transport_quadrupole_the_deck_holds_the_other_way_carries_its_polarit
     defaults = {
         record["address"]: record["default"]
         for model in document["models"]
-        for record in model.get("wiring", [])
+        for record in wired_channels(model.get("wiring", []))
     }
     for address in POLARITY:
         assert defaults[address] == pytest.approx(stated[address], rel=1e-9), address
@@ -1243,7 +1271,7 @@ def test_the_build_exits_clean_once_classes_are_seeded_and_each_named_band_is_wi
         facility, project_name="demo", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS
     )
     assert sorted((error.kind, error.record_kind, error.record_id) for error in seeded.errors) == [
-        ("seed-invalid", "channel", address) for address in sorted(WIDENED[name])
+        ("behaviour-invalid", "channel", address) for address in sorted(WIDENED[name])
     ]
     for error in seeded.errors:
         assert "limits.yaml" in error.sources, error.record_id

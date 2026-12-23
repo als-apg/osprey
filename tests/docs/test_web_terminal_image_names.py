@@ -78,6 +78,19 @@ def test_the_name_patterns_are_what_resolve_cards_spells():
         assert f"``{image}``" in section
 
 
+def _base_groups(repo: Path) -> tuple:
+    """One cardless base group per tier file of *repo*, as a deployment naming no app derives."""
+    from osprey.cli.profile_root import layer_files
+    from osprey.deployment.web_terminals.render_groups import EffectiveResult, RenderGroup
+
+    return tuple(
+        RenderGroup(
+            path.stem, path.stem, True, EffectiveResult(path.stem, "never", "person", (), ()), ()
+        )
+        for _kind, path in layer_files(repo)
+    )
+
+
 def test_the_worked_example_resolves_to_the_images_the_page_lists(tmp_path):
     """The worked example's listed images are what the resolver produces for its config."""
     section = _page_section()
@@ -95,7 +108,9 @@ def test_the_worked_example_resolves_to_the_images_the_page_lists(tmp_path):
         (tmp_path / "tiers" / f"{tier}.yml").write_text("{}\n", encoding="utf-8")
     enabled = {**cfg, "modules": {"web_terminals": {**wt, "enabled": True}}}
     renders = wt.setdefault("renders", {})
-    for key, entry in derived_renders(enabled, "demo", tmp_path).items():
+    for key, entry in derived_renders(
+        enabled, "demo", tmp_path, groups=_base_groups(tmp_path)
+    ).items():
         renders.setdefault(key.removeprefix(f"{RENDERS_KEY}."), {}).update(entry)
     resolved = {e["name"]: e["image"] for e in resolve_cards(wt, cfg["registry"])}
     listed = dict(line.split() for line in text_body.splitlines() if line.strip())

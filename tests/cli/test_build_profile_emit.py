@@ -416,6 +416,8 @@ def test_the_archiver_example_states_the_dataclass_defaults() -> None:
         "recorder_cadence_sec",
         "recorder_tail_cadence_sec",
         "recorder_poll_sec",
+        "waveform_max_elements",
+        "waveform_oversize",
         "database",
         "collection",
         "compression",

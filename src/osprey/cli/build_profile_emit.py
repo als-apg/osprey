@@ -36,14 +36,13 @@ from ruamel.yaml.error import CommentMark
 from ruamel.yaml.tokens import CommentToken
 
 from osprey import __version__, repo_layout
-from osprey.agent_runner.build_artifacts.catalog import DEFAULT_CLAUDE_MD_TEMPLATE
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.port_layout import CA_DEFAULT_PORT, PVA_DEFAULT_PORT, is_layout_port_field
 from osprey.profiles.providers import compute_providers_hash, packaged_catalog_path
 from osprey.utils.workspace import LAYER_DIR_KINDS, TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 
-from .build_profile_archiver import COMPRESSORS, VAArchiverConfig
+from .build_profile_archiver import COMPRESSORS, WAVEFORM_OVERSIZE_MODES, VAArchiverConfig
 from .build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
 from .build_profile_merge import _deep_merge, _resolve_extends, compute_preset_hash
 from .build_profile_presets import (
@@ -83,10 +82,9 @@ _EXPLICIT_KEYS: frozenset[str] = frozenset(
         "services",  # container services the profile declares
         "env",  # environment variables the deployment requires
         "panel_presets",  # named web-terminal layouts
-        "claude_md_template",  # the bundled render behind the agent's CLAUDE.md
-        "hooks",  # the six artifact-selection lists below are the agent's
-        "rules",  # capability surface — silence about them would hide what
-        "skills",  # the deployment can actually do
+        "hooks",  # the five artifact-selection lists below are the agent's
+        "skills",  # capability surface — silence about them would hide what
+        # the deployment can actually do
         "agents",
         "output_styles",
         "web_panels",
@@ -116,6 +114,7 @@ _COMMENTED_TEMPLATE_KEYS: frozenset[str] = frozenset(
         "bluesky_web",
         "optimizer",
         "optimizer_web",
+        "change_proposals",
         "nextcloud_bridge",
         "gchat_bridge",
         "teams_bridge",
@@ -160,12 +159,10 @@ _EXPLICIT_DEFAULTS: dict[str, Any] = {
     "env": {},
     "panel_presets": {},
     "hooks": [],
-    "rules": [],
     "skills": [],
     "agents": [],
     "output_styles": [],
     "web_panels": [],
-    "claude_md_template": DEFAULT_CLAUDE_MD_TEMPLATE,
 }
 
 # Why a synthesized key is present at all — written above it so the emitted
@@ -177,12 +174,10 @@ _SYNTHESIS_RATIONALE: dict[str, str] = {
     "env": "Environment variables the deployment needs (required:/pinned:/defaults:).",
     "panel_presets": "Named web-terminal layouts, as label -> tiles of panel-id tabs.",
     "hooks": "Safety and lifecycle hooks installed into .claude/.",
-    "rules": "Facility rules installed into .claude/rules/.",
     "skills": "Skills installed into .claude/skills/.",
     "agents": "Subagents installed into .claude/agents/.",
     "output_styles": "Output styles installed into .claude/output-styles/.",
     "web_panels": "Panels offered by the web terminal.",
-    "claude_md_template": "Bundled template rendered as CLAUDE.md, the agent's instructions.",
 }
 
 # An active opt-in block is written whole: every key the block builds with that
@@ -219,6 +214,9 @@ _BLOCK_KEY_NOTES: dict[str, tuple[type, dict[str, str]]] = {
             "recorder_cadence_sec": "how often the recorder samples the machine",
             "recorder_tail_cadence_sec": "how often a recorded sample is kept for the full span",
             "recorder_poll_sec": "how often the recorder re-reads config.yml",
+            "waveform_max_elements": "largest waveform archived as it is, in elements",
+            "waveform_oversize": "a larger one: " + " | ".join(WAVEFORM_OVERSIZE_MODES),
+            "waveform_reduce_images": "true: an image is reduced whatever its size",
             "database": "database holding the history",
             "collection": "collection the samples go to",
             "compression": " | ".join(COMPRESSORS),
@@ -253,7 +251,8 @@ def _block_default(block: str, key: str) -> Any:
 def _example_line(key: str, value: object, note: str | None = None) -> str:
     """One commented example line, its note aligned with the others in the block."""
     line = f"#   {key}: {value}"
-    return f"{line:<32}# {note}" if note else line
+    # A line that fills the column still keeps a space before its note.
+    return f"{line:<31} # {note}" if note else line
 
 
 # The `va_archiver:` example a profile without the block carries. Each value
@@ -288,6 +287,31 @@ _VA_ARCHIVER_EXAMPLE = "\n".join(
             "recorder_poll_sec",
             VAArchiverConfig.recorder_poll_sec,
             "how often the recorder re-reads config.yml",
+        ),
+        _example_line(
+            "waveform_max_elements",
+            VAArchiverConfig.waveform_max_elements,
+            "largest waveform archived as it is, in elements",
+        ),
+        _example_line(
+            "waveform_oversize",
+            VAArchiverConfig.waveform_oversize,
+            "a larger one: " + " | ".join(WAVEFORM_OVERSIZE_MODES),
+        ),
+        _example_line(
+            "waveform_reduced_elements",
+            VAArchiverConfig.waveform_max_elements,
+            "most elements a downsampled one is stored with",
+        ),
+        _example_line(
+            "waveform_reduced_cadence_sec",
+            VAArchiverConfig.tail_cadence_sec,
+            "seconds between its archived traces",
+        ),
+        _example_line(
+            "waveform_reduce_images",
+            "true",
+            "store every image so, whatever its size",
         ),
         _example_line("port_host", "<host port>"),
         _example_line("database", VAArchiverConfig.database),
@@ -557,7 +581,7 @@ _COMMENTED_TEMPLATES: dict[str, tuple[str, str]] = {
         """\
 # --- Virtual accelerator -----------------------------------------------------
 # Containerized soft-IOC serving simulated channels, so the deployment can be
-# exercised without touching the machine. live_standin runs a second copy of it
+# exercised without touching the machine. standin runs a second copy of it
 # as the deployment's live target, so operators rehearse switching lanes before
 # any of it reaches the machine; delete the key to go live for real, or to save
 # the second container. Write `true` and the stand-in takes this deployment's
@@ -570,7 +594,7 @@ _COMMENTED_TEMPLATES: dict[str, tuple[str, str]] = {
 # virtual_accelerator:
 #   port: {CA_DEFAULT_PORT}
 #   pva_port: {PVA_DEFAULT_PORT}
-#   live_standin: true
+#   standin: true
 """,
     ),
     "agent_record": (
@@ -706,6 +730,19 @@ _COMMENTED_TEMPLATES: dict[str, tuple[str, str]] = {
 #   port: <host port>
 """,
     ),
+    "change_proposals": (
+        """\
+# --- Settings pull requests --------------------------------------------------
+# Lets the admin turn accepted settings changes into one pull request on the
+# deployment's repository. The forge and its token are named in .env
+# (CHANGE_PROPOSALS_FORGE, CHANGE_PROPOSALS_FORGE_URL, CHANGE_PROPOSALS_PROJECT,
+# CHANGE_PROPOSALS_TOKEN) and reach this service's container only. The service
+# takes the change_proposals slot of this deployment's port block; a `port`
+# key in this block pins it outside that block.""",
+        """\
+# change_proposals: {}
+""",
+    ),
     "nextcloud_bridge": (
         """\
 # --- Nextcloud bridge --------------------------------------------------------
@@ -803,8 +840,11 @@ _COMMENTED_TEMPLATES: dict[str, tuple[str, str]] = {
 #         network: host          # bridge | host
 #         env: [TRIM_LOG_LEVEL]  # host variables passed through
 #
-# A login (tiers/<name>.yml) chooses what its card shows: `apps: {<name>:
-# {shown: false}}`, and `lists: own` to show only what it names.
+#     shown: [host, tier:admin, alice]  # who sees it: host, tier:<t>,
+#                                       # user:<id>, roster or a card name
+#
+# With no `shown` line an application is shown on the host and on each login
+# whose `lists:` is `add`. A login file (tiers/<name>.yml) carries no `apps:`.
 """,
     ),
     # The two long-form blocks above this module's helpers, registered here so
@@ -840,6 +880,7 @@ _COMMENTED_TEMPLATE_ORDER: tuple[str, ...] = (
     "bluesky_web",
     "optimizer",
     "optimizer_web",
+    "change_proposals",
     "nextcloud_bridge",
     "gchat_bridge",
     "teams_bridge",
@@ -847,13 +888,12 @@ _COMMENTED_TEMPLATE_ORDER: tuple[str, ...] = (
     "apps",
 )
 
-# The six artifact-selection lists, in profile spelling. Each gets a generated
+# The five artifact-selection lists, in profile spelling. Each gets a generated
 # "available but not selected" menu of commented entries at emit time, so the
 # emitted file shows the whole opt-in surface the same way the commented
 # templates above show the whole opt-in block surface.
 _ARTIFACT_LIST_KEYS: tuple[str, ...] = (
     "hooks",
-    "rules",
     "skills",
     "agents",
     "output_styles",
@@ -872,10 +912,11 @@ def artifact_menu_catalog() -> dict[str, list[tuple[str, str]]]:
     """Selectable artifact names with one-line descriptions, per profile list key.
 
     Names come from the same sources the profile validator trusts — the
-    artifact library for the five .claude kinds, the web-panel registry for
+    artifact library for the .claude kinds a list selects, the web-panel registry for
     panels — so this menu can never disagree with what a profile may name.
-    Universal panels (always served) and hook helpers (shipped with the hooks
-    that need them) are excluded: they are not opt-ins.
+    Universal panels (always served), hook helpers (shipped with the hooks
+    that need them) and skills an always-on pointer ships are excluded: they
+    are not opt-ins.
     """
     from osprey.agent_runner.build_artifacts import BuildArtifactCatalog
     from osprey.cli.templates.artifact_library import _TYPE_TO_SUBDIR, list_artifacts
@@ -883,12 +924,15 @@ def artifact_menu_catalog() -> dict[str, list[tuple[str, str]]]:
     from osprey.registry.web import FRAMEWORK_WEB_SERVERS
 
     catalog = BuildArtifactCatalog.default()
-    helpers = catalog.helpers()
+    shipped = {name for row in catalog.all_artifacts() for name in row.requires}
     menu: dict[str, list[tuple[str, str]]] = {}
     for artifact_type, subdir in _TYPE_TO_SUBDIR.items():
+        if artifact_type == "rules":
+            # No list selects a rule: each is placed by what the login enables.
+            continue
         entries: list[tuple[str, str]] = []
         for name in list_artifacts(artifact_type):
-            if f"{subdir}/{name}" in helpers:
+            if f"{subdir}/{name}" in shipped:
                 continue
             artifact = catalog.get(f"{subdir}/{name}")
             entries.append((name, _first_sentence(artifact.description) if artifact else ""))
@@ -905,7 +949,7 @@ def _insert_artifact_menus(text: str) -> str:
     """Append "available but not selected" commented entries to each artifact list.
 
     Text-level like the commented-template append: the dumped document is
-    scanned for the six top-level list keys, each block runs until the first
+    scanned for the five top-level list keys, each block runs until the first
     non-indented line, and unselected artifacts are offered as comments at the
     block's end. A name already present in the block — active or mentioned in
     a hand-written comment — is skipped, so curated preset commentary wins.
@@ -1861,7 +1905,7 @@ def emit_standalone_profile_yaml(
     text = _replace_header(text, header)
 
     # Unselected artifacts appear as commented menu entries inside their list,
-    # so the opt-in surface of the six selection lists is visible in place.
+    # so the opt-in surface of the five selection lists is visible in place.
     text = _insert_artifact_menus(text)
 
     # Each opt-in slot in order: a slotted block live under its section header,

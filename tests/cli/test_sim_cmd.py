@@ -21,8 +21,16 @@ from tests._simulator_view import write_scenarios_view
 from tests.cli._lifecycle_build import STUB_CONFIG, stub_build
 
 # ``archiver`` is None here for the same reason ``load_config`` returns {}: this
-# project declares no stored archive, so the rewrite has nothing to report.
-_FAKE_RESULT = SimpleNamespace(active=["nominal"], logbook_seeded=0, archiver=None)
+# project declares no stored archive, so the rebuild has nothing to report, and
+# no identity gets a sidebar history, so no session seed is written.
+_FAKE_RESULT = SimpleNamespace(
+    active=["nominal"],
+    logbook_seeded=0,
+    ingested_entries=0,
+    archiver=None,
+    session_seeds=(),
+    no_effect=(),
+)
 
 
 @pytest.fixture
@@ -179,3 +187,166 @@ class TestPerStoreOptOuts:
         result = CliRunner().invoke(sim_group, ["apply", "--help"])
         assert "--no-seed-logbook" in result.output
         assert "--no-seed-archiver" in result.output
+
+
+def test_apply_says_a_logbook_with_ingested_entries_was_left_alone(deployment):
+    """Apply keeps a logbook that holds ingested facility entries and says so."""
+    from osprey.simulation.apply import ApplyResult
+
+    kept = ApplyResult(active=("nominal",), logbook_seeded=0, purged=False, ingested_entries=1204)
+    with (
+        patch(
+            "osprey.cli.sim.load_config",
+            return_value={"ariel": {"database": {"uri": "postgresql://unused"}}},
+        ),
+        patch("osprey.simulation.apply.apply_scenarios", return_value=kept),
+    ):
+        result = CliRunner().invoke(
+            sim_group, ["apply", "nominal", "--yes", "--repo", str(deployment)]
+        )
+
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert "(logbook unchanged: it holds 1,204 entries ingested from a facility logbook)" in [
+        line.strip() for line in lines
+    ]
+    assert not any("Seeded" in line for line in lines)
+
+
+@pytest.mark.parametrize(("ingested", "asked"), [(0, True), (3, False)])
+def test_apply_asks_before_a_purge_only_when_one_will_happen(deployment, ingested, asked):
+    """A logbook with ingested facility entries is not purged, so apply does not ask."""
+
+    async def _purge_info(_config, *, store_deadline_s=None):  # noqa: ARG001 - the signature it stands in for
+        return SimpleNamespace(entry_count=40)
+
+    async def _ingested(_config, *, store_deadline_s=None):  # noqa: ARG001 - the signature it stands in for
+        return ingested
+
+    with (
+        patch(
+            "osprey.cli.sim.load_config",
+            return_value={"ariel": {"database": {"uri": "postgresql://unused"}}},
+        ),
+        patch("osprey.services.ariel_search.cli_operations.get_purge_info", _purge_info),
+        patch("osprey.services.ariel_search.cli_operations.ingested_entry_count", _ingested),
+        patch("osprey.simulation.apply.apply_scenarios", return_value=_FAKE_RESULT),
+    ):
+        result = CliRunner().invoke(
+            sim_group,
+            ["apply", "nominal", "--no-seed-archiver", "--repo", str(deployment)],
+            input="y\n",
+        )
+
+    assert result.exit_code == 0, result.output
+    assert ("This will PURGE 40 existing logbook entries" in result.output) is asked
+
+
+#: The store a preflight hands back for a project that declares one.
+_STORE = {"host": "localhost", "port": 27017, "database": "archive", "collection": "samples"}
+
+
+def _invoke_with_store(deployment: Path, args, *, seeded: bool | None):
+    with (
+        patch("osprey.cli.sim.load_config", return_value={}),
+        patch("osprey.simulation.apply.preflight_archive_rewrite", return_value=_STORE),
+        patch("osprey.simulation.apply.archive_seeded", return_value=seeded),
+        patch("osprey.simulation.apply.apply_scenarios", return_value=_FAKE_RESULT) as apply_mock,
+    ):
+        outcome = CliRunner().invoke(sim_group, [*args, "--repo", str(deployment)], input="n\n")
+    return outcome, apply_mock
+
+
+def test_apply_asks_for_the_destructive_steps_by_name(deployment):
+    """``apply_scenarios`` replaces nothing by default: the command asks for both."""
+    result, apply_mock = _invoke(deployment, ["apply", "nominal", "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert apply_mock.call_args.kwargs["seed_sessions"] is True
+    assert apply_mock.call_args.kwargs["rebuild"] is True
+
+
+@pytest.mark.parametrize(("seeded", "asked"), [(True, True), (None, True), (False, False)])
+def test_apply_asks_before_a_rebuild_only_of_a_seeded_store(deployment, seeded, asked):
+    """A store no deploy has seeded holds nothing to lose, so there is nothing to confirm."""
+    result, apply_mock = _invoke_with_store(deployment, ["apply", "nominal"], seeded=seeded)
+
+    assert ("REBUILD" in result.output) is asked
+    assert apply_mock.called is not asked
+    assert result.exit_code == (1 if asked else 0), result.output
+
+
+def test_apply_says_when_and_how_the_past_sessions_are_replaced(deployment):
+    done = SimpleNamespace(**{**vars(_FAKE_RESULT), "session_seeds": (Path("seed.json"),)})
+    with (
+        patch("osprey.cli.sim.load_config", return_value={}),
+        patch("osprey.simulation.apply.apply_scenarios", return_value=done),
+    ):
+        result = CliRunner().invoke(
+            sim_group, ["apply", "nominal", "--yes", "--repo", str(deployment)]
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "next session listing" in result.output
+    assert "once nothing holds it" in result.output
+
+
+def test_apply_notes_a_session_seed_that_could_not_be_written(deployment):
+    result, _ = _invoke(deployment, ["apply", "nominal", "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert "no session seed could be written" in result.output
+
+
+def test_apply_that_stops_after_activation_says_so(deployment):
+    from osprey.simulation.apply import ApplyIncompleteError
+
+    message = "Changed: the active set.\nRun `osprey sim apply burst --target va` to finish."
+    with (
+        patch("osprey.cli.sim.load_config", return_value={}),
+        patch(
+            "osprey.simulation.apply.apply_scenarios",
+            side_effect=ApplyIncompleteError(message),
+        ),
+    ):
+        result = CliRunner().invoke(
+            sim_group, ["apply", "nominal", "--yes", "--repo", str(deployment)]
+        )
+
+    assert result.exit_code == 1
+    assert "applied in part" in result.output
+    assert "Changed: the active set." in result.output
+    assert "osprey sim apply burst --target va" in result.output
+
+
+def test_apply_names_what_has_no_effect_one_line_each(deployment):
+    from osprey.simulation.no_effect import NoEffect
+
+    items = (
+        NoEffect("line-gone", "errors", "LINE", "model not simulated", ("devices.LINE/Q1",)),
+        NoEffect(
+            "line-gone",
+            "channel_faults",
+            "LINE",
+            "model not simulated",
+            ("LINE:Q1:SP", "LINE:Q2:SP"),
+            fault="unreachable",
+        ),
+    )
+    done = SimpleNamespace(**{**vars(_FAKE_RESULT), "no_effect": items})
+    with (
+        patch("osprey.cli.sim.load_config", return_value={}),
+        patch("osprey.simulation.apply.apply_scenarios", return_value=done),
+    ):
+        result = CliRunner().invoke(
+            sim_group, ["apply", "nominal", "--yes", "--repo", str(deployment)]
+        )
+
+    assert result.exit_code == 0, result.output
+    lines = [line.strip() for line in result.output.splitlines()]
+    assert lines[lines.index("✓ Active scenarios: nominal") + 1 :][:2] == [
+        "(line-gone: errors at 1 location have no effect (model LINE not simulated): "
+        "devices.LINE/Q1)",
+        "(line-gone: 2 unreachable channel faults have no effect (model LINE not simulated): "
+        "LINE:Q1:SP, LINE:Q2:SP)",
+    ]

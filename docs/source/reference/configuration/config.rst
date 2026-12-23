@@ -54,13 +54,15 @@ the dotted form; the reason is under "Configuration overrides" in
        ``simulation/models.yaml``. ``null`` or absent serves every model; ``[texture]``
        and ``[]`` serve no physics. Every shipped preset sets ``null``.
    * - ``simulation.tick_s``
-     - Seconds between the simulator's ticks; the served simulator counts a
-       tick from the end of one periodic pass to the start of the next. Absent
+     - Seconds between the simulator's periodic passes, in a container and in
+       process alike, counted from the end of one pass to the start of the
+       next. Absent
        means ``1.0``; every shipped preset sets ``1.0``. A value of ``0`` or
        less stops the build with a ``profile-invalid`` line naming the key.
    * - ``simulation.fast_tick_s``
-     - The served simulator's fast period: seconds between publications of
-       the readings a model serves faster than the tick, such as an
+     - The simulator's fast period, in a container and in process alike:
+       seconds between publications of the readings a model serves faster
+       than the tick, such as an
        injection chain's fast current. Absent means ``0.1``; no shipped
        preset sets it. A value of ``0`` or less stops the build with a
        ``profile-invalid`` line naming the key.
@@ -68,14 +70,13 @@ the dotted form; the reason is under "Configuration overrides" in
      - The scenarios a deployment that has never chosen a set starts in, by
        name from the facility's scenarios. ``osprey up`` activates them
        the way ``osprey sim apply`` would, before it seeds the archive and the
-       logbook, and only while no set has been chosen. Absent, the build
-       derives it from the scenarios marked ``start: true``; with no mark,
-       absent, ``null`` or ``[]`` starts in
+       logbook, and only while no set has been chosen. This key is the one
+       place a start set is stated, also for a deployment that mounts a
+       machine root. Absent, ``null`` or ``[]`` starts in
        ``nominal`` alone, which is the default. A list is the start set of
        every simulator instance. A mapping, ``{va: [...], standin: [...]}``,
        gives the simulator and the live stand-in each its own; an instance
-       it leaves out starts in ``nominal`` alone. The build derives the
-       mapping when a scenario is marked ``start_on``. The demo preset sets
+       it leaves out starts in ``nominal`` alone. The demo preset sets
        ``[rf-thermal, demo-history]`` (an existing deployment gets
        ``demo-history``'s sessions only from a fresh ``osprey init``); the other
        presets leave it out. A value that is neither a list of non-empty
@@ -89,8 +90,8 @@ not hold stops the build with a ``profile-invalid`` line that lists the valid
 names.
 
 A tier's list applies when its simulator is served in process: each
-process holds its own composite. On a tier whose baseline target is a
-served ``va`` or ``standin`` the deployment's container serves the deployment's
+process holds its own composite. On a tier whose default target is ``va``
+or ``standin`` in a container, that container serves the deployment's
 list, so a tier that sets the key there stops the build with
 ``profile-invalid``.
 
@@ -714,10 +715,10 @@ The control-target picker
    web:
      control_target_picker: true
 
-The control-target block in the sidebar names the machine this terminal stands on
-and opens the popover that switches it. The default is ``true``. Set it to
-``false`` only for a terminal that reaches no machine: no control-system tool
-server and no JUPYTER panel. The bundled shared logins ``logbook``,
+The control-target block in the sidebar names the control target this
+terminal's login is on and opens the popover that switches it. The default is
+``true``. Set it to ``false`` only for a terminal that reaches no control
+system: no control-system tool server and no JUPYTER panel. The bundled shared logins ``logbook``,
 ``knowledge`` and ``channel-finder`` do.
 
 The setting changes what the page shows, not what the agent may do. With it
@@ -730,7 +731,7 @@ Offering the terminal
 ~~~~~~~~~~~~~~~~~~~~~
 
 A shell beside the agent reaches everything the container can, so the terminal
-counts as a deployment-editing surface, like the Config panel
+counts as a deployment-editing surface, like the agent's ``setup_patch`` tool
 (:doc:`/how-to/web-terminal/multi-user/tiers`). ``web.terminal: true``
 puts **Open terminal** in the Agent pane's session switcher; the ``admin`` tier
 and the ``hello-world`` preset set it. The default is ``false``: the entry is
@@ -930,9 +931,12 @@ sign-in did not open grayed out; it needs ``auth.method`` ``password`` or
 ``modules.web_terminals.renders`` is the render catalog: one entry per file in
 ``tiers/``, keyed by that file's name, with its ``kind`` (``tier``, or
 ``shared`` for a login only ``shared:`` names), ``project`` and
-``project_path``. ``osprey build`` writes it into ``build/config.yml``; a
-profile that spells it is refused. Set a render's ``extra_mounts``,
-``seed_base`` or ``image`` at the top of its login file instead.
+``project_path``. A person file ``users/<name>.yml`` adds an entry keyed by the
+person's name, with ``kind`` ``person`` and the ``tier`` it is built from; its
+per-render keys are that tier's. ``osprey build`` writes the catalog into
+``build/config.yml``; a profile that spells it is refused. Set a render's
+``extra_mounts``, ``seed_base`` or ``image`` at the top of its login file
+instead.
 
 .. _config-artifact-server:
 
@@ -1569,6 +1573,14 @@ default. One row per image:
      - ``OSPREY_OPTIMIZER_WEB_IMAGE``
      - ``services.optimizer_web.image``
      - ``<project>-optimizer-web``
+   * - change_proposals
+     - ``OSPREY_CHANGE_PROPOSALS_IMAGE``
+     - ``services.change_proposals.image``
+     - ``<project>-change-proposals``
+   * - live_switches
+     - ``OSPREY_LIVE_SWITCHES_IMAGE``
+     - ``services.live_switches.image``
+     - ``<project>-live-switches``
    * - virtual_accelerator
      - ``OSPREY_VA_IMAGE``
      - ``services.virtual_accelerator.image``
@@ -1756,16 +1768,22 @@ safety hooks, rules and skills, the limits and plan-device tables — and, insid
 ``config.yml``,
 the key families that gate writes and approval (``control_system.*``,
 ``approval.*``, ``hooks.*``, ``claude_code.*``, among others), and the keys
-that decide who gets a shell, where the terminal listens and who reaches the
-deployment-editing surfaces (``web_terminal.*`` except its port,
+that decide who gets a shell, where the terminal listens, which login is the
+admin's and what the panels let through (``web_terminal.*`` except its port,
 ``deployment.bind_address``, ``web.terminal``, ``web.config_panel.enabled``,
-``web.scaffold_gallery.write_enabled``, ``web.allow_runtime_panels`` and each
-panel's ``access``, ``agent_routes`` and ``confirm_routes``). These artifacts
+``web.allow_runtime_panels`` and each panel's ``access``, ``agent_routes`` and ``confirm_routes``). These artifacts
 are owned by the build profile: edit them in the profile and run
 ``osprey build``. Every refused attempt names the owning channel and is
 recorded in :ref:`the audit trail <reference-audit-trail>`, under
 an ``audit`` entry filed under the acting identity, whose ``surface`` names
 the surface that refused it.
+
+.. note:: **For maintainers**
+
+   The protected ``config.yml`` keys are derived from the setting families in
+   ``src/osprey/profiles/config_key_manifest.yml``: every key of a family with
+   ``agent_may_change: false`` is protected. The file's header comment is the
+   field reference.
 
 .. seealso::
 

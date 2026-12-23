@@ -210,10 +210,23 @@ _RETIRED_PROFILE_SWAPS: tuple[tuple[str, str], ...] = (
         "  - target-state      # Stdlib reader for the control-target state file (helper, not wired to an event)\n"
         "  - hook-config       # Inject project config.yml path into every tool call env\n",
     ),
-    #: The facility rule at its previous-release path, outside rules/.
+    #: The retired `rules:` selection, the facility rule at its previous-release
+    #: path outside rules/.
     (
-        "  - rules/facility      # Facility-level conventions (naming, units, logbook)\n",
-        "  - facility            # Facility-level conventions (naming, units, logbook)\n",
+        "skills:\n  - diagnose        # Run a structured fault-diagnosis workflow\n",
+        "rules:\n"
+        "  - safety              # Core safety rules: never write without approval\n"
+        "  - error-handling      # Standard error handling and retry guidance\n"
+        "  - artifacts           # Rules for saving diagnostic and tuning artifacts\n"
+        "  - facility            # Facility-level conventions (naming, units, logbook)\n"
+        "  - workflows           # Approved workflow patterns (scan, ramp, restore)\n"
+        "  - timezone            # Always localise timestamps to facility timezone\n"
+        "  - python-execution    # Rules governing Python executor sandbox usage\n"
+        "  - data-visualization  # Rules for producing control-room-ready plots\n"
+        "  - control-system-safety  # EPICS PV safety: alarm limits, soft-IOC guards\n"
+        "  - test-ioc-safety     # Test-IOC port isolation (EPICS-family control systems only)\n"
+        "\n"
+        "skills:\n  - diagnose        # Run a structured fault-diagnosis workflow\n",
     ),
     #: The retired write-posture keys and their stanzas.
     (
@@ -303,10 +316,23 @@ _RETIRED_PROFILE_SWAPS: tuple[tuple[str, str], ...] = (
         "  # move a magnet.\n",
     ),
     (
-        '  # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".\n'
+        '  # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".\n'
         "  # control_system.target_display_names.live: Live\n",
         '  # control-target chip. Defaults: "Real machine", "Rehearsal", "Simulator".\n'
         "  # control_system.target_display_names.live: Real machine\n",
+    ),
+    (
+        "  # control_system.target_display_names.va: Virtual\n",
+        "  # control_system.target_display_names.va: Simulator\n",
+    ),
+    #: The previous venue comment, which spelled the container venue `served`.
+    (
+        "  # Where the virtual accelerator runs: `container` runs it in its own container, over Channel Access; `in_process` runs it inside this process, with no container.\n"
+        "  # control_system.connector.virtual_accelerator.serving: container\n"
+        "  # Milliseconds each read and write takes when the virtual accelerator runs in process; unread in its container.\n",
+        "  # Where the simulator runs: `served` is its container over Channel Access; `in_process` is inside this process, with no container.\n"
+        "  # control_system.connector.virtual_accelerator.serving: served\n"
+        "  # Milliseconds each read and write takes when the simulator is served in process; unread when served.\n",
     ),
     #: The retired roster keys and render catalog; the previous release had no apps.
     (
@@ -809,9 +835,14 @@ def test_a_comment_only_edit_keeps_a_logbook_retired_tier_a_tier(tmp_path: Path)
 
     result = _revalidate(root)
 
-    assert (root / "tiers" / "logbook.yml").read_text(encoding="utf-8") == edited.replace(
-        _LOGBOOK_RETIRED_KEYS, "  control_system.writes: never\n"
+    # The retired instruction keys go with their comment blocks; the rest
+    # is the edited file.
+    expected = edited.replace(_LOGBOOK_RETIRED_KEYS, "  control_system.writes: never\n")
+    expected = re.sub(
+        r"# The logbook-research persona.*?claude_md_template: [^\n]*\n\n", "", expected, flags=re.S
     )
+    expected = re.sub(r"  rules:\n(    [^\n]*\n)+", "", expected)
+    assert (root / "tiers" / "logbook.yml").read_text(encoding="utf-8") == expected
     assert not (root / "apps" / "logbook.yml").exists()
     assert "        tier: logbook\n" in (root / "profile.yml").read_text(encoding="utf-8")
     assert "tiers/logbook.yml was made from `control-assistant-logbook`" in result.output

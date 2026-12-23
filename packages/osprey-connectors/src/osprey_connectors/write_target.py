@@ -3,8 +3,8 @@
 The hooks place every hooked call before they judge it: the stdlib twin's
 ``hook_write_target`` (``osprey_target_state.py``) answers ``None`` for a call
 that writes nothing, the session's target for an application tool, the real
-machine for a facility write tool, the lane's target for a lane-addressed tool,
-and the session's target for every other framework write tool. :func:`write_target_for_tool` is the package restatement
+machine for a facility write tool, the lane's target for a lane-addressed
+framework tool, and the session's target for every other framework write tool. :func:`write_target_for_tool` is the package restatement
 of that placement, for a surface that has to name the machine before the hook
 has run — the operator chat's approval card (C-FRAME). A parity test
 (``tests/hooks/test_write_target_parity.py``) pins the two against each other
@@ -33,8 +33,8 @@ from osprey_connectors import control_context, posture_store
 from osprey_connectors.types import (
     CONTROL_TARGETS,
     TARGET_LIVE,
-    baseline_target,
-    published_machine_kind,
+    default_target,
+    published_target_kind,
 )
 
 __all__ = [
@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 KIND_BANNERS: dict[str, str] = {
     "real": "Live — writes move hardware",
     "rehearsal": "Rehearsal — nothing moves",
-    "simulator": "Simulator — nothing moves",
+    "virtual": "Virtual — nothing moves",
 }
 
 #: The write list a deployment with no rendered ``write_tools`` falls back to.
@@ -66,16 +66,22 @@ _FALLBACK_WRITE_TOOLS: tuple[str, ...] = (
     "mcp__python__execute",
     "mcp__python__execute_file",
     "mcp__python__pyaml_measure",
+    "mcp__python__pyaml_apply",
 )
 
 #: The suffix of a whole-server matcher, ``mcp__<server>__.*``.
 _MATCHER_WILDCARD = ".*"
 
-#: The one tool whose call may write nothing: a readonly execution.
+#: The one framework tool whose call may write nothing: a readonly execution.
 _EXECUTE_TOOL = "execute"
 
-#: The hook_config key naming the tools a plan lane addresses, as short names.
+#: The hook_config key naming the tools a plan lane addresses, as the short names
+#: of framework tools.
 _LANE_ADDRESSED_KEY = "lane_addressed_tools"
+
+#: The hook_config key naming the framework's own server prefixes, ``extends``
+#: clones included. A tool is a framework tool only under one of them.
+_FRAMEWORK_PREFIXES_KEY = "framework_prefixes"
 
 #: The hook_config key naming the ``control_system.write_tools`` entries the
 #: render appended to ``write_tools``: the deployment's own write tools.
@@ -146,28 +152,35 @@ def _is_write_tool(tool_name: str, write_tools: object) -> bool:
     return False
 
 
-def _is_write_call(tool_input: object, short_name: str) -> bool:
-    """Whether this call writes: only a readonly (or modeless) ``execute`` does not."""
-    if short_name != _EXECUTE_TOOL:
+def _is_write_call(tool_input: object, builtin: str | None) -> bool:
+    """Whether this call writes: only the framework's readonly (or modeless) ``execute`` does not."""
+    if builtin != _EXECUTE_TOOL:
         return True
     if not isinstance(tool_input, Mapping):
         tool_input = {}
     return bool(tool_input.get("execution_mode", "readonly") != "readonly")
 
 
-def _short_tool_name(tool_name: str, prefixes: Iterable[object] | None) -> str:
-    """*tool_name* without its server prefix; the longest matching prefix wins.
+def _builtin_tool_name(tool_name: str, hook_config: Mapping[str, object]) -> str | None:
+    """The framework tool *tool_name* is, by its short name, or ``None``.
 
-    With no prefix matching, the ``mcp__<server>__<tool>`` shape decides, and a
-    name in no MCP shape is its own short name.
+    Only under one of the render's ``framework_prefixes``, the longest prefix the
+    render names winning: an application or facility tool of the same name is
+    its own server's tool, and a render that names no framework prefixes names
+    no framework tool.
     """
-    matched = [p for p in prefixes or () if isinstance(p, str) and tool_name.startswith(p)]
-    if matched:
-        return tool_name[len(max(matched, key=len)) :]
-    parts = tool_name.split("__")
-    if tool_name.startswith("mcp__") and len(parts) > 2:
-        return "__".join(parts[2:])
-    return tool_name
+    framework = [
+        p for p in _entries(hook_config.get(_FRAMEWORK_PREFIXES_KEY)) if isinstance(p, str)
+    ]
+    matched = [
+        p for p in (*framework, *_hook_prefixes(hook_config)) if p and tool_name.startswith(p)
+    ]
+    if not matched:
+        return None
+    prefix = max(matched, key=len)
+    if prefix not in framework:
+        return None
+    return tool_name[len(prefix) :] or None
 
 
 def _hook_prefixes(hook_config: Mapping[str, object]) -> list[str]:
@@ -215,7 +228,7 @@ def _lane_block(config: object, lane_key: str) -> Mapping[str, object]:
 
 def _rendered_lanes(config: object) -> list[tuple[str, str]]:
     """``[(lane key, the target it serves)]`` in render order; lane one always present."""
-    baseline = baseline_target(_section(config))
+    baseline = default_target(_section(config))
     lanes: list[tuple[str, str]] = []
     for key in _LANE_KEYS:
         block = _lane_block(config, key)
@@ -254,12 +267,13 @@ def _session_machine(
     else:
         record, status = control_context.read_record_status(path=record_path)
     if record is not None:
-        return record.target
+        # A record on no target names no machine: the write is refused as unresolved.
+        return UNRESOLVED if record.target is None else record.target
     if stamped is None:
         stamped = posture_store.stamped_agent_data_root() is not None
     if status != "missing" or not stamped:
         return UNRESOLVED
-    return baseline_target(_section(config))
+    return default_target(_section(config))
 
 
 def write_target_for_tool(
@@ -268,7 +282,6 @@ def write_target_for_tool(
     tool_input: object,
     *,
     hook_config: Mapping[str, object] | None,
-    short_name: str | None = None,
     record_path: Path | None = None,
     stamped: bool | None = None,
 ) -> str | None | Unresolved:
@@ -279,7 +292,7 @@ def write_target_for_tool(
       readonly execution.
     * The session's target for an application tool (``app_approvals``).
     * ``live`` for a facility write tool the deployment declared.
-    * The lane's target for a lane-addressed tool.
+    * The lane's target for a lane-addressed framework tool.
     * The session's target for every other framework write tool.
 
     :data:`UNRESOLVED` wherever a write cannot be placed, including any failure
@@ -291,8 +304,6 @@ def write_target_for_tool(
         tool_input: The call's arguments.
         hook_config: The render's ``.claude/hooks/hook_config.json`` mapping;
             ``None`` or ``{}`` reads as an empty one.
-        short_name: *tool_name* without its server prefix; ``None`` resolves it
-            from *hook_config*'s prefix lists.
         record_path: The control-context record to read; ``None`` reads this
             process's own (:func:`osprey_connectors.control_context.record_path`).
         stamped: Whether the agent-data root of the process that will run the
@@ -303,16 +314,15 @@ def write_target_for_tool(
         write_tools = hooks.get("write_tools", _FALLBACK_WRITE_TOOLS)
         if not _is_write_tool(tool_name, write_tools):
             return None
-        if short_name is None:
-            short_name = _short_tool_name(tool_name, _hook_prefixes(hooks))
-        if not _is_write_call(tool_input, short_name):
+        builtin = _builtin_tool_name(tool_name, hooks)
+        if not _is_write_call(tool_input, builtin):
             return None
         apps = hooks.get(_APP_APPROVALS_KEY)
         if isinstance(apps, Mapping) and tool_name in apps:
             return _session_machine(config, record_path, stamped)
         if _is_facility_tool(tool_name, hooks):
             return TARGET_LIVE
-        if short_name in tuple(_entries(hooks.get(_LANE_ADDRESSED_KEY))):
+        if builtin is not None and builtin in tuple(_entries(hooks.get(_LANE_ADDRESSED_KEY))):
             return _lane_machine(config, tool_input)
         return _session_machine(config, record_path, stamped)
     except Exception:
@@ -325,11 +335,11 @@ def frame_target(
     *,
     state_dir: str | os.PathLike[str] | None = None,
 ) -> dict[str, str] | None:
-    """C-FRAME's ``target``: ``{key, machine_kind, kind_words}``, or ``None``.
+    """C-FRAME's ``target``: ``{key, target_kind, kind_words}``, or ``None``.
 
     ``None`` for a call that writes nothing and for one that cannot be placed.
-    The kind is the published one (C-KIND), so a ``standin`` the controls
-    server has not vouched for reads as the real machine.
+    The kind is the published one (C-KIND), or the configuration's where no
+    controls server runs.
 
     Args:
         target: An answer of :func:`write_target_for_tool`.
@@ -337,7 +347,7 @@ def frame_target(
     """
     if not isinstance(target, str):
         return None
-    kind: Literal["real", "rehearsal", "simulator"] = published_machine_kind(
+    kind: Literal["real", "rehearsal", "virtual"] = published_target_kind(
         target, state_dir=state_dir
     )
-    return {"key": target, "machine_kind": kind, "kind_words": KIND_BANNERS[kind]}
+    return {"key": target, "target_kind": kind, "kind_words": KIND_BANNERS[kind]}

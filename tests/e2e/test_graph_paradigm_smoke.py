@@ -217,9 +217,8 @@ def seeded_graph_paradigm_project(
 ) -> Iterator[Path]:
     """The graph-mode deployment, repointed at the throwaway store and seeded.
 
-    Module-scoped so a ``@flaky`` rerun re-asks the question rather than
-    rebuilding and re-seeding; nothing in this module writes to the graph, so
-    the second attempt sees exactly the corpus the first did.
+    Module-scoped: the build and the seed are the slow part, and nothing in
+    this module writes to the graph.
 
     ``GRAPHDB_PASSWORD`` is pinned in this process's environment as well as in
     the project's ``.env`` for the reason the sibling module spells out at
@@ -527,7 +526,6 @@ def _print_run(result: Any, prose: str, prompt: str) -> None:
 @pytest.mark.requires_als_apg
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
 @pytest.mark.skipif(not is_claude_code_available(), reason="claude CLI not available")
-@pytest.mark.flaky(reruns=2)  # multi-step agentic delegation; absorb stochastic misses
 @pytest.mark.asyncio
 async def test_channel_finder_graph_paradigm_answers_an_address_question(
     seeded_graph_paradigm_project: Path,

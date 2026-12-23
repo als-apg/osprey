@@ -73,7 +73,7 @@ def test_every_slot_the_tree_names_is_declared() -> None:
         "signals",
         "models",
         "limits",
-        "seeds",
+        "behaviours",
         "engine_packages",
         "fixes",
         "documents",
@@ -111,7 +111,7 @@ def test_the_row_is_frozen() -> None:
         ({"limits": "../limits.yaml"}, "not relative POSIX"),
         ({"limits": "a\\limits.yaml"}, "not relative POSIX"),
         ({"limits": ""}, "not relative POSIX"),
-        ({"limits": "simulation/seeds.yaml"}, "share a path"),
+        ({"limits": "simulation/behaviours.yaml"}, "share a path"),
         ({"limits": "seeds.yaml"}, "retired path 'seeds.yaml' lies at or inside live slot"),
         ({"knowledge": "decks"}, "retired path 'decks' lies at or inside live slot 'knowledge'"),
         ({"knowledge": "scenarios/knowledge"}, "live facility slot 'knowledge' lies inside"),
@@ -171,7 +171,7 @@ def test_the_grouped_single_files() -> None:
     assert path("policy") == "provenance/policy.yaml"
     assert path("fixes") == "provenance/fixes.yaml"
     assert path("models") == "simulation/models.yaml"
-    assert path("seeds") == "simulation/seeds.yaml"
+    assert path("behaviours") == "simulation/behaviours.yaml"
     assert path("engine_packages") == "simulation/engines.yaml"
 
 
@@ -215,7 +215,7 @@ def test_the_content_directories_and_their_files() -> None:
 
 def test_the_display_path() -> None:
     assert source_tree._DISPLAY_PREFIX == "facility"
-    assert display_path(path("seeds")) == "facility/simulation/seeds.yaml"
+    assert display_path(path("behaviours")) == "facility/simulation/behaviours.yaml"
     assert display_path(path("ariel_vocabulary")) == "facility/ariel/vocabulary.yml"
 
 
@@ -253,7 +253,8 @@ _RETIRED_MOVES = (
     ("classes.yaml", "vocabulary/classes.yaml", False),
     ("signals.yaml", "vocabulary/signals.yaml", False),
     ("models.yaml", "simulation/models.yaml", False),
-    ("seeds.yaml", "simulation/seeds.yaml", False),
+    ("seeds.yaml", "simulation/behaviours.yaml", False),
+    ("simulation/seeds.yaml", "simulation/behaviours.yaml", False),
     ("fixes.yaml", "provenance/fixes.yaml", False),
     ("documents.yaml", "provenance/documents.yaml", False),
     ("policy.yaml", "provenance/policy.yaml", False),
@@ -338,7 +339,7 @@ def test_a_substitution_keeps_the_retired_paths() -> None:
         old for old, _, _ in _RETIRED_MOVES
     )
     assert slot("measurement").retired == ("measurement",)
-    assert retired_moves()[8] == ("measurement", "machine/measurement", False)
+    assert retired_moves()[9] == ("measurement", "machine/measurement", False)
 
 
 # --- every accessor follows a rebound registry -----------------------------------------
@@ -434,7 +435,7 @@ def test_the_mml_seed_once_files_derive() -> None:
     seeded = (
         ("LIMITS_FILE", path("limits")),
         ("READOUT_FILE", keyed_file("scenarios", "readout")),
-        ("SEEDS_FILE", path("seeds")),
+        ("BEHAVIOURS_FILE", path("behaviours")),
         ("CLASSES_FILE", path("classes")),
         ("IDENTITY_FILE", path("identity")),
         ("MEASUREMENT_DIR", path("measurement")),

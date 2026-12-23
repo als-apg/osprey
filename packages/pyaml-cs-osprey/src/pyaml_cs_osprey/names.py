@@ -6,12 +6,19 @@ pyAML view holds is derived here, and every name is turned back into its address
 id here, so the view writer, the measurement tools and a reader of a pyAML
 configuration cannot spell a name two ways.
 
-* A magnet is named after its setpoint address and a BPM after its device id,
-  each through :func:`pyaml_name`. Each group role is one array: a role naming
-  one group is named after that group, a role naming several after the role.
-  One group named as both ``hcor`` and ``vcor`` is two arrays, one per plane,
-  its name followed by each plane's :data:`PLANE_SUFFIXES` entry; no other two
-  roles may name one group.
+* A magnet and a BPM are named after their device id, through
+  :func:`pyaml_name`. A device steered in both planes by two setpoints is two
+  magnets, its name followed by each plane's :data:`PLANE_SUFFIXES` entry; a
+  device with any other two strength setpoints is refused. A setpoint several
+  devices share is one magnet per device. A magnet's name is turned back into
+  its setpoint address here, so a tool that takes and returns channel
+  addresses never spells a name itself.
+* Each group role is one array: a role naming one group is named after that
+  group, a role naming several after the role. One group named as both
+  ``hcor`` and ``vcor`` is two arrays, one per plane, its name followed by
+  each plane's :data:`PLANE_SUFFIXES` entry; no other two roles may name one
+  group. Every other group the view holds an element of is an array named
+  after the group.
 * The RF plant is :data:`RF_PLANT_NAME`, pyAML's default plant, and stands for the
   one ``instruments.rf`` address of the view.
 * The tune monitor is :data:`TUNE_MONITOR_NAME`, pyAML's default betatron tune
@@ -62,6 +69,9 @@ CHROMATICITY_MONITOR_NAME = "CHROMATICITY_MONITOR"
 #: named for both planes.
 PLANE_SUFFIXES: dict[str, str] = {"hcor": "_h", "vcor": "_v"}
 
+#: The corrector role of each plane a setpoint steers.
+_PLANE_ROLES: dict[str, str] = {"x": "hcor", "y": "vcor"}
+
 
 class UnmappedName(LookupError):
     """An address, id or name the pyAML view has no counterpart for.
@@ -98,20 +108,62 @@ def pyaml_name(identifier: str) -> str:
     return name
 
 
-def _table(kind: str, keys: Iterable[str]) -> dict[str, str]:
-    """Each key to its :func:`pyaml_name`, refusing two keys sharing one name."""
-    table: dict[str, str] = {}
-    holders: dict[str, str] = {}
-    for key in keys:
-        if key in table:
+def _listed(items: Sequence[str]) -> str:
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def _magnet_table(
+    magnets: Iterable[tuple[str, str, str | None]],
+) -> dict[tuple[str, str], str]:
+    """Each ``(device, setpoint)`` to its magnet name.
+
+    A device with one strength setpoint is named after its id. A device with
+    two, one steering each plane, is named per plane. Any other device with
+    several is refused: nothing in its id says which strength is which.
+    """
+    setpoints: dict[str, dict[str, str | None]] = {}
+    for device, address, plane in magnets:
+        setpoints.setdefault(str(device), {}).setdefault(str(address), plane)
+    table: dict[tuple[str, str], str] = {}
+    for device, held in setpoints.items():
+        if len(held) == 1:
+            table[device, next(iter(held))] = pyaml_name(device)
             continue
-        name = pyaml_name(key)
-        other = holders.get(name)
-        if other is not None:
-            raise ValueError(f"{kind}s {other} and {key} would both be named {name} in pyAML")
-        table[key] = name
-        holders[name] = key
+        if len(held) != 2 or set(held.values()) != set(_PLANE_ROLES):
+            raise ValueError(
+                f"device {device} has {len(held)} strength setpoints, {_listed(sorted(held))}, "
+                "that are not one per corrector plane; pyAML names one magnet per device"
+            )
+        for address, plane in held.items():
+            suffix = PLANE_SUFFIXES[_PLANE_ROLES[str(plane)]]
+            table[device, address] = pyaml_name(device) + suffix
     return table
+
+
+def _device_names(
+    magnets: Mapping[tuple[str, str], str], bpms: Iterable[str]
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Each BPM device to its name, and every device name to the device holding it.
+
+    Raises:
+        ValueError: Two devices would share one name.
+    """
+    holders: dict[str, str] = {}
+
+    def hold(name: str, device: str) -> None:
+        other = holders.setdefault(name, device)
+        if other != device:
+            raise ValueError(f"devices {other} and {device} would both be named {name} in pyAML")
+
+    for (device, _), name in magnets.items():
+        hold(name, device)
+    table: dict[str, str] = {}
+    for device in bpms:
+        if device in table:
+            continue
+        table[str(device)] = pyaml_name(str(device))
+        hold(table[str(device)], str(device))
+    return table, holders
 
 
 def _array_table(groups: Mapping[str, tuple[str, ...]]) -> dict[str, str]:
@@ -152,6 +204,32 @@ def _array_table(groups: Mapping[str, tuple[str, ...]]) -> dict[str, str]:
     return table
 
 
+def _group_array_table(
+    groups: Mapping[str, tuple[str, ...]], roles: Mapping[str, str], arrays: Iterable[str]
+) -> dict[str, str]:
+    """Each group that is an array of its own to its name.
+
+    A group a role names alone already is that role's array, so it has no
+    second one.
+
+    Raises:
+        ValueError: A group's array would share its name with another array.
+    """
+    holders = {name: ", ".join(groups[role]) for role, name in roles.items()}
+    alone = {ids[0] for role, ids in groups.items() if roles[role] == pyaml_name(ids[0])}
+    table: dict[str, str] = {}
+    for group in dict.fromkeys(str(group) for group in arrays):
+        if group in alone:
+            continue
+        name = pyaml_name(group)
+        other = holders.get(name)
+        if other is not None:
+            raise ValueError(f"groups {other} and {group} would both be named {name} in pyAML")
+        table[group] = name
+        holders[name] = group
+    return table
+
+
 def _inverse(table: Mapping[_Key, str]) -> dict[str, _Key]:
     return {name: key for key, name in table.items()}
 
@@ -164,82 +242,101 @@ class ViewNames:
     value the name pyAML knows it by.
 
     Attributes:
-        magnets: Setpoint address to magnet name.
+        magnets: ``(device id, setpoint address)`` to magnet name.
         bpms: BPM device id to BPM name.
         arrays: Group role to array name, one entry per group role the
             measurement file names.
         groups: Group role to the group ids it names.
+        group_arrays: Group id to array name, for each group that is an array
+            of its own.
         rf: The ``instruments.rf`` address, or ``None`` when the view has no RF
             plant.
     """
 
-    magnets: Mapping[str, str] = field(default_factory=dict)
+    magnets: Mapping[tuple[str, str], str] = field(default_factory=dict)
     bpms: Mapping[str, str] = field(default_factory=dict)
     arrays: Mapping[str, str] = field(default_factory=dict)
     groups: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    group_arrays: Mapping[str, str] = field(default_factory=dict)
     rf: str | None = None
 
     @classmethod
     def build(
         cls,
         *,
-        magnets: Iterable[str] = (),
+        magnets: Iterable[tuple[str, str, str | None]] = (),
         bpms: Iterable[str] = (),
         groups: Mapping[str, Sequence[str]] | None = None,
+        arrays: Iterable[str] = (),
         rf: str | None = None,
     ) -> ViewNames:
         """Name every magnet, BPM and array of one view.
 
         Args:
-            magnets: Each magnet's setpoint address.
+            magnets: Each magnet as ``(device id, setpoint address, plane)``,
+                the plane ``"x"`` or ``"y"`` for a setpoint that steers and
+                ``None`` otherwise.
             bpms: Each BPM's device id.
             groups: Each group role and the group ids it names.
+            arrays: The id of every group the view holds an element of.
             rf: The ``instruments.rf`` address, or ``None``.
 
         Returns:
             The view's names.
 
         Raises:
-            ValueError: Two addresses or ids of one table, or a magnet and a BPM,
-                would share a name, or a name is one of the fixed names; the
-                message names both. One group is named by two roles other than
-                ``hcor`` and ``vcor`` together; the message names the group and
-                the roles.
+            ValueError: Two devices or two arrays would share a name, or a name
+                is one of the fixed names; the message names both. One device
+                has several strength setpoints that are not one per corrector
+                plane; the message names the device and the setpoints. One
+                group is named by two roles other than ``hcor`` and ``vcor``
+                together; the message names the group and the roles.
         """
-        magnet_table = _table("magnet setpoint", magnets)
-        bpm_table = _table("BPM device", bpms)
+        magnet_table = _magnet_table(magnets)
+        bpm_table, devices = _device_names(magnet_table, bpms)
         group_table = {
             role: tuple(str(group) for group in ids) for role, ids in (groups or {}).items()
         }
         array_table = _array_table(group_table)
+        group_array_table = _group_array_table(group_table, array_table, arrays)
         fixed = {RF_PLANT_NAME, TUNE_MONITOR_NAME, CHROMATICITY_MONITOR_NAME}
-        devices = {name: address for address, name in magnet_table.items()}
-        for device, name in bpm_table.items():
-            if name in devices:
-                raise ValueError(
-                    f"magnet setpoint {devices[name]} and BPM device {device} would both be "
-                    f"named {name} in pyAML"
-                )
-            devices[name] = device
-        for name in sorted(fixed & (set(devices) | set(array_table.values()))):
-            held = devices.get(name) or ", ".join(group_table[_inverse(array_table)[name]])
+        held_arrays = {name: ", ".join(group_table[role]) for role, name in array_table.items()}
+        held_arrays |= {name: group for group, name in group_array_table.items()}
+        for name in sorted(fixed & (set(devices) | set(held_arrays))):
+            held = devices.get(name) or held_arrays[name]
             raise ValueError(f"{held} would be named {name}, which pyAML reserves")
         return cls(
-            magnets=magnet_table, bpms=bpm_table, arrays=array_table, groups=group_table, rf=rf
+            magnets=magnet_table,
+            bpms=bpm_table,
+            arrays=array_table,
+            groups=group_table,
+            group_arrays=group_array_table,
+            rf=rf,
         )
 
     # --- address or id to name --------------------------------------------------
 
-    def magnet_name(self, address: str) -> str:
-        """The magnet a setpoint address drives.
+    def magnet_name(self, device: str, address: str) -> str:
+        """The magnet a device is where ``address`` sets its strength.
+
+        Raises:
+            UnmappedName: The view has no magnet of ``device`` on ``address``.
+        """
+        try:
+            return self.magnets[device, address]
+        except KeyError:
+            raise UnmappedName("magnet device", device) from None
+
+    def magnet_names(self, address: str) -> tuple[str, ...]:
+        """Every magnet a setpoint address drives, one per device it supplies.
 
         Raises:
             UnmappedName: No magnet of the view is on ``address``.
         """
-        try:
-            return self.magnets[address]
-        except KeyError:
-            raise UnmappedName("magnet setpoint", address) from None
+        found = tuple(name for (_, held), name in self.magnets.items() if held == address)
+        if not found:
+            raise UnmappedName("magnet setpoint", address)
+        return found
 
     def bpm_name(self, device: str) -> str:
         """The BPM a device id is.
@@ -282,7 +379,18 @@ class ViewNames:
             UnmappedName: No magnet of the view has that name.
         """
         try:
-            return _inverse(self.magnets)[name]
+            return _inverse(self.magnets)[name][1]
+        except KeyError:
+            raise UnmappedName("magnet name", name) from None
+
+    def magnet_device(self, name: str) -> str:
+        """The device id a magnet name stands for.
+
+        Raises:
+            UnmappedName: No magnet of the view has that name.
+        """
+        try:
+            return _inverse(self.magnets)[name][0]
         except KeyError:
             raise UnmappedName("magnet name", name) from None
 
@@ -303,6 +411,9 @@ class ViewNames:
         Raises:
             UnmappedName: No array of the view has that name.
         """
+        group = _inverse(self.group_arrays).get(name)
+        if group is not None:
+            return (group,)
         try:
             return self.groups[_inverse(self.arrays)[name]]
         except KeyError:

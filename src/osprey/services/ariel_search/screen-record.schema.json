@@ -1,0 +1,347 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:canopy:screen-record:1",
+  "title": "Canopy screen record",
+  "description": "What one open screen showed at one moment: the mounted widgets, their channels and values, the active tab pages, and the writes the screen's write gate sent since the screen was opened. Version 1. The rules the schema cannot express (a widget key ends in its nodeId, `parent` names a widget of the same record, `opened` equals `raw` in a headless record) are stated on docs/screen-record.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "origin",
+    "status",
+    "valueSource",
+    "target",
+    "screen",
+    "openedAt",
+    "capturedAt",
+    "view",
+    "widgets",
+    "writes",
+    "truncated"
+  ],
+  "properties": {
+    "format": { "const": "canopy-screen-record" },
+    "version": { "const": 1 },
+    "origin": {
+      "description": "`window` for an operator's page, `headless` for a page the agent tools opened.",
+      "enum": ["window", "headless"]
+    },
+    "status": {
+      "description": "The page's screen status at capture.",
+      "enum": ["drawn", "unfinished"]
+    },
+    "valueSource": { "enum": ["live", "mock", "fixture"] },
+    "target": {
+      "description": "The backend badge: its label and binding, with the last binding the page knew while the link is down. `null` without a live backend.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["label", "binding"],
+          "properties": {
+            "label": { "type": ["string", "null"] },
+            "binding": { "type": ["string", "null"] }
+          }
+        }
+      ]
+    },
+    "screen": { "$ref": "#/$defs/Screen" },
+    "openedAt": { "$ref": "#/$defs/Instant" },
+    "capturedAt": { "$ref": "#/$defs/Instant" },
+    "view": {
+      "description": "The active page index of every mounted tab container, by widget key. Emptied to `{\"tabs\": {}}` by the last cut stage.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tabs"],
+      "properties": {
+        "tabs": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/WidgetKey" },
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "widgets": {
+      "description": "The nodes mounted at capture, in document order.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/Widget" }
+    },
+    "writes": {
+      "description": "Every write the screen's write gate sent during this open of the screen, oldest first.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/Write" }
+    },
+    "truncated": {
+      "description": "`null` for an uncut record, else what `cutRecord` dropped to fit `maxBytes`.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["maxBytes", "stages", "droppedWidgets", "droppedWrites"],
+          "properties": {
+            "maxBytes": { "type": "integer", "minimum": 1 },
+            "stages": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "integer", "minimum": 1, "maximum": 7 }
+            },
+            "droppedWidgets": { "type": "integer", "minimum": 0 },
+            "droppedWrites": { "type": "integer", "minimum": 0 }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "Instant": {
+      "description": "ISO 8601 in UTC.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "WidgetKey": {
+      "description": "`<screen instance>#<nodeId>`. The screen instance is the runtime's embed instance key: empty for the top-level screen, `/<index>:<nodeId>` per level of embedding.",
+      "type": "string",
+      "pattern": "^(/[0-9]+:[^#]*)?#[^#]+$"
+    },
+    "Number": {
+      "description": "A number; a non-finite one is the string `NaN`, `Infinity` or `-Infinity`.",
+      "oneOf": [{ "type": "number" }, { "enum": ["NaN", "Infinity", "-Infinity"] }]
+    },
+    "ScalarValue": {
+      "oneOf": [{ "$ref": "#/$defs/Number" }, { "type": "boolean" }]
+    },
+    "WriteValue": {
+      "description": "A value a write sent or replaced: a scalar, a string, or an array of them.",
+      "oneOf": [
+        { "type": "number" },
+        { "type": "string" },
+        { "type": "boolean" },
+        {
+          "type": "array",
+          "items": {
+            "oneOf": [{ "type": "number" }, { "type": "string" }, { "type": "boolean" }]
+          }
+        }
+      ]
+    },
+    "Screen": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["category", "id", "rev", "title", "macros", "source"],
+      "properties": {
+        "category": {
+          "description": "`library` or `drafts` where the agent tools serve the screens.",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": { "type": "string", "minLength": 1 },
+        "rev": { "type": ["string", "null"] },
+        "title": { "type": ["string", "null"] },
+        "macros": {
+          "description": "The macros the screen was opened with.",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "source": {
+          "description": "The screen document's own `metadata.source`; `null` when it has none or the last cut stage removed it.",
+          "type": ["object", "null"]
+        }
+      }
+    },
+    "Widget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "nodeId", "type", "parent", "channels"],
+      "properties": {
+        "key": { "$ref": "#/$defs/WidgetKey" },
+        "nodeId": { "type": "string", "minLength": 1 },
+        "type": { "description": "The node's Screen IR type.", "type": "string", "minLength": 1 },
+        "parent": {
+          "description": "The enclosing widget's key, or `null`.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/WidgetKey" }]
+        },
+        "screenRef": {
+          "description": "The screen an embedding node shows.",
+          "type": "string"
+        },
+        "rules": {
+          "description": "The node's rules in rule order; `arm` is the active arm index or `null`.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["prop", "arm"],
+            "properties": {
+              "prop": { "type": "string", "minLength": 1 },
+              "arm": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0 }] }
+            }
+          }
+        },
+        "channels": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Channel" }
+        }
+      }
+    },
+    "Channel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prop", "name", "local", "write", "connected", "kind"],
+      "properties": {
+        "prop": {
+          "description": "The node prop that names the channel.",
+          "type": "string",
+          "minLength": 1
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "local": { "description": "A `loc://` or `formula://` channel.", "type": "boolean" },
+        "write": { "enum": ["setpoint", "command", null] },
+        "bit": {
+          "description": "The bit index when the widget writes one bit of the channel.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31
+        },
+        "connected": {
+          "description": "`false` for a disconnected channel, `null` for one that has not answered yet.",
+          "type": ["boolean", "null"]
+        },
+        "kind": {
+          "description": "The value's kind; `null` while no kind is known or the kind is not one the record holds.",
+          "enum": ["scalar", "enum", "string", "waveform", "image", null]
+        },
+        "raw": { "description": "The channel's value." },
+        "display": {
+          "description": "The widget's formatting of the value, never text typed into an input.",
+          "type": "string"
+        },
+        "opened": { "description": "The first value the channel delivered while connected." },
+        "units": { "type": "string" },
+        "severity": { "enum": ["NO_ALARM", "MINOR", "MAJOR", "INVALID"] },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["low", "high"],
+          "properties": {
+            "low": { "$ref": "#/$defs/Number" },
+            "high": { "$ref": "#/$defs/Number" }
+          }
+        },
+        "shape": {
+          "description": "The length of a waveform, or the dimensions of an image.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "allOf": [
+        {
+          "description": "A channel that is not connected holds no value.",
+          "if": { "required": ["connected"], "properties": { "connected": { "const": true } } },
+          "else": { "properties": { "raw": false, "display": false, "opened": false } }
+        },
+        {
+          "description": "A waveform or image holds its shape, never its values.",
+          "if": {
+            "required": ["kind"],
+            "properties": { "kind": { "enum": ["waveform", "image"] } }
+          },
+          "then": { "properties": { "raw": false, "display": false, "opened": false } },
+          "else": { "properties": { "shape": false } }
+        },
+        {
+          "description": "A connected waveform or image has a shape.",
+          "if": {
+            "required": ["connected", "kind"],
+            "properties": {
+              "connected": { "const": true },
+              "kind": { "enum": ["waveform", "image"] }
+            }
+          },
+          "then": { "required": ["shape"] }
+        },
+        {
+          "description": "A connected scalar, enum or string channel holds raw, display and opened.",
+          "if": {
+            "required": ["connected", "kind"],
+            "properties": {
+              "connected": { "const": true },
+              "kind": { "enum": ["scalar", "enum", "string"] }
+            }
+          },
+          "then": { "required": ["raw", "display", "opened"] }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "scalar" } } },
+          "then": {
+            "properties": {
+              "raw": { "$ref": "#/$defs/ScalarValue" },
+              "opened": { "$ref": "#/$defs/ScalarValue" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "enum" } } },
+          "then": {
+            "properties": {
+              "raw": { "type": "integer", "minimum": 0 },
+              "opened": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "string" } } },
+          "then": {
+            "properties": {
+              "raw": { "type": "string" },
+              "opened": { "type": "string" }
+            }
+          }
+        },
+        {
+          "description": "A channel of unknown kind holds no value.",
+          "if": { "required": ["kind"], "properties": { "kind": { "const": null } } },
+          "then": { "properties": { "raw": false, "display": false, "opened": false } }
+        }
+      ]
+    },
+    "Write": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "channel", "old", "new", "outcome"],
+      "properties": {
+        "at": { "$ref": "#/$defs/Instant" },
+        "channel": { "type": "string", "minLength": 1 },
+        "old": {
+          "description": "The channel's value before the write; `null` when unknown.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/WriteValue" }]
+        },
+        "new": {
+          "description": "The value sent; the whole word for a bit write.",
+          "$ref": "#/$defs/WriteValue"
+        },
+        "outcome": {
+          "description": "The write gate's outcome for this write.",
+          "enum": [
+            "confirmed",
+            "mismatch",
+            "unconfirmed",
+            "unknown",
+            "refused",
+            "target_changed",
+            "switch_in_progress"
+          ]
+        },
+        "via": {
+          "description": "Who asked for the write; `restore:<source id>` for a restored write.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

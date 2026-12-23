@@ -9,9 +9,11 @@ and the envelope carries that record under ``details.recovery``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 
 from fastmcp.exceptions import ToolError
 
@@ -31,6 +33,9 @@ from osprey_connectors.errors import (
 )
 from osprey_connectors.ipc import ChildUnresponsiveError
 
+if TYPE_CHECKING:
+    from osprey.services.channel_directory.service import Listing
+
 logger = logging.getLogger("osprey.mcp_server.control_system.error_handling")
 
 
@@ -38,6 +43,7 @@ __all__ = [
     "ToolError",
     "connector_error_handler",
     "describe_active_target",
+    "look_up_in_directory",
     "measure_active_target",
     "shared_typed_cause",
 ]
@@ -142,11 +148,86 @@ async def measure_active_target(identity: dict[str, str] | None) -> dict[str, st
         }
 
 
-async def _reachability_for(exc: BaseException, connector_name: str) -> dict[str, str] | None:
-    """The measurement an unreachable channel's envelope states, else ``None``."""
-    if not isinstance(exc, ChannelUnreachableError) or connector_name != "control_system":
+#: Where a ``channel_unreachable`` envelope states that the active target's
+#: channel directory does not list the name: ``{"listed", "names_ending_with_it", "more"}``.
+DIRECTORY_KEY = "channel_directory"
+
+#: The most listed names an envelope offers for one unlisted name.
+LISTED_NAMES_CAP = 5
+
+#: How long the directory may take before the envelope goes out without it.
+_LISTING_TIMEOUT_S = 2.0
+
+
+async def look_up_in_directory(channel: str, identity: dict[str, str] | None) -> Listing | None:
+    """What the active target's channel directory says of the name *channel*.
+
+    A name that does not answer is a channel that is down or a name that is not
+    a channel, and the directory tells the two apart. It is asked through the
+    server's one directory service, which reads the directory and never the
+    channel.
+
+    ``None``, so the envelope claims nothing, whenever the directory cannot
+    say: no identity, no directory on the target, a directory following a
+    target other than the one *identity* names, no answer within the bound, or
+    a lookup that raised. Fail-soft for the reason
+    :func:`describe_active_target` is.
+
+    Args:
+        channel: The name that did not answer, as it was typed.
+        identity: The active target as :func:`describe_active_target` gives it.
+
+    Returns:
+        The listing, with at most :data:`LISTED_NAMES_CAP` names ending with
+        *channel*, or ``None``.
+    """
+    if not identity:
         return None
-    return await measure_active_target(describe_active_target())
+    try:
+        from osprey.mcp_server.control_system.server_context import get_server_context
+
+        directory = get_server_context().channel_directory
+
+        async def _ask() -> Listing | None:
+            if await directory.target() != identity["name"]:
+                return None
+            return await directory.listing(channel, limit=LISTED_NAMES_CAP)
+
+        return await asyncio.wait_for(_ask(), _LISTING_TIMEOUT_S)
+    except Exception:  # never fail an envelope
+        logger.debug("Channel directory lookup failed", exc_info=True)
+        return None
+
+
+async def _measured_for(
+    exc: BaseException, connector_name: str
+) -> tuple[dict[str, str] | None, Listing | None]:
+    """What an unreachable channel's envelope states: reachability and the listing."""
+    if not isinstance(exc, ChannelUnreachableError) or connector_name != "control_system":
+        return None, None
+    identity = describe_active_target()
+    reachability, listing = await asyncio.gather(
+        measure_active_target(identity), look_up_in_directory(exc.channel_address, identity)
+    )
+    return reachability, listing
+
+
+def _unlisted(channel: str, listing: Listing) -> tuple[str, str, dict[str, object]]:
+    """The sentence, the suggestion and the details of a name the directory does not list."""
+    stated = f" The channel directory of the active target does not list {channel}"
+    if listing.ending:
+        counted = ", the first " + str(len(listing.ending)) if listing.more else ""
+        stated += f". Listed names ending with it{counted}: {', '.join(listing.ending)}."
+        suggestion = "If one of the listed names is the channel meant, use that name."
+    else:
+        stated += ", and no listed name ends with it."
+        suggestion = LOOK_IT_UP
+    details = {
+        "listed": False,
+        "names_ending_with_it": list(listing.ending),
+        "more": listing.more,
+    }
+    return stated, suggestion, details
 
 
 #: What an answer for an address outside the facility tells the agent first.
@@ -295,7 +376,7 @@ async def connector_error_handler(
                 results=exc.results,
             )
         error_type, message, suggestions, details = _envelope(
-            exc.cause, tool_name, connector_name, await _reachability_for(exc.cause, connector_name)
+            exc.cause, tool_name, connector_name, *await _measured_for(exc.cause, connector_name)
         )
         if error_type == "write_refused" and exc.results:
             # A refused batch suggests the remedy of every reason its rows
@@ -308,7 +389,7 @@ async def connector_error_handler(
         make_error(error_type, message, suggestions, details=details)
     except Exception as exc:
         error_type, message, suggestions, details = _envelope(
-            exc, tool_name, connector_name, await _reachability_for(exc, connector_name)
+            exc, tool_name, connector_name, *await _measured_for(exc, connector_name)
         )
         make_error(error_type, message, suggestions, details=details)
 
@@ -336,12 +417,16 @@ def _envelope(
     tool_name: str,
     connector_name: str,
     reachability: dict[str, str] | None = None,
+    listing: Listing | None = None,
 ) -> _Envelope:
     """Render ``exc`` as the envelope its class is answered with.
 
     An unreachable channel is that channel's failure and carries no recovery.
     It states ``reachability``, what :func:`measure_active_target` found when
-    the channel failed, and reads as unmeasured without one.
+    the channel failed, and reads as unmeasured without one. Where *listing*
+    says the target's directory does not list the name, the envelope says so
+    and offers the listed names ending with it; a listed name, or no
+    *listing*, adds nothing.
     A connection or timeout failure carries what the supervisor did about it,
     from ``exc.recovery``, under ``details.recovery``, and its sentences close
     the message.
@@ -364,16 +449,21 @@ def _envelope(
                 f"Report that {channel} did not answer and that whether the {machine} is "
                 "answering is unmeasured."
             )
+        unlisted, suggestions, directory = "", [report], {}
+        if listing is not None and not listing.listed:
+            unlisted, check_name, directory[DIRECTORY_KEY] = _unlisted(channel, listing)
+            suggestions = [check_name, report]
         return (
             error_type,
             f"Channel {channel} did not answer during {tool_name}"
             f"{_target_clause(identity)}: {str(exc).rstrip('.')}. Measured when the channel "
-            f"failed: {stated}.",
-            [report],
+            f"failed: {stated}.{unlisted}",
+            suggestions,
             {
                 "channel": channel,
                 **({"active_target": identity} if identity else {}),
                 REACHABILITY_KEY: measured,
+                **directory,
             },
         )
     if isinstance(exc, ConnectionError):

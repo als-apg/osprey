@@ -29,6 +29,12 @@ A physics value stated at the deck energy is worth :func:`energy_factor` of
 itself at another energy when it scales with the beam rigidity
 (``energy_scaling: brho``).
 
+A wiring record is one model quantity of a node: the written channels under
+``inputs`` set it and the channels under ``reads`` read it back.
+:func:`wired_channels` lists a model's records channel by channel, which is
+how an engine that serves one variable per channel reads them, and
+:func:`record_addresses` gives every address a record names.
+
 The module is pure stdlib at import time: it loads neither numpy nor an
 engine library, so a reader that only needs the group's name or the
 calibration math pays for nothing else.
@@ -38,7 +44,7 @@ from __future__ import annotations
 
 import math
 import numbers
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias, runtime_checkable
 
@@ -54,6 +60,7 @@ _EngineAny: TypeAlias = Any  # type: ignore[explicit-any]
 __all__ = [
     "ENGINE_GROUP",
     "ENGINE_HOST_PROTOCOL",
+    "BARE_QUANTITY_WORDS",
     "OPTIONAL_NAMES",
     "REST_MASS_GEV",
     "RIGIDITY_PER_MOMENTUM",
@@ -73,9 +80,11 @@ __all__ = [
     "evaluate",
     "field",
     "prepared_facts",
+    "record_addresses",
     "shifted",
     "to_hardware",
     "to_physics",
+    "wired_channels",
 ]
 
 #: The entry-point group every engine plug-in registers under. It is named
@@ -91,16 +100,17 @@ ENGINE_HOST_PROTOCOL: int = 1
 TIME_CONTRACT = ("advance", "next_deadline", "emitted", "client_write")
 
 #: Every name a plug-in may state beyond :class:`EnginePlugin`'s, each looked
-#: up on the module by name; ``deckless_start_values`` and the ``*_ERRORS``
-#: tuples are values, the rest are functions.
+#: up on the module by name; ``deck_format``, ``deckless_start_values`` and the
+#: ``*_ERRORS`` tuples are values, the rest are functions.
 OPTIONAL_NAMES = (
     *TIME_CONTRACT,
+    "deck_format",
     "deck_length",
     "deckless_start_values",
     "describe_input",
     "element_index",
     "error_text",
-    "fault_variables",
+    "error_variables",
     "polynomial_kicks",
     "readout",
     "response_matrix",
@@ -144,6 +154,9 @@ class EnginePlugin(Protocol):
     ``client_write(model, values, t_s)``    tells the engine a client wrote these         a client write starts nothing
                                             setpoints, already forwarded; the one call
                                             that starts what a client write triggers
+    ``deck_format``                         ``"pyat"``: the deck is a lattice file        no reader loads the deck: the pyAT
+                                            ``at.load_lattice`` reads, so the pyAT        helper does not compute on the model
+                                            helper computes on it
     ``deck_length(deck, *, model=None)``    the length of the deck's lattice in metres    the model states no ring length
                                             (a ring's circumference)
     ``deckless_start_values``               ``True``: ``start_values`` may be called      ``start_values`` is not called without a
@@ -157,7 +170,7 @@ class EnginePlugin(Protocol):
     ``emitted(model)``                      the addresses of ``event`` channels fired     the model emits nothing
                                             since the last call, cleared as returned
     ``error_text(exc)``                     the one line a failed build reports           the exception's own text
-    ``fault_variables(wiring, settings)``   every fault a model built from the wiring     the model declares no faults
+    ``error_variables(wiring, settings)``   every error a model built from the wiring     the model declares no errors
                                             and its settings declares, by address or by
                                             element, without a deck load. Raising
                                             ``ValueError`` refuses the model: the build
@@ -190,9 +203,9 @@ class EnginePlugin(Protocol):
                                             refuses it as a facility-file defect; a
                                             return with no column is refused with the
                                             ``unsolved`` map
-    ``scenario_stops(wiring, faults)``      ``(fault, detail, remedy)`` per refusal of a  no scenario stops
-                                            scenario's faults on the model, channel-
-                                            keyed ones included, without a deck load;
+    ``scenario_stops(wiring, errors)``      ``(target, detail, remedy)`` per refusal      no scenario stops
+                                            of a scenario's errors on the model, by
+                                            error target, without a deck load;
                                             each stops the build ``engine-invalid``
                                             with the plug-in's remedy
     ``served_settings(settings, carry)``    the settings a served view holds: for each    the view holds the settings as authored
@@ -421,6 +434,184 @@ def field(record: _EngineAny, name: str) -> _EngineAny:
     if isinstance(record, Mapping):
         return record.get(name)
     return getattr(record, name, None)
+
+
+#: The keys of a wiring record that list its channels, in the order a record is read.
+_CHANNEL_LISTS = ("inputs", "reads")
+#: The record keys no channel entry of :func:`wired_channels` copies from the record.
+_RECORD_ONLY = frozenset({*_CHANNEL_LISTS, "direction", "value_range", "marks", "provenance"})
+
+
+def _as_mapping(record: _EngineAny) -> Mapping[str, _EngineAny]:
+    """A record read by key: itself when a mapping, else the fields it was built from."""
+    if isinstance(record, Mapping):
+        return record
+    dump = getattr(record, "model_dump", None)
+    if callable(dump):
+        return dict(dump(exclude_none=True))
+    return dict(vars(record))
+
+
+def _flat_entry_refusal(record: Mapping[str, _EngineAny]) -> str:
+    """The sentence refusing a record that states ``address`` where a wiring record is read."""
+    name = record.get("id") or record.get("address")
+    return (
+        f"wiring {name}: the record states `address`; a wiring record names its channels "
+        "under `inputs` and `reads`, each entry with its own `address`"
+    )
+
+
+def _entries(record: Mapping[str, _EngineAny], side: str) -> list[Mapping[str, _EngineAny]]:
+    stated = record.get(side)
+    if not isinstance(stated, list | tuple):
+        return []
+    return [_as_mapping(entry) for entry in stated if entry is not None]
+
+
+def _weight_address(entry: Mapping[str, _EngineAny]) -> str | None:
+    weight = entry.get("weight")
+    return weight if isinstance(weight, str) and weight else None
+
+
+def _held_description(record: Mapping[str, _EngineAny]) -> dict[str, _EngineAny]:
+    """What a held input of a described record is: a setpoint of no plane."""
+    if "engine_role" not in record:
+        return {}
+    return {"engine_role": "setpoint", "plane": None, "refresh": record.get("refresh")}
+
+
+#: The words of an engine block a record's id writes bare, in this order;
+#: every other word is written ``<key>=<value>``.
+BARE_QUANTITY_WORDS: tuple[str, ...] = ("axis", "signal")
+
+
+def record_addresses(record: _EngineAny) -> list[str]:
+    """Every channel address a wiring record names, in stated order.
+
+    Each input's ``address``, the addresses under its ``also`` and the channel
+    its ``weight`` names, then each read's ``address`` and ``also``.
+
+    Args:
+        record: A wiring record, checked against the schema or not.
+
+    Returns:
+        The addresses, each once; an entry that is no string is left out.
+    """
+    stated = _as_mapping(record) if record is not None else {}
+    named: list[_EngineAny] = []
+    for side in _CHANNEL_LISTS:
+        for entry in _entries(stated, side):
+            also = entry.get("also")
+            named.append(entry.get("address"))
+            named.extend(also if isinstance(also, list | tuple) else ())
+            if side == "inputs":
+                named.append(_weight_address(entry))
+    return list(dict.fromkeys(address for address in named if isinstance(address, str)))
+
+
+def wired_channels(wiring: Iterable[_EngineAny]) -> list[dict[str, _EngineAny]]:
+    """List a model's wiring records channel by channel.
+
+    A record is one model quantity; an engine that serves one variable per
+    channel reads the records through this list. Each entry carries the
+    record's ``id``, ``on``, ``element`` or ``slices``, ``engine`` block and
+    every further key of the record, then the keys of the one channel:
+    ``address``, ``also``, ``unit``, ``default`` and whatever else its entry
+    under ``inputs`` or ``reads`` states.
+
+    * A record with inputs gives one entry of ``direction: write`` that
+      carries ``inputs``, each ``{address, weight}`` in stated order, the
+      record's ``calibration`` and, where the record has them,
+      ``value_range`` and ``marks``. Its ``address`` is the first input's when
+      that input has weight 1 and no earlier record of the list is named by
+      it: a write to that channel is then the quantity's own setpoint and the
+      other inputs add to it. Otherwise the entry is ``mixed``: its ``address`` is
+      the record's ``id``, no channel is written under that name and it
+      carries no ``default``.
+    * Every other input, and every channel a weight names, gives one entry of
+      ``direction: write`` marked ``held``: a written channel the model holds
+      and sums. It names no element; where its record is described it is a
+      ``setpoint`` of no plane with the record's ``refresh``. A channel is listed once however many
+      records it feeds.
+    * Each read gives one entry of ``direction: read`` with its own
+      ``calibration`` when it states one, else the record's. On a record with
+      inputs its ``engine_role`` is ``readback``.
+
+    Args:
+        wiring: The wiring records of one model, as the facility file or the
+            simulator view states them, read by key or by attribute.
+
+    Returns:
+        The entries, in record order: per record its written entry, its held
+        inputs, then its reads. The entries share no list with the records.
+
+    Raises:
+        ValueError: a record states ``address``. That is one entry of this
+            list, or a record of the retired form, and not a wiring record.
+    """
+    records = [_as_mapping(record) for record in wiring]
+    for record in records:
+        if "address" in record:
+            raise ValueError(_flat_entry_refusal(record))
+    channels: list[dict[str, _EngineAny]] = []
+    held: dict[str, dict[str, _EngineAny]] = {}
+    own: set[str] = set()
+    for record in records:
+        shared = {key: value for key, value in record.items() if key not in _RECORD_ONLY}
+        inputs = _entries(record, "inputs")
+        if inputs:
+            first = inputs[0]
+            weight = first.get("weight")
+            unweighted = weight is None or (not isinstance(weight, bool | str) and weight == 1)
+            written: dict[str, _EngineAny] = dict(shared)
+            if unweighted and str(first.get("address")) not in own:
+                written.update({k: v for k, v in first.items() if k != "weight"})
+                own.add(str(first.get("address")))
+                rest = inputs[1:]
+            else:
+                written.update({"address": record.get("id"), "mixed": True})
+                rest = inputs
+            written["direction"] = "write"
+            written["inputs"] = [
+                {
+                    "address": entry.get("address"),
+                    "weight": 1.0 if entry.get("weight") is None else entry.get("weight"),
+                }
+                for entry in inputs
+            ]
+            for key in ("value_range", "marks"):
+                if key in record:
+                    written[key] = record[key]
+            channels.append(written)
+            for entry in rest:
+                address = str(entry.get("address"))
+                if address not in held:
+                    held[address] = {
+                        "id": record.get("id"),
+                        **{k: v for k, v in entry.items() if k != "weight"},
+                        "direction": "write",
+                        "held": True,
+                        **_held_description(record),
+                    }
+                    channels.append(held[address])
+            for entry in inputs:
+                named_weight = _weight_address(entry)
+                if named_weight is not None and named_weight not in held:
+                    held[named_weight] = {
+                        "id": record.get("id"),
+                        "address": named_weight,
+                        "direction": "write",
+                        "held": True,
+                        **_held_description(record),
+                    }
+                    channels.append(held[named_weight])
+        for entry in _entries(record, "reads"):
+            read: dict[str, _EngineAny] = {**shared, **entry, "direction": "read"}
+            if inputs and "engine_role" in record:
+                read["engine_role"] = "readback"
+            channels.append(read)
+    # A channel that is one record's own setpoint is no held input of another.
+    return [entry for entry in channels if not (entry.get("held") and entry["address"] in own)]
 
 
 def curve_from_record(curve: _EngineAny) -> Calibration | None:
