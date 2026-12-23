@@ -57,7 +57,7 @@ from osprey.runtime.session_env import FORBIDDEN_ENV
 from osprey.services.channel_directory import _connectors
 from osprey_connectors import posture_store
 from osprey_connectors.identity import AUDIT_IDENTITY_ENV, TERMINAL_USER_ENV
-from tests._builds import init_project
+from tests._builds import _built_once, copy_build, init_project
 from tests._control_system import IN_PROCESS
 from tests.interfaces._browser import wait_for_page_ready
 from tests.interfaces._panel_host import PanelHost, open_panel_host
@@ -119,13 +119,17 @@ def _build(parent: Path) -> Path:
     profile_file.write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
     result = CliRunner().invoke(build, ["--repo", str(repo), "--skip-deps", "--skip-lifecycle"])
     assert result.exit_code == 0, result.output
-    return repo / "build"
+    return repo
 
 
 @pytest.fixture(scope="module")
 def render(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The render root of the built repo; its ``config.yml`` carries the section."""
-    render = _build(tmp_path_factory.mktemp("all_channels"))
+    """The render root of the module's own copy of the repo, which is built once per run.
+
+    Its ``config.yml`` carries the section.
+    """
+    built = _built_once(tmp_path_factory, "all-channels", "all-channels.pickle", _build)
+    render = copy_build(built, tmp_path_factory.mktemp("all_channels")) / "build"
     config = yaml.safe_load((render / "config.yml").read_text(encoding="utf-8"))
     assert config["channel_directory"] == SECTION
     assert _connectors.has_simulator(config)
