@@ -2790,28 +2790,6 @@ def _restamp_tier(text: str, item: Any) -> str:
     return _dump_text(document)
 
 
-def _reference_document(preset: str, *, project_name: str, profile_name: str) -> CommentedMap:
-    """The profile ``osprey init --preset <preset>`` would write, with comments.
-
-    :func:`~osprey.cli.build_profile_emit.materialized_profile` answers the same
-    question as DATA, and the comparison the fill asks its keys of uses it. The
-    comments are the other half of the answer here — the fill copies each key's
-    documentation along with it — and they only exist in the emitted TEXT, so the
-    text is what this parses. The layering is the materializer's, so the two
-    documents are the same document read two ways.
-
-    ``project_name`` is the profile's own ``project_name:``, so the reference
-    states the same value and that key never reads as one to copy in.
-    """
-    from ruamel.yaml import YAML
-
-    from .build_profile_emit import materialized_profile_text
-
-    text = materialized_profile_text(preset, project_name=project_name, profile_name=profile_name)
-    document: CommentedMap = YAML().load(text)
-    return document
-
-
 def _resolve_preset(document: Any, preset: str | None, profile_path: Path) -> str | None:
     """Which preset this profile is filled from, or ``None`` when none is known.
 
