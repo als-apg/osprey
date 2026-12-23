@@ -12,10 +12,12 @@ import pytest
 
 from osprey_connectors.v2.archive import Bin, Gap, History, Sample
 from osprey_connectors.v2.archiver_appliance import ArchiverAppliance
-from osprey_connectors.v2.http import HttpService
+from osprey_connectors.v2.http import HttpService, NotFound
 from osprey_connectors.v2.service import Unavailable
 
 PV = "T:COUNT"
+DATA = "/retrieval/data/getData.json"
+VERSION = "/retrieval/bpl/getVersion"
 SINCE = datetime(2026, 12, 23, 21, 53, 33, tzinfo=UTC)
 UNTIL = datetime(2026, 12, 23, 21, 54, 19, tzinfo=UTC)
 FIVE = timedelta(seconds=5)
@@ -100,7 +102,7 @@ async def test_samples_come_as_recorded_and_the_one_before_the_period_apart(web,
         ),
     )
     asked = {"pv": PV, "from": "2026-12-23T21:53:33.000Z", "to": "2026-12-23T21:54:19.000Z"}
-    assert _asked(web) == [("/retrieval/data/getData.json", asked)]
+    assert _asked(web) == [(DATA, asked)]
 
 
 async def test_a_period_without_samples_is_empty(history):
@@ -283,17 +285,58 @@ async def test_a_question_that_makes_no_sense_is_refused(web, archive, channel, 
     assert web.asked == []
 
 
-async def test_a_channel_that_is_not_archived_is_no_answer(web, archive):
-    web.status, web.body = 404, b"<!doctype html>"
-    missing = Unavailable(reason="answered HTTP 404")
-    assert await archive.history(PV, since=SINCE, until=UNTIL, deadline=5.0) == missing
-    asked = archive.bins(PV, since=SINCE, until=UNTIL, width=FIVE, deadline=5.0)
-    assert await asked == missing
+async def _both(archive) -> list[object]:
+    return [
+        await archive.history(PV, since=SINCE, until=UNTIL, deadline=5.0),
+        await archive.bins(PV, since=SINCE, until=UNTIL, width=FIVE, deadline=5.0),
+    ]
+
+
+async def test_a_channel_that_is_not_archived_has_none(web, archive):
+    web.missing = {DATA}
+    web.answer({"version": "Archiver Appliance Version 2.5.0"})
+    assert await _both(archive) == [None, None]
+
+
+async def test_a_wrong_address_does_not_say_a_channel_is_not_archived(web, archive):
+    web.missing = {DATA, VERSION}
+    assert await _both(archive) == [NotFound(reason="answered HTTP 404")] * 2
+
+
+@pytest.mark.parametrize("version", [b"<html>Sign in</html>", b"[]", b"{}"])
+async def test_something_else_at_the_address_does_not_say_so_either(web, archive, version):
+    web.missing, web.body = {DATA}, version
+    assert [type(answer) for answer in await _both(archive)] == [Unavailable] * 2
+
+
+async def test_an_appliance_that_is_starting_does_not_say_so_either(web, archive):
+    web.status = 503
+    assert await _both(archive) == [Unavailable(reason="answered HTTP 503")] * 2
+
+
+async def test_a_reply_that_cannot_be_read_does_not_say_so_either(web, archive):
+    web.routes = {VERSION: b'{"version": "Archiver Appliance Version 2.5.0"}'}
+    web.answer([{"data": "none"}])
+    assert [type(answer) for answer in await _both(archive)] == [Unavailable] * 2
+
+
+async def test_the_deadline_holds_for_both_requests(web, archive, monkeypatch):
+    left = []
+
+    async def probe(deadline: float) -> str:
+        left.append(deadline)
+        return "answered"
+
+    monkeypatch.setattr(archive, "probe", probe)
+    web.missing = {DATA}
+    assert await _both(archive) == [None, None]
+    assert all(0 < deadline < 5.0 for deadline in left)
+    assert len(left) == 2
 
 
 async def test_the_probe_names_the_version(web, archive):
     web.answer({"version": "Archiver Appliance Version 2.5.0"})
     assert await archive.probe(5.0) == "Archiver Appliance Version 2.5.0 answered"
-    assert _asked(web)[0][0] == "/retrieval/bpl/getVersion"
+    assert _asked(web)[0][0] == VERSION
     web.answer([])
     assert isinstance(await archive.probe(5.0), Unavailable)

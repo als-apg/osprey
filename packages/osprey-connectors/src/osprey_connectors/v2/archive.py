@@ -69,8 +69,10 @@ class Archive(ABC):
     @abstractmethod
     async def history(
         self, channel: str, *, since: datetime, until: datetime, deadline: float
-    ) -> History | Unavailable:
-        """Every sample of *channel* from *since* to *until*.
+    ) -> History | None | Unavailable:
+        """Every sample of *channel* from *since* to *until*, ``None`` if it is not archived.
+
+        A channel the archive is still being set up for is not archived yet.
 
         Raises:
             ValueError: *channel* is no channel's name, *since* or *until* states no
@@ -86,8 +88,10 @@ class Archive(ABC):
         until: datetime,
         width: timedelta,
         deadline: float,
-    ) -> tuple[Bin, ...] | Unavailable:
+    ) -> tuple[Bin, ...] | None | Unavailable:
         """The samples of *channel* summed up in bins of *width*, oldest first.
+
+        ``None`` is for a channel that is not archived, as for :meth:`history`.
 
         The bins are the whole ones that hold *since* to *until*, counted from 1970 in
         UTC, so the first can start before *since* and the last end after *until*. One

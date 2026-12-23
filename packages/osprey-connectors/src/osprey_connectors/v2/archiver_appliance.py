@@ -14,7 +14,10 @@ These points were read in its source and seen in a running 2.5.0:
   empty reply.
 - The first sample after a lost connection says when it was lost and regained. Zero
   is for a time it does not know, as when the appliance itself started.
-- A channel that is not archived is HTTP 404, and so is a wrong address.
+- A channel that is not archived is HTTP 404, and so is a wrong address. An appliance
+  that is starting is HTTP 503.
+- ``areWeArchivingPV`` is no help: it leaves out the field of a name, so it says yes to
+  a field that is not archived, and no to ``ca://`` names that can be read.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from pydantic import Field
 from typing_extensions import override
 
 from osprey_connectors.v2.archive import Archive, Bin, Gap, History, Sample
-from osprey_connectors.v2.http import HttpReader, HttpService
+from osprey_connectors.v2.http import HttpReader, HttpService, NotFound
 from osprey_connectors.v2.record import ForeignRecord, FrozenTuple
 from osprey_connectors.v2.service import Unavailable
 
@@ -85,10 +88,10 @@ class ArchiverAppliance(Archive):
     @override
     async def history(
         self, channel: str, *, since: datetime, until: datetime, deadline: float
-    ) -> History | Unavailable:
+    ) -> History | None | Unavailable:
         _check(channel, since, until)
         found = await self._samples(channel, since, until, deadline)
-        if isinstance(found, Unavailable):
+        if found is None or isinstance(found, Unavailable):
             return found
         # A long history takes a while: the event loop gets its turns.
         return await asyncio.to_thread(_history, found, since, until)
@@ -102,7 +105,7 @@ class ArchiverAppliance(Archive):
         until: datetime,
         width: timedelta,
         deadline: float,
-    ) -> tuple[Bin, ...] | Unavailable:
+    ) -> tuple[Bin, ...] | None | Unavailable:
         _check(channel, since, until)
         seconds = width // _SECOND
         if seconds < 1 or width % _SECOND:
@@ -120,7 +123,7 @@ class ArchiverAppliance(Archive):
             # Only a sample as it is shows that a channel holds text or arrays.
             self._samples(channel, last, last, deadline),
         )
-        if isinstance(newest, Unavailable):
+        if newest is None or isinstance(newest, Unavailable):
             return newest
         if any(isinstance(sample.val, str | tuple) for sample in newest):
             return Unavailable(reason="the channel holds text or arrays, which have no bins")
@@ -138,7 +141,9 @@ class ArchiverAppliance(Archive):
 
     async def _samples(
         self, channel: str, since: datetime, until: datetime, deadline: float
-    ) -> tuple[_Sample, ...] | Unavailable:
+    ) -> tuple[_Sample, ...] | None | Unavailable:
+        clock = asyncio.get_running_loop().time
+        end = clock() + deadline
         reply = await self._http.get(
             "data",
             "getData.json",
@@ -146,6 +151,10 @@ class ArchiverAppliance(Archive):
             reply=tuple[_Samples, ...],
             deadline=deadline,
         )
+        if isinstance(reply, NotFound):
+            # At a wrong address there is no version either.
+            version = await self.probe(end - clock())
+            return version if isinstance(version, Unavailable) else None
         if isinstance(reply, Unavailable):
             return reply
         if len(reply) > 1:

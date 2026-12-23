@@ -27,7 +27,7 @@ from osprey_connectors.v2.service import (
     tls_context,
 )
 
-__all__ = ["HttpReader", "HttpService", "PasswordLogin", "TokenLogin"]
+__all__ = ["HttpReader", "HttpService", "NotFound", "PasswordLogin", "TokenLogin"]
 
 #: A reply is one record of the service's, or a list of them.
 _ReplyT = TypeVar("_ReplyT", bound=ForeignRecord | tuple[ForeignRecord, ...])
@@ -78,6 +78,14 @@ class HttpService(Record):
     url: Annotated[str, AfterValidator(_service_url)]
     auth: TokenLogin | PasswordLogin | None = None
     ca_bundle: CaBundle | None = None
+
+
+class NotFound(Unavailable):
+    """The service says there is nothing at the address asked for, which is HTTP 404.
+
+    A wrong address reads the same, so only a reader that rules that out can take it
+    for "there is no such thing".
+    """
 
 
 class HttpReader:
@@ -156,6 +164,8 @@ class HttpReader:
         # No JSON starts with "<": a page with a success status is a proxy's login.
         if response.is_redirect or (response.is_success and body.lstrip().startswith(b"<")):
             return Unavailable(reason="answered with a login page, not data: a proxy is in front")
+        if response.status_code == 404:
+            return NotFound(reason="answered HTTP 404")
         if not response.is_success:
             return Unavailable(reason=f"answered HTTP {response.status_code}")
         try:
