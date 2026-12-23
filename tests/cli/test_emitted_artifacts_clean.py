@@ -404,12 +404,19 @@ def test_the_automatic_run_is_claimed_only_where_it_happens(profile: dict[str, A
             render(VERIFY_TEMPLATE, build_verify_context(source, VERSION_SENTINEL)),
         )
 
+    ci_on, verify_on = _render_pair(profile)
+    assert "on its own" in ci_on
+    assert "runs it automatically" in verify_on
+
     for off in (subtree_key, deeper_key):
-        for enabled, disabled in zip(_render_pair(profile), _render_pair(off), strict=True):
-            assert "on its own" in enabled or "runs it automatically" in enabled
+        ci_off, verify_off = _render_pair(off)
+        for disabled in (ci_off, verify_off):
             assert "on its own" not in disabled
             assert "runs it automatically" not in disabled
-            assert "does NOT run" in disabled or "Nothing" in disabled
+        assert "does NOT run" in ci_off
+        # The whole denial, across the comment's line break: "`osprey up` runs it
+        # for you" is the false promise.
+        assert "Nothing runs it for you" in verify_off.replace("\n# ", " ")
 
 
 # ── The scaffolded pair travels with the coordinates ─────────────────────────

@@ -68,7 +68,7 @@ def _build_ctx(tmp_path, *, writes_enabled: bool = True, claude_code_overrides: 
 
 
 def test_mixed_read_write_tools_key_is_always_present(tmp_path):
-    """Present as a list in BOTH writes states.
+    """Present, with the same tools, in BOTH writes states.
 
     The kill-switch block that used to own the mixed/pure-write distinction
     runs only when writes are off; this key must not inherit that condition,
@@ -77,7 +77,10 @@ def test_mixed_read_write_tools_key_is_always_present(tmp_path):
     """
     for writes_enabled in (True, False):
         ctx = _build_ctx(tmp_path, writes_enabled=writes_enabled)
-        assert isinstance(ctx["mixed_read_write_tools"], list)
+        assert ctx["mixed_read_write_tools"] == [
+            "mcp__python__execute",
+            "mcp__python__execute_file",
+        ]
 
 
 def test_mixed_read_write_tools_names_both_python_exec_tools(tmp_path):

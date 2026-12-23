@@ -118,7 +118,9 @@ class TestValidateArtifacts:
             validate_artifacts({"rules": ["nonexistent_rule"]})
         msg = str(exc_info.value)
         # Should list available rules
-        assert "safety" in msg or "Available rules:" in msg
+        _, heading, alternatives = msg.partition("Available rules:")
+        assert heading
+        assert "safety" in alternatives
 
     def test_a_helper_named_in_hooks_is_refused(self):
         with pytest.raises(ValueError, match="Remove it from hooks:") as exc_info:
@@ -151,7 +153,8 @@ class TestValidateArtifacts:
         with pytest.raises(ValueError) as exc_info:
             validate_artifacts({"rules": ["safty"]})  # typo for "safety"
         msg = str(exc_info.value)
-        assert "safety" in msg  # should suggest "safety"
+        # "safety" is also in the list of available rules, so look for the suggestion.
+        assert "did you mean 'safety'?" in msg
 
     def test_multiple_types_validated_together(self):
         with pytest.raises(ValueError) as exc_info:

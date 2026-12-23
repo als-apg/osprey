@@ -136,8 +136,8 @@ class TestCliGroup:
         result = runner.invoke(cli, ["--help"])
 
         assert result.exit_code == 0
-        assert "osprey" in result.output.lower()
-        assert "command" in result.output.lower()
+        assert "Usage:" in result.output
+        assert "Commands:" in result.output
 
     def test_cli_version_option(self, runner):
         """Test --version flag displays version."""
@@ -262,8 +262,9 @@ class TestEdgeCases:
         """Test CLI handles unknown commands gracefully."""
         result = runner.invoke(cli, ["unknown_command"])
 
-        # Should fail with helpful error
-        assert result.exit_code != 0
+        # click's usage error (exit 2), not a crash, and it names the command
+        assert result.exit_code == 2
+        assert "No such command 'unknown_command'" in result.output
 
     def test_lazy_group_get_command_with_none_context(self):
         """Test LazyGroup handles None context."""

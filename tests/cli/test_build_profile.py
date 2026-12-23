@@ -95,7 +95,7 @@ def test_bluesky_web_default_port() -> None:
 
 def test_bluesky_web_not_a_mapping_raises() -> None:
     """A non-mapping 'bluesky_web' block raises during parsing."""
-    with pytest.raises(BuildProfileError, match="bluesky_web"):
+    with pytest.raises(BuildProfileError, match="'bluesky_web' must be a mapping"):
         _parse_profile({"name": "x", "bluesky_web": "not-a-mapping"})
 
 

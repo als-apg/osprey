@@ -501,11 +501,7 @@ class TestRegenerationCorrectness:
 
         # Capture checksums
         files_to_check = [".mcp.json", "CLAUDE.md", ".claude/settings.json"]
-        original_checksums = {}
-        for f in files_to_check:
-            fp = project_dir / f
-            if fp.exists():
-                original_checksums[f] = fp.read_text()
+        original_checksums = {f: (project_dir / f).read_text() for f in files_to_check}
 
         # Regen
         result = manager.regenerate_claude_code(project_dir)
@@ -513,7 +509,7 @@ class TestRegenerationCorrectness:
         # Compare
         for f, original_content in original_checksums.items():
             assert (project_dir / f).read_text() == original_content, f"{f} changed unexpectedly"
-        assert f in result["unchanged"] or not result["changed"]
+        assert result["changed"] == []
 
     def test_regen_resolves_env_var_in_timezone(self, tmp_path, monkeypatch):
         """${TZ:-UTC} in config.yml is resolved in timezone.md."""
@@ -1018,18 +1014,34 @@ class TestDisableServers:
         result = manager.regenerate_claude_code(project_dir)
         return project_dir, result
 
-    def test_disable_server_removes_from_mcp_json(self, tmp_path):
+    @pytest.fixture(scope="class")
+    def ariel_disabled(self, tmp_path_factory):
+        """``(project_dir, regen result)`` with the ariel server off. Read only: shared."""
+        # settings.json holds this path, and a test looks for "ariel" in it: keep it out.
+        return self._create_and_regen(
+            tmp_path_factory.mktemp("server-disabled"), disable_servers=["ariel"]
+        )
+
+    @pytest.fixture(scope="class")
+    def logbook_search_disabled(self, tmp_path_factory):
+        """The project with the logbook-search agent off. Read only: shared."""
+        project_dir, _ = self._create_and_regen(
+            tmp_path_factory.mktemp("agent-disabled"), disable_agents=["logbook-search"]
+        )
+        return project_dir
+
+    def test_disable_server_removes_from_mcp_json(self, ariel_disabled):
         """Disabling ariel removes it from .mcp.json."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_servers=["ariel"])
+        project_dir, _ = ariel_disabled
 
         mcp_data = json.loads((project_dir / ".mcp.json").read_text())
         assert "ariel" not in mcp_data["mcpServers"]
         # Core servers should still be present
         assert "controls" in mcp_data["mcpServers"]
 
-    def test_disable_server_removes_from_settings_allow(self, tmp_path):
+    def test_disable_server_removes_from_settings_allow(self, ariel_disabled):
         """Disabling ariel removes its tools from settings allow list."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_servers=["ariel"])
+        project_dir, _ = ariel_disabled
 
         settings = json.loads((project_dir / ".claude" / "settings.json").read_text())
         allow = settings["permissions"]["allow"]
@@ -1038,36 +1050,30 @@ class TestDisableServers:
             if not entry.startswith("Read("):
                 assert "ariel" not in entry, f"ariel found in allow: {entry}"
 
-    def test_disable_server_removes_from_claude_md(self, tmp_path):
+    def test_disable_server_removes_from_claude_md(self, ariel_disabled):
         """Disabling ariel removes ariel row from CLAUDE.md tool table."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_servers=["ariel"])
+        project_dir, _ = ariel_disabled
 
         content = (project_dir / "CLAUDE.md").read_text()
         assert "ariel" not in content.lower()
 
-    def test_disable_agent_removes_agent_file(self, tmp_path):
-        """Disabling logbook-search produces an empty agent file."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_agents=["logbook-search"])
+    def test_disable_agent_removes_agent_file(self, tmp_path, logbook_search_disabled):
+        """Disabling logbook-search leaves no agent file; enabled, it has one."""
+        agent_file = Path(".claude") / "agents" / "logbook-search.md"
+        enabled_dir, _ = self._create_and_regen(tmp_path)
+        assert (enabled_dir / agent_file).is_file()
 
-        agent_file = project_dir / ".claude" / "agents" / "logbook-search.md"
-        if agent_file.exists():
-            content = agent_file.read_text().strip()
-            # Disabled agents render to empty (or whitespace-only) files
-            assert content == "", f"Expected empty file, got: {content[:100]}"
+        assert not (logbook_search_disabled / agent_file).exists()
 
-    def test_disable_agent_removes_task_from_settings(self, tmp_path):
+    def test_disable_agent_removes_task_from_settings(self, logbook_search_disabled):
         """Disabling logbook-search removes Task(logbook-search) from allow."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_agents=["logbook-search"])
-
-        settings = json.loads((project_dir / ".claude" / "settings.json").read_text())
+        settings = json.loads((logbook_search_disabled / ".claude" / "settings.json").read_text())
         allow = settings["permissions"]["allow"]
         assert "Task(logbook-search)" not in allow
 
-    def test_disable_agent_removes_from_claude_md(self, tmp_path):
+    def test_disable_agent_removes_from_claude_md(self, logbook_search_disabled):
         """Disabling logbook-search removes its delegation section from CLAUDE.md."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_agents=["logbook-search"])
-
-        content = (project_dir / "CLAUDE.md").read_text()
+        content = (logbook_search_disabled / "CLAUDE.md").read_text()
         # The delegation section should be gone
         assert "logbook-search` sub-agent" not in content
 
@@ -1194,9 +1200,9 @@ class TestDisableServers:
             "build time instead of being deferred to MCP server launch."
         )
 
-    def test_disable_does_not_remove_safety_hooks(self, tmp_path):
+    def test_disable_does_not_remove_safety_hooks(self, ariel_disabled):
         """Disabling a server doesn't remove hook script files."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_servers=["ariel"])
+        project_dir, _ = ariel_disabled
 
         hooks_dir = project_dir / ".claude" / "hooks"
         assert hooks_dir.exists()
@@ -1207,9 +1213,9 @@ class TestDisableServers:
         assert "osprey_writes_check.py" in hook_names
         assert "osprey_error_guidance.py" in hook_names
 
-    def test_regen_summary_includes_active_lists(self, tmp_path):
+    def test_regen_summary_includes_active_lists(self, ariel_disabled):
         """Result dict contains active/disabled lists."""
-        _, result = self._create_and_regen(tmp_path, disable_servers=["ariel"])
+        _, result = ariel_disabled
 
         assert "active_servers" in result
         assert "disabled_servers" in result
@@ -1484,14 +1490,18 @@ class TestUserOwned:
         config["scaffold"]["user_owned"] = ["rules/safety", "rules/error-handling"]
         (project_dir / "config.yml").write_text(yaml.dump(config))
 
-        # Regen
+        # Agent files are auto-managed: the regen replaces every edited one.
+        agents = {
+            path: path.read_text(encoding="utf-8")
+            for path in (project_dir / ".claude" / "agents").glob("*.md")
+        }
+        assert agents
+        for path in agents:
+            path.write_text("edited by hand\n", encoding="utf-8")
+
         manager.regenerate_claude_code(project_dir)
 
-        # Agent files should still exist (they're auto-managed)
-        agents_dir = project_dir / ".claude" / "agents"
-        if agents_dir.exists():
-            agent_files = list(agents_dir.glob("*.md"))
-            assert len(agent_files) > 0
+        assert {path: path.read_text(encoding="utf-8") for path in agents} == agents
 
 
 class TestSettingsJsonValidity:
