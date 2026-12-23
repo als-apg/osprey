@@ -19,14 +19,15 @@ from typing import Annotated, TypeAlias, TypeVar
 from urllib.parse import quote
 
 import httpx
-from pydantic import AfterValidator, Field, ValidationError
+from pydantic import AfterValidator, Field, TypeAdapter, ValidationError
 
 from osprey_connectors.v2.record import ForeignRecord, Record
 from osprey_connectors.v2.service import Unavailable
 
 __all__ = ["HttpReader", "HttpService", "PasswordLogin", "TokenLogin"]
 
-_ReplyT = TypeVar("_ReplyT", bound=ForeignRecord)
+#: A reply is one record of the service's, or a list of them.
+_ReplyT = TypeVar("_ReplyT", bound=ForeignRecord | tuple[ForeignRecord, ...])
 
 #: The largest reply read: a deadline does not bound memory on a fast link.
 _MAX_REPLY_BYTES = 64 * 1024 * 1024
@@ -94,7 +95,8 @@ class HttpReader:
     file, so a deployment that lacks either fails here, not at the first read.
 
     Every read ends within its *deadline* seconds. It returns the reply as the
-    record asked for, or :class:`Unavailable` when the service gave no such reply.
+    record asked for, a ``tuple`` of them for a list, or :class:`Unavailable` when
+    the service gave no such reply.
 
     Raises:
         ValueError: The login's variable holds no usable secret, or the CA file
@@ -168,7 +170,7 @@ class HttpReader:
         if not response.is_success:
             return Unavailable(reason=f"answered HTTP {response.status_code}")
         try:
-            return reply.model_validate_json(bytes(body))
+            return TypeAdapter(reply).validate_json(bytes(body))
         except ValidationError as e:
             first = e.errors()[0]
             where = ".".join(map(str, first["loc"])) or "the reply"
