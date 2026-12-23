@@ -2,3 +2,9 @@
 - {id: LN/BPM1, class: BeamPositionMonitor, label: BPM 1}
 - {id: LN/BPM2, class: BeamPositionMonitor, label: BPM 2}
 - {id: LN/BPM3, class: BeamPositionMonitor, label: BPM 3}
+# The devices of the other wired channels.
+- {id: LN/HC1}
+- {id: LN/VC1}
+- {id: LN/QF1}
+- {id: LN/CAV1}
+- {id: LN/BEAM}

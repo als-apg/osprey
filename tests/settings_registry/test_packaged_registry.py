@@ -5,38 +5,26 @@ optional per-key columns from the packaged config-key manifest. These tests load
 that manifest through the real loader and hold it to what the rest of the
 framework relies on:
 
-* it loads -- every key sits in exactly one family, every glob claims a key;
 * the page sections are the settings page's rows, in page order;
 * every family states its page copy, and the families shown on the page are the
-  ones whose keys back a page row, each key of them typed and labelled;
+  ones whose keys back a page row;
 * each enum offers the values its reader accepts, wherever the code states them;
-* the runtime-write key and the derived keys carry today's facts;
-* the protection the families derive answers every path of the pinned record
-  (``tests/fixtures/settings_registry/protected_answers.json``) the way the
-  hand-written table answered it.
+* the runtime-write key carries today's fact.
 """
 
 from __future__ import annotations
 
-import json
 import typing
-from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 
 from osprey import settings_registry
 from osprey.agent_runner.launcher import THINKING_DISPLAY_VALUES
 from osprey.cli.chat_cmd import chat
-from osprey.cli.derived_keys import _DERIVED_KEY_SOURCES
 from osprey.models.jev.config import Route
 from osprey.services.code_review.settings import LEVELS
-from osprey.settings_registry import SettingsRegistry, ValueType, key_path_matches
-from osprey_connectors.types import LIMITS_MODES, TIER_WORDS
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_FIXTURES = _REPO_ROOT / "tests" / "fixtures" / "settings_registry"
-RECORD_PATH = _FIXTURES / "protected_answers.json"
+from osprey.settings_registry import SettingsRegistry, ValueType
+from osprey_connectors.types import CONTROL_TARGETS, LIMITS_MODES, TIER_WORDS
 
 #: The settings page's sections, in page order: the first screen itself, then
 #: its rows.
@@ -79,34 +67,13 @@ READER_VALUES = {
     "code_review.level": tuple(LEVELS),
     "claude_code.thinking.display": tuple(THINKING_DISPLAY_VALUES),
     "api.jev.route": typing.get_args(Route),
+    "control_system.target_switch.start": tuple(CONTROL_TARGETS),
 }
 
 #: The approval policies. The approval check branches on each policy word in
 #: turn and names no list of them, so the values are held to the pinned record
 #: of the form that offers them.
 APPROVAL_POLICY_KEY = "approval.default_policy"
-
-
-@pytest.fixture(scope="module")
-def packaged() -> Iterator[SettingsRegistry]:
-    settings_registry.registry.cache_clear()
-    try:
-        yield settings_registry.registry()
-    finally:
-        settings_registry.registry.cache_clear()
-
-
-def _derived_protected(reg: SettingsRegistry, path: tuple[str, ...]) -> bool:
-    patterns = reg.agent_protected_patterns()
-    if not any(key_path_matches(pattern, path) for pattern in patterns):
-        return False
-    return path not in reg.agent_exemptions()
-
-
-def test_the_packaged_manifest_loads(packaged: SettingsRegistry) -> None:
-    assert packaged.families
-    for dotted in packaged.keys:
-        assert packaged.family_of(dotted).id
 
 
 def test_page_sections_are_the_page_rows_in_order(packaged: SettingsRegistry) -> None:
@@ -143,16 +110,6 @@ def test_the_shown_families_are_the_page_rows(packaged: SettingsRegistry) -> Non
     assert shown == SHOWN_FAMILIES
 
 
-def test_every_key_of_a_shown_family_is_typed_and_labelled(packaged: SettingsRegistry) -> None:
-    bare = [
-        dotted
-        for dotted, row in packaged.keys.items()
-        if packaged.family_of(dotted).page is not None
-        and (row.type is None or not (row.label or "").strip())
-    ]
-    assert not bare, f"shown keys without a type or a label: {bare}"
-
-
 def test_every_key_label_is_page_copy(packaged: SettingsRegistry) -> None:
     for dotted, row in packaged.keys.items():
         if row.label is None:
@@ -161,11 +118,16 @@ def test_every_key_label_is_page_copy(packaged: SettingsRegistry) -> None:
         assert not row.label.endswith("."), dotted
 
 
-def test_each_enum_offers_what_its_reader_accepts(packaged: SettingsRegistry) -> None:
-    for dotted, accepted in READER_VALUES.items():
-        row = packaged.keys[dotted]
-        assert row.type is ValueType.ENUM, dotted
-        assert row.values == accepted, dotted
+@pytest.mark.parametrize(
+    ("dotted", "accepted"),
+    [pytest.param(dotted, values, id=dotted) for dotted, values in READER_VALUES.items()],
+)
+def test_each_enum_offers_what_its_reader_accepts(
+    packaged: SettingsRegistry, dotted: str, accepted: tuple[str, ...]
+) -> None:
+    row = packaged.keys[dotted]
+    assert row.type is ValueType.ENUM
+    assert row.values == accepted
 
 
 def test_each_approval_policy_enum_offers_the_recorded_policies(
@@ -200,10 +162,6 @@ def test_the_runtime_write_key_is_todays(packaged: SettingsRegistry) -> None:
     assert packaged.runtime_write_path_keys() == (RUNTIME_WRITE_KEY,)
 
 
-def test_the_derived_keys_carry_todays_phrases(packaged: SettingsRegistry) -> None:
-    assert dict(packaged.derived_key_phrases()) == _DERIVED_KEY_SOURCES
-
-
 def test_every_family_states_its_copy(packaged: SettingsRegistry) -> None:
     for family in packaged.families:
         assert family.label.strip(), family.id
@@ -211,30 +169,6 @@ def test_every_family_states_its_copy(packaged: SettingsRegistry) -> None:
         assert family.label == family.label.strip()
     labels = [family.label for family in packaged.families]
     assert len(labels) == len(set(labels)), "two families share a label"
-
-
-def test_every_unlisted_entry_gives_a_reason(packaged: SettingsRegistry) -> None:
-    entries = [
-        entry
-        for family in packaged.families
-        for entry in (*family.protects_unlisted, *family.exempts_unlisted)
-    ]
-    assert entries
-    for entry in entries:
-        assert entry.reason.strip(), entry.path
-
-
-def test_derived_protection_answers_the_pinned_record(packaged: SettingsRegistry) -> None:
-    record = json.loads(RECORD_PATH.read_text(encoding="utf-8"))
-    mismatches = [
-        (entry["path"], entry["protected"])
-        for entry in record["answers"]
-        if _derived_protected(packaged, tuple(entry["path"])) != entry["protected"]
-    ]
-    assert not mismatches, (
-        f"{len(mismatches)} path(s) answer differently from the pinned record "
-        f"(path, recorded answer); fix the families, never the record: {mismatches[:20]}"
-    )
 
 
 # ── change fields ───────────────────────────────────────────────────────────

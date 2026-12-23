@@ -122,7 +122,7 @@ def _accelerating(tmp_path: Path, amp: float) -> Path:
 def _record(address, element=None, *, write=False, calibration=None, **engine_block):
     return {
         "id": address,
-        "address": address,
+        "inputs" if write else "reads": [{"address": address}],
         "element": element,
         "direction": "write" if write else "read",
         "engine": engine_block,

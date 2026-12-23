@@ -403,12 +403,11 @@ def test_profile_with_two_of_each_engine_builds(tmp_path: Path) -> None:
     assert [d.enabled for d in definitions] == [True, False, True, False]
 
 
-def test_a_profile_with_no_block_has_no_watchdogs() -> None:
-    assert _parse_profile({"name": "w"}).watchdogs == {}
-
-
-def test_a_present_but_empty_block_reads_as_none() -> None:
-    assert _parse_profile({"name": "w", "watchdogs": None}).watchdogs == {}
+@pytest.mark.parametrize(
+    "keys", [{}, {"watchdogs": None}], ids=["no-block", "present-but-empty-block"]
+)
+def test_a_profile_declaring_none_has_no_watchdogs(keys: dict[str, Any]) -> None:
+    assert _parse_profile({"name": "w", **keys}).watchdogs == {}
 
 
 @pytest.mark.parametrize(

@@ -34,11 +34,11 @@ A tier is the answer to two independent questions.
 
 **How far may this login write?** That is the tier key,
 ``control_system.writes: never | asked | allowed`` (:ref:`write-safety-config`),
-the furthest position the login's switch may take. On ``never`` every write
+the furthest position the login's write switch may take. On ``never`` every write
 surface refuses — channel writes, read-write Python execution, plan arming, all
-of it. Otherwise the login may write to any machine the deployment configures,
-but only where its own switch is armed: every machine starts at off, and the
-person moves one from the chip. A write still passes the writes-check hook and
+of it. Otherwise the login may write to any control target the deployment
+configures, but only where its own write switch is armed: every target starts at
+off, and the person moves one from the chip. A write still passes the writes-check hook and
 the per-channel limits, and at *asked* a human approval prompt.
 
 **May this session change the deployment it runs in?** That is a different
@@ -63,10 +63,10 @@ Put the two side by side and the tiers name themselves:
    * - **Writes never**
      - **readonly**
      - —
-   * - **Writes asked** (switch per machine, every write prompts)
+   * - **Writes asked** (write switch per target, every write prompts)
      - **readwrite**
      - —
-   * - **Writes allowed** (switch per machine, may run unprompted)
+   * - **Writes allowed** (write switch per target, may run unprompted)
      - —
      - **admin**
 
@@ -96,7 +96,7 @@ permissions, because permissions are a property of a project's ``config.yml``
        admin switches are off
      - Operator chat, without the EVENTS and BLUESKY panels
    * - **readwrite** (alice)
-     - ``asked``. Alice writes to a machine once she moves its switch to
+     - ``asked``. Alice writes to a target once she moves its write switch to
        *asked* from the chip, and nowhere else. A channel write still passes the
        writes-check hook, the per-channel limits, and a human approval prompt
        before it executes
@@ -159,7 +159,7 @@ read-only tier.
         - as readwrite
       * - Bluesky arming tools
         - kill-switch deny
-        - ask; refused ``switch_off`` where the lane's machine is off
+        - ask; refused ``switch_off`` where the write switch for the lane's target is off
         - as readwrite
         - as readwrite
       * - ``mcp__python__execute``
@@ -202,12 +202,12 @@ read-only tier.
         - refused (4403)
         - enabled
         - refused (4403)
-      * - Control-target chip: move a machine to *asked*
+      * - Control-target chip: move a target to *asked*
         - locked (*kept read-only by the deployment*)
         - confirm modal
         - as readwrite
         - confirm modal
-      * - Control-target chip: move a machine to *allowed*
+      * - Control-target chip: move a target to *allowed*
         - locked
         - disabled (*your tier caps writes at asked*)
         - confirm modal, every time
@@ -245,10 +245,7 @@ sets it ``asked``, ``admin.yml`` sets it ``allowed`` and lifts the floor.
 A tier adds lists by name and its config keys win; it never subtracts and never
 carries a deployment fact such as services, data or ports. A ``config:`` key the
 deployment decides for every login, such as the roster or ``images.tag``, is
-refused in a tier file, naming ``profile.yml`` as its home. Which machine a
-tier's sessions start on is the tier's to set (``control_system.type``); how
-each connector reaches its machine (``control_system.connector``) is not.
-``osprey build``
+refused in a tier file, naming ``profile.yml`` as its home. ``osprey build``
 lays each tier over the base and renders it into its own project, and
 ``osprey up`` builds one container image from each, on top of the deployment's
 own image. That image installs the framework and Claude Code once for every
@@ -258,12 +255,9 @@ is a build step, never a runtime lookup: the web server never asks *who is
 this user and what tier are they?* Identity lives in the roster and the login
 wall; capability lives in the render.
 
-A tier usually has one render, shared by every card that runs it. When an
-application's ``shown`` line in ``profile.yml`` names single cards, the cards
-whose applications differ from the rest of their tier get a render of their
-own, named after the tier and the application (``readonly-corrector-trim``);
-the other cards keep the tier's render and its name. ``osprey profile renders``
-lists every render a build makes.
+A tier usually has one render, shared by every card that runs it; a card
+whose applications differ from the rest of its tier gets one of its own
+(:ref:`how-to-apps-logins`).
 
 Any number of roster entries can share a tier, so ten operators who need the
 same setup point at one file. OSPREY enforces the two switches with some care;
@@ -283,8 +277,8 @@ their lists are the whole selection rather than additions to the
 deployment's. Which applications a card shows is each application's
 ``shown`` line in ``profile.yml``, which names a shared login by its card name
 (:ref:`how-to-apps-logins`); a shown application writes only where the
-login's tier is ``asked`` or ``allowed`` and the operator's switch is on for
-that machine. :doc:`Build Profiles <../../build-profiles>` lists every key a
+login's tier is ``asked`` or ``allowed`` and the operator's write switch for that
+target is not at off. :doc:`Build Profiles <../../build-profiles>` lists every key a
 login file may carry, and ``osprey init --revalidate`` moves a login an older
 repository keeps under ``apps/`` into ``tiers/``.
 
@@ -312,7 +306,9 @@ rather than a matter of trust: one person wants to be asked before an action
 the rest of their tier runs without asking, or the other way round, or wants a
 skill the tier does not carry. A **person file** carries those choices for one
 login. It is ``users/<name>.yml`` beside ``tiers/``, named after the person's
-roster entry. It is optional; most people have none.
+roster entry. It is optional; most people have none. A per-login change
+accepted on :ref:`the settings page <web-terminal-propose-change>` is written
+there.
 
 .. raw:: html
    :file: ../../../_diagrams/person-layer.html
@@ -333,15 +329,17 @@ person with a file runs in a render and an image of their own,
 - ``config:`` sets per-action approval choices,
   ``approval.tools.<tool>: always`` (ask first), ``skip`` (run without
   asking) or ``refuse`` (never run), for an action the person's tier serves.
-- ``skills:`` turns on a skill the tier lacks — one from OSPREY's library,
-  named bare, or one of the deployment's own, listed as ``skills/<name>`` and
-  kept at ``agent/skills/<name>/SKILL.md`` in the deployment's repository. It
-  does not turn one off; that is done for the whole tier, in its file under
-  ``tiers/``.
+- ``skills:`` turns on a skill the tier lacks: one from OSPREY's library,
+  named bare, or one of the deployment's own as ``skills/<name>``. Turning a
+  skill off is done for the whole tier, in its file.
 
-A person file is also what lets a person have a text of their own for the
-assistant, ``agent/context/<name>/extra.md`` (:ref:`profile-context-baseline`):
-without the file, the build refuses that text and says to add one.
+:ref:`profile-layer-scope` is the full list of what a person file may set.
+
+A person's own text for the assistant, ``agent/context/<name>/extra.md``
+(:ref:`profile-context-baseline`), needs no person file, and neither does
+saying who is signed in: each session is told at start from the roster's
+name, ``display_name`` and ``description``, and on a shared card the person
+who started the session (:ref:`multi-user-signed-in`).
 
 A person keeps their tier's write ceiling (``control_system.writes``) and
 deployment-editing doors: neither is a setting a person file can reach.
@@ -423,7 +421,7 @@ project's rendered permissions, and his chip has no switch to turn on.
 **Switch.** In alice's terminal, use the control-target chip to switch to the
 Live machine or the Rehearsal, and ask for the same write. It is refused —
 by the safety hook and the connector, not by a rendered deny — because her
-switch for that machine is still off.
+write switch for that target is still off.
 
 Both agents carry the *same* tool surface — the readonly tier is not a
 stripped-down agent that never heard of writing. It is the same agent whose
@@ -452,12 +450,10 @@ moment. Everything else — the terminal server, the tool servers, the agent's
 rendered artifacts — reads its configuration once and caches it for the life
 of the process, and nothing watches the file. So an edit outside those
 hook-read keys takes effect on the next build and restart: ``setup_patch``
-prepares a change; it is not a live control. Inside a container there is
-nothing to prepare, because ``setup_patch`` refuses there. A change made from a
-container goes through :ref:`the settings page <web-terminal-propose-change>`
-instead: any login proposes it (its assistant can draft it with
-``draft_setting_change``), the admin accepts it and prepares a pull request
-against the deployment's files, and it takes effect once that is merged and
+prepares a change; it is not a live control. Inside a container
+``setup_patch`` refuses, and a change goes through :ref:`the settings page
+<web-terminal-propose-change>` instead: any login proposes it, the admin
+accepts it into a pull request, and it takes effect once that is merged and
 the deployment is rebuilt.
 
 **A run-time edit is invisible to the drift check.** ``osprey up`` compares
@@ -476,14 +472,10 @@ next build renders it away.
 *that container's own* subdirectory — never another user's, which no container can reach. A view across the whole
 deployment is the deploy host's shell, not a tier.
 
-**It is the tier that can move a live switch.** Under **Settings** ›
-**Checks** the admin can turn code review or the watchdogs off for their own
-login, and for no other, while that check runs in this build
-(:ref:`web-terminal-live-switches`). The channel limits check has
-no switch. The move is admitted only from the admin's own browser: a request
-made on the agent's panel credential is refused, and the ``live-switches``
-service keeps the switches outside every terminal
-(:ref:`profile-live-switches`).
+**It is the tier that can move a live switch**: code review or the
+watchdogs, off for its own login only (:ref:`web-terminal-live-switches`). The
+move is admitted only from the admin's own browser, never on the agent's panel
+credential.
 
 So the admin tier's real distinction is not a wider set of live knobs. It is
 having the deployment-editing surfaces at all — ``setup-mode``, ``setup_patch``

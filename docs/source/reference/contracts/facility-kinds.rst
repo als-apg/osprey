@@ -169,6 +169,19 @@ declares; any other role stops the build. A declaration that re-sorts a
 shipped role, or sorts a role differently from another registered kind, is
 refused at registration.
 
+A group role stands for channels of the member devices of the groups it
+names: the channels on a member device and those naming one as an endpoint.
+``bpm`` holds the readbacks the model wires as monitors. The four magnet
+roles, ``hcor``, ``vcor``, ``quad`` and ``sext``, hold the setpoints that set a
+magnet: the setpoints the model wires to a lattice element, by ``element`` or
+by ``slices``, ``hcor`` and ``vcor`` each those of its plane. A written input
+the model wires with no element, such as an input a supply sums into its
+setpoint, is a member of no magnet role, whatever device it is on, unless its
+channel names the member device in ``endpoint_of``: a supply that feeds
+several magnets beside their own supplies is in their role. A role a
+kind declares with the sort ``setpoints`` holds every setpoint the model wires
+on its devices, with or without an element.
+
 The kind's sub-block
 ====================
 

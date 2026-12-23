@@ -15,6 +15,7 @@ from jinja2 import TemplateRuntimeError
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.cli.init_cmd import init
 from osprey.cli.templates.manager import TemplateManager
+from osprey.cli.templates.person_text import person_text_deny
 from osprey.facility.views.facts import zero_source_facts
 from osprey.utils.workspace import CHAT_UPLOADS_SUBDIR
 from osprey_connectors.errors import BuildProfileError
@@ -534,23 +535,6 @@ class TestClaudeCodeManifest:
 class TestChannelFinderAgent:
     """Test channel-finder agent generation."""
 
-    def test_demo_generates_agent_file(self, tmp_path):
-        """demo template produces .claude/agents/channel-finder.md."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="agent-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-
-        agent_path = project_dir / ".claude" / "agents" / "channel-finder.md"
-        assert agent_path.exists()
-        content = agent_path.read_text()
-        assert len(content.strip()) > 0, "Agent file should not be empty"
-
     def test_agent_has_correct_frontmatter(self, tmp_path):
         """Agent file has YAML frontmatter with name, description, maxTurns, mcpServers."""
         manager = TemplateManager()
@@ -798,23 +782,7 @@ class TestGraphParadigmRender:
 
 
 class TestLogbookSearchAgent:
-    """Test logbook-search agent generation."""
-
-    def test_agent_file_generated(self, tmp_path):
-        """All templates produce .claude/agents/logbook-search.md (unconditional)."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="logbook-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-        agent_path = project_dir / ".claude" / "agents" / "logbook-search.md"
-        assert agent_path.exists()
-        content = agent_path.read_text()
-        assert len(content.strip()) > 0
+    """Test logbook-search agent generation (every template produces it, unconditionally)."""
 
     def test_agent_has_correct_frontmatter(self, tmp_path):
         """Agent file has YAML frontmatter with name, description, disallowedTools."""
@@ -885,22 +853,6 @@ class TestLogbookSearchAgent:
 class TestLogbookDeepResearchAgent:
     """Test logbook-deep-research agent generation."""
 
-    def test_agent_file_generated(self, tmp_path):
-        """All templates produce .claude/agents/logbook-deep-research.md."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="deep-research-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-        agent_path = project_dir / ".claude" / "agents" / "logbook-deep-research.md"
-        assert agent_path.exists()
-        content = agent_path.read_text()
-        assert len(content.strip()) > 0
-
     def test_agent_has_correct_frontmatter(self, tmp_path):
         """Agent file has correct YAML frontmatter."""
         manager = TemplateManager()
@@ -964,7 +916,8 @@ class TestLogbookDeepResearchAgent:
         assert "logbook-deep-research" in content
         assert "logbook-search" in content
         # Should have guidance on when to use each
-        assert "complex" in content.lower() or "investigation" in content.lower()
+        assert "**logbook-search** (simple)" in content
+        assert "**logbook-deep-research** (exhaustive)" in content
 
 
 class TestNeverFabricateDataRule:
@@ -1309,7 +1262,7 @@ class TestProtocolAwareSafetyRules:
         manager = TemplateManager()
         from osprey.cli.templates import claude_code
 
-        for protocol in ["epics", "doocs", "tango", "opcua", "virtual_accelerator", "live_standin"]:
+        for protocol in ["epics", "doocs", "tango", "opcua", "virtual_accelerator", "standin"]:
             project_dir = create_project_with_manifest(
                 manager,
                 project_name=f"safety-{protocol}",
@@ -1575,11 +1528,13 @@ class TestFacilityPermissions:
 
         data = json.loads((project_dir / ".claude" / "settings.json").read_text())
         deny = data["permissions"]["deny"]
-        # The framework defaults, then the control-context store's two file-tool
-        # rules (absolute and relative), which every render carries and no
-        # permissions config adds or lifts.
+        # The framework defaults, then the person texts' and the control-context
+        # store's file-tool rules (absolute and relative each), which every
+        # render carries and no permissions config adds or lifts.
         assert deny[: len(self.DEFAULT_DENY)] == self.DEFAULT_DENY
-        store_rules = deny[len(self.DEFAULT_DENY) :]
+        person_rules = deny[len(self.DEFAULT_DENY) : len(self.DEFAULT_DENY) + 2]
+        assert person_rules == person_text_deny()
+        store_rules = deny[len(self.DEFAULT_DENY) + 2 :]
         assert len(store_rules) == 2
         assert all(
             rule.startswith("Edit(") and rule.endswith(f"/{STATE_DIR_NAME}/**)")

@@ -83,6 +83,12 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("src/osprey/cli/init_revalidate.py", "_move_retired_layer_dir"): (
         "moves an existing layer directory or its files where git does not track them"
     ),
+    ("src/osprey/cli/init_revalidate.py", "_planned_wiring"): (
+        "moves a file inside a scratch copy of the tree, where the pending moves are tried out"
+    ),
+    ("packages/osprey-facility/src/osprey_facility/wiring_rewrite.py", "_replace"): (
+        "puts several staged files in place together, after every one of them was written"
+    ),
     ("src/osprey/cli/scaffold_cmd.py", "claim_into_profile"): "moves an existing tree",
     ("src/osprey/deployment/container_lifecycle.py", "_generate_bluesky_curve_certs"): (
         "moves files a library minted in a scratch directory"

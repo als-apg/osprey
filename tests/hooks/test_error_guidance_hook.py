@@ -476,6 +476,7 @@ EXPECTED_ERROR_CLASSES = {
     "protected_key": "Safety",
     "control_target_mismatch": "Safety",
     "switch_in_progress": "Safety",
+    "no_control_target": "Safety",
     "lane_mismatch": "Safety",
     "terminal_not_agent_movable": "Safety",
     "browse_only_connector": "Safety",

@@ -195,18 +195,26 @@ class TestProfileLoading:
         assert server.command == ""
         assert server.permissions == {"allow": ["search"], "ask": []}
 
-    def test_load_profile_mcp_server_both_command_and_url_rejected(self, tmp_path: Path):
-        """Server with both command and url should be rejected at parse time."""
+    @pytest.mark.parametrize(
+        ("server", "match"),
+        [
+            pytest.param(
+                {"command": "npx", "url": "http://host:8001/sse"},
+                "both 'command' and 'url'",
+                id="command-and-url",
+            ),
+            # A stdio server (`command:`) cannot also declare a port.
+            pytest.param(
+                {"command": "uvx", "port": 8001}, "both 'command' and 'port'", id="command-and-port"
+            ),
+        ],
+    )
+    def test_load_profile_mcp_server_of_two_kinds_rejected(
+        self, tmp_path: Path, server: dict, match: str
+    ):
         p = tmp_path / "profile.yml"
-        p.write_text(
-            yaml.dump(
-                {
-                    "name": "Test",
-                    "mcp_servers": {"bad": {"command": "npx", "url": "http://host:8001/sse"}},
-                }
-            )
-        )
-        with pytest.raises(BuildProfileError, match="both 'command' and 'url'"):
+        p.write_text(yaml.dump({"name": "Bad", "mcp_servers": {"bad": server}}))
+        with pytest.raises(BuildProfileError, match=match):
             load_profile(p)
 
     def test_load_profile_defaults(self, tmp_path: Path):
@@ -231,12 +239,6 @@ class TestProfileLoading:
         assert profile.web_panels == []
         # Self-contained/deployable is the default posture.
         assert profile.deploy_services is True
-
-    def test_deploy_services_defaults_true(self, tmp_path: Path):
-        """Omitting the knob leaves a project self-contained (deploys its own stack)."""
-        p = tmp_path / "d.yml"
-        p.write_text("name: Deployable\n")
-        assert load_profile(p).deploy_services is True
 
     def test_deploy_services_explicit_false_parses(self, tmp_path: Path):
         """An explicit false marks the project as attached."""
@@ -471,67 +473,29 @@ class TestBuildHelpers:
         # Server added
         assert config["claude_code"]["servers"]["my_server"]["url"] == "http://host:8001/sse"
 
-    def test_load_profile_mcp_server_port_derives_url(self, tmp_path: Path):
-        """A bare `port:` should yield url=http://localhost:<port>/mcp."""
+    @pytest.mark.parametrize(
+        ("server", "url"),
+        [
+            pytest.param(
+                {"port": 8008, "permissions": {"allow": ["mml_search"]}},
+                "http://localhost:8008/mcp",
+                id="bare-port-derives-the-url",
+            ),
+            # Explicit wins, no derivation.
+            pytest.param(
+                {"port": 8008, "url": "http://appsdev2:8008/mcp"},
+                "http://appsdev2:8008/mcp",
+                id="explicit-url-is-kept-verbatim",
+            ),
+        ],
+    )
+    def test_load_profile_mcp_server_with_a_port(self, tmp_path: Path, server: dict, url: str):
         p = tmp_path / "profile.yml"
-        p.write_text(
-            yaml.dump(
-                {
-                    "name": "PortTest",
-                    "mcp_servers": {
-                        "matlab": {
-                            "port": 8008,
-                            "permissions": {"allow": ["mml_search"]},
-                        }
-                    },
-                }
-            )
-        )
-        profile = load_profile(p)
-        server = profile.mcp_servers["matlab"]
-        assert server.port == 8008
-        assert server.url == "http://localhost:8008/mcp"
-        assert server.command == ""
-
-    def test_load_profile_mcp_server_port_with_explicit_url(self, tmp_path: Path):
-        """An explicit `url:` plus `port:` should keep the explicit url verbatim."""
-        p = tmp_path / "profile.yml"
-        p.write_text(
-            yaml.dump(
-                {
-                    "name": "ExternalClient",
-                    "mcp_servers": {
-                        "matlab": {
-                            "port": 8008,
-                            "url": "http://appsdev2:8008/mcp",
-                        }
-                    },
-                }
-            )
-        )
-        profile = load_profile(p)
-        server = profile.mcp_servers["matlab"]
-        assert server.port == 8008
-        assert server.url == "http://appsdev2:8008/mcp"  # explicit wins, no derivation
-
-    def test_load_profile_mcp_server_port_with_command_rejected(self, tmp_path: Path):
-        """A stdio server (`command:`) cannot also declare a port."""
-        p = tmp_path / "profile.yml"
-        p.write_text(
-            yaml.dump(
-                {
-                    "name": "Bad",
-                    "mcp_servers": {
-                        "confluence": {
-                            "command": "uvx",
-                            "port": 8001,
-                        }
-                    },
-                }
-            )
-        )
-        with pytest.raises(BuildProfileError, match="both 'command' and 'port'"):
-            load_profile(p)
+        p.write_text(yaml.dump({"name": "PortTest", "mcp_servers": {"matlab": server}}))
+        loaded = load_profile(p).mcp_servers["matlab"]
+        assert loaded.port == 8008
+        assert loaded.url == url
+        assert loaded.command == ""
 
     @pytest.mark.parametrize(
         ("name", "bad_port"),

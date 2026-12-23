@@ -8,7 +8,7 @@ import re
 import shutil
 import sys
 import warnings
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from fnmatch import fnmatchcase
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
@@ -44,6 +44,13 @@ from osprey.cli.profile_conventions import (
 from osprey.cli.styles import console
 from osprey.cli.templates import manifest as manifest_mod
 from osprey.cli.templates._rendering import render_template
+from osprey.cli.templates.person_text import (
+    claude_md_import,
+    person_login,
+    person_text_deny,
+    person_texts,
+    place_person_texts,
+)
 from osprey.phoebus_agent_access import agent_access as phoebus_agent_access
 from osprey.services.watchdog.config import WATCHDOGS_BLOCK
 from osprey.utils.workspace import session_hold_dir
@@ -566,8 +573,8 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # terminology tables render from them.
         "facility_facts": facility_facts,
         "middle_layer_families": _middle_layer_families(facility),
-        # The gate for the pyat-specialist agent: a render that serves no pyat
-        # model with a deck has no lattice for it to load. A plain truthiness test,
+        # The gate for the pyat-specialist agent: a render that serves no model
+        # with a pyAT deck has no lattice for it to load. A plain truthiness test,
         # merged before resolve_agents runs, like the server gates above.
         "served_decks": _served_decks(facility_facts, facility),
         "simulator_dir": _simulator_dir(),
@@ -610,7 +617,9 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # Its own key for the same reason as `killswitch_deny`: settings.json.j2
         # appends it after that list and never filters it, so no `remove_deny`
         # reaches it. Config-derived, so both render paths carry it.
-        "store_deny": store_deny(config, project_dir) + watchdog_deny(config, project_dir),
+        "store_deny": person_text_deny()
+        + store_deny(config, project_dir)
+        + watchdog_deny(config, project_dir),
         # hook_config.json carries the key only when this is true.
         "watchdogs_enabled": watchdogs_enabled(config),
         # The render's read/write-MIXED tools, fully qualified — the writes
@@ -860,7 +869,8 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
         facility: The render's facility file (``{}`` when it holds none).
 
     Returns:
-        One entry for each of the facts' served ``pyat`` models whose
+        One entry for each of the facts' served models whose engine states
+        its deck a pyAT lattice (``deck_format: pyat``) and whose
         facility-file record names a deck, sorted by model: ``model``;
         ``path``, the file the simulator view writes the deck to, relative to
         the deployment root, the directory ``mcp__python__execute`` runs in;
@@ -875,6 +885,7 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
     """
     from osprey.facility.views.simulator import served_deck_path
     from osprey.simulation.engines.pyat import _normalise_twiss
+    from osprey_facility import PYAT_DECK
 
     records = {
         str(model.get("name")): model
@@ -885,7 +896,7 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
     for model in sorted(facts.get("models", []), key=lambda model: str(model["name"])):
         name = str(model["name"])
         record = records.get(name)
-        if not model.get("served") or model.get("engine") != "pyat" or record is None:
+        if not model.get("simulated") or model.get("deck_format") != PYAT_DECK or record is None:
             continue
         entry: dict[str, Any] = {
             "model": name,
@@ -893,7 +904,7 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
             "periodic": model.get("periodic"),
         }
         if model.get("periodic") is False:
-            block = (record.get("settings") or {}).get("pyat") or {}
+            block = (record.get("settings") or {}).get(str(model.get("engine"))) or {}
             twiss = _normalise_twiss(block.get("twiss_in"), str(record["deck"]), name)
             entry["twiss_in"] = {key: values.tolist() for key, values in twiss.items()}
         decks.append(entry)
@@ -1159,24 +1170,6 @@ def settings_draft_offered(
     )
 
 
-def held_back_rule_outputs(ctx: Mapping[str, Any]) -> frozenset[str]:
-    """The bundled rule outputs whose instruction piece's condition fails for *ctx*.
-
-    A bundled rule is placed by condition alone: what the login enables decides
-    it, and no profile list selects or subtracts it.
-    """
-    pieces = instruction_pieces()
-    held: set[str] = set()
-    for artifact in BuildArtifactCatalog.default().all_artifacts():
-        category, _, name = artifact.canonical_name.partition("/")
-        if category != "rules":
-            continue
-        piece = pieces.get(name)
-        if piece is not None and not pieces.holds(piece, ctx):
-            held.add(artifact.output_path)
-    return frozenset(held)
-
-
 #: Who reads ``CLAUDE.md``: the main session, so its everyone and main pieces.
 _ALWAYS_ON_AUDIENCES = frozenset({"everyone", "main"})
 #: The bundled sources of the rule pieces: composed into the instructions,
@@ -1371,6 +1364,8 @@ def always_on_pieces(
         if _read_always(p, "claude-md")
         and (reader := p.reader("claude-md")) is not None
         and reader.reader in _ALWAYS_ON_AUDIENCES
+        # A person's own text is imported, never composed (person_text).
+        and person_login(p) is None
     )
 
 
@@ -2094,6 +2089,29 @@ def is_user_owned(rel_path: str, ctx: Mapping[str, Any]) -> bool:
         ownership_name(str(parent), is_directory=True) in user_owned
         for parent in PurePosixPath(rel_path).parents
     )
+
+
+def select_agents(ctx: dict[str, Any], allowed_outputs: Collection[str]) -> None:
+    """Narrow *ctx*'s helpers to the ones this render writes.
+
+    ``agents`` keeps the helpers whose file is among *allowed_outputs*, and
+    ``enabled_agents`` is recomputed from what is left. Before this step both
+    hold every helper the registry enables, which for a login that states its
+    own lists is wider than the login's selection; a template gated on
+    ``enabled_agents`` must see the selection, or it renders for a helper the
+    login does not have. An application's agent is no template output: the
+    build copied its file, so it stays wherever the render carries it.
+
+    Args:
+        ctx: The render context, with ``agents`` resolved by the registry.
+        allowed_outputs: The output paths of the render's artifact selection.
+    """
+    ctx["agents"] = [
+        a
+        for a in ctx["agents"]
+        if f".claude/agents/{a['name']}.md" in allowed_outputs or a.get("app")
+    ]
+    ctx["enabled_agents"] = {a["name"] for a in ctx["agents"] if a["enabled"]}
 
 
 def _installed_hooks(selected: list[str]) -> list[str]:
@@ -3529,26 +3547,6 @@ def helper_body_text(
     return compose_pieces(jinja_env, pieces, own_ctx, texts)
 
 
-def bundled_helper_text(
-    jinja_env,
-    name: str,
-    ctx: Mapping[str, Any],
-    catalog: InstructionPieceCatalog | None = None,
-) -> str:
-    """Bundled helper *name* as its row and its pieces give it: frontmatter, then own text.
-
-    The row template is the helper file's frontmatter; its own text is
-    :func:`helper_body_text`. Neither ``omitClaudeMd`` nor the everyone text
-    is added (:func:`assemble_helper_text` does that). Empty when the row
-    renders nothing (the helper is off).
-    """
-    row = jinja_env.get_template(f"claude_code/claude/agents/{name}.md.j2").render(**ctx)
-    if not row.strip():
-        return ""
-    body = helper_body_text(jinja_env, name, ctx, catalog)
-    return f"{row.rstrip()}\n\n{body}" if body else row
-
-
 def framework_helper_text(
     project_dir: Path,
     output_path: str,
@@ -3749,9 +3747,8 @@ def assemble_helper_prompts(
 
     Every ``.claude/agents/*.md`` with a frontmatter block is a helper, whoever
     wrote it: OSPREY, an application or the deployment. The key keeps
-    ``CLAUDE.md`` and the rule files from the helper, so its prompt is all it
-    reads: its own body, then :data:`EVERYONE_MARKER` and
-    :func:`helper_everyone_text`. A bundled helper's body is composed from its
+    ``CLAUDE.md`` from the helper, so its prompt is all it reads: its own body,
+    then :data:`EVERYONE_MARKER` and :func:`helper_everyone_text`. A bundled helper's body is composed from its
     ``helper:<name>`` pieces; any other body (an application's, the
     deployment's, an operator's claimed copy) is kept as written.
 
@@ -3888,7 +3885,6 @@ def render_skills(
     jinja_env,
     ctx: Mapping[str, Any],
     allowed_outputs: set[str] | None = None,
-    held_back: frozenset[str] = frozenset(),
     catalog: InstructionPieceCatalog | None = None,
     sources: Mapping[str, str] | None = None,
     texts: Mapping[str, Any] | None = None,
@@ -3896,7 +3892,7 @@ def render_skills(
     """Write each bundled skill's ``SKILL.md`` from its ``skill:<name>`` pieces.
 
     A user-owned skill file is left as it is. A skill the manifest leaves out,
-    that is held back, or whose text is empty has no file: a copy an earlier
+    or whose text is empty has no file: a copy an earlier
     render wrote is removed, with its directory when nothing else is in it.
 
     A deployment piece read on demand is a skill of its own: its name and
@@ -3908,7 +3904,6 @@ def render_skills(
         jinja_env: The environment whose loader serves ``claude_code/<source>``.
         ctx: The render context.
         allowed_outputs: The manifest's outputs; ``None`` filters nothing.
-        held_back: Outputs this login's conditions leave out.
         catalog: The piece catalog; the bundled one when omitted.
         sources: Skill name to its row's source; :func:`skill_sources` when omitted.
         texts: The deployment's piece texts by name (:func:`render_piece`).
@@ -3926,7 +3921,7 @@ def render_skills(
             continue
         dst = skills_dir / name / _SKILL_FILE
         text = ""
-        if (allowed_outputs is None or rel in allowed_outputs) and rel not in held_back:
+        if allowed_outputs is None or rel in allowed_outputs:
             text = render_skill_text(
                 jinja_env, source, pieces.placed(f"skill:{name}", ctx), ctx, texts
             )
@@ -4164,9 +4159,6 @@ def create_claude_code_integration(
     refuse_owned_rule_files(project_dir, ctx)
 
     files_created = 0
-    # The bundled rules this login's condition leaves out: never rendered, and
-    # a copy an earlier render left is removed.
-    held_back = held_back_rule_outputs(ctx)
 
     # 1. Render mcp.json.j2 -> .mcp.json
     mcp_template = claude_code_dir / "mcp.json.j2"
@@ -4174,11 +4166,16 @@ def create_claude_code_integration(
         render_template(jinja_env, "claude_code/mcp.json.j2", ctx, project_dir / ".mcp.json")
         files_created += 1
 
-    # 2. Compose CLAUDE.md from the always-on pieces this login places
+    # 2. Compose CLAUDE.md from the always-on pieces this login places. Each
+    #    person's own text is a file of its own beside it, and CLAUDE.md
+    #    imports the link a container start points at the signed-in login's.
+    people = person_texts(pieces) if pieces is not None else {}
+    place_person_texts(project_dir, people)
     if not is_user_owned("CLAUDE.md", ctx):
         (project_dir / "CLAUDE.md").write_text(
             CLAUDE_MD_HEADER
-            + compose_pieces(jinja_env, always_on_pieces(ctx, catalog), ctx, texts),
+            + compose_pieces(jinja_env, always_on_pieces(ctx, catalog), ctx, texts)
+            + claude_md_import(people),
             encoding="utf-8",
         )
         files_created += 1
@@ -4237,9 +4234,7 @@ def create_claude_code_integration(
                 # file left by an earlier render pass with a wider manifest
                 # (e.g. an agent dropped from the profile's artifact
                 # selection) instead of orphaning it on disk.
-                if (
-                    allowed_outputs is not None and dst_rel not in allowed_outputs
-                ) or dst_rel in held_back:
+                if allowed_outputs is not None and dst_rel not in allowed_outputs:
                     if dst_file.exists():
                         dst_file.unlink()
                         if dst_file.parent != project_dir and not any(dst_file.parent.iterdir()):
@@ -4274,7 +4269,6 @@ def create_claude_code_integration(
                 selected = ctx.get("selected_hooks") or []
                 if (
                     (allowed_outputs is not None and dst_rel not in allowed_outputs)
-                    or dst_rel in held_back
                     or (
                         dst_rel == _WATCHDOG_TRIGGER_OUTPUT
                         and WATCHDOG_TRIGGER_HOOK not in selected
@@ -4292,7 +4286,7 @@ def create_claude_code_integration(
     # 3a. Every bundled skill: its row's frontmatter, then its skill:<name>
     #     pieces; a skill whose pieces are all blank leaves no file behind.
     files_created += render_skills(
-        project_dir, jinja_env, ctx, allowed_outputs, held_back, catalog, texts=texts
+        project_dir, jinja_env, ctx, allowed_outputs, catalog, texts=texts
     )
 
     # 3b. Every helper the render carries reads its own prompt and nothing else;
@@ -4374,7 +4368,7 @@ def standing_deployment_pieces(project_dir: Path, repo_root: Path | str | None) 
     """The deployment pieces a regen outside a build renders.
 
     Read from ``agent/rules/`` and ``agent/context/`` of *repo_root*, for the
-    login, the person and the web-terminal base the render's pieces record
+    login, the people and the web-terminal base the render's pieces record
     names (every login's pieces when it names none), so the regen gives the
     text the build gave.
 
@@ -4391,11 +4385,11 @@ def standing_deployment_pieces(project_dir: Path, repo_root: Path | str | None) 
     base = record.get("web_terminal_base") is True
     if repo_root is None:
         return DeploymentPieces.bundled(web_terminal_base=base)
-    login, person = record.get("login"), record.get("person")
+    login, people = record.get("login"), record.get("people")
     return load_deployment_pieces(
         Path(repo_root),
         login=login if isinstance(login, str) else None,
-        person=person if isinstance(person, str) else None,
+        people=[p for p in people if isinstance(p, str)] if isinstance(people, list) else (),
         web_terminal_base=base,
     )
 
@@ -4511,14 +4505,8 @@ def regenerate_claude_code(
         manifest_mod.resolve_manifest_outputs(regen_manifest) if regen_manifest else None
     )
 
-    # Filter agents to allowed outputs. An application's agent is no template
-    # output: the build copied its file, so it stays wherever the render carries it.
     if allowed_outputs is not None:
-        ctx["agents"] = [
-            a
-            for a in ctx["agents"]
-            if f".claude/agents/{a['name']}.md" in allowed_outputs or a.get("app")
-        ]
+        select_agents(ctx, allowed_outputs)
 
     # Collect checksums of existing Claude Code files before regeneration.
     # When stored_artifacts are present, derive tracked files from the manifest;

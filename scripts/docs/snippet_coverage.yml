@@ -114,6 +114,13 @@ tested:
     kind: checks
     what: no command changes directory; every docker build names the rendered context and recipe
 
+  - test: tests/docs/test_scenario_no_effect_lines.py
+    pages: [reference/configuration/scenario-files.rst]
+    languages: [text]
+    kind: pins
+    contains: "no effect"
+    what: each no-effect line equals the line osprey sim prints for the scenario it describes
+
   - test: tests/docs/test_picture_search_docs.py
     pages: [how-to/ariel/picture-search.rst]
     languages: [bash]
@@ -183,6 +190,12 @@ tested:
     kind: runs
     contains: "web_terminals:"
     what: merges each roster block into the demo preset and runs the build's profile lint on it
+  - test: tests/docs/test_signed_in_lines.py
+    pages: [how-to/web-terminal/multi-user/index.rst]
+    languages: [text]
+    kind: pins
+    contains: "User: "
+    what: each shown session line is rebuilt from the page's roster entry through the panels-context hook
   - test: tests/docs/test_ariel_parser_examples.py
     pages: [how-to/ariel/search-modes.rst]
     languages: [text]

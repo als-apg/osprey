@@ -5,8 +5,8 @@ Use an Engine Package
 =======================
 
 An engine package is a simulation engine that lives outside the ``osprey``
-distribution. A machine declares it, and the virtual accelerator serves the
-machine's models on it. The OSPREY repository carries two: a PyORBIT engine
+distribution. A facility declares it, and the virtual accelerator serves the
+facility's models on it. The OSPREY repository carries two: a PyORBIT engine
 for a linac tracked once along its path, and a dt4acc engine for a storage
 ring already modelled in the dt4acc digital-twin framework. A ring with no
 such model needs neither: the shipped ``pyat`` engine serves it with no
@@ -105,8 +105,8 @@ are in the package's ``README.md``.
 A write that leaves no beam (every particle lost, or the energy collapsed) is
 refused, and the previous readings stay.
 
-Not supported: a ring (the engine tracks once along a path); faults, so a
-scenario cannot fault one of its models; a response matrix other than the
+Not supported: a ring (the engine tracks once along a path); errors, so a
+scenario cannot state an error on one of its models; a response matrix other than the
 orbit's.
 
 The dt4acc engine
@@ -160,38 +160,38 @@ energy. The engine takes no settings.
      engine: dt4acc
      deck: simulation/decks/ring.json
      wiring:
-       - address: RING:HCM01:KICK:SP
+       - inputs: [{address: RING:HCM01:KICK:SP}]
+         reads: [{address: RING:HCM01:KICK:RB}]
          element: HCM_01
          engine: {property: x_kick}
-       - address: RING:HCM01:KICK:RB
-         element: HCM_01
-         engine: {property: x_kick}
-       - address: RING:QF01:K1:SP
+       - inputs: [{address: RING:QF01:K1:SP}]
          element: QF_01
          engine: {property: main_strength}
-       - address: RING:RF:FREQUENCY:SP
+       - inputs: [{address: RING:RF:FREQUENCY:SP}]
          element: RF
          engine: {property: frequency}
-       - address: RING:BPM01:POSITION:X
+       - reads: [{address: RING:BPM01:POSITION:X}]
          element: BPM_01
          engine: {result: orbit, axis: x}
-       - address: RING:BPM01:BETA:X
+       - reads: [{address: RING:BPM01:BETA:X}]
          element: BPM_01
          engine: {result: twiss, parameter: beta, axis: x}
-       - address: RING:TUNE:X
+       - reads: [{address: RING:TUNE:X}]
          engine: {result: tune, axis: x}
 
 A record's ``element`` is the element's ``UUID`` attribute when the deck
 carries one, else its ``FamName``, and it must match exactly one element.
-Whether a property record is a setpoint or a readback comes from its channel
-in ``records/channels.yaml``: one with ``role: setpoint`` is a setpoint, any
-other a readback of the value the element holds.
+A property record sets the property through the channel under ``inputs`` and
+reads the value the element holds through each channel under ``reads``. A
+record takes one input. In ``records/channels.yaml`` a channel under
+``inputs`` has ``role: setpoint``, and each wired channel is ``on`` a device
+or place:
 
 .. code-block:: yaml
    :caption: facility/records/channels.yaml
 
-   - {id: RING:HCM01:KICK:SP, role: setpoint, pair: RING:HCM01:KICK:RB}
-   - {id: RING:HCM01:KICK:RB}
+   - {id: RING:HCM01:KICK:SP, role: setpoint, pair: RING:HCM01:KICK:RB, on: {place: RING}}
+   - {id: RING:HCM01:KICK:RB, on: {place: RING}}
 
 What can be wired
 -----------------
@@ -207,12 +207,17 @@ A record's ``engine`` block names either a ``property`` of its element or a
      - Element
      - Value
    * - ``{property: x_kick}``, ``{property: y_kick}``
-     - corrector
+     - corrector, or any magnet with a steering coil inside it
      - kick in rad
    * - ``{property: main_strength}``
-     - quadrupole, sextupole, octupole
+     - quadrupole, sextupole, octupole; read only on a dipole
      - normalised strength: K in m\ :sup:`-2`, H in m\ :sup:`-3`, the
-       octupole term in m\ :sup:`-4`
+       octupole term in m\ :sup:`-4`; on a dipole the bending field in T
+   * - ``{property: B2}`` to ``B19``, ``{property: A2}`` to ``A19``
+     - any magnet
+     - normal (``B``) or skew (``A``) multipole component of order *n*, in
+       m\ :sup:`-n`, the dipole being order 1: ``A2`` is a skew quadrupole,
+       ``B2`` on a dipole its gradient
    * - ``{property: frequency}``
      - RF cavity
      - frequency in Hz
@@ -236,6 +241,15 @@ A record's ``engine`` block names either a ``property`` of its element or a
      - none
      - the ring's fractional tune
 
+A magnet is an element of pyAT type ``Dipole``, ``Quadrupole``,
+``Sextupole``, ``Octupole`` or ``Multipole``. Each quantity has one property:
+a magnet's own component (``B2`` on a quadrupole, ``B3`` on a sextupole,
+``B4`` on an octupole) is wired as ``main_strength``, and a steering field as
+``x_kick`` or ``y_kick``. A ``Multipole`` has no ``main_strength``, so an
+octupole the deck types that way is wired with ``B4``. A kick starts at zero
+where the deck states no ``KickAngle``. The orbit response matrix can step
+every kick setpoint, on a corrector or inside a magnet.
+
 The units are the ones a channel serves when its record states no
 calibration; a record's calibration maps them to hardware units.
 ``energy_scaling: brho`` is accepted and scales by 1: the model stays at the
@@ -244,7 +258,7 @@ deck's energy.
 Errors
 ------
 
-Each element wired with a ``main_strength`` setpoint carries two errors: its
+Each magnet with a setpoint other than a kick carries two errors: its
 horizontal displacement ``dx`` and its vertical displacement ``dy``, in
 metres, up to 10 mm either way. A scenario names the element by id:
 
@@ -276,18 +290,21 @@ What stops the build
 - a deck that states no beam energy, that pyAT cannot load, or that has no
   closed orbit as written;
 - a model that states settings;
-- an ``engine`` block outside the table above, or a record that states ``sum``;
+- an ``engine`` block outside the table above, or a record with more than one input;
 - a ``result`` record on a setpoint channel;
 - a ``tune`` record that names an element, or an ``orbit`` or ``twiss`` record
   that names none;
 - a property on an element type that does not take it, such as
-  ``main_strength`` on a dipole;
+  ``main_strength`` on a corrector or ``B2`` on a quadrupole;
+- a ``main_strength`` setpoint on a dipole, which is read only;
+- a multipole component of order *n* on an element whose deck entry holds
+  fewer than *n* polynomial terms or a ``MaxOrder`` below *n* - 1;
 - an RF ``frequency`` or ``voltage`` setpoint on a ring not solved in 6D (an
   active cavity, radiation on), where it would move nothing;
 - an ``energy_scaling`` other than ``brho`` or ``none``;
 - a calibration with no way back to hardware units: a table curve, or a
   linear curve of gain 0, that states no ``inverse``.
 
-Not supported: rolled elements (the faults are horizontal and vertical
+Not supported: rolled elements (the errors are horizontal and vertical
 displacement only), turn-by-turn readings and injection, and a response
 matrix other than the orbit's.

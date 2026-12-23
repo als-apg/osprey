@@ -160,16 +160,72 @@ def _environment(
     return env
 
 
-def _answers(url: str, login: str) -> bool:
+def _probe(url: str, login: str) -> str:
+    """What one readiness probe of ``login``'s terminal got: ``"200"`` once it answers."""
     try:
         response = httpx.get(
             f"{url}/api/settings",
             headers={"x-osprey-terminal-secret": operator_secret(login)},
             timeout=5.0,
         )
-    except httpx.HTTPError:
-        return False
-    return response.status_code == 200
+    except httpx.HTTPError as exc:
+        return type(exc).__name__
+    return str(response.status_code)
+
+
+#: How many lines of a login's log a start failure quotes.
+_LOG_TAIL_LINES: Final = 40
+#: How long a start failure waits for a live terminal's stack dump, in seconds.
+_DUMP_WAIT_S: Final = 5.0
+
+
+def _read_log(log: Path, start: int = 0) -> str:
+    try:
+        with log.open("rb") as stream:
+            stream.seek(start)
+            return stream.read().decode("utf-8", errors="replace")
+    except OSError as exc:
+        return f"(log unreadable: {exc})"
+
+
+def _stacks(process: subprocess.Popen, log: Path) -> str:
+    """Every thread's stack of a terminal that is still running, as it dumps them to its log.
+
+    The terminal registers the dump on ``SIGUSR1`` (see ``terminal.py``); what
+    it appends to its log after the signal is the dump.
+    """
+    if process.poll() is not None or not hasattr(signal, "SIGUSR1"):
+        return ""
+    start = log.stat().st_size if log.exists() else 0
+    process.send_signal(signal.SIGUSR1)
+    size, deadline = start, time.monotonic() + _DUMP_WAIT_S
+    while time.monotonic() < deadline:
+        time.sleep(0.5)
+        grown = log.stat().st_size if log.exists() else 0
+        if grown > start and grown == size:
+            break
+        size = grown
+    return _read_log(log, start) or "(no dump arrived)"
+
+
+def _not_started(login: str, entry: dict, why: str, probes: list[tuple[float, str]]) -> str:
+    """A start failure that names what the probes got, quotes the login's log
+    and, for a terminal still running, every thread's stack.
+
+    CI keeps the launcher's output but not the walk directory, so the log is
+    quoted here rather than only named.
+    """
+    log = Path(entry["log"])
+    tail = _read_log(log).splitlines()[-_LOG_TAIL_LINES:]
+    seen = ", ".join(f"{outcome} from {at:.1f} s" for at, outcome in probes) or "none"
+    message = (
+        f"{login}'s terminal {why}; readiness probes got: {seen}\n"
+        f"--- last {_LOG_TAIL_LINES} lines of {log} ---\n" + "\n".join(tail)
+    )
+    stacks = _stacks(entry["process"], log)
+    if stacks:
+        message += f"\n--- {login}'s terminal threads, dumped on SIGUSR1 ---\n{stacks}"
+    return message
 
 
 #: Where the search for a free port block starts: above the default block, and
@@ -280,14 +336,20 @@ def _start(walk: Walk, store_root: Path, services: dict[str, str | None], stack:
             "state_dir": env[STATE_DIR_ENV],
             "claude_config_dir": env[CLAUDE_CONFIG_DIR_ENV],
         }
-    deadline = time.monotonic() + _START_TIMEOUT_S
+    began = time.monotonic()
+    deadline = began + _START_TIMEOUT_S
     for login, entry in started.items():
         url = f"http://127.0.0.1:{entry['port']}{_mount(login)}"
-        while not _answers(url, login):
+        probes: list[tuple[float, str]] = []
+        while (outcome := _probe(url, login)) != "200":
+            if not probes or probes[-1][1] != outcome:
+                probes.append((time.monotonic() - began, outcome))
             if entry["process"].poll() is not None:
-                raise RuntimeError(f"{login}'s terminal exited; see {entry['log']}")
+                why = f"exited with {entry['process'].returncode}"
+                raise RuntimeError(_not_started(login, entry, why, probes))
             if time.monotonic() > deadline:
-                raise RuntimeError(f"{login}'s terminal did not answer; see {entry['log']}")
+                why = f"did not answer within {_START_TIMEOUT_S:.0f} s"
+                raise RuntimeError(_not_started(login, entry, why, probes))
             time.sleep(0.5)
     return {login: _served(login, entry) for login, entry in started.items()}
 

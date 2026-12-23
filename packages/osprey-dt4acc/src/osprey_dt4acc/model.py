@@ -12,7 +12,10 @@ Every wiring record becomes one variable named by its address:
   fractional tune, each mapped to hardware through its calibration.
 
 Values cross in dt4acc-lib's own units (kick in rad, strength as its
-``main_strength``, frequency in Hz, voltage in V). ``energy_scaling: brho`` on
+``main_strength``, a multipole component as its polynomial coefficient,
+frequency in Hz, voltage in V). A kick wired on a magnet whose deck entry
+holds no ``KickAngle`` starts at zero: the model's copy of the lattice gives
+the element a zero ``KickAngle``, which tracks as the deck does. ``energy_scaling: brho`` on
 a calibration is accepted and scales by 1: the model stays at the deck energy;
 any word other than ``brho`` or ``none`` stops the build. A write or start
 value whose physics value is not finite is refused before the lattice changes.
@@ -51,6 +54,7 @@ from osprey_connectors.simulation.engines import (
 from osprey_dt4acc import library
 from osprey_dt4acc.deck import LoadedDeck, invalid
 from osprey_dt4acc.vocabulary import WiredRecord, check_record
+from osprey_facility.wiring_records import one_input_channels
 
 __all__ = [
     "Channel",
@@ -165,7 +169,7 @@ def channels(wiring: Iterable[Any], deck: LoadedDeck) -> tuple[Channel, ...]:
     """
     resolve = _library_resolution(deck.lattice)
     checked: list[Channel] = []
-    for wiring_record in wiring or ():
+    for wiring_record in one_input_channels(wiring, engine="dt4acc"):
         record = check_record(wiring_record, deck)
         record_id = record.record_id or record.address
         if record.element is not None and record.index is not None:
@@ -233,6 +237,32 @@ def _library_resolution(lattice: Any) -> Callable[[str], int | None]:
     return resolve
 
 
+def _kickable(lattice: Any, wired: Iterable[Channel]) -> Any:
+    """``lattice``, or a copy in which every element a kick is wired on holds a ``KickAngle``.
+
+    dt4acc-lib reads and writes a kick through the element's ``KickAngle``; a
+    magnet the deck gives none tracks as one holding zero, so the copy gives
+    it a zero one. The lattice handed in is never changed.
+    """
+    import numpy as np
+
+    bare = sorted(
+        {
+            int(channel.record.index)
+            for channel in wired
+            if channel.record.kind == "kick"
+            and channel.record.index is not None
+            and getattr(lattice[channel.record.index], "KickAngle", None) is None
+        }
+    )
+    if not bare:
+        return lattice
+    copied = lattice.deepcopy()
+    for index in bare:
+        copied[index].KickAngle = np.zeros(2)
+    return copied
+
+
 class Dt4accModel(LUMEModel):
     """One ring's wired properties and results, served from a dt4acc-lib backend.
 
@@ -279,7 +309,9 @@ class Dt4accModel(LUMEModel):
         self._optics_errors: tuple[type[Exception], ...] = (interface.OpticsCalculationError,)
         self._backend = backend.SimulatorBackend(
             name=library.ENGINE,
-            acc=simulator.PyATAcceleratorSimulator(at_lattice=lattice),
+            acc=simulator.PyATAcceleratorSimulator(
+                at_lattice=_kickable(lattice, self._channels.values())
+            ),
         )
         self._variables: dict[str, Variable] = {
             address: ScalarVariable(name=address, read_only=address not in setpoints)

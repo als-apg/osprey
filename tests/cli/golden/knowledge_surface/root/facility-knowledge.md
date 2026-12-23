@@ -88,7 +88,7 @@ reply to the parent is exactly this:
 <the headline, a few sentences at most: the answer itself, and anything the
 parent must know before acting on it — a list that came back truncated, an
 ambiguity you resolved, a scope you narrowed, a source you found but did not
-open>
+open, a part of the question that only the artifact answers, named as such>
 <the definitive identifiers, one per line, when the question asked for them —
 the same identifiers you filed with the artifact>
 
@@ -185,20 +185,30 @@ A `[label](facility:ADDRESS)` link in a knowledge page names that channel
 address or device id of the facility file; that string is what the channel and
 control tools take.
 
-For the machine's *structure* — what exists, where it sits along the beam, what
-a device exposes, which channels read vs write — delegate to the
-**facility-knowledge-graph** agent instead: it queries the facility knowledge
-graph directly.
+# Control System Safety
 
-Do not attempt to enumerate subsystems, devices, or procedures from memory.
-Retrieve them on demand.
+Hardware is reached only through the control-system tools (`channel_read`,
+`channel_write`) and, in Python, the `osprey.runtime` API (`read_channel`,
+`write_channel`, `write_channels`). Those carry the limits check, write
+confirmation, human approval and the audit record.
 
-## The Facility as Built
+## No Raw Clients
 
-`facility_description` also returns the facts this facility's build generated:
-its places in the facility's own level words, the device classes with their
-counts, aliases and groups, the models, and the signals and roles its channels
-use. Read them before naming a place, a kind of device or a group.
+Never use a control-system client library directly: Channel Access (`aioca`,
+`pyepics`), pvAccess (`p4p`, `pvaccess`), Tango (`PyTango`), DOOCS
+(`doocs4py`), OPC UA (`asyncua`, `opcua`) or any other. A raw read skips the
+audit record; the Python executor refuses a raw put with `RAW_CLIENT_WRITE`,
+even in readwrite runs and after approval. Shelled-out commands and `ctypes`
+are no route either.
+
+## The Write Switch
+
+The login's write switch has three positions per control target: **off** refuses
+every write, **asked** puts each write before a person first, and **allowed**
+runs it without a prompt, limits still applied. The tier caps the switch:
+`never`, `asked` or `allowed`. A writing script runs with
+`execution_mode: "readwrite"`; readonly runs refuse writes. Report a refused
+write; never retry it by another route.
 
 # Timezone
 

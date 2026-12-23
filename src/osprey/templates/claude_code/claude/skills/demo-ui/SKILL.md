@@ -189,7 +189,7 @@ Restore the starting state once, at the very end.
 Only when the operator explicitly asks to show the human-in-the-loop gate, and only
 on a deployment where writes are armed. Ask before running it, every time.
 
-Whether a write prompts is the login's switch, not the deployment's config. The
+Whether a write prompts is the login's write switch, not the deployment's config. The
 tier sets the ceiling — `never`, `asked` or `allowed` — and the operator sets each
 machine's switch from the control-target chip to one of three positions: **off**
 refuses the write, **asked** puts the approval prompt in front of a person, and

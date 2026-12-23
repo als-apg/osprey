@@ -37,6 +37,7 @@ from osprey.mcp_server.python_executor.tools import (
 from osprey.simulation import model_request
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.response import RESULT_TAG, solve_and_print
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import VARIABLES_SCHEMA
 from osprey_facility.records import FacilityRecords
 from tests._facility_file import write_facility_v4
@@ -117,7 +118,7 @@ def _line_render(root: Path, corrector_delta: float | None) -> Path:
     wiring: list[dict[str, Any]] = [
         {
             "id": f"{LINE}/BPM_{cell}:{axis.upper()}",
-            "address": f"BPM_{cell}:{axis.upper()}",
+            "reads": [{"address": f"BPM_{cell}:{axis.upper()}"}],
             "direction": "read",
             "element": f"BPM_{cell}",
             "engine": {"axis": axis},
@@ -131,7 +132,7 @@ def _line_render(root: Path, corrector_delta: float | None) -> Path:
     wiring.append(
         {
             "id": f"{LINE}/{LINE_KICK}",
-            "address": LINE_KICK,
+            "inputs": [{"address": LINE_KICK}],
             "direction": "write",
             "element": "COR_1",
             "engine": {"attribute": "KickAngle", "index": 0},
@@ -149,7 +150,7 @@ def _line_render(root: Path, corrector_delta: float | None) -> Path:
             writable=record["direction"] == "write",
             on={"device": f"{LINE}/{record['element']}"},
         )
-        for record in wiring
+        for record in wired_channels(wiring)
     ]
     files = {
         "addresses.json": {
@@ -157,7 +158,7 @@ def _line_render(root: Path, corrector_delta: float | None) -> Path:
             "channels": sorted(channel["address"] for channel in channels),
             "status": [],
         },
-        "served_models.json": {"schema": "osprey.facility.served_models/1", "models": [LINE]},
+        "simulated_models.json": {"schema": "osprey.facility.simulated_models/1", "models": [LINE]},
         "variables.json": {
             "schema": VARIABLES_SCHEMA,
             "code": "TEST",
@@ -165,7 +166,7 @@ def _line_render(root: Path, corrector_delta: float | None) -> Path:
                 {
                     "name": LINE,
                     "engine": "pyat",
-                    "served": True,
+                    "simulated": True,
                     "settings": {"pyat": {"solve": "single_pass", "twiss_in": LINE_TWISS}},
                     "deck": f"decks/{LINE}.json",
                     "wiring": wiring,
@@ -387,7 +388,7 @@ class TestSolve:
         facility = json.loads((sr_render / "facility.json").read_text(encoding="utf-8"))
         (record,) = [
             entry
-            for entry in simulator_wiring(FacilityRecords(facility), "SR")
+            for entry in wired_channels(simulator_wiring(FacilityRecords(facility), "SR"))
             if entry["address"] == CORRECTOR_X
         ]
         curve = curve_from_record(record["calibration"]["curve"])

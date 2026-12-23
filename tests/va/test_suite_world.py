@@ -98,7 +98,7 @@ def test_the_scenario_world_names_the_kinds_it_claims(limits: dict[str, Any]) ->
     assert devices[on["device"]]["class"] == "Quadrupole"
 
     burst = VIEW.channel(e2e_conftest.BURST_CHANNEL)
-    burst_seed = VIEW.seed(e2e_conftest.BURST_CHANNEL)
+    burst_seed = VIEW.behaviour(e2e_conftest.BURST_CHANNEL)
     assert burst.role != "setpoint" and VIEW.binding(e2e_conftest.BURST_CHANNEL) is None
     assert burst_seed is not None
     nominal = float(burst_seed["start"])
@@ -129,7 +129,7 @@ def test_the_scenario_world_names_the_kinds_it_claims(limits: dict[str, Any]) ->
     assert not wired.keys() & lanes_slots
     (texture,) = set(e2e_conftest.OPERATING_POINT) - wired.keys()
     texture_channel = VIEW.channel(texture)
-    texture_seed = VIEW.seed(texture)
+    texture_seed = VIEW.behaviour(texture)
     assert texture_channel.role == "setpoint" and texture_channel.writable
     assert texture_channel.pair is not None and texture_channel.pair != texture
     assert texture not in limits
@@ -145,7 +145,7 @@ def test_the_scenario_world_names_the_kinds_it_claims(limits: dict[str, Any]) ->
 def test_the_second_model_is_a_served_line_without_dispersion() -> None:
     second = e2e_conftest.SECOND_MODEL
 
-    assert second in VIEW.served()
+    assert second in VIEW.simulated()
     assert second != e2e_conftest.LANE_MODEL
     assert "orm" in _kinds(second) and "dispersion" not in _kinds(second)
     assert second_models(VIEW, e2e_conftest.PRESET_DOCUMENT)[0] == second

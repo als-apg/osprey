@@ -41,6 +41,7 @@ from osprey.interfaces.web_terminal.safety_switches import (
     feature_is_on,
     store_from_env,
 )
+from osprey.interfaces.web_terminal.settings_page.payload import live_switch_words
 from osprey.services.watchdog import runner as runner_mod
 from osprey.services.watchdog.config import ENGINE_DECISION, WatchdogDefinition
 from osprey.services.watchdog.history import SessionNodes
@@ -327,6 +328,17 @@ def test_a_build_without_watchdogs_registers_nothing(tmp_path, monkeypatch):
     config = _write_build(tmp_path, enabled=False)
     with TestClient(create_app(config_path=config, shell_command=["echo"])) as c:
         assert c.get("/api/safety-switches").json()["switches"] == []
+
+
+def test_the_switches_read_serves_the_banner_words(tmp_path, monkeypatch):
+    """The chat's off notice is worded like the Settings banner, from one served copy."""
+    monkeypatch.setattr(
+        "osprey.interfaces.web_terminal.app._load_web_config",
+        lambda _path=None: {"watch_dir": str(tmp_path)},
+    )
+    with TestClient(create_app(config_path=_write_build(tmp_path), shell_command=["echo"])) as c:
+        copy = c.get("/api/safety-switches").json()["copy"]
+    assert copy == dict(live_switch_words()["banner"])
 
 
 # ---- The store behind the registry ----

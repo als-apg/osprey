@@ -63,6 +63,42 @@ function formatWorkspaceBatch(batch) {
 }
 
 /**
+ * The CANOPY tool whose reads of the operator's window the panel proxy mirrors
+ * as one history row each (see routes/workspace_activity.py). Headless reads
+ * and pages of a held capture add no row. Its frame names the screen read, or
+ * why it could not be, under `target.record`.
+ */
+export const RECORD_TOOL = 'get_screen_record';
+
+/**
+ * @typedef {object} WindowReadRow
+ * @property {string} [status] read | unavailable as returned, or the proxy's
+ *   own error | unanswered
+ * @property {string} [reason] why the window could not be read (no_window,
+ *   not_a_screen, ...)
+ * @property {{ category?: string, id?: string, title?: string }} [screen]
+ *   the screen read, as far as the record's header named it
+ */
+
+/**
+ * Subject of a get_screen_record row: the screen read, by title and ref; or
+ * "the open screen" with the outcome when there was no record.
+ * @param {WindowReadRow | undefined} read
+ * @returns {string}
+ */
+function formatWindowRead(read) {
+  const screen = read?.screen;
+  const ref = screen?.id ? (screen.category ? `${screen.category}/${screen.id}` : screen.id) : '';
+  const status = read?.status || 'unanswered';
+  if (status === 'read') {
+    if (screen?.title && ref) return `${screen.title} (${ref})`;
+    return screen?.title || ref || 'the open screen';
+  }
+  const outcome = read?.reason ? `${status}: ${read.reason}` : status;
+  return `the open screen (${outcome})`;
+}
+
+/**
  * Verb per panel action, keyed on the synthetic tool names the panel routes
  * record for agent-origin gestures (see routes/panels.py).
  * @type {Record<string, string>}
@@ -123,6 +159,13 @@ export function formatActivity(frame, opts = {}) {
         return {
           verb: `agent sent ${label(t.panel || 'canopy')}`,
           subject: formatWorkspaceBatch(view.workspace),
+        };
+      }
+      if (frame.tool === RECORD_TOOL) {
+        const view = /** @type {{ record?: WindowReadRow }} */ (/** @type {unknown} */ (t));
+        return {
+          verb: `agent read ${label(t.panel || 'canopy')}`,
+          subject: formatWindowRead(view.record),
         };
       }
       const verb = PANEL_VERBS[frame.tool];

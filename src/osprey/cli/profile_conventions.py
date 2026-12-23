@@ -762,7 +762,7 @@ def _framework_rendered_outputs() -> frozenset[str]:
     return frozenset(
         artifact.output_path
         for artifact in catalog.all_artifacts()
-        if artifact.output_path == "CLAUDE.md" or artifact.output_path.startswith(".claude/")
+        if artifact.output_path.startswith(".claude/")
     )
 
 
@@ -1710,8 +1710,10 @@ class DeploymentPieces:
         render_catalog: :attr:`catalog` with the new pieces placed after it:
             what the always-on, skill and helper renders place from.
         login: The login the pieces were loaded for; ``None`` for every login.
-        person: The person whose render the pieces were loaded for; ``None``
-            for a login's own render.
+        people: The people whose own texts the render holds, in name order:
+            the person of a person's render, or each person whose card runs
+            an access level's render without a person file, when that person
+            has a text. Empty for a render that holds no person's text.
         web_terminal_base: The render is a web-terminal login that reads the
             shared base text, :data:`WEB_TERMINAL_BASE_PIECE` (its login file
             leaves ``seed_base`` on).
@@ -1724,7 +1726,7 @@ class DeploymentPieces:
     texts: Mapping[str, Any]
     render_catalog: Any
     login: str | None = None
-    person: str | None = None
+    people: tuple[str, ...] = ()
     web_terminal_base: bool = False
     app_skills: Mapping[str, str] = field(default_factory=dict)
 
@@ -1749,7 +1751,7 @@ class DeploymentPieces:
             "extra_pieces": self.extra_pieces,
             "texts": self.texts,
             "login": self.login,
-            "person": self.person,
+            "people": self.people,
             "web_terminal_base": self.web_terminal_base,
         }
 
@@ -1804,7 +1806,7 @@ def _scan_deployment_pieces(
     *,
     catalog: Any,
     login: str | None,
-    person: str | None = None,
+    people: tuple[str, ...] = (),
     web_terminal_base: bool = False,
 ) -> tuple[DeploymentPieces | None, list[str]]:
     """Read ``agent/rules/`` and ``agent/context/`` into pieces; the problems found, all of them."""
@@ -1825,7 +1827,7 @@ def _scan_deployment_pieces(
     texts: dict[str, Any] = {}
     replaced: dict[str, Any] = {}
     extras: list[Any] = []
-    errors += _context_pieces(profile_dir, catalog, person, replaced, texts, extras)
+    errors += _context_pieces(profile_dir, catalog, people, replaced, texts, extras)
 
     for path in _iter_files(root) if root.is_dir() else ():
         rel = path.relative_to(root).as_posix()
@@ -1975,8 +1977,11 @@ def _scan_deployment_pieces(
 
     if errors:
         return None, errors
+    # Only the people whose text the render holds: a card without one leaves
+    # the render as it was, whichever render the card runs.
+    people = tuple(p for p in people if f"{RESERVED_PIECE_PREFIX}{p}" in texts)
     if not replaced and not extras:
-        return DeploymentPieces(catalog, (), {}, catalog, login, person, web_terminal_base), []
+        return DeploymentPieces(catalog, (), {}, catalog, login, people, web_terminal_base), []
 
     rows = [
         replace(piece, kind="authored") if piece.name in replaced else piece
@@ -2002,7 +2007,7 @@ def _scan_deployment_pieces(
         return None, [f"{display_path('rules')}/: {exc}."]
     placed = InstructionPieceCatalog([*rows, *extras], helpers=helpers, skills=skills)
     return (
-        DeploymentPieces(merged, tuple(extras), texts, placed, login, person, web_terminal_base),
+        DeploymentPieces(merged, tuple(extras), texts, placed, login, people, web_terminal_base),
         [],
     )
 
@@ -2010,7 +2015,7 @@ def _scan_deployment_pieces(
 def _context_pieces(
     profile_dir: Path,
     catalog: Any,
-    person: str | None,
+    people: tuple[str, ...],
     replaced: dict[str, Any],
     texts: dict[str, Any],
     extras: list[Any],
@@ -2018,10 +2023,12 @@ def _context_pieces(
     """Read ``agent/context/`` into *replaced*, *texts* and *extras*; the problems found.
 
     ``base.md`` replaces the body of the bundled :data:`WEB_TERMINAL_BASE_PIECE`
-    (frontmatter: ``based_on`` only), like any copy of a bundled piece. The
+    (frontmatter: ``based_on`` only), like any copy of a bundled piece. Each
     person's ``<person>/extra.md`` is the piece ``person-<person>``: read by
-    the main session, always, in that person's render only. Whether the person
-    may have such a text at all is the convention check's question
+    the main session, always, in the render that person's card runs, through
+    the import of :mod:`osprey.cli.templates.person_text`, never composed into
+    ``CLAUDE.md``. Whether the person may have such a text at all is the
+    convention check's question
     (:func:`~osprey.cli.build_profile_person.person_context_errors`).
     """
     from osprey.agent_runner.build_artifacts.catalog import (
@@ -2038,14 +2045,14 @@ def _context_pieces(
     slots: list[tuple[str, Path, tuple[str, ...]]] = [
         (WEB_TERMINAL_BASE_PIECE, context_baseline_slot(root), (CONTEXT_BASELINE_FILENAME,))
     ]
-    if person is not None:
-        slots.append(
-            (
-                f"{RESERVED_PIECE_PREFIX}{person}",
-                root / person / PERSON_TEXT_FILENAME,
-                (person, PERSON_TEXT_FILENAME),
-            )
+    slots += [
+        (
+            f"{RESERVED_PIECE_PREFIX}{person}",
+            root / person / PERSON_TEXT_FILENAME,
+            (person, PERSON_TEXT_FILENAME),
         )
+        for person in sorted(people)
+    ]
     for name, path, parts in slots:
         if not path.is_file():
             continue
@@ -2076,7 +2083,7 @@ def _context_pieces(
             continue
         if not _PIECE_NAME.match(name):
             errors.append(
-                f"{shown}: {person!r}'s text is the instruction piece {name!r}, and a piece "
+                f"{shown}: {parts[0]!r}'s text is the instruction piece {name!r}, and a piece "
                 f"name is lower-case words joined by single hyphens.\n"
                 f"  Spell the person's roster name without '_' or '--', or delete the file."
             )
@@ -2093,7 +2100,7 @@ def _context_pieces(
                 readers=piece_readers("main", "always", ("claude-md",)),
                 source=shown,
                 description=_first_line(body),
-                owner=f"person:{person}",
+                owner=f"person:{parts[0]}",
             )
         )
     return errors
@@ -2134,7 +2141,7 @@ def load_deployment_pieces(
     *,
     catalog: Any = None,
     login: str | None = None,
-    person: str | None = None,
+    people: Iterable[str] = (),
     web_terminal_base: bool = False,
 ) -> DeploymentPieces:
     """Read the profile's ``agent/rules/<name>.md`` files as instruction pieces.
@@ -2153,9 +2160,10 @@ def load_deployment_pieces(
         catalog: The piece catalog; the bundled one when omitted.
         login: The login being built; a new piece whose ``logins`` leaves it
             out is not loaded. ``None`` loads every piece.
-        person: The person whose render is being built. Their
+        people: The people whose own texts the render holds: each one's
             ``agent/context/<person>/extra.md`` is then the piece
-            ``person-<person>``; no other render carries it.
+            ``person-<person>``. A render that does not name a person carries
+            no text of theirs.
         web_terminal_base: The render is a web-terminal login that reads the
             shared base text (:attr:`DeploymentPieces.web_terminal_base`).
 
@@ -2178,7 +2186,7 @@ def load_deployment_pieces(
         profile_dir,
         catalog=catalog or instruction_pieces(),
         login=login,
-        person=person,
+        people=tuple(sorted(set(people))),
         web_terminal_base=web_terminal_base,
     )
     if errors:
@@ -2567,6 +2575,21 @@ def shadowed_library_entries(field_name: str, names: Iterable[Any]) -> dict[str,
     return found
 
 
+def _rule_requiring(entry: str) -> str | None:
+    """The always-read instructions whose row ships the library skill path *entry* replaces.
+
+    A row ships the skills it requires with it; a deployment skill of the same
+    name would ship in their place.
+    """
+    from osprey.agent_runner.build_artifacts import BuildArtifactCatalog
+
+    for row in BuildArtifactCatalog.default().all_artifacts():
+        category, _, name = row.canonical_name.partition("/")
+        if category == "rules" and entry in row.requires:
+            return name
+    return None
+
+
 def convention_selection_errors(profile_dir: Path, lists: Mapping[str, Iterable[Any]]) -> list[str]:
     """Refuse a path entry that names nothing, or that a bare entry duplicates.
 
@@ -2578,8 +2601,10 @@ def convention_selection_errors(profile_dir: Path, lists: Mapping[str, Iterable[
         One message per path entry that names no artifact, names one of another
         directory (``agents/orbit`` under ``skills:``), renders the same file
         as a bare entry in the same list (``facility`` beside
-        ``rules/facility``), or is a hook that replaces no OSPREY hook — a
-        facility hook is wired, and so copied, by its declaration alone.
+        ``rules/facility``), replaces a library skill an always-read rule
+        requires (the rule would send the agent to the deployment's text), or
+        is a hook that replaces no OSPREY hook — a facility hook is wired, and
+        so copied, by its declaration alone.
     """
     field_for = {key: field for field, key in SELECTED_CONVENTION_SOURCES.items()}
     errors: list[str] = []
@@ -2609,6 +2634,14 @@ def convention_selection_errors(profile_dir: Path, lists: Mapping[str, Iterable[
                 shown += "/" if shape is EntryShape.DIRECTORY else ""
                 errors.append(f"{field_name}: {entry!r} — there is no {shown} beside the profile.")
                 continue
+            if field_name == "skills" and (rule := _rule_requiring(entry)) is not None:
+                name = PurePosixPath(tail).name
+                errors.append(
+                    f"{field_name}: {entry!r} (agent/skills/{tail}/) replaces OSPREY's "
+                    f"{name!r} skill, which ships with its {rule!r} instructions. Rename the "
+                    f"directory and its entry, e.g. agent/skills/<facility>-{name}/ listed as "
+                    f"'skills/<facility>-{name}'."
+                )
             if field_name == "hooks" and not replaces_library_artifact(entry):
                 errors.append(
                     f"{field_name}: {entry} replaces no OSPREY hook; wire it with a "

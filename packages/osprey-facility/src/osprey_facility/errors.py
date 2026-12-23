@@ -45,6 +45,7 @@ __all__ = [
     "MappingProblems",
     "PASTE_HEADER",
     "RetiredLayoutRefused",
+    "RetiredWiringRefused",
     "exact_number",
     "quoted_slots",
     "refusal_ending",
@@ -68,8 +69,8 @@ KINDS: tuple[str, ...] = (
     "command-invalid",
     "detector-invalid",
     "value-invalid",
-    "seed-invalid",
-    "seed-missing",
+    "behaviour-invalid",
+    "behaviour-missing",
     "limit-invalid",
     "place-conflict",
     "span-invalid",
@@ -355,6 +356,34 @@ class RetiredLayoutRefused(FacilityError):
             for clash in layout.clashes
         )
         lines.extend(refusal_ending(self.script, repo, finishes=finishes))
+        super().__init__("\n".join(lines))
+
+
+class RetiredWiringRefused(FacilityError):
+    """A facility tree still states wiring one record per address, so nothing is read.
+
+    The message names each file that states the retired form and ends with
+    :func:`_revalidate_command` for *repo*, which rewrites them.
+
+    Args:
+        facility_dir: The facility directory, resolved.
+        files: The files that state the retired form, relative to it.
+        repo: The deployment repo the closing command migrates.
+    """
+
+    def __init__(self, facility_dir: Path, files: Sequence[str], repo: Path) -> None:
+        self.facility_dir = facility_dir
+        self.files = tuple(files)
+        self.repo = repo
+        lines = [
+            f"# The facility tree at {facility_dir} still states wiring one record per "
+            "address; nothing was read.",
+            "# A wiring record is now one quantity of a device or place, with its channels "
+            "under `inputs` and `reads`.",
+            *(f"#   {facility_dir / name}" for name in self.files),
+            "# This rewrites the files, keeping their comments and order:",
+            _revalidate_command(repo),
+        ]
         super().__init__("\n".join(lines))
 
 

@@ -297,26 +297,22 @@ class TestAskCapable:
     keep their policy.
     """
 
-    def test_enabled_and_a_prompting_policy_is_ask_capable(self) -> None:
-        assert ask_capable(_rendered(approval=_approval()), "phoebus_drive")
-
-    def test_approval_disabled_is_not_ask_capable(self) -> None:
-        rendered = _rendered(approval={**_approval(), "enabled": False})
-        assert not ask_capable(rendered, "phoebus_drive")
-
-    def test_a_refuse_policy_is_ask_capable(self) -> None:
-        # Fail-closed: a refused call the hook should have denied still finds
-        # no approval record at run time, so the server refuses it too.
-        rendered = _rendered(approval=_approval(phoebus_drive="refuse"))
-        assert ask_capable(rendered, "phoebus_drive")
-
-    def test_a_skip_policy_is_not_ask_capable(self) -> None:
-        rendered = _rendered(approval=_approval(phoebus_drive="skip"))
-        assert not ask_capable(rendered, "phoebus_drive")
-
-    def test_a_selective_policy_is_ask_capable(self) -> None:
-        rendered = _rendered(approval=_approval(phoebus_drive="selective"))
-        assert ask_capable(rendered, "phoebus_drive")
+    @pytest.mark.parametrize(
+        ("approval", "expected"),
+        [
+            pytest.param(_approval(), True, id="enabled-and-prompting"),
+            pytest.param({**_approval(), "enabled": False}, False, id="disabled"),
+            # Fail-closed: a refused call the hook should have denied still finds no approval
+            # record at run time, so the server refuses it too.
+            pytest.param(_approval(phoebus_drive="refuse"), True, id="refuse"),
+            pytest.param(_approval(phoebus_drive="skip"), False, id="skip"),
+            pytest.param(_approval(phoebus_drive="selective"), True, id="selective"),
+        ],
+    )
+    def test_the_switch_and_the_policy_decide(
+        self, approval: dict[str, Any], expected: bool
+    ) -> None:
+        assert ask_capable(_rendered(approval=approval), "phoebus_drive") is expected
 
     def test_an_absent_approval_block_asks(self) -> None:
         """The hook reads an unstated switch as on and an unstated policy as ``always``."""

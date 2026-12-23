@@ -242,7 +242,7 @@ RAW_PUT_LINES = {
 
 
 @pytest.mark.parametrize(
-    "cs_type", ["epics", "virtual_accelerator", "live_standin", "doocs", "tango", "opcua"]
+    "cs_type", ["epics", "virtual_accelerator", "standin", "doocs", "tango", "opcua"]
 )
 def test_raw_put_lines_say_refused_and_name_write_channel(cs_type):
     """Where the runtime refuses a raw client put, the rule says so -- a put
@@ -276,7 +276,7 @@ def test_raw_put_lines_say_refused_and_name_write_channel(cs_type):
     assert "Bypasses all safety layers" not in content
 
 
-@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "standin"])
 def test_the_pva_put_is_named_as_the_one_exception(cs_type):
     """The connector does not write pvAccess yet, so the runtime limits-checks
     a raw PVA put instead of refusing it. The rule must not call it refused,
@@ -345,7 +345,7 @@ def test_routing_section_renders_for_every_control_system_type(tmp_path):
     for cs_type in (
         "epics",
         "virtual_accelerator",
-        "live_standin",
+        "standin",
         "tango",
         IN_PROCESS,
         None,
@@ -419,7 +419,7 @@ def test_routing_section_with_bluesky_points_at_the_queue():
     assert "none of them is a loop of `channel_write` calls" in prose
     assert "The `operating-bluesky-plans` skill owns the rest of this path" in prose
     assert "## Starting a Bluesky Queue" in content
-    assert "`queue_start` follows the switch position of the lane's machine" in prose
+    assert "`queue_start` follows the write switch position of the lane's target" in prose
     assert "the queue starts without a prompt" in prose
 
 
@@ -480,7 +480,7 @@ PVACCESS_LINES = {
 }
 
 
-@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "standin"])
 def test_the_pvaccess_block_splits_on_the_provider(cs_type):
     """pvaPy speaks both protocols, so the rule names both channels: the CA
     one's puts refused like ``aioca.caput``, the PVA one's under the PVA
@@ -515,7 +515,7 @@ def test_non_epics_branches_have_no_pvaccess_lines(cs_type):
 
 
 #: Every section word a direct render is asked about, with the wire's libraries.
-CA_TYPES = ("epics", "virtual_accelerator", "live_standin")
+CA_TYPES = ("epics", "virtual_accelerator", "standin")
 NO_WIRE_TYPES = (IN_PROCESS, CUSTOM_TYPE)
 LIBRARY_LINES = {
     "ca": "import epics",
@@ -651,11 +651,19 @@ def _words(text: str) -> int:
     return len(text.split())
 
 
+#: The core's pieces every reader is given, and the main session's pointer to the skill.
+_CORE = ("control-system-safety", "control-system-safety-write-switch")
+_POINTER = "control-system-safety-connections"
+
+
 def test_the_core_holds_the_ruled_essentials_for_any_reader():
     """``osprey.runtime`` only, no raw client by name (OPC UA included), the
-    executor's refusal, the write switch, and a pointer to the skill. The core
-    reads true for whoever reads it: it never addresses the main session."""
-    prose = " ".join(_piece_text("control-system-safety").split())
+    executor's refusal and the write switch, for whoever reads it: it never
+    addresses the main session. The pointer to the skill is the main
+    session's, since no helper can open a skill."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    prose = " ".join(" ".join(_piece_text(name) for name in _CORE).split())
 
     assert "Hardware is reached only through the control-system tools" in prose
     assert "the `osprey.runtime` API" in prose
@@ -667,14 +675,17 @@ def test_the_core_holds_the_ruled_essentials_for_any_reader():
         assert position in prose, position
     assert "`never`, `asked` or `allowed`" in prose
     assert 'execution_mode: "readwrite"' in prose
-    assert "`control-system-connections` skill" in prose
-    assert "no exception applies without it" in prose
     assert "main session" not in prose.lower()
+    assert "skill" not in prose
+    pointer = " ".join(_piece_text(_POINTER).split())
+    assert "`control-system-connections` skill" in pointer
+    assert "no exception applies without it" in pointer
+    assert {r.reader for r in instruction_pieces().get(_POINTER).readers} == {"main"}
 
 
 def test_the_core_and_roster_stay_near_the_ruled_size():
     """About 250 words always-on for the main session, roster included."""
-    core = _piece_text("control-system-safety")
+    core = "".join(_piece_text(name) for name in (*_CORE, _POINTER))
     roster = _piece_text("target-roster", writes_tier="asked", target_switch_enabled=True)
     assert _words(core) + _words(roster) <= 320
 
@@ -691,7 +702,7 @@ def test_the_roster_renders_the_tier_and_the_machines_only_when_asked():
         "A denied channel stays denied on every control target; switching never unlocks it"
         in roster
     )
-    assert "a session may already be switched" in roster
+    assert "the login may already be on another target" in roster
     assert (
         "never infer either from config, an earlier endpoint or a channel that answered" in roster
     )
@@ -728,12 +739,15 @@ def test_the_opcua_refusal_is_always_on_for_every_reader_on_opcua():
     assert "`osprey.runtime` has no method call" in prose
 
 
-def test_main_pieces_stay_off_helpers_and_the_skill_renders_only_with_controls():
+def test_helpers_read_the_safety_core_and_the_skill_renders_only_with_controls():
+    """A helper can hold the code executor, so the control-system core is its text too."""
     ctx = {"enabled_servers": {"controls"}, "control_system_transport": "ca"}
     names = {p.name for p in claude_code.helper_everyone_pieces(ctx)}
     assert "safety" in names
-    assert "control-system-safety" not in names
+    assert "control-system-safety" in names
     assert "target-roster" not in names
+    without = {p.name for p in claude_code.helper_everyone_pieces({"enabled_servers": set()})}
+    assert "control-system-safety" not in without
 
     template = skill_template(TemplateManager().jinja_env, SKILL_TEMPLATE)
     assert template.render(control_system_transport="ca", enabled_servers={"controls"}).startswith(

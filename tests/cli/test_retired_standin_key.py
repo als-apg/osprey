@@ -87,3 +87,27 @@ def test_revalidate_renames_the_key_a_demo_deployment_carries(tmp_path: Path) ->
 
     assert profile.read_text(encoding="utf-8") == text
     assert load_profile(profile).virtual_accelerator is not None
+
+
+def test_revalidate_refuses_a_profile_holding_both_keys(tmp_path: Path) -> None:
+    """The old key beside the new one is refused, never folded into it."""
+    from osprey.cli.init_cmd import init
+
+    repo = init_project(tmp_path, "demo", "both-standin")
+    profile = repo / "profile.yml"
+    text = profile.read_text(encoding="utf-8")
+    assert text.count("\n  standin: true") == 1
+    profile.write_text(
+        text.replace("\n  standin: true", "\n  standin: true\n  live_standin: false"),
+        encoding="utf-8",
+    )
+    before = profile.read_text(encoding="utf-8")
+
+    result = CliRunner().invoke(init, [str(repo), "--revalidate"])
+
+    assert result.exit_code != 0
+    output = " ".join(result.output.split())
+    assert "`virtual_accelerator.live_standin`" in output
+    assert "`virtual_accelerator.standin`" in output
+    assert "remove `virtual_accelerator.live_standin`" in output
+    assert profile.read_text(encoding="utf-8") == before

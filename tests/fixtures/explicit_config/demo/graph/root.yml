@@ -13,7 +13,7 @@ agent_record:
 api:
   providers:
   - als-apg
-  - amsc-i2
+  - amsc-mag
   - anthropic
   - argo
   - cborg
@@ -138,7 +138,7 @@ control_system:
   connector:
     epics:
       timeout_s: 5.0
-    live_standin:
+    standin:
       gateways:
         read_only:
           address: localhost
@@ -182,7 +182,7 @@ deployed_services:
 - bluesky
 - bluesky_web
 - virtual_accelerator
-- live_standin
+- standin
 - mongodb
 - archiver_recorder
 execution:
@@ -321,7 +321,7 @@ services:
     query_max_rows: 200
     query_timeout_s: 15
     ttl_path: ./data/graph/facility.ttl
-  live_standin:
+  standin:
     path: ./services/virtual_accelerator
     port: 10090
   mongodb:

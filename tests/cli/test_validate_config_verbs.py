@@ -382,18 +382,37 @@ def test_config_rendered_reads_the_build_output(
     assert "Demo Facility" not in result.output
 
 
-def test_config_rendered_before_a_build_says_to_build(
-    runner: CliRunner, repo: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("args", "exit_code", "text"),
+    [
+        # ``build/`` is disposable, so its absence is an ordinary state -- a fresh clone,
+        # or the morning after a reset -- and the message is an instruction, not a
+        # diagnosis.
+        pytest.param(["--rendered"], 1, "osprey build", id="rendered-before-a-build"),
+        # Different files, one output stream. Naming both is a question with no answer, so
+        # it is a usage error rather than a silent precedence rule.
+        pytest.param(
+            ["--rendered", "--defaults"],
+            2,
+            "--rendered and --defaults",
+            id="rendered-and-defaults-together",
+        ),
+    ],
+)
+def test_config_refuses_a_view_it_cannot_show(
+    runner: CliRunner,
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    args: list[str],
+    exit_code: int,
+    text: str,
 ) -> None:
-    """``build/`` is disposable, so its absence is an ordinary state — a fresh
-    clone, or the morning after a reset — and the message is an instruction,
-    not a diagnosis."""
     monkeypatch.chdir(repo)
 
-    result = runner.invoke(config, ["--rendered"])
+    result = runner.invoke(config, args)
 
-    assert result.exit_code == 1, result.output
-    assert "osprey build" in result.output
+    assert result.exit_code == exit_code, result.output
+    assert text in result.output
 
 
 # ---------------------------------------------------------------------------
@@ -437,19 +456,6 @@ def test_config_defaults_renders_parseable_yaml(
     assert isinstance(loaded, dict), result.output
     assert loaded["project_name"] == "<derived>"
     assert "control_system.type" in loaded
-
-
-def test_config_refuses_rendered_and_defaults_together(
-    runner: CliRunner, repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Different files, one output stream. Naming both is a question with no
-    answer, so it is a usage error rather than a silent precedence rule."""
-    monkeypatch.chdir(repo)
-
-    result = runner.invoke(config, ["--rendered", "--defaults"])
-
-    assert result.exit_code == 2, result.output
-    assert "--rendered and --defaults" in result.output
 
 
 def test_config_output_pipes_cleanly(

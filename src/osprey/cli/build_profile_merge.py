@@ -38,6 +38,12 @@ from .build_profile_presets import (
     resolve_service_template,
     resolve_triggers_path,
 )
+from .build_profile_start import (
+    TYPE_KEY,
+    TYPE_TO_START_HINT,
+    refuse_login_start_value,
+    refuse_root_login_start,
+)
 from .build_sources import ConfigProvenance, ProfileLayer, config_leaves
 from .derived_keys import derived_key_errors
 from .profile_root import ProfileKind, resolve_profile_root, symlink_escapes
@@ -1076,15 +1082,15 @@ def _pin_edit_doors(config: dict[str, Any]) -> dict[str, Any]:
     """``config`` with every deployment-edit door set closed, dotted.
 
     Each row of :data:`~osprey.deployment.web_terminals.roster.DEPLOYMENT_EDIT_DOORS`
-    is pinned: a switch door (the Config panel, gallery writes, the raw
-    terminal) has every
-    spelling dropped and is set to its closed value; the list door has its
-    tool appended to the dotted list, which keeps the floor denies already
-    there. The setup tool rewrites the render's own ``config.yml``, the panel
-    edits the same file, gallery writes add to what the agent reads and the
-    terminal is a shell beside them, so a
-    shared login holding any of them would let everyone on the roster change
-    the deployment, whatever the host or the login file set.
+    is pinned: a switch door (the Config panel, the raw terminal) has every
+    spelling dropped and is set to its closed value; the list door (the setup
+    tool) has its tool appended to the dotted list, which keeps the floor
+    denies already there. The setup tool rewrites the render's own
+    ``config.yml`` and the terminal is a shell beside it, so a shared login
+    holding either would let everyone on the roster change the deployment,
+    whatever the host or the login file set. The Config panel edits nothing,
+    but it opens the admin switches, safety checks a login may turn off, so it
+    is pinned closed as well.
     """
     from osprey.deployment.web_terminals.roster import DEPLOYMENT_EDIT_DOORS
 
@@ -1582,10 +1588,13 @@ def _refuse_login_deployment_keys(
                 pass
             else:
                 where = f"{layer_rel}:{profile_lines(text).line_of(dotted)}"
-        raise BuildProfileError(
+        message = (
             f"{where} sets {dotted}, which the deployment decides for every login: "
             f"set it in {PROFILE_FILENAME} and remove it from {layer_rel}."
         )
+        if dotted == TYPE_KEY:
+            message += f" {TYPE_TO_START_HINT}"
+        raise BuildProfileError(message)
 
 
 def _config_path(key: Any) -> tuple[str, ...]:
@@ -1717,6 +1726,7 @@ def render_document(
 
     _refuse_login_image_platform(layer, layer_rel)
     _refuse_login_deployment_keys(layer, layer_rel, layer_path)
+    refuse_login_start_value(layer, layer_rel, layer_path)
     if layer.get(LISTS_KEY) == LISTS_OWN:
         rendered = compose_own_render(
             host_resolved,
@@ -1910,6 +1920,7 @@ def resolve_profile_document(
             provenance_layers=layers,
         )
         _refuse_root_lists(resolved, str(profile_path))
+        refuse_root_login_start(resolved, profile_path)
         return finish(resolved, False)
 
     layer_dir = Path(profile_path).resolve().parent.name
@@ -1960,6 +1971,7 @@ def resolve_profile_document(
         provenance_layers=host_layers,
     )
     _refuse_root_lists(root_resolved, str(root_path))
+    refuse_root_login_start(root_resolved, root_path)
     from .build_profile_load import render_served_models_error
 
     # A served-model list on a target the deployment's container serves is the

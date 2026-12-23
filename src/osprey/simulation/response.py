@@ -208,7 +208,7 @@ def solve_and_print(payload: Mapping[str, Any]) -> None:
         return
     arguments = (
         model.deck,
-        [_thaw(binding.record) for binding in model.bindings],
+        [_thaw(record) for record in model.wiring],
         _thaw(model.settings),
         list(payload["correctors"]),
         dict(payload["steps"]),

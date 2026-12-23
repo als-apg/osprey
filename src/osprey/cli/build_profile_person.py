@@ -342,7 +342,7 @@ def judge_person_files(
     """Bind, read and judge every person file of a deployment.
 
     Each file is bound to its roster card
-    (:func:`~osprey.cli.build_profile_person_binding.person_binding_errors`),
+    (:func:`~osprey.cli.build_profile_person_binding.bind_person_files`),
     then read and judged over its access level (:func:`person_layer_errors`)
     with what *level_inputs* returns for that level and the render group the
     person's card is in: the level's resolved document without the person, and
@@ -362,7 +362,7 @@ def judge_person_files(
             it does not name is in its access level's base group.
         roster_refused: Whether the deployment's roster lint already refuses
             this config (see
-            :func:`~osprey.cli.build_profile_person_binding.person_binding_errors`).
+            :func:`~osprey.cli.build_profile_person_binding.bind_person_files`).
         repo_root: The deployment root, when *files* are all of its person
             files: the per-user text under ``agent/context/`` is judged
             against them too (:func:`person_context_errors`). ``None`` judges
@@ -376,13 +376,12 @@ def judge_person_files(
     from osprey.settings_registry import registry
 
     from .build_profile_load import load_person_document
-    from .build_profile_person_binding import app_render_names, bind_person_files, roster_cards
+    from .build_profile_person_binding import bind_person_files, roster_cards
 
     levels, errors = bind_person_files(
         files,
         web_terminals,
         tier_stems=tier_stems,
-        app_renders=app_render_names(web_terminals),
         roster_refused=roster_refused,
         group_renders=set((card_render or {}).values()) - set(tier_stems),
     )
@@ -429,11 +428,11 @@ def person_context_errors(
 ) -> list[str]:
     """Every refusal of the per-user text under ``agent/context/``; empty when all of it builds.
 
-    A person's own text, ``agent/context/<user>/extra.md``, is built into that
-    person's render only, and a person's render exists only with a person
-    file: text for a name without one would reach nobody. A shared login has
-    no person file at all — several people open it — so its text belongs in
-    the shared base, ``agent/context/base.md``. The retired flat
+    A person's own text, ``agent/context/<user>/extra.md``, is placed in the
+    render that person's card runs and read by their sessions only; no person
+    file is needed. Text for a name off the roster would reach nobody. A
+    shared login is opened by several people, so its text belongs in the
+    shared base, ``agent/context/base.md``. The retired flat
     ``agent/context/<user>.md`` and a ``<user>/skills/`` directory are refused
     with the place their content goes now.
 
@@ -501,26 +500,19 @@ def person_context_errors(
         kind = _login_kind(name, web_terminals)
         if kind == "shared":
             errors.append(
-                f"{text} is text for {name!r}, a shared login several people open; a "
-                f"shared login has no person file, and per-user text is built only into "
-                f"a person's own render.\n  Move the text into {base}, the shared base "
-                f"every web-terminal login reads, or into a file under agent/rules/ "
-                f"whose frontmatter says `logins: [{name}]` when only this login "
-                f"should read it, and delete {text}."
+                f"{text} is text for {name!r}, a shared login several people open; "
+                f"per-user text is read only by one person's own sessions.\n  Move the "
+                f"text into {base}, the shared base every web-terminal login reads, or "
+                f"into a file under agent/rules/ whose frontmatter says "
+                f"`logins: [{name}]` when only this login should read it, and delete "
+                f"{text}."
             )
-        elif kind == "person":
+        elif kind == "unknown":
             errors.append(
-                f"{text} is {name!r}'s own text, but there is no person file "
-                f"{person_file}, and per-user text is built only into a person's own "
-                f"render.\n  Add {person_file} (it may be empty), or delete {text}."
-            )
-        else:
-            errors.append(
-                f"{text} is text for {name!r}, who is not on the web-terminal roster and "
-                f"has no person file {person_file}; per-user text is built only into a "
-                f"person's own render.\n  Add {name!r} to the roster with a person file "
-                f"{person_file} (it may be empty), or move the text into {base}, the "
-                f"shared base every web-terminal login reads, and delete {text}."
+                f"{text} is text for {name!r}, who is not on the web-terminal roster; "
+                f"per-user text is read only by one person's own sessions.\n  Add "
+                f"{name!r} to the roster, or move the text into {base}, the shared base "
+                f"every web-terminal login reads, and delete {text}."
             )
     return errors
 
@@ -581,7 +573,7 @@ def _sentence(refusal: Refusal, *, where: str, label: str, level: str) -> str:
     if fault is Fault.PER_LOGIN_CHOICE:
         return (
             f"{where}: `{p['dotted']}` is {p['value']!r}; a person's approval choice is exactly "
-            f"`always` (ask first) or `skip` (run without asking), set as "
+            f"`refuse` (never run), `always` (ask first) or `skip` (run without asking), set as "
             f"approval.tools.<tool>. Set one of those in person file `{label}`, or "
             f"remove it."
         )

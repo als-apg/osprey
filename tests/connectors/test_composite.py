@@ -27,9 +27,9 @@ from osprey_connectors.simulation.composite import (
     Composite,
     WriteRefusedError,
 )
-from osprey_connectors.simulation.engines import ENGINE_GROUP
+from osprey_connectors.simulation.engines import ENGINE_GROUP, wired_channels
 from osprey_connectors.simulation.view import SCHEMAS, SimulatorView, ViewSchemaError
-from tests._simulator_view import view_channel
+from tests._simulator_view import view_channel, view_record
 from tests.connectors._view_records import activate
 
 if TYPE_CHECKING:
@@ -51,7 +51,7 @@ class StubModel(LUMEModel):
         self.monitors: dict[str, dict[str, str]] = {}
         self._variables: dict[str, Variable] = {}
         self._defaults: dict[str, float] = {}
-        for entry in wiring:
+        for entry in wired_channels(wiring):
             address = str(entry["address"])
             if entry.get("direction") == "write":
                 self._defaults[address] = float(active.get(address, entry.get("default", 0.0)))
@@ -152,25 +152,16 @@ def _described(role: str, plane: str | None = None) -> dict[str, Any]:
 
 
 def _wiring(*, waveform: bool = False) -> list[dict[str, Any]]:
-    trace = [
-        {"id": "7", "address": "M:TRACE", "direction": "read", "default": [0.1, 0.2, 0.3]}
-        | _described("output")
-    ]
+    trace = [view_record("7", "M:TRACE", "read", default=[0.1, 0.2, 0.3]) | _described("output")]
     return [
-        {"id": "1", "address": "M:SP", "direction": "write", "default": 2.0}
-        | _described("setpoint"),
-        {"id": "2", "address": "M:STUCK:SP", "direction": "write", "default": 1.0}
-        | _described("setpoint"),
-        {"id": "3", "address": "M:BPM:X", "direction": "read", "element": "B1"}
-        | {"default": 0.25}
+        view_record("1", "M:SP", "write", default=2.0) | _described("setpoint"),
+        view_record("2", "M:STUCK:SP", "write", default=1.0) | _described("setpoint"),
+        view_record("3", "M:BPM:X", "read", element="B1", default=0.25)
         | _described("monitor", "x"),
-        {"id": "4", "address": "M:BPM:Y", "direction": "read", "element": "B1"}
-        | {"default": -0.5}
+        view_record("4", "M:BPM:Y", "read", element="B1", default=-0.5)
         | _described("monitor", "y"),
-        {"id": "5", "address": "M:RB", "direction": "read", "default": 4.0}
-        | _described("readback"),
-        {"id": "6", "address": "M:STATE", "direction": "read", "default": "OFF"}
-        | _described("output"),
+        view_record("5", "M:RB", "read", default=4.0) | _described("readback"),
+        view_record("6", "M:STATE", "read", default="OFF") | _described("output"),
         *(trace if waveform else []),
     ]
 
@@ -203,7 +194,7 @@ def _view(
         *(trace if waveform else []),
     ]
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [STATUS],
@@ -214,7 +205,7 @@ def _view(
                 {
                     "name": "M",
                     "engine": engine,
-                    "served": True,
+                    "simulated": True,
                     "settings": dict(settings or {}),
                     "deck": None,
                     "wiring": _wiring(waveform=waveform),
@@ -222,7 +213,7 @@ def _view(
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -546,6 +537,84 @@ def test_reset_returns_every_child_to_its_start(tmp_path: Path) -> None:
     assert composite.held(["M:SP", "T:SP"]) == {"M:SP": 2.0, "T:SP": 5.0}
 
 
+def _banded(tmp_path: Path) -> Composite:
+    """The composite with ``T:SP``, ``M:SP`` and ``T:TRACE`` each given a ``value_range``."""
+    view = _view(tmp_path)
+    path = view / "variables.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    bands = {"T:SP": [0.0, 10.0], "M:SP": [None, 4.0], "T:TRACE": [-1.0, 5.0]}
+    for channel in document["channels"]:
+        if channel["address"] in bands:
+            channel["value_range"] = bands[channel["address"]]
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return Composite(view, state_dir=tmp_path / "state", clock=lambda: T0)
+
+
+@pytest.mark.parametrize(("address", "value"), [("T:SP", 30.0), ("T:SP", -1.0), ("M:SP", 8.0)])
+def test_a_client_write_outside_the_band_is_refused_and_not_clamped(
+    tmp_path: Path, address: str, value: float
+) -> None:
+    composite = _banded(tmp_path)
+    before = composite.held([address])
+
+    with pytest.raises(WriteRefusedError, match="is outside") as refused:
+        composite.set({address: value})
+
+    assert refused.value.address == address
+    assert composite.held([address]) == before
+
+
+@pytest.mark.parametrize(
+    ("value", "refusal"),
+    [
+        ([[1.0, 2.0], [3.0, 9.0]], "element 3: 9.0 is outside [-1.0, 5.0]"),
+        ([[-2.0, 2.0], [3.0, 4.0]], "element 0: -2.0 is outside [-1.0, 5.0]"),
+        (np.array([[1.0, 6.0], [3.0, 4.0]]), "element 1: 6.0 is outside [-1.0, 5.0]"),
+    ],
+)
+def test_a_waveform_write_with_an_element_outside_the_band_is_refused(
+    tmp_path: Path, value: Any, refusal: str
+) -> None:
+    composite = _banded(tmp_path)
+    before = composite.held(["T:TRACE"])
+
+    with pytest.raises(WriteRefusedError) as refused:
+        composite.set({"T:TRACE": value})
+
+    assert str(refused.value) == refusal
+    assert refused.value.address == "T:TRACE"
+    assert composite.held(["T:TRACE"]) == before
+
+
+def test_a_waveform_write_inside_the_band_is_taken(tmp_path: Path) -> None:
+    composite = _banded(tmp_path)
+
+    composite.set({"T:TRACE": [[-1.0, 0.0], [2.5, 5.0]]})
+
+    assert composite.held(["T:TRACE"]) == {"T:TRACE": [-1.0, 0.0, 2.5, 5.0]}
+
+
+def test_a_restore_puts_back_a_value_outside_the_band(tmp_path: Path) -> None:
+    composite = _banded(tmp_path)
+
+    composite.restore({"T:SP": 30.0})
+
+    assert composite.held(["T:SP"]) == {"T:SP": 30.0}
+
+
+def test_reset_rebuilds_every_child_as_an_apply_does(tmp_path: Path) -> None:
+    composite = _composite(tmp_path)
+    built = composite._children["M"].model
+    composite.set({"M:SP": 8.0})
+
+    composite.reset()
+
+    rebuilt = composite._children["M"].model
+    assert rebuilt is not None
+    assert rebuilt is not built
+    assert rebuilt.inputs["M:SP"] == 2.0
+
+
 # -- a failed child ------------------------------------------------------------
 
 
@@ -835,6 +904,54 @@ def test_moving_follows_active_scenarios(tmp_path: Path) -> None:
     assert composite.moving() == seeded
 
 
+#: A whole second, as a file system that keeps modification times to the second records it.
+WHOLE_SECOND_NS = 1_760_000_000 * 1_000_000_000
+
+
+def _applied_as_apply_does(state: Path, text: str, mtime_ns: int) -> None:
+    """Write the active set as an apply does: a new file renamed over the old, at ``mtime_ns``."""
+    state.mkdir(parents=True, exist_ok=True)
+    fresh = state / "active_scenarios.new"
+    fresh.write_text(text, encoding="utf-8")
+    os.utime(fresh, ns=(mtime_ns, mtime_ns))
+    os.replace(fresh, state / "active_scenarios")
+
+
+SAME_LENGTH_SETS = [{"name": "warm"}, {"name": "cold"}]
+
+
+def test_an_apply_at_the_same_whole_second_and_size_as_the_last_is_still_loaded(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "state"
+    _applied_as_apply_does(state, "warm\n", WHOLE_SECOND_NS)
+    composite = _composite(tmp_path, scenarios=SAME_LENGTH_SETS)
+    assert composite.active == ["nominal", "warm"]
+
+    _applied_as_apply_does(state, "cold\n", WHOLE_SECOND_NS)
+
+    assert composite.active == ["nominal", "cold"]
+
+
+def test_a_reset_signal_in_the_second_of_the_apply_rebuilds_and_a_later_apply_still_loads(
+    tmp_path: Path,
+) -> None:
+    from osprey_connectors.simulation.state import signal_reset
+
+    state = tmp_path / "state"
+    _applied_as_apply_does(state, "warm\n", WHOLE_SECOND_NS)
+    composite = _composite(tmp_path, scenarios=SAME_LENGTH_SETS)
+    composite.set({"T:SP": 7.0})
+
+    signal_reset(state / "active_scenarios")
+
+    assert composite.held(["T:SP"]) == {"T:SP": 5.0}
+    # The next apply lands in the second the reset moved the file to.
+    moved = (state / "active_scenarios").stat().st_mtime_ns
+    _applied_as_apply_does(state, "cold\n", moved)
+    assert composite.active == ["nominal", "cold"]
+
+
 # -- still ---------------------------------------------------------------------
 
 
@@ -1037,13 +1154,14 @@ def test_held_shows_the_unfaulted_value_of_a_frozen_reading(tmp_path: Path) -> N
     assert composite.held(["M:RB"]) == {"M:RB": 4.0}
 
 
-def test_a_reset_drops_the_texture_demand_and_keeps_the_snapshot(tmp_path: Path) -> None:
+def test_a_reset_drops_the_texture_demand_and_freezes_anew(tmp_path: Path) -> None:
     composite, clock = _faulted(tmp_path, {"T:SP": "stuck", "T:NOISY": "frozen"})
-    frozen = composite.get("T:NOISY")
     composite.set({"T:SP": 7.0})
 
     clock[0] = T0 + 30.0
     composite.reset()
+    frozen = composite.get("T:NOISY")
+    clock[0] = T0 + 90.0
 
     assert composite.get(["T:SP", "T:NOISY"]) == {"T:SP": 5.0, "T:NOISY": frozen}
 

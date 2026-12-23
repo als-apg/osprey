@@ -20,7 +20,7 @@ Build & deploy
       Build a facility-specific assistant from a profile you own — convention
       directories, taking ownership of framework artifacts, tiers, apps, and secrets.
 
-   .. grid-item-card:: Deploy a Facility
+   .. grid-item-card:: Build a Deployment
       :link: deploy-a-facility
       :link-type: doc
 
@@ -95,7 +95,7 @@ Facility
       :link-type: doc
 
       The source tree under ``facility/`` — records, layers and
-      importers, fixes, limits, seeds, models and measurement — that every
+      importers, fixes, limits, behaviours, models and measurement — that every
       facility service is built from.
 
    .. grid-item-card:: Use the Channel Finder

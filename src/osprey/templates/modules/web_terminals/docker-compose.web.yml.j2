@@ -141,7 +141,13 @@
                                         #   Empty list (the default) emits none.
           "display_name": str | None,   # optional window/tab title -> OSPREY_WEB_APP_NAME;
                                         #   None (the default) emits NO env line — see below
-          "web": int,        # web_base_port + index -> OSPREY_WEB_PORT / OSPREY_TERMINAL_WEB_PORT
+          "person": str | None,         # display_name, else the login name -> OSPREY_TERMINAL_PERSON;
+                                        #   None on a shared card or app (no line)
+          "description": str | None,    # roster description, beside a person only
+                                        #   -> OSPREY_TERMINAL_DESCRIPTION
+          "openers": str | None,        # shared login only: roster people keyed by a
+                                        #   subject digest -> OSPREY_TERMINAL_OPENERS
+          "web": int,       # web_base_port + index -> OSPREY_WEB_PORT / OSPREY_TERMINAL_WEB_PORT
           "panel_env": [     # ONE entry per FRAMEWORK_WEB_SERVERS companion family,
             {"name": str,    #   derived by render.py from the registry's port_env_var
              "port": int},   #   + `<family>_base_port + index` (ports.PANEL_ENV_VARS)
@@ -1346,6 +1352,28 @@ services:
          splits the parsed string on the first `=`. app.py reads
          OSPREY_WEB_APP_NAME in preference to config web.app_name. #}
       - {{ ("OSPREY_WEB_APP_NAME=" ~ svc.display_name) | tojson }}
+{%- endif %}
+{%- if svc.person %}
+      {#- The person this terminal runs for: the roster display_name, else
+         the login name. Absent on a shared card or app, which is no one
+         person's. The panels-context hook names it to the agent at session
+         start. Quoted like OSPREY_WEB_APP_NAME above. #}
+      - {{ ("OSPREY_TERMINAL_PERSON=" ~ svc.person) | tojson }}
+{%- endif %}
+{%- if svc.description %}
+      {#- One line on who that person is: the roster entry's `description`,
+         set beside OSPREY_TERMINAL_PERSON only. The panels-context hook adds
+         it to the same line. Quoted like OSPREY_WEB_APP_NAME above, and with
+         every `$` doubled so compose does not read one as a variable. #}
+      - {{ ("OSPREY_TERMINAL_DESCRIPTION=" ~ (svc.description | replace("$", "$$"))) | tojson }}
+{%- endif %}
+{%- if svc.openers is not none %}
+      {#- A shared login only: the roster's people, keyed by a digest of the
+         subject the auth sidecar forwards for each, so the web terminal can
+         tell the agent which person opened the session without the subjects
+         themselves sitting in this environment. Empty when the sign-in
+         forwards nobody; its presence alone marks the login as shared. #}
+      - {{ ("OSPREY_TERMINAL_OPENERS=" ~ (svc.openers | replace("$", "$$"))) | tojson }}
 {%- endif %}
 {%- if svc.theme %}
       {#- This user's default web UI theme: a theme family ("desy") or a

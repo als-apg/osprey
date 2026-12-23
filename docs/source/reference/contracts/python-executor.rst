@@ -238,7 +238,7 @@ would write, not for who wrote it:
 
 Writes a stored correction record to the control target as one batch under the
 target's run lock, then waits for each readback to settle. It is governed like
-``pyaml_measure``: every call asks for approval at the switch's *asked*
+``pyaml_measure``: every call asks for approval at the write switch's *asked*
 position, and with writes off it is denied. The prompt shows the present,
 target and predicted values and every setpoint with its value before and after;
 a record writing more than 500 setpoints is refused without asking.

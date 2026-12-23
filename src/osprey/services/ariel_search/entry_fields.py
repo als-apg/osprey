@@ -77,18 +77,28 @@ ALL_PARAM_TYPES: frozenset[str] = STATIC_PARAM_TYPES | {"dynamic_select"}
 #: Names an entry field may not take, because the entry already carries them.
 #: ``logbook`` and ``shift`` are deliberately absent: declaring them replaces
 #: the built-in input. ``follows_up`` is the id of the entry this one follows
-#: up (see :func:`check_follows_up`).
+#: up (see :func:`check_follows_up`). ``screen_records`` holds the digests the
+#: server derives from the entry's attachments.
 RESERVED_FIELD_NAMES: frozenset[str] = frozenset(
-    {"tags", "sync_status", "created_via", "session_metadata", "title", "follows_up"}
+    {
+        "tags",
+        "sync_status",
+        "created_via",
+        "session_metadata",
+        "title",
+        "follows_up",
+        "screen_records",
+    }
 )
 
 #: Metadata key naming the ARIEL entry an entry follows up.
 FOLLOWS_UP_KEY = "follows_up"
 
 #: Filter-dimension names a ``facet: true`` field may not take, because the
-#: filter model already has a dimension (or the ``time`` window) by that name.
+#: filter model already has a dimension (or the ``time`` window or the
+#: ``channel`` filter) by that name.
 RESERVED_DIMENSION_NAMES: frozenset[str] = frozenset(
-    {"author", "source_system", "tags", "time", "enhancement"}
+    {"author", "source_system", "tags", "time", "channel", "enhancement"}
 )
 
 #: Longest string accepted for any entry-field value, in characters.

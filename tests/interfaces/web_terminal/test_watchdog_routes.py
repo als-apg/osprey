@@ -631,7 +631,7 @@ def test_disabled_build_is_inert_under_an_inherited_corrupt_path(
         assert app.state.watchdog_runner is None
 
         env = build_operator_child_env(str(tmp_path), session_key=KEY, app=app)
-        extra = websocket_routes._build_extra_env(SimpleNamespace(app=app), KEY)
+        extra = websocket_routes._build_extra_env(SimpleNamespace(app=app, headers={}), KEY)
         flags = client.get("/api/watchdog/flags", params={"session_key": KEY}).json()
         refused = client.post("/api/watchdog/prompt", json=submission())
         answered = _answer(client, ["flag-a"])
@@ -667,7 +667,7 @@ def test_shutdown_ends_the_runner(tmp_path, web_config):  # noqa: ARG001
 def test_pty_spawn_stamps_the_root_and_creates_the_record(root):
     app = SimpleNamespace(state=SimpleNamespace(session_hold_root=root))
 
-    extra = websocket_routes._build_extra_env(SimpleNamespace(app=app), KEY)
+    extra = websocket_routes._build_extra_env(SimpleNamespace(app=app, headers={}), KEY)
 
     assert extra[HOLD_DIR_ENV_VAR] == str(root)
     assert open_flags(KEY, root=root) == []

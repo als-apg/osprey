@@ -333,7 +333,7 @@ def test_pva_mode_runs_the_seam_timed_passes_injection_and_turn_suites_in_that_o
         "tests/va/test_timed_passes_live.py",
         "tests/va/test_injection_live.py",
         "tests/va/test_turn_by_turn_live.py",
-        "tests/va/test_stopped_servers_live.py",
+        "tests/va/test_unreachable_channels_live.py",
         "tests/va/test_server_fleet_live.py",
         "tests/va/test_put_kinds_live.py",
         "tests/va/test_put_record_live.py",

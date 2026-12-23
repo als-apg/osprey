@@ -124,7 +124,7 @@ def seed_web_terminals(config_path: str | Path, user: str | None = None) -> None
         ValueError: If ``user`` is given but not present in
             ``modules.web_terminals.users``.
     """
-    config = ConfigBuilder(str(config_path)).raw_config
+    config = ConfigBuilder(str(config_path), load_env=False).raw_config
     seed_user_containers(config, user=user)
 
 

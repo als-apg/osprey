@@ -271,6 +271,34 @@ def test_a_key_naming_a_shared_card_the_line_shows_is_accepted(tmp_path: Path) -
     assert _codes(findings, "error") == []
 
 
+def test_a_key_naming_a_shared_card_the_line_does_not_show_is_unshown(tmp_path: Path) -> None:
+    apps = {"knob": {"shown": ["roster"], "panel_hidden": {"logbook": True}}}
+
+    findings = _app(_lint_lines(tmp_path, apps, shared=["logbook"]))
+
+    assert _codes(findings) == ["web_terminals.app_key_unshown"]
+
+
+def test_the_demo_hides_a_panel_on_a_shared_card_in_lint_and_build(demo: Path) -> None:
+    from osprey.cli.build_profile_deploy import deployment_render_groups
+
+    profile_yml = demo / "profile.yml"
+    text = profile_yml.read_text(encoding="utf-8")
+    profile_yml.write_text(
+        text.replace(
+            "    shown: [host, alice]\n",
+            "    shown: [roster, logbook]\n    panel_hidden:\n      logbook: true\n",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    assert [f for f in _demo_lint(demo) if f.severity == "error"] == []
+    logbook = next(g for g in deployment_render_groups(demo) if g.name == "logbook")
+    choice = dict(logbook.result.apps)["panel-builder"]
+    assert choice.shown and choice.panel_hidden
+
+
 def test_an_unshown_key_beside_an_absent_line_is_judged_by_lists(tmp_path: Path) -> None:
     findings = _app(_lint_lines(tmp_path, {"knob": {"panel_hidden": {"roster": True}}}))
 

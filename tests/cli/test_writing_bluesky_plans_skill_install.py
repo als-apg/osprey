@@ -1,12 +1,6 @@
-"""Tests for the writing-bluesky-plans skill and its 4-point framework wiring.
+"""Tests for the writing-bluesky-plans skill's prose.
 
-Mirrors ``test_session_report_skill.py``'s registry/template/content pattern,
-plus a real ``TemplateManager.create_project`` build (the standard
-skill-install path for the ``templates/claude_code/claude/skills/`` family --
-these skills are rendered into the project by the build, not shipped via the
-``osprey`` plugin marketplace, which only serves the separate
-``plugins/osprey/skills/`` family) to verify
-the skill actually lands on disk end to end.
+Its framework wiring and install are covered in ``test_demo_ui_skill_install.py``.
 
 The content assertions pin the session-plan flow as it actually runs: author
 -> ``validate_plan`` (whose PASS also uploads the validated bytes for that
@@ -20,16 +14,10 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
 
-from osprey.agent_runner.build_artifacts.catalog import BuildArtifactCatalog
-from osprey.cli.templates import manifest
-from osprey.cli.templates.manager import TemplateManager
 from osprey.services.bluesky_bridge import plan_validation
-from tests._preset_data import create_project_as_built
 
 TEMPLATE_ROOT = Path(__file__).parent.parent.parent / "src" / "osprey" / "templates" / "claude_code"
-PRESETS_DIR = Path(__file__).parent.parent.parent / "src" / "osprey" / "profiles" / "presets"
 AUTHORING_TOOLS = (
     Path(__file__).parent.parent.parent / "src" / "osprey" / "mcp_server" / "bluesky" / "tools"
 )
@@ -57,44 +45,6 @@ def _metadata_section(text: str) -> str:
     return text[start:end]
 
 
-class TestWritingBlueskyPlansRegistry:
-    """Wiring point 1: BuildArtifactCatalog registration."""
-
-    @pytest.fixture()
-    def registry(self):
-        return BuildArtifactCatalog.default()
-
-    def test_registered(self, registry):
-        art = registry.get("skills/writing-bluesky-plans")
-        assert art is not None
-        assert art.output_path == ".claude/skills/writing-bluesky-plans/SKILL.md"
-        assert art.template_path == "claude/skills/writing-bluesky-plans/SKILL.md"
-
-
-class TestWritingBlueskyPlansTemplateExists:
-    """Wiring point 2: the skill bundle template file itself."""
-
-    def test_skill_file_exists(self):
-        path = TEMPLATE_ROOT / "claude" / "skills" / "writing-bluesky-plans" / "SKILL.md"
-        assert path.exists(), f"SKILL.md not found at {path}"
-
-
-class TestWritingBlueskyPlansPresetWiring:
-    """Wiring point 3: the preset's ``skills:`` directive."""
-
-    def test_demo_lists_the_skill(self):
-        profile_text = (PRESETS_DIR / "demo.yml").read_text(encoding="utf-8")
-        profile = yaml.safe_load(profile_text)
-        assert "writing-bluesky-plans" in profile["skills"]
-
-
-class TestWritingBlueskyPlansManifestWiring:
-    """Wiring point 4: the regen-tracked-files fallback list."""
-
-    def test_in_regen_tracked_files(self):
-        assert ".claude/skills/writing-bluesky-plans/SKILL.md" in manifest.REGEN_TRACKED_FILES
-
-
 class TestWritingBlueskyPlansSkillStructure:
     """Content assertions: allowlist, validate-before-launch flow, bps.sleep guidance."""
 
@@ -102,10 +52,6 @@ class TestWritingBlueskyPlansSkillStructure:
     def skill_text(self):
         path = TEMPLATE_ROOT / "claude" / "skills" / "writing-bluesky-plans" / "SKILL.md"
         return path.read_text(encoding="utf-8")
-
-    def test_has_frontmatter(self, skill_text):
-        assert skill_text.startswith("---")
-        assert "name: writing-bluesky-plans" in skill_text
 
     # --- plan-file format ---
 
@@ -208,26 +154,36 @@ class TestWritingBlueskyPlansSkillStructure:
         for allowed in sorted(plan_validation._ALLOWED_TOP_LEVEL_MODULES - {"__future__"}):
             assert allowed in skill_text, f"Missing allowed import: {allowed}"
 
-    def test_documents_forbidden_imports(self, skill_text):
-        for forbidden in ("epics", "os", "subprocess", "ctypes", "importlib", "socket"):
-            assert forbidden in skill_text, f"Missing forbidden import mention: {forbidden}"
-
-    def test_documents_ca_pattern_scan(self, skill_text):
-        for pattern in ("caput(", "caget(", "_osprey_connector", "write_channel("):
-            assert pattern in skill_text
-
-    # --- the foot-gun ---
-
-    def test_documents_bps_sleep_guidance(self, skill_text):
-        assert "bps.sleep" in skill_text
-        assert "time.sleep" in skill_text
-        assert "RunEngine" in skill_text
+    @pytest.mark.parametrize(
+        "names",
+        [
+            # Backticked: a bare "os" is also inside "osprey".
+            pytest.param(
+                ("`epics`", "`os`", "`subprocess`", "`ctypes`", "`importlib`", "`socket`"),
+                id="forbidden-imports",
+            ),
+            pytest.param(
+                ("caput(", "caget(", "_osprey_connector", "write_channel("), id="ca-pattern-scan"
+            ),
+            # The foot-gun.
+            pytest.param(("bps.sleep", "time.sleep", "RunEngine"), id="bps-sleep-guidance"),
+            pytest.param(("write_plan", "validate_plan"), id="write-and-validate-tools"),
+            pytest.param(("set_draft", "queue_add", "queue_start", "list_plans"), id="run-tools"),
+            # A PASS triggers a script upload for that content hash, and the verdict is
+            # preserved regardless of how the upload went.
+            pytest.param(("upload", "uploaded", "content_hash"), id="upload-block-on-validate"),
+            # One panel carries exactly one mark; an author has to know which three
+            # exist before choosing between them.
+            pytest.param(
+                ("Figure", "Panel", "LinesMark", "BarsMark", "HeatmapMark"), id="figure-vocabulary"
+            ),
+        ],
+    )
+    def test_documents_the_names_an_author_needs(self, skill_text, names):
+        for name in names:
+            assert name in skill_text, f"Missing from the skill: {name}"
 
     # --- author -> validate -> run -> contribute workflow ---
-
-    def test_documents_write_and_validate_tools(self, skill_text):
-        assert "write_plan" in skill_text
-        assert "validate_plan" in skill_text
 
     def test_documents_the_current_write_plan_call(self, skill_text):
         """The call is four arguments, and channels are not among them.
@@ -250,21 +206,10 @@ class TestWritingBlueskyPlansSkillStructure:
         )
         assert 'write_plan(name, writes, body, description="")' in skill_text
 
-    def test_documents_run_tools(self, skill_text):
-        for tool in ("set_draft", "queue_add", "queue_start", "list_plans"):
-            assert tool in skill_text, f"Missing tool reference: {tool}"
-
     def test_does_not_name_the_retired_launch_tool(self, skill_text):
         """``launch_run`` and its route were retired when plans moved into the
         queue server; prose naming it points at a dead surface."""
         assert "launch_run" not in skill_text
-
-    def test_documents_the_upload_block_on_validate(self, skill_text):
-        """A PASS triggers a script upload for that content hash, and the
-        verdict is preserved regardless of how the upload went."""
-        assert "upload" in skill_text
-        assert "uploaded" in skill_text
-        assert "content_hash" in skill_text
 
     def test_a_channel_without_a_limits_record_is_normal(self, skill_text):
         """A plan's default excursion never waits on a limits record."""
@@ -311,12 +256,6 @@ class TestWritingBlueskyPlansSkillStructure:
         assert "the bridge states each axis's unit" in prose
         assert "never set x_units, y_units or value_units" in prose
 
-    def test_documents_the_figure_vocabulary(self, skill_text):
-        """One panel carries exactly one mark; an author has to know which
-        three exist before choosing between them."""
-        for name in ("Figure", "Panel", "LinesMark", "BarsMark", "HeatmapMark"):
-            assert name in skill_text, f"Missing figure model: {name}"
-
     def test_documents_the_osprey_modules_a_plan_may_import(self, skill_text):
         """Keyed to the validator's own constant, and bidirectional.
 
@@ -356,36 +295,3 @@ class TestWritingBlueskyPlansSkillStructure:
         assert "tune-scan" in skill_text
         assert "out of scope" in skill_text.lower()
         assert "only accelerator plan patterns" in _prose(skill_text)
-
-
-class TestWritingBlueskyPlansInstall:
-    """End-to-end: the skill must actually land on disk via the standard build path.
-
-    ``templates/claude_code/claude/skills/`` artifacts are installed by
-    ``osprey build`` / ``TemplateManager.create_project`` (BuildArtifactCatalog
-    + preset artifact resolution), not by the ``osprey`` plugin marketplace
-    (that only serves the separate ``plugins/osprey/skills/`` family).
-    """
-
-    def test_demo_build_installs_the_skill(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = create_project_as_built(
-            manager,
-            project_name="writing-bluesky-plans-install-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-        )
-
-        installed = project_dir / ".claude" / "skills" / "writing-bluesky-plans" / "SKILL.md"
-        assert installed.exists(), f"Skill not installed at {installed}"
-
-        template_text = (
-            TEMPLATE_ROOT / "claude" / "skills" / "writing-bluesky-plans" / "SKILL.md"
-        ).read_text(encoding="utf-8")
-        assert installed.read_text(encoding="utf-8") == template_text
-
-    def test_resolve_manifest_outputs_includes_the_skill(self):
-        mf = {"artifacts": {"skills": ["writing-bluesky-plans"]}}
-        outputs = manifest.resolve_manifest_outputs(mf)
-        assert ".claude/skills/writing-bluesky-plans/SKILL.md" in outputs

@@ -14,7 +14,7 @@ import pytest
 from osprey.cli.build_profile_deploy import limits_block_errors
 
 _VA = "control_system.connector.virtual_accelerator.serving"
-_STANDIN = "control_system.connector.live_standin.serving"
+_STANDIN = "control_system.connector.standin.serving"
 
 
 def _errors(config: dict[str, Any]) -> list[str]:
@@ -46,12 +46,12 @@ def test_an_unknown_venue_names_both_venues() -> None:
     "config",
     [
         {_STANDIN: "container"},
-        {"control_system": {"connector": {"live_standin": {"serving": "in_process"}}}},
+        {"control_system": {"connector": {"standin": {"serving": "in_process"}}}},
     ],
     ids=["dotted", "nested"],
 )
 def test_a_serving_leaf_under_the_standin_block_is_refused(config: dict[str, Any]) -> None:
     config = {"control_system.type": "virtual_accelerator", **config}
-    errors = [e for e in _errors(config) if "live_standin" in e]
+    errors = [e for e in _errors(config) if "standin" in e]
     assert len(errors) == 1
     assert "always runs in its container" in errors[0]

@@ -3,8 +3,8 @@
 An *instance* is one PyAT-backed EPICS soft-IOC container. Every project
 rendered before this feature has exactly one, and the second is opt-in
 (``virtual_accelerator.standin``), which makes the build write a
-``services.live_standin`` block beside ``services.virtual_accelerator`` and
-append ``live_standin`` to ``deployed_services``. Three things are per
+``services.standin`` block beside ``services.virtual_accelerator`` and
+append ``standin`` to ``deployed_services``. Three things are per
 instance: the compose service key (and so the in-network CA address), the
 published port, the ``VA_INSTANCE`` the entrypoint serves as, and the directory
 its model logs are appended to.
@@ -66,7 +66,7 @@ GOLDEN_DIR = Path(__file__).parent / "goldens" / "va_single_instance"
 STATE_MOUNT_SOURCE = "./var/agent_data/simulation"
 STATE_MOUNT_SOURCES = {
     "virtual_accelerator": STATE_MOUNT_SOURCE,
-    "live_standin": f"{STATE_MOUNT_SOURCE}/standin",
+    "standin": f"{STATE_MOUNT_SOURCE}/standin",
 }
 
 
@@ -253,7 +253,7 @@ def test_va_single_instance_render_is_byte_identical_to_the_pinned_shape(name: s
 
 
 def test_va_compose_undeployed_standin_block_still_renders_one_instance() -> None:
-    """A ``services.live_standin`` block that was never deployed conjures nothing.
+    """A ``services.standin`` block that was never deployed conjures nothing.
 
     Membership in ``deployed_services`` is the gate, not the presence of a
     config block — the same rule every other service here is gated on. Pinned
@@ -265,7 +265,7 @@ def test_va_compose_undeployed_standin_block_still_renders_one_instance() -> Non
         _context(
             instances={
                 "virtual_accelerator": _instance_block(5064),
-                "live_standin": _instance_block(5074),
+                "standin": _instance_block(5074),
             },
             deployed_services=["virtual_accelerator"],
         )
@@ -302,7 +302,7 @@ def test_va_compose_null_instance_block_still_defaults_the_port() -> None:
 
 STANDIN_INSTANCES = {
     "virtual_accelerator": _instance_block(5064),
-    "live_standin": _instance_block(5074),
+    "standin": _instance_block(5074),
 }
 
 
@@ -312,7 +312,7 @@ def two_instances() -> dict[str, Any]:
     return _render(
         _context(
             instances=STANDIN_INSTANCES,
-            deployed_services=["virtual_accelerator", "live_standin"],
+            deployed_services=["virtual_accelerator", "standin"],
         )
     )
 
@@ -346,9 +346,9 @@ def test_va_compose_deployed_standin_without_a_port_fails_the_render(
             _context(
                 instances={
                     "virtual_accelerator": _instance_block(5064),
-                    "live_standin": block,
+                    "standin": block,
                 },
-                deployed_services=["virtual_accelerator", "live_standin"],
+                deployed_services=["virtual_accelerator", "standin"],
             )
         )
 
@@ -356,7 +356,7 @@ def test_va_compose_deployed_standin_without_a_port_fails_the_render(
 def test_va_compose_renders_one_service_per_deployed_instance(
     two_instances: dict[str, Any],
 ) -> None:
-    assert sorted(two_instances["services"]) == ["live-standin", "virtual-accelerator"]
+    assert sorted(two_instances["services"]) == ["standin", "virtual-accelerator"]
 
 
 def test_va_compose_container_names_are_namespaced_per_instance(
@@ -366,7 +366,7 @@ def test_va_compose_container_names_are_namespaced_per_instance(
     assert two_instances["services"]["virtual-accelerator"]["container_name"] == (
         "proj-virtual-accelerator"
     )
-    assert two_instances["services"]["live-standin"]["container_name"] == "proj-live-standin"
+    assert two_instances["services"]["standin"]["container_name"] == "proj-standin"
 
 
 def test_va_compose_publishes_each_instance_on_its_own_port(
@@ -377,7 +377,7 @@ def test_va_compose_publishes_each_instance_on_its_own_port(
         "127.0.0.1:5064:5064/tcp",
         "127.0.0.1:5075:5075/tcp",
     ]
-    assert two_instances["services"]["live-standin"]["ports"] == ["127.0.0.1:5074:5074/tcp"]
+    assert two_instances["services"]["standin"]["ports"] == ["127.0.0.1:5074:5074/tcp"]
 
 
 def test_va_compose_serves_channel_access_on_each_instance_port(
@@ -388,9 +388,7 @@ def test_va_compose_serves_channel_access_on_each_instance_port(
         two_instances["services"]["virtual-accelerator"]["environment"]["EPICS_CA_SERVER_PORT"]
         == "5064"
     )
-    assert (
-        two_instances["services"]["live-standin"]["environment"]["EPICS_CA_SERVER_PORT"] == "5074"
-    )
+    assert two_instances["services"]["standin"]["environment"]["EPICS_CA_SERVER_PORT"] == "5074"
 
 
 def test_va_compose_healthcheck_reads_the_entrypoints_health_file(
@@ -399,7 +397,7 @@ def test_va_compose_healthcheck_reads_the_entrypoints_health_file(
     """Each instance's probe reads the record its own runner rewrites."""
     from osprey.services.virtual_accelerator import entrypoint
 
-    for key in ("virtual-accelerator", "live-standin"):
+    for key in ("virtual-accelerator", "standin"):
         healthcheck = two_instances["services"][key]["healthcheck"]
         assert healthcheck["test"][0] == "CMD-SHELL"
         assert f"open('{entrypoint.HEALTH_FILE}')" in healthcheck["test"][-1]
@@ -450,7 +448,7 @@ def test_va_compose_builds_the_image_on_the_first_instance_only(
 ) -> None:
     """Two services building one tag race each other; one build serves both."""
     assert "build" in two_instances["services"]["virtual-accelerator"]
-    assert "build" not in two_instances["services"]["live-standin"]
+    assert "build" not in two_instances["services"]["standin"]
 
 
 def test_va_compose_renders_no_build_for_an_image_osprey_does_not_build() -> None:
@@ -485,13 +483,13 @@ def test_va_compose_standin_builds_when_the_baseline_runs_another_image() -> Non
         _context(
             instances={
                 "virtual_accelerator": _instance_block(5064, image=FOREIGN_VA_IMAGE),
-                "live_standin": _instance_block(5074),
+                "standin": _instance_block(5074),
             },
-            deployed_services=["virtual_accelerator", "live_standin"],
+            deployed_services=["virtual_accelerator", "standin"],
         )
     )
     assert "build" not in rendered["services"]["virtual-accelerator"]
-    assert "build" in rendered["services"]["live-standin"]
+    assert "build" in rendered["services"]["standin"]
 
 
 def test_va_compose_builds_nothing_when_every_instance_runs_another_image() -> None:
@@ -500,9 +498,9 @@ def test_va_compose_builds_nothing_when_every_instance_runs_another_image() -> N
         _context(
             instances={
                 "virtual_accelerator": _instance_block(5064, image=FOREIGN_VA_IMAGE),
-                "live_standin": _instance_block(5074, image="my-registry/standin:1"),
+                "standin": _instance_block(5074, image="my-registry/standin:1"),
             },
-            deployed_services=["virtual_accelerator", "live_standin"],
+            deployed_services=["virtual_accelerator", "standin"],
         )
     )
     for service in rendered["services"].values():
@@ -528,7 +526,7 @@ def test_va_compose_instances_share_the_view_and_split_state_and_logs(
     that wrote it.
     """
     baseline = two_instances["services"]["virtual-accelerator"]["volumes"]
-    standin = two_instances["services"]["live-standin"]["volumes"]
+    standin = two_instances["services"]["standin"]["volumes"]
     assert baseline == [
         "./build/data:/data:ro",
         f"{STATE_MOUNT_SOURCE}:/state/simulation:ro",
@@ -551,13 +549,13 @@ def test_the_rendered_state_mounts_are_read_back_as_one_per_instance(tmp_path: P
     from osprey.deployment.compose_generator import render_shares_scenario_state
 
     config = {
-        "deployed_services": ["virtual_accelerator", "live_standin"],
+        "deployed_services": ["virtual_accelerator", "standin"],
         "services": {"virtual_accelerator": {"path": "services/virtual_accelerator"}},
     }
     text = _render_text(
         _context(
             instances=STANDIN_INSTANCES,
-            deployed_services=["virtual_accelerator", "live_standin"],
+            deployed_services=["virtual_accelerator", "standin"],
         )
     )
     compose = tmp_path / "build" / "services" / "virtual_accelerator" / "docker-compose.yml"
@@ -583,12 +581,12 @@ def test_va_compose_header_announces_the_second_instance() -> None:
     rendered = _render_text(
         _context(
             instances=STANDIN_INSTANCES,
-            deployed_services=["virtual_accelerator", "live_standin"],
+            deployed_services=["virtual_accelerator", "standin"],
         )
     )
     header = rendered.split("services:", 1)[0]
     assert "THIS DEPLOYMENT RENDERS TWO INSTANCES" in header
-    assert "live-standin" in header
+    assert "standin" in header
 
 
 def test_va_compose_hands_each_instance_its_own_env_passthrough() -> None:
@@ -597,13 +595,13 @@ def test_va_compose_hands_each_instance_its_own_env_passthrough() -> None:
         _context(
             instances={
                 "virtual_accelerator": _instance_block(5064, env=["HTTP_PROXY"]),
-                "live_standin": _instance_block(5074, env=["NO_PROXY"]),
+                "standin": _instance_block(5074, env=["NO_PROXY"]),
             },
-            deployed_services=["virtual_accelerator", "live_standin"],
+            deployed_services=["virtual_accelerator", "standin"],
         )
     )
     baseline = rendered["services"]["virtual-accelerator"]["environment"]
-    standin = rendered["services"]["live-standin"]["environment"]
+    standin = rendered["services"]["standin"]["environment"]
     assert baseline["HTTP_PROXY"] == "${HTTP_PROXY}"
     assert "NO_PROXY" not in baseline
     assert standin["NO_PROXY"] == "${NO_PROXY}"
@@ -663,12 +661,12 @@ def test_va_compose_standin_publishes_only_its_channel_access_port() -> None:
     text = _render_text(
         _context(
             instances=STANDIN_INSTANCES,
-            deployed_services=["virtual_accelerator", "live_standin"],
+            deployed_services=["virtual_accelerator", "standin"],
         )
     )
     rendered = yaml.safe_load(text)
     baseline = rendered["services"]["virtual-accelerator"]
-    standin = rendered["services"]["live-standin"]
+    standin = rendered["services"]["standin"]
 
     assert standin["ports"] == ["127.0.0.1:5074:5074/tcp"]
     assert standin["environment"]["EPICS_PVAS_SERVER_PORT"] == "5075"
@@ -696,12 +694,12 @@ def test_va_compose_standin_pva_port_override_stays_unpublished() -> None:
         _context(
             instances={
                 "virtual_accelerator": _instance_block(5064),
-                "live_standin": _instance_block(5074, pva_port=5076),
+                "standin": _instance_block(5074, pva_port=5076),
             },
-            deployed_services=["virtual_accelerator", "live_standin"],
+            deployed_services=["virtual_accelerator", "standin"],
         )
     )
-    standin = rendered["services"]["live-standin"]
+    standin = rendered["services"]["standin"]
     assert standin["ports"] == ["127.0.0.1:5074:5074/tcp"]
     assert standin["environment"]["EPICS_PVAS_SERVER_PORT"] == "5076"
 
@@ -743,7 +741,7 @@ def _injected_render(tmp_path: Path, config: dict[str, Any]) -> dict[str, Any]:
             "build_dir": "./build",
             "system": {"timezone": "UTC"},
             "deployment": {},
-            "deployed_services": ["virtual_accelerator", "live_standin"],
+            "deployed_services": ["virtual_accelerator", "standin"],
             "services": dict(STANDIN_INSTANCES),
             **config,
         }
@@ -754,13 +752,11 @@ def _injected_render(tmp_path: Path, config: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("var", "config", "rendered"),
     [
-        pytest.param("VA_POLL_INTERVAL_S", {}, "1.0", id="tick-default"),
+        pytest.param("VA_TICK_S", {}, "1.0", id="tick-default"),
+        pytest.param("VA_TICK_S", {"simulation": {"tick_s": 0.5}}, "0.5", id="tick-configured"),
+        pytest.param("VA_FAST_TICK_S", {}, "0.1", id="fast-tick-default"),
         pytest.param(
-            "VA_POLL_INTERVAL_S", {"simulation": {"tick_s": 0.5}}, "0.5", id="tick-configured"
-        ),
-        pytest.param("VA_FAST_INTERVAL_S", {}, "0.1", id="fast-tick-default"),
-        pytest.param(
-            "VA_FAST_INTERVAL_S",
+            "VA_FAST_TICK_S",
             {"simulation": {"fast_tick_s": 0.05}},
             "0.05",
             id="fast-tick-configured",
@@ -770,7 +766,7 @@ def _injected_render(tmp_path: Path, config: dict[str, Any]) -> dict[str, Any]:
 def test_va_compose_period_is_the_configured_simulation_tick(
     tmp_path: Path, var: str, config: dict[str, Any], rendered: str
 ) -> None:
-    """``VA_POLL_INTERVAL_S`` is ``simulation.tick_s`` and ``VA_FAST_INTERVAL_S`` is
+    """``VA_TICK_S`` is ``simulation.tick_s`` and ``VA_FAST_TICK_S`` is
     ``simulation.fast_tick_s``, or the default without one."""
     services = _injected_render(tmp_path, config)["services"]
     for service in services.values():
@@ -780,8 +776,8 @@ def test_va_compose_period_is_the_configured_simulation_tick(
 @pytest.mark.parametrize(
     ("var", "default"),
     [
-        pytest.param("VA_POLL_INTERVAL_S", "1.0", id="tick"),
-        pytest.param("VA_FAST_INTERVAL_S", "0.1", id="fast-tick"),
+        pytest.param("VA_TICK_S", "1.0", id="tick"),
+        pytest.param("VA_FAST_TICK_S", "0.1", id="fast-tick"),
     ],
 )
 def test_va_compose_period_ignores_a_host_env_value(tmp_path: Path, var: str, default: str) -> None:
@@ -798,13 +794,13 @@ def test_va_compose_instances_differ_only_in_what_names_the_machine() -> None:
         _context(
             instances={
                 "virtual_accelerator": _instance_block(5064),
-                "live_standin": _instance_block(5074, pva_port=5076),
+                "standin": _instance_block(5074, pva_port=5076),
             },
-            deployed_services=["virtual_accelerator", "live_standin"],
+            deployed_services=["virtual_accelerator", "standin"],
         )
     )
     baseline = rendered["services"]["virtual-accelerator"]["environment"]
-    standin = rendered["services"]["live-standin"]["environment"]
+    standin = rendered["services"]["standin"]["environment"]
     differing = {
         key for key in baseline.keys() | standin.keys() if baseline.get(key) != standin.get(key)
     }
@@ -816,7 +812,7 @@ def test_va_compose_instances_differ_only_in_what_names_the_machine() -> None:
     }
     assert (baseline["VA_INSTANCE"], standin["VA_INSTANCE"]) == (
         "virtual_accelerator",
-        "live_standin",
+        "standin",
     )
 
 
@@ -828,7 +824,7 @@ def test_va_compose_carries_no_retired_variable(name: str) -> None:
         _render_text(
             _context(
                 instances=STANDIN_INSTANCES,
-                deployed_services=["virtual_accelerator", "live_standin"],
+                deployed_services=["virtual_accelerator", "standin"],
             )
         ),
     ]

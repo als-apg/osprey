@@ -104,18 +104,30 @@ def test_a_governed_tools_approval_policy_is_refused_naming_the_slider() -> None
     assert message.rstrip(".").endswith(_REVALIDATE + " to drop it")
 
 
-def test_an_ungoverned_tools_approval_policy_still_parses() -> None:
-    _parse("config:\n  approval.tools.entry_create: always\n")
-
-
-def test_the_tier_spelling_parses() -> None:
-    _parse(
-        """
-        config:
-          control_system.writes: asked
-          modules.web_terminals.default_tier: operator
-        """
-    )
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(
+            "config:\n  approval.tools.entry_create: always\n", id="ungoverned-tools-policy"
+        ),
+        pytest.param(
+            "config:\n"
+            "  control_system.writes: asked\n"
+            "  modules.web_terminals.default_tier: operator\n",
+            id="tier-spelling",
+        ),
+        pytest.param("config:\n  control_system.write_tools: []\n", id="empty-write-tools"),
+        pytest.param(
+            "config:\n  claude_code.servers:\n"
+            "    mag: {command: x, writes: [ramp], permissions: {ask: [ramp]}, enabled: true}\n"
+            "    phoebus2: {extends: phoebus, env: {A: b}}\n"
+            "    controls: {enabled: false}\n",
+            id="config-server-keys-the-build-persists",
+        ),
+    ],
+)
+def test_a_spelling_beside_a_refused_one_parses(text: str) -> None:
+    _parse(text)
 
 
 def test_a_file_in_the_retired_layer_directory_is_refused(tmp_path: Path) -> None:
@@ -180,6 +192,7 @@ def test_an_unknown_per_server_key_is_refused_naming_the_known_keys() -> None:
         _parse_profile(raw)
 
     message = str(refused.value)
+    assert "`mcp_servers.facility`" in message
     assert "'facility'" in message
     assert "'write'" in message
     assert "did you mean 'writes'" in message
@@ -318,10 +331,6 @@ def test_control_system_write_tools_is_refused_at_the_parse_point(text: str) -> 
     assert "revalidate" not in message
 
 
-def test_an_empty_control_system_write_tools_parses() -> None:
-    _parse("config:\n  control_system.write_tools: []\n")
-
-
 def test_write_tools_in_a_tier_file_is_refused_by_the_repo_commands(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -388,22 +397,6 @@ def test_an_unknown_key_of_a_config_server_is_refused_naming_its_path(text: str)
     assert "config.claude_code.servers.mag" in message
     assert "'write'" in message
     assert "did you mean 'writes'" in message
-
-
-def test_the_keys_the_build_persists_for_a_config_server_parse() -> None:
-    _parse(
-        "config:\n  claude_code.servers:\n"
-        "    mag: {command: x, writes: [ramp], permissions: {ask: [ramp]}, enabled: true}\n"
-        "    phoebus2: {extends: phoebus, env: {A: b}}\n"
-        "    controls: {enabled: false}\n"
-    )
-
-
-def test_an_unknown_key_of_a_profile_server_names_its_path() -> None:
-    raw = {"name": "t", "mcp_servers": {"facility": {"url": "http://f:9000/mcp", "write": []}}}
-
-    with pytest.raises(BuildProfileError, match=r"`mcp_servers\.facility`"):
-        _parse_profile(raw)
 
 
 def test_an_undeclared_tool_names_the_spelling_its_server_is_declared_in() -> None:

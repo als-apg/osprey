@@ -57,7 +57,13 @@ def _read_record(tree: Path, owner: str) -> tuple[str | None, bool]:
             return None, False
         raw = handle.read(_MAX_RECORD_BYTES + 1)
     record = None if len(raw) > _MAX_RECORD_BYTES else parse_record(raw.decode("utf-8"))
+    if record is not None and record.target is None:
+        raise _NoControlTarget(owner)
     return (record.target, True) if record is not None else (None, False)
+
+
+class _NoControlTarget(Exception):
+    """The owner's record says its login has no control target."""
 
 
 def owner_target(section: Any, owner: str | None) -> str | None:
@@ -75,8 +81,9 @@ def owner_target(section: Any, owner: str | None) -> str | None:
 
     Returns:
         The target's name, or ``None`` when the owner's record may exist and
-        cannot be read: a machine must not be answered for by a guess, so the
-        caller refuses. Never raises.
+        cannot be read, or says the owner's login has no control target: a
+        machine must not be answered for by a guess, so the caller refuses.
+        Never raises.
     """
     bind = _tree_bind()
     if owner is None or not bind:
@@ -87,6 +94,11 @@ def owner_target(section: Any, owner: str | None) -> str | None:
         return None
     try:
         target, read = _read_record(Path(tree), owner)
+    except _NoControlTarget:
+        # Its login may be on none of the targets it could reach now; the
+        # default target is not one to answer for it with.
+        logger.info("No control target for %r: its login has none", owner)
+        return None
     except (OSError, UnicodeDecodeError, ValueError):
         logger.warning("No control target for %r: its record is unreadable", owner, exc_info=True)
         return None

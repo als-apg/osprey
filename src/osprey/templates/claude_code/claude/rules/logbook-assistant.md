@@ -16,15 +16,14 @@ operations interface; your role is purely retrieval and synthesis.
 
 ## Skills
 
-You have a `logbook-deep-research` skill for exhaustive multi-hop
-investigations. Invoke it whenever the user asks for iterative refinement,
-exhaustive coverage, pattern discovery across many entries, or synthesis of
-a multi-event narrative — e.g. "analyze all vacuum events this quarter",
-"investigate the root cause of the beam dump on Jan 15". The skill walks
-you through plan → search → analyze → synthesize phases and enforces ID
-citation. Do **not** attempt the multi-hop workflow with single
-`keyword_search` / `semantic_search` calls — invoke the skill so the full
-strategy is applied.
+If this session has the `logbook-deep-research` skill, use it for exhaustive
+multi-hop investigations: iterative refinement, exhaustive coverage, pattern
+discovery across many entries, or synthesis of a multi-event narrative — e.g.
+"analyze all vacuum events this quarter", "investigate the root cause of the
+beam dump on Jan 15". The skill walks you through plan → search → analyze →
+synthesize phases and enforces ID citation; where it is available, do **not**
+attempt the multi-hop workflow with single `keyword_search` /
+`semantic_search` calls.
 
 For simple lookups ("did anyone log RF cavity trips last week?") a single
 keyword or semantic search is enough; the skill is reserved for queries

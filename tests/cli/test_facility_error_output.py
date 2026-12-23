@@ -22,7 +22,7 @@ import json
 import re
 import shutil
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -107,7 +107,7 @@ UNKNOWN_FACTORY = (
     " stepped-kind-pkg; fix: use the measure-plan words OSPREY offers"
 )
 
-REPLACED = "replaced the bundled example facility (54 files)"
+REPLACED = "replaced the bundled example facility (53 files)"
 
 #: A demo channel the scenario's turn may name.
 CHANNEL = "BR:DIAG:BPM:01:POSITION:X"
@@ -146,8 +146,23 @@ def _validate(repo: Path) -> Result:
     return _invoke("facility", "validate", "--repo", str(repo))
 
 
+def _up(repo: Path) -> Result:
+    return _invoke("up", "--build", "--repo", str(repo))
+
+
+def _restart(repo: Path) -> Result:
+    return _invoke("restart", "--build", "--repo", str(repo))
+
+
 def _import(verb: str, source: Path, repo: Path) -> Result:
     return _invoke("facility", "import", verb, str(source), "--repo", str(repo))
+
+
+#: ``build`` and ``validate``, with what each prints on stdout.
+BUILD_AND_VALIDATE = [
+    pytest.param(_build, PREAMBLE, id="build"),
+    pytest.param(_validate, "", id="validate"),
+]
 
 
 def _assert_output(result: Result, code: int, stdout: str, stderr: list[str]) -> None:
@@ -196,16 +211,21 @@ def _scenario(
 # --- a facility build error ---------------------------------------------------------
 
 
-def test_a_build_error_is_one_line_without_the_error_prefix(repo: Path) -> None:
+@pytest.mark.parametrize(
+    ("command", "stdout"),
+    [
+        *BUILD_AND_VALIDATE,
+        pytest.param(_up, PREAMBLE + PRE_BUILD, id="up"),
+        # ``restart`` re-raises the chained build's ``click`` error unchanged.
+        pytest.param(_restart, PREAMBLE + PRE_BUILD, id="restart"),
+    ],
+)
+def test_a_build_error_is_one_line_without_the_error_prefix(
+    repo: Path, command: Callable[[Path], Result], stdout: str
+) -> None:
     _break(repo)
 
-    _assert_output(_build(repo), 1, PREAMBLE, [FIX_MISSING])
-
-
-def test_validate_prints_the_same_build_error_line(repo: Path) -> None:
-    _break(repo)
-
-    _assert_output(_validate(repo), 1, "", [FIX_MISSING])
+    _assert_output(command(repo), 1, stdout, [FIX_MISSING])
 
 
 def test_the_sdk_build_helper_prints_the_line_off_the_root_group(repo: Path) -> None:
@@ -222,28 +242,28 @@ def test_the_sdk_build_helper_prints_the_line_off_the_root_group(repo: Path) -> 
 # --- an unknown MCP server ----------------------------------------------------------
 
 
-def test_an_unknown_mcp_server_stops_the_build(repo: Path) -> None:
+@pytest.mark.parametrize(("command", "stdout"), BUILD_AND_VALIDATE)
+def test_an_unknown_mcp_server_stops_the_command(
+    repo: Path, command: Callable[[Path], Result], stdout: str
+) -> None:
     _scenario(repo)
 
-    _assert_output(_build(repo), 1, PREAMBLE, [UNKNOWN_SERVER])
+    _assert_output(command(repo), 1, stdout, [UNKNOWN_SERVER])
 
 
-def test_an_unknown_mcp_server_stops_validate(repo: Path) -> None:
-    _scenario(repo)
-
-    _assert_output(_validate(repo), 1, "", [UNKNOWN_SERVER])
-
-
-def test_an_unknown_mcp_server_beside_an_unknown_channel_under_build(repo: Path) -> None:
+@pytest.mark.parametrize(
+    ("command", "stdout", "stderr"),
+    [
+        pytest.param(_build, PREAMBLE, [UNKNOWN_CHANNEL], id="build"),
+        pytest.param(_validate, "", [UNKNOWN_CHANNEL, UNKNOWN_SERVER], id="validate"),
+    ],
+)
+def test_an_unknown_mcp_server_beside_an_unknown_channel(
+    repo: Path, command: Callable[[Path], Result], stdout: str, stderr: list[str]
+) -> None:
     _scenario(repo, channels=(CHANNEL, "NO:SUCH:CHANNEL"))
 
-    _assert_output(_build(repo), 1, PREAMBLE, [UNKNOWN_CHANNEL])
-
-
-def test_an_unknown_mcp_server_beside_an_unknown_channel_under_validate(repo: Path) -> None:
-    _scenario(repo, channels=(CHANNEL, "NO:SUCH:CHANNEL"))
-
-    _assert_output(_validate(repo), 1, "", [UNKNOWN_CHANNEL, UNKNOWN_SERVER])
+    _assert_output(command(repo), 1, stdout, stderr)
 
 
 def test_an_unknown_mcp_server_beside_a_missing_fix_target(repo: Path) -> None:
@@ -306,68 +326,52 @@ def stepped_kind(tmp_path: Path) -> Iterator[None]:
 
 
 @pytest.mark.usefixtures("stepped_kind")
-def test_an_unknown_step_factory_stops_the_build(repo: Path) -> None:
-    _assert_output(_build(repo), 1, PREAMBLE, [UNKNOWN_FACTORY])
-
-
-@pytest.mark.usefixtures("stepped_kind")
-def test_an_unknown_step_factory_stops_validate(repo: Path) -> None:
-    _assert_output(_validate(repo), 1, "", [UNKNOWN_FACTORY])
+@pytest.mark.parametrize(("command", "stdout"), BUILD_AND_VALIDATE)
+def test_an_unknown_step_factory_stops_the_command(
+    repo: Path, command: Callable[[Path], Result], stdout: str
+) -> None:
+    _assert_output(command(repo), 1, stdout, [UNKNOWN_FACTORY])
 
 
 # --- facility import mml ------------------------------------------------------------
 
 
-def test_an_unreadable_mat_file_is_the_loader_line_with_the_error_prefix(
-    repo: Path, tmp_path: Path
-) -> None:
-    source = tmp_path / "broken.mat"
-    source.write_bytes(b"not a MAT-file at all\n" * 10)
-
-    _assert_output(
-        _import("mml", source, repo),
-        1,
-        SEEDED,
-        [
-            f"import mml: {REPLACED}",
-            f"Error: Cannot read MAT-file {source}: Unknown mat file type, version 32, 97",
-        ],
-    )
-
-
-def test_a_v73_mat_file_is_the_loader_line_with_the_error_prefix(
-    repo: Path, tmp_path: Path
-) -> None:
-    source = tmp_path / "v73.mat"
-    source.write_bytes(b"MATLAB 7.3 MAT-file".ljust(124, b" ") + b"\x00\x02IM" + b"\x00" * 64)
-
-    _assert_output(
-        _import("mml", source, repo),
-        1,
-        SEEDED,
-        [
-            f"import mml: {REPLACED}",
-            f"Error: MAT-file {source} is version 7.3 (HDF5), which cannot be read."
+@pytest.mark.parametrize(
+    ("name", "content", "message"),
+    [
+        pytest.param(
+            "broken.mat",
+            b"not a MAT-file at all\n" * 10,
+            "Cannot read MAT-file {source}: Unknown mat file type, version 32, 97",
+            id="unreadable-mat",
+        ),
+        pytest.param(
+            "v73.mat",
+            b"MATLAB 7.3 MAT-file".ljust(124, b" ") + b"\x00\x02IM" + b"\x00" * 64,
+            "MAT-file {source} is version 7.3 (HDF5), which cannot be read."
             " Re-save it in MATLAB with save('-v7', ...) and try again.",
-        ],
-    )
-
-
-def test_a_json_file_with_no_family_is_the_loader_line_with_the_error_prefix(
-    repo: Path, tmp_path: Path
+            id="v73-mat",
+        ),
+        pytest.param(
+            "nothing.json",
+            b'{"Machine": "Quokka"}',
+            "No middle-layer family found in {source}: expected a map of families,"
+            " an 'ao'/'AO' wrapper around one, or a map of systems holding families.",
+            id="json-with-no-family",
+        ),
+    ],
+)
+def test_a_refused_export_is_the_loader_line_with_the_error_prefix(
+    repo: Path, tmp_path: Path, name: str, content: bytes, message: str
 ) -> None:
-    source = tmp_path / "nothing.json"
-    source.write_text('{"Machine": "Quokka"}', encoding="utf-8")
+    source = tmp_path / name
+    source.write_bytes(content)
 
     _assert_output(
         _import("mml", source, repo),
         1,
         SEEDED,
-        [
-            f"import mml: {REPLACED}",
-            f"Error: No middle-layer family found in {source}: expected a map of families,"
-            " an 'ao'/'AO' wrapper around one, or a map of systems holding families.",
-        ],
+        [f"import mml: {REPLACED}", f"Error: {message.format(source=source)}"],
     )
 
 
@@ -430,37 +434,37 @@ def _role_refusal(name: str, row: int, address: str, role: str) -> str:
     )
 
 
-def test_a_list_with_two_refused_rows_prints_two_lines(repo: Path, tmp_path: Path) -> None:
-    listing = tmp_path / "two.csv"
-    listing.write_text("address,role\nA:ONE,bogus\nA:TWO,other\n", encoding="utf-8")
+@pytest.mark.parametrize(
+    ("name", "text", "lines"),
+    [
+        pytest.param(
+            "two.csv",
+            "address,role\nA:ONE,bogus\nA:TWO,other\n",
+            [
+                _role_refusal("two.csv", 2, "A:ONE", "bogus"),
+                _role_refusal("two.csv", 3, "A:TWO", "other"),
+            ],
+            id="two-refused-rows",
+        ),
+        pytest.param(
+            "warn.csv",
+            "address,device,model,role\nA:ONE,DEV1,SR,\nA:TWO,,,bogus\n",
+            [
+                "import list: warn.csv row 2 states model SR for device DEV1 and no row states its"
+                " s; the model is ignored; fix: fill `s` on a row of the device, or empty `model`",
+                _role_refusal("warn.csv", 3, "A:TWO", "bogus"),
+            ],
+            id="a-warning-then-a-refusal",
+        ),
+    ],
+)
+def test_a_list_prints_one_line_per_problem_row(
+    repo: Path, tmp_path: Path, name: str, text: str, lines: list[str]
+) -> None:
+    listing = tmp_path / name
+    listing.write_text(text, encoding="utf-8")
 
-    _assert_output(
-        _import("list", listing, repo),
-        1,
-        SEEDED,
-        [
-            f"import list: {REPLACED}",
-            _role_refusal("two.csv", 2, "A:ONE", "bogus"),
-            _role_refusal("two.csv", 3, "A:TWO", "other"),
-        ],
-    )
-
-
-def test_a_list_warning_then_a_refusal(repo: Path, tmp_path: Path) -> None:
-    listing = tmp_path / "warn.csv"
-    listing.write_text("address,device,model,role\nA:ONE,DEV1,SR,\nA:TWO,,,bogus\n", "utf-8")
-
-    _assert_output(
-        _import("list", listing, repo),
-        1,
-        SEEDED,
-        [
-            f"import list: {REPLACED}",
-            "import list: warn.csv row 2 states model SR for device DEV1 and no row states its"
-            " s; the model is ignored; fix: fill `s` on a row of the device, or empty `model`",
-            _role_refusal("warn.csv", 3, "A:TWO", "bogus"),
-        ],
-    )
+    _assert_output(_import("list", listing, repo), 1, SEEDED, [f"import list: {REPLACED}", *lines])
 
 
 # --- profiles, start verbs and the command line -------------------------------------
@@ -479,26 +483,6 @@ def test_a_profile_error_under_the_nested_profile_group(repo: Path) -> None:
             " `in_context` tag on a channel selects the in_context subset; fix: remove `tier`"
             " from the profile"
         ],
-    )
-
-
-def test_up_with_build_on_a_broken_facility(repo: Path) -> None:
-    _break(repo)
-
-    _assert_output(
-        _invoke("up", "--build", "--repo", str(repo)), 1, PREAMBLE + PRE_BUILD, [FIX_MISSING]
-    )
-
-
-def test_restart_with_build_on_a_broken_facility(repo: Path) -> None:
-    """``restart`` re-raises the chained build's ``click`` error unchanged."""
-    _break(repo)
-
-    _assert_output(
-        _invoke("restart", "--build", "--repo", str(repo)),
-        1,
-        PREAMBLE + PRE_BUILD,
-        [FIX_MISSING],
     )
 
 

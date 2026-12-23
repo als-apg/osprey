@@ -29,6 +29,8 @@ The module imports neither numpy nor lume.
 
 from __future__ import annotations
 
+import os
+import time
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -57,6 +59,7 @@ __all__ = [
     "read_active_state",
     "resolve_active_scenarios",
     "scenario_targets",
+    "signal_reset",
     "validate_composition",
     "write_active_state",
 ]
@@ -207,6 +210,27 @@ def write_active_state(
     return resolved
 
 
+def signal_reset(path: Path) -> None:
+    """Ask every reader of the ``active_scenarios`` file to rebuild at its set.
+
+    Nothing is written into the file: its modification time moves to now, and
+    at least a whole second past where it stood, so the move shows on a file
+    system that keeps the time to the second. A reader that compares the
+    file's inode, modification time and size sees a change, rebuilds its
+    models at the active set and drops every client write, as after an apply.
+    An apply that replaces the file meanwhile is never undone.
+
+    Args:
+        path: The ``active_scenarios`` file.
+
+    Raises:
+        FileNotFoundError: There is no such file: no set was ever applied.
+    """
+    before = path.stat().st_mtime_ns
+    moved = max(time.time_ns(), before + 1_000_000_000)
+    os.utime(path, ns=(moved, moved))
+
+
 def resolve_active_scenarios(names: Sequence[str]) -> list[str]:
     """The active scenario set a request for ``names`` really means.
 
@@ -266,9 +290,10 @@ def scenario_targets(scenario: ScenarioRecord) -> set[str]:
     Returns:
         The keys of its ``overrides``, every field of every error target of
         its ``errors`` each bound to its model, the keys of its
-        ``channel_faults``, each also as an address held whole, and the keys
-        of ``couple`` and ``noise``; a block the scenario does not state
-        contributes nothing.
+        ``channel_faults`` and ``inactive_channel_faults`` (an inactive fault
+        still meets another scenario's target), each also as an address held
+        whole, and the keys of ``couple`` and ``noise``; a block the scenario
+        does not state contributes nothing.
         ``archiver`` entries are not targets: the archive merges the events
         of every active scenario on a channel in set order.
         The ``couple`` and ``noise`` keys and the ``still`` readings are also
@@ -282,6 +307,7 @@ def scenario_targets(scenario: ScenarioRecord) -> set[str]:
     moved = {str(address) for address in scenario.get("couple") or {}}
     moved.update(str(address) for address in scenario.get("noise") or {})
     held = {str(address) for address in scenario.get("channel_faults") or {}}
+    held.update(str(address) for address in scenario.get("inactive_channel_faults") or {})
     targets.update(moved | held)
     targets.update(_WHOLE_MARK + address for address in held)
     targets.update(_SETS_MOTION + address for address in moved)

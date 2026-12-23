@@ -316,6 +316,63 @@ def test_a_listed_facility_hook_that_replaces_no_osprey_hook_is_refused(tmp_path
     ]
 
 
+def _rule_required_skills() -> dict[str, str]:
+    """Each library skill an always-read rule requires, to the first rule requiring it."""
+    from osprey.agent_runner.build_artifacts import BuildArtifactCatalog
+
+    required: dict[str, str] = {}
+    for row in BuildArtifactCatalog.default().all_artifacts():
+        if row.canonical_name.startswith("rules/"):
+            for name in row.requires:
+                if name.startswith("skills/"):
+                    required.setdefault(
+                        name.removeprefix("skills/"), row.canonical_name.removeprefix("rules/")
+                    )
+    return required
+
+
+def test_the_rule_required_skills_are_found() -> None:
+    required = _rule_required_skills()
+    assert required["diagnose"] == "error-diagnosis"
+    assert required["control-system-connections"] == "control-system-safety"
+
+
+@pytest.mark.parametrize("skill", sorted(_rule_required_skills()))
+def test_a_deployment_skill_replacing_one_a_rule_requires_is_refused(
+    tmp_path: Path, skill: str
+) -> None:
+    _write(tmp_path / "agent" / "skills" / skill / "SKILL.md", _SKILL.format(name=skill))
+    errors = convention_selection_errors(tmp_path, {"skills": [f"skills/{skill}"]})
+    rule = _rule_required_skills()[skill]
+    assert errors == [
+        f"skills: 'skills/{skill}' (agent/skills/{skill}/) replaces OSPREY's {skill!r} "
+        f"skill, which ships with its {rule!r} instructions. Rename the directory and its entry, "
+        f"e.g. agent/skills/<facility>-{skill}/ listed as 'skills/<facility>-{skill}'."
+    ]
+
+
+def test_a_deployment_skill_replacing_one_no_rule_requires_is_allowed(tmp_path: Path) -> None:
+    assert "session-report" not in _rule_required_skills()
+    _write(tmp_path / "agent" / "skills" / "session-report" / "SKILL.md", "x")
+    assert convention_selection_errors(tmp_path, {"skills": ["skills/session-report"]}) == []
+
+
+def test_build_and_validate_refuse_replacing_the_diagnose_skill(tmp_path: Path) -> None:
+    from osprey.cli.validate_cmd import validate
+
+    repo = build_exemplar_repo(tmp_path / PROJECT)
+    _write(repo / "agent" / "skills" / "diagnose" / "SKILL.md", _SKILL.format(name="diagnose"))
+    _swap_entry(repo / "profile.yml", "diagnose", "skills/diagnose")
+
+    validated = CliRunner().invoke(validate, ["--repo", str(repo)])
+    built = run_build(repo, tmp_path)
+
+    for result in (validated, built):
+        assert result.exit_code != 0, result.output
+    assert "replaces OSPREY's 'diagnose' skill" in validated.output
+    assert "ships with its 'error-diagnosis' instructions" in validated.output
+
+
 def test_loading_a_profile_refuses_a_prefixed_entry_naming_nothing(tmp_path: Path) -> None:
     repo = build_exemplar_repo(tmp_path / PROJECT)
     _insert_after(repo / "profile.yml", "skills:", "  - skills/nowhere")

@@ -95,6 +95,17 @@ def test_every_submitting_agent_ships_the_handback_section(rendered_project):
         )
 
 
+def test_a_handback_names_what_only_the_artifact_answers(rendered_project):
+    """The parent sees the reply, not the artifact.
+
+    A helper that files part of the answer and does not say so leaves the parent
+    to report that part as missing from the source.
+    """
+    for name, text in _submitting_agents(rendered_project).items():
+        handback = " ".join(text.split("## Handing Back", 1)[1].split())
+        assert "a part of the question that only the artifact answers" in handback, name
+
+
 def test_orchestrator_focuses_a_handed_back_artifact(rendered_project):
     rule = _artifacts_skill(rendered_project)
     assert "## Subagent Hand-Backs" in rule

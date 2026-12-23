@@ -856,30 +856,28 @@ class TestEnvironmentUrl:
             },
         }
 
-    def test_plain_http_takes_the_scheme_and_the_published_port(self) -> None:
-        ctx = self._context(self._profile(**{"deploy.fqdn": "ctl-01.example.org"}))
+    @pytest.mark.parametrize(
+        ("web", "url"),
+        [
+            pytest.param(
+                {}, "http://ctl-01.example.org:10000", id="plain-http-takes-the-published-port"
+            ),
+            pytest.param(
+                {"tls": {"enabled": True, "port": 8443}},
+                "https://ctl-01.example.org:8443",
+                id="tls-keeps-a-non-default-port",
+            ),
+            pytest.param(
+                {"external_origin": "https://terminals.example.org"},
+                "https://terminals.example.org",
+                id="a-declared-external-origin-wins-verbatim",
+            ),
+        ],
+    )
+    def test_the_url_comes_from_the_origin_authority(self, web: dict, url: str) -> None:
+        profile = self._profile(**{"deploy.fqdn": "ctl-01.example.org", "web": web})
 
-        assert ctx.environment_url == "http://ctl-01.example.org:10000"
-
-    def test_tls_on_a_non_default_port_keeps_the_port(self) -> None:
-        profile = self._profile(
-            **{
-                "deploy.fqdn": "ctl-01.example.org",
-                "web": {"tls": {"enabled": True, "port": 8443}},
-            }
-        )
-
-        assert self._context(profile).environment_url == "https://ctl-01.example.org:8443"
-
-    def test_a_declared_external_origin_wins_verbatim(self) -> None:
-        profile = self._profile(
-            **{
-                "deploy.fqdn": "ctl-01.example.org",
-                "web": {"external_origin": "https://terminals.example.org"},
-            }
-        )
-
-        assert self._context(profile).environment_url == "https://terminals.example.org"
+        assert self._context(profile).environment_url == url
 
     def test_a_deployment_with_no_web_tier_declares_no_url(self) -> None:
         """A backend-only deployment has no landing page to link to."""

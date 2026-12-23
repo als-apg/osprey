@@ -566,6 +566,7 @@ def _facility(root: Path, layout: RetiredRoot, roots: FacilityRoots) -> RetiredL
             deck_edits=tuple(replace(edit, file=after(edit.file)) for edit in found.deck_edits),
             clashes=tuple(Clash(old=now(clash.old), new=now(clash.new)) for clash in found.clashes),
             key_edits=tuple(replace(edit, file=after(edit.file)) for edit in found.key_edits),
+            reshapes=tuple(replace(step, file=after(step.file)) for step in found.reshapes),
         )
 
 

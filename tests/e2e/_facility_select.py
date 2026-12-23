@@ -250,7 +250,7 @@ def second_models(view: SimulatorView, document: dict[str, Any]) -> tuple[str, .
     a lane that needs its solved lattice alone serves it still.
     """
     lane = lane_model(view)
-    served = set(view.served())
+    served = set(view.simulated())
     found = []
     for entry in document["models"]:
         name = str(entry["name"])
@@ -299,7 +299,7 @@ def seeded_readback(view: SimulatorView) -> str:
         if (
             channel.role != "setpoint"
             and channel.value_type == "float"
-            and view.seed(address) is not None
+            and view.behaviour(address) is not None
             and view.binding(address) is None
         ):
             return address

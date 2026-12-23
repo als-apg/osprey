@@ -130,12 +130,6 @@ def test_lib_group_pins_the_tested_version() -> None:
     assert groups["lib"] == [f"dt4acc-lib=={library.TESTED_VERSION}"]
 
 
-def test_library_is_not_a_package_dependency() -> None:
-    project = tomllib.loads(PYPROJECT.read_text())["project"]
-    assert not any(dep.startswith("dt4acc-lib") for dep in project["dependencies"])
-    assert "dt4acc-lib" not in str(project.get("optional-dependencies", {}))
-
-
 # -- run -------------------------------------------------------------------------------
 
 

@@ -244,10 +244,12 @@ the same list. Name one with its directory's name under ``agent/`` as a prefix:
 
 ``profile.yml``'s lists select for the deployment and every login, a login adds
 to them, and a ``lists: own`` login's lists are its whole selection. A bare entry always means
-OSPREY's artifact. A file named like one (``agent/skills/diagnose/``) replaces it
-only where its path, ``skills/diagnose``, is named: there it counts as that
+OSPREY's artifact. A file named like one (``agent/skills/session-report/``) replaces it
+only where its path, ``skills/session-report``, is named: there it counts as that
 artifact for wiring, checks and the brief, and supplies only the content.
-Listing both in one render is a build error. A path naming no file fails the build; a file no list names
+Listing both in one render is a build error. A skill an always-read rule names
+(``diagnose``, ``control-system-connections``) cannot be replaced; the build
+asks for another name. A path naming no file fails the build; a file no list names
 reaches no render, and the build warns. On a profile whose lists name nothing by path
 yet, ``osprey init --revalidate`` turns a bare entry into the path wherever the
 repo ships the file, and names every other unnamed one in ``profile.yml`` and
@@ -325,13 +327,10 @@ When an OSPREY upgrade changes a text a copy was taken from, every
 
    1 instruction piece copy is based on an older OSPREY text: agent/rules/safety.md — compare with the installed text, then update based_on
 
-Your copy keeps rendering as it is; the line is how you learn that OSPREY's
-wording moved under it.
-
-``rules:``, ``claude_md_template:`` and an ``exclude:`` entry ``rules:`` no
-longer exist. ``osprey build`` and ``osprey validate`` refuse each, in
-``profile.yml`` and in a login file; ``osprey init --revalidate`` deletes them.
-To take out a text of your own, delete its file.
+Your copy keeps rendering as it is. To take out a text of your own, delete its
+file. A ``rules:`` or ``claude_md_template:`` key, or an ``exclude:`` entry
+``rules:``, is refused in ``profile.yml`` and in a login file;
+``osprey init --revalidate`` deletes them.
 
 .. _profile-reserved-paths:
 
@@ -403,11 +402,14 @@ Three layers stack, in this order:
   template's text where it ships its own, otherwise the framework's — so the
   baseline is in your repository from the first minute, where you can read and
   edit it.
-- **each operator's ``extra.md``.** ``agent/context/<user>/extra.md`` is
-  built into that person's own login, after the shared text; it needs a person
-  file for that user. Every session in that terminal reads it; a plain CLI
-  session does not. Edit ``base.md`` or ``extra.md`` to change what a terminal
-  is told.
+- **each person's ``extra.md``.** ``agent/context/<user>/extra.md`` is what
+  one person on the roster wants the assistant to know for them, such as the
+  units they read or how they like results laid out. Every session in that
+  person's terminal reads it after the shared text; other people's sessions
+  and a plain CLI session do not. Other sessions can still open the file, so
+  put nothing private in it. It need not say who the user is: the roster
+  tells the session (:ref:`multi-user-signed-in`). Edit ``base.md`` or
+  ``extra.md`` to change what a terminal is told.
 
 Unlike the per-operator directories, the baseline is **not** roster-derived. It
 is copied on every build, including a login render that has no roster at all,
@@ -614,10 +616,8 @@ out or by a ``--set`` edit. A declaration on any other event reaches a ``lists: 
 ``profile.yml``'s config, and a ``lists: own`` login only when its own
 ``config:`` declares it.
 
-That floor is what holds the assistant's notes to the person's approval: the
-``memory-guard`` asks before every note the assistant saves, in every login's
-render. It checks two tools and is not a sandbox; a render with a reachable
-shell writes notes without asking (:ref:`profile-memory-guard`).
+The ``memory-guard``, which asks before every note the assistant saves, is one
+of these guards, so every login has it (:ref:`profile-memory-guard`).
 
 Declared wiring is **added** to the framework's, never put in its place. Your
 declaration cannot remove, alter, or displace anything the generated settings
@@ -714,9 +714,7 @@ connector, the provider, ``port_base``, a service block,
 ``machine:``, ``services:`` — is refused on a login, naming ``profile.yml`` as
 its home, and so are ``extends:`` and ``exclude:``. So is a ``config:`` key the
 deployment decides for every login, such as the roster or ``images.tag``
-(:ref:`profile-layer-scope`). A login that starts on another machine than the
-deployment says so under ``config:``, as ``control_system.type``. A login never
-subtracts.
+(:ref:`profile-layer-scope`). A login never subtracts.
 
 ``lists:`` says how the file's lists meet the deployment's:
 
@@ -742,13 +740,12 @@ roster can use, and a shared card never writes: the build seals that render
 the ``writes-check`` hook, whatever its file says; no ``--set`` edit unseals
 it.
 
-A login file carries no ``apps:``. Which logins show an application is the
-application's own ``shown`` line in ``profile.yml``
-(:ref:`Logins <how-to-apps-logins>`); with no line, it is shown under
-``lists: add`` and hidden under ``lists: own``. A shown application
-writes only where the login's tier arms it — ``asked`` or ``allowed``, never
-``never`` — and then only on a machine whose switch the operator has turned
-on; whether a write still asks for approval is decided per write at run time.
+A login starts on the deployment's default target unless its file names its
+own start in ``control_system.target_switch.start``
+(:ref:`switch-login-start`).
+
+A login file carries no ``apps:``: which logins show an application is the
+application's ``shown`` line in ``profile.yml`` (:ref:`how-to-apps-logins`).
 
 A login runs the deployment's model unless its file names its own with a
 top-level ``model:``, such as a cheaper model for a research card:
@@ -785,22 +782,11 @@ with ``osprey init --revalidate`` (:doc:`/reference/cli`).
 One person's own file
 ---------------------
 
-A person file lets one person be asked about an action differently from
-the rest of their tier, or carry a skill the tier does not, without a tier of
-their own. It is ``users/<name>.yml``, named after their roster entry, and
-holds only per-action approval choices and skills to turn on:
-
-.. code-block:: yaml
-
-   # users/alice.yml
-   config:
-     approval.tools.entry_create: always
-   skills:
-     - logbook-deep-research
-
-The build lays it over their tier file and renders that person into their own
-project, ``build/<project_name>-<name>``. The write ceiling stays the tier's.
-:ref:`multi-user-person-file` says what the file may set.
+A person file, ``users/<name>.yml``, gives one person their own approval
+choices and extra skills on top of their tier, without a tier of their own. The
+build renders that person into ``build/<project_name>-<name>``; the write
+ceiling stays the tier's. :ref:`multi-user-person-file` shows one and says what
+it may set.
 
 
 .. _profile-exclude:
@@ -1287,7 +1273,11 @@ entry is at its current one:
 ``data/`` itself is gone, and so is the profile's ``data:`` key: the render
 assembles ``build/data/`` from ``facility/`` and ``web/`` alone. A ``deck:``
 value that begins ``decks/`` is rewritten to begin ``simulation/decks/``, and a
-behaviour's ``nominal`` and ``nominal_file`` become ``start`` and ``start_file``.
+behaviour's ``nominal`` and ``nominal_file`` become ``start`` and ``start_file``,
+in the behaviours file and in the channel records of ``records/`` and of every
+imported layer. A scenario's ``faults``, ``stopped_servers``, ``start`` and
+``start_on`` take another shape and are not rewritten: each is listed, with its
+file, as a step to do by hand.
 
 Every command that reads the sources, ``osprey build``, ``osprey up`` and
 ``osprey validate`` among them, stops before it reads or writes anything and

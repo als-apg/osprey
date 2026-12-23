@@ -50,7 +50,7 @@ _CONTROL_SYSTEM: dict[str, Any] = {
     "writes": "allowed",
     "connector": {
         "virtual_accelerator": {},
-        "live_standin": {"host": "live-standin", "port": 5070},
+        "standin": {"host": "standin", "port": 5070},
     },
 }
 
@@ -318,10 +318,10 @@ def test_no_environments_dir_means_no_mount() -> None:
     ("deployed", "waits_on"),
     [
         pytest.param(("virtual_accelerator",), {"virtual-accelerator"}, id="va"),
-        pytest.param(("live_standin",), {"live-standin"}, id="standin"),
+        pytest.param(("standin",), {"standin"}, id="standin"),
         pytest.param(
-            ("virtual_accelerator", "live_standin"),
-            {"virtual-accelerator", "live-standin"},
+            ("virtual_accelerator", "standin"),
+            {"virtual-accelerator", "standin"},
             id="both",
         ),
         pytest.param((), set(), id="nothing_co_deployed"),

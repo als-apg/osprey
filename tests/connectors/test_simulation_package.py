@@ -51,6 +51,29 @@ def test_the_state_file_parser_ignores_a_malformed_anchor():
     assert state.parse_active_state("anchor=not-a-time\nburst\n") == (["burst"], None)
 
 
+def test_a_reset_signal_moves_the_mtime_a_second_on_and_leaves_the_file(tmp_path):
+    import os
+
+    path = tmp_path / state.ACTIVE_SCENARIOS_FILENAME
+    path.write_text("anchor=2026-01-01T00:00:00+00:00\nwarm\n", encoding="utf-8")
+    whole = 1_760_000_000 * 1_000_000_000
+    os.utime(path, ns=(whole, whole))
+    inode, text = path.stat().st_ino, path.read_text(encoding="utf-8")
+
+    state.signal_reset(path)
+    first = path.stat().st_mtime_ns
+    state.signal_reset(path)
+
+    assert first >= whole + 1_000_000_000
+    assert path.stat().st_mtime_ns >= first + 1_000_000_000
+    assert (path.stat().st_ino, path.read_text(encoding="utf-8")) == (inode, text)
+
+
+def test_a_reset_signal_on_no_state_file_raises(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        state.signal_reset(tmp_path / state.ACTIVE_SCENARIOS_FILENAME)
+
+
 def test_the_composite_reads_the_state_file_through_the_state_parser():
     from osprey_connectors.simulation import composite
 
@@ -61,16 +84,16 @@ def test_the_composite_reads_the_state_file_through_the_state_parser():
 def test_overlap_record_prints_its_log_origin():
     overlap = state.Overlap(target="SR:BPM1:X", first="a", second="b")
 
-    record = state.overlap_record(overlap, instance="live_standin", pid=4242)
+    record = state.overlap_record(overlap, instance="standin", pid=4242)
     line = state.format_overlap_record("SR", record)
 
     assert record == {
-        "instance": "live_standin",
+        "instance": "standin",
         "pid": 4242,
         "event": state.OVERLAP_EVENT,
         "target": "SR:BPM1:X",
     }
-    assert line.startswith("SR (log, instance live_standin, pid 4242): ")
+    assert line.startswith("SR (log, instance standin, pid 4242): ")
     assert "SR:BPM1:X" in line
 
 

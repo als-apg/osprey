@@ -311,6 +311,14 @@ class _RefusingForge(FakeForge):
         raise ForgeError(403, "pushing is not allowed")
 
 
+class _ScriptLinkForge(FakeForge):
+    """A forge that answers an opened request with a link that is not a web address."""
+
+    def open_request(self, **kwargs: Any) -> str:
+        super().open_request(**kwargs)
+        return "javascript:alert(1)"
+
+
 # ---------------------------------------------------------------------------
 # Who may reach preview and prepare
 
@@ -620,6 +628,17 @@ class TestPrepare:
         state, decision = _state(store_root, request_id, CHECK)
         assert state is DecisionState.ACCEPTED
         assert decision.branch is None and decision.preparing_since is None
+
+    def test_a_link_that_is_not_a_web_address_is_never_relayed(self, render, store_root):
+        request_id = _accepted(store_root, CHECK, False, True)
+        client, _ = wired(render, store_root, _ScriptLinkForge(deployment()))
+        response = _prepare(client, (request_id, CHECK))
+        assert response.status_code == 409
+        assert "javascript:" not in response.text
+        assert response.json()["detail"] == routes._BAD_LINK
+        state, decision = _state(store_root, request_id, CHECK)
+        assert state is DecisionState.ACCEPTED
+        assert decision.url is None and decision.branch is None
 
     def test_a_line_the_base_refuses_relays_its_fault(self, render, store_root, monkeypatch):
         request_id = _accepted(store_root, CHECK, False, True)

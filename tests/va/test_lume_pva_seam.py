@@ -59,6 +59,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors_tests._harness._ports import hold_ports, reserved_ports
 
 pytest.importorskip(
@@ -77,7 +78,7 @@ if importlib.util.find_spec("aioca") is None:
 
 #: The served views, each in a process of its own: the three below, and the
 #: stub view again for a start-up pass that fails. ``stop`` and ``fleet`` are
-#: the servers of ``test_stopped_servers_live.py`` and ``test_server_fleet_live.py``,
+#: the servers of ``test_unreachable_channels_live.py`` and ``test_server_fleet_live.py``,
 #: which serve through this harness.
 SERVERS = ("names", "demo", "stub", "first_pass", "stop", "fleet", "ca_only")
 
@@ -134,6 +135,7 @@ from osprey.services.virtual_accelerator.serving.model_rpc import (  # noqa: E40
     parse_reply,
 )
 from tests._builds import BuiltProject, init_project, run_build  # noqa: E402
+from tests._simulator_view import view_record  # noqa: E402
 from tests.facility._synthetic_trees import write_tree  # noqa: E402
 
 #: The model write token every served runner is started with.
@@ -156,7 +158,7 @@ SAFETY = {
     "update_rate": 0.0,
     "echo_unconfirmed_writes": False,
     "alarm_on_refused_write": True,
-    "clamp_writes": True,
+    "clamp_writes": False,
     "control_pvs": False,
 }
 
@@ -276,7 +278,7 @@ def _stub_model_class() -> type:
         def __init__(self, wiring: list[Mapping[str, Any]]) -> None:
             self._variables: dict[str, Any] = {}
             self._defaults: dict[str, float] = {"delay": 0.0}
-            for entry in wiring:
+            for entry in wired_channels(wiring):
                 address = str(entry["address"])
                 writes = entry.get("direction") == "write"
                 self._variables[address] = ScalarVariable(name=address, read_only=not writes)
@@ -362,40 +364,40 @@ def _write_stub_view(root: Path) -> Path:
         "M": {
             "settings": {},
             "wiring": [
-                {
-                    "id": "1",
-                    "address": STUB_SETPOINT,
-                    "direction": "write",
-                    "default": STUB_SETPOINT_START,
+                view_record(
+                    "1",
+                    STUB_SETPOINT,
+                    "write",
+                    default=STUB_SETPOINT_START,
                     **_DESCRIBED_SETPOINT,
-                },
-                {"id": "2", "address": STUB_RANGE, "direction": "read", **_DESCRIBED_READBACK},
+                ),
+                view_record("2", STUB_RANGE, "read", **_DESCRIBED_READBACK),
             ],
         },
         "F": {
             "settings": {"fail": "the stub has no deck"},
             "wiring": [
-                {"id": "3", "address": STUB_FLAG, "direction": "read", **_DESCRIBED_READBACK},
-                {"id": "4", "address": STUB_MODE, "direction": "read", **_DESCRIBED_READBACK},
+                view_record("3", STUB_FLAG, "read", **_DESCRIBED_READBACK),
+                view_record("4", STUB_MODE, "read", **_DESCRIBED_READBACK),
             ],
         },
     }
     models: list[dict[str, Any]] = [
-        {"name": name, "engine": STUB_ENGINE, "served": True, "deck": None, **model}
+        {"name": name, "engine": STUB_ENGINE, "simulated": True, "deck": None, **model}
         for name, model in sorted(stub_models.items())
     ]
     models.append(
         {
             "name": "texture",
             "engine": "texture",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
         }
     )
     documents = {
-        "served_models.json": {"models": ["F", "M", "texture"]},
+        "simulated_models.json": {"models": ["F", "M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [f"{STUB_CODE}:SIM:F:STATUS", f"{STUB_CODE}:SIM:M:STATUS"],
@@ -1421,6 +1423,26 @@ class TestDemoComposite:
         assert (refused["severity"], refused["status"]) == CA_WRITE
         assert restated["value"] == held
         assert (restated["severity"], restated["status"]) == NO_ALARM
+
+    @pytest.mark.usefixtures("demo_server")
+    def test_an_out_of_band_ca_put_is_refused_and_not_clamped(self) -> None:
+        held = _ca(CORRECTOR)["value"]
+
+        _caput(CORRECTOR, 20.0)
+        refused = _ca(CORRECTOR)
+
+        assert refused["value"] == held
+        assert (refused["severity"], refused["status"]) == CA_WRITE
+
+    def test_an_out_of_band_pva_put_is_refused_and_not_clamped(self, demo_server: _Server) -> None:
+        from p4p.client.thread import RemoteError
+
+        held = _ca(CORRECTOR)["value"]
+
+        with pytest.raises(RemoteError):
+            demo_server.pva.put(CORRECTOR, {"value": -20.0}, timeout=CA_TIMEOUT_S)
+
+        assert _ca(CORRECTOR)["value"] == held
 
     def test_a_tick_waited_for_behind_a_put_still_ending_its_cycle_restates_the_setpoint(
         self, demo_server: _Server

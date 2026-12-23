@@ -1036,7 +1036,7 @@ keys:
       per-instance `svc` alias.
     default: 5075
   # The live stand-in is a SECOND INSTANCE of the virtual accelerator, not a
-  # service of its own. `_inject_va` writes `services.live_standin` beside
+  # service of its own. `_inject_va` writes `services.standin` beside
   # `services.virtual_accelerator` — same `path`, same template directory, same
   # image, its own Channel Access port — whenever a build profile sets
   # `virtual_accelerator.standin`, and appends the key to
@@ -1048,15 +1048,15 @@ keys:
   # and keeps `rendered: false`.
   #
   # The stand-in is recorded where its baseline twin is not, because
-  # `services.live_standin.port` is not a deployment detail: it is the whole
+  # `services.standin.port` is not a deployment detail: it is the whole
   # evidence that a deployment's `live` target is a stand-in rather than a
   # machine. The honesty predicate, the roster label, the archiver recorder's
   # enablement gate, the reach contract and the host-port remedy all decide on
   # that one key, so its disappearance is a real signal in a way the baseline
   # VA's port — read only by the generic compose machinery, and recorded here
   # no more than `services.virtual_accelerator.port` is — would not be.
-  services.live_standin:
-    evidence: '_LIVE_STANDIN_SERVICE_KEY = LIVE_STANDIN_PORT_KEY\.split\("\."\)\[1\]'
+  services.standin:
+    evidence: '_STANDIN_SERVICE_KEY = STANDIN_PORT_KEY\.split\("\."\)\[1\]'
     note: >-
       Evidence anchors on the injector deriving the block's name FROM the
       dotted path its readers walk, rather than on a reader of the block: that
@@ -1065,9 +1065,9 @@ keys:
       cannot avoid. The compose fragment reaches the block as
       `services[instance_key]`, which names no service and would prove nothing.
     default: null
-  services.live_standin.path:
+  services.standin.path:
     path: protect
-    covered-by: services.live_standin
+    covered-by: services.standin
     note: >-
       Always `./services/virtual_accelerator`, the same fragment directory the
       baseline instance declares — one template, two containers. No stand-in
@@ -1077,8 +1077,8 @@ keys:
     default: no-fallback
     default_note: >-
       the compose generator indexes service_config['path'] and raises when absent
-  services.live_standin.port:
-    evidence: 'LIVE_STANDIN_PORT_KEY = "services\.live_standin\.port"'
+  services.standin.port:
+    evidence: 'STANDIN_PORT_KEY = "services\.standin\.port"'
     note: >-
       The stand-in's Channel Access port, and the one fact four independent
       readers decide the stand-in's existence from. Evidence anchors on
@@ -1089,7 +1089,7 @@ keys:
       go through that constant, so the guard watches the spelling itself rather
       than whichever consumer happens to be looked at.
     default: null
-  services.live_standin.image:
+  services.standin.image:
     rendered: false
     evidence: 'OSPREY_VA_IMAGE:-\{\{ svc\.image'
     note: >-
@@ -1132,15 +1132,18 @@ keys:
   services.bluesky.tiled_enabled: {evidence: 'svc\.tiled_enabled \| default\(false\)', default: false}
   services.bluesky.tiled_port: {evidence: '"tiled": "services\.bluesky\.tiled_port"', default: derived, default_note: the layout's tiled slot at this deployment's port base}
   services.bluesky.target:
-    rendered: false
     evidence: 'ProjectedKey\("services\.bluesky\.target"'
     note: >-
-      The control target a lane queues plans against. Written by the bluesky
-      injector on every lane of a two-lane deploy, and on the single lane of a
-      live-stand-in baseline; absent, the compose template addresses the
-      co-deployed virtual accelerator.
+      The control target a lane queues plans against, the machine its compose
+      wiring reaches. Written by the bluesky injector on every lane whose wiring
+      it knows: the stand-in, the co-deployed virtual accelerator, the default
+      target of a lane that does not speak Channel Access, both lanes of a
+      two-lane deploy; a declaration that contradicts it fails the build.
+      Declared by the deployer under config: for a lane addressed from the host
+      (services.bluesky.env) or fronting bluesky.external, where the build
+      refuses without it.
     default: derived
-    default_note: the co-deployed virtual accelerator, the compose template's fallback
+    default_note: the machine the lane's compose wiring reaches; declared where the build cannot see it
   services.bluesky.ca_name_servers:
     path: {exempt: 'not-a-path (Channel Access name servers)'}
     rendered: false
@@ -1681,12 +1684,9 @@ keys:
       has no scenario state. A list is the start set of every simulator
       instance, a mapping of `va` and `standin` each one's own
       (`simulation.apply.resolve_default_scenarios` is the one reader of
-      both). Derived from the facility file: the sorted names
-      of the scenarios marked `start: true`, or the mapping when a scenario is
-      marked `start_on`. A stated value next to a mark is
-      refused (a dotted null cancels a preset's); with no mark, a stated name
-      is an override checked against the file.
-      Listed in `osprey.facility.settings`.
+      both). Never derived: the profile is the one producer, also for a
+      mounted machine root, and each stated name is checked against the
+      facility's scenarios. Listed in `osprey.facility.settings`.
     default: []
 
   # ── Control system ──────────────────────────────────────────────────
@@ -1696,7 +1696,7 @@ keys:
     default: required
     default_note: >-
       The types a project can be built on are `epics`, `virtual_accelerator`,
-      `doocs`, `tango` and `opcua`. `live_standin` is settable on a deployment that has
+      `doocs`, `tango` and `opcua`. `standin` is settable on a deployment that has
       a stand-in, and `osprey init` never offers it, so a fresh project cannot
       start there. A section that states no type is the simulator served in
       process, which dials nothing.
@@ -2044,19 +2044,19 @@ keys:
       Derived from the facility file at build for the VA block; a stated value
       is an override checked against the file. Listed in `osprey.facility.settings`.
     default: ''
-  control_system.connector.live_standin:
+  control_system.connector.standin:
     rendered: false
     covered-by: control_system.connector
     note: >-
       The live stand-in's own connector block. Never authored and never
       rendered by a template: the build derives it from
-      `virtual_accelerator.standin` (see `services.live_standin.*` above,
+      `virtual_accelerator.standin` (see `services.standin.*` above,
       which carries the same `rendered: false` standing), and the factory reads
       it exactly as it reads any other `control_system.connector.<type>` block,
       so the parent carries the evidence the same way the `epics` and
       `virtual_accelerator` entries do.
     default: n/a
-  control_system.connector.live_standin.writes_enabled:
+  control_system.connector.standin.writes_enabled:
     rendered: false
     evidence: 'path\[3\] == RETIRED_WRITES_LEAF'
     note: >-
@@ -2076,7 +2076,7 @@ keys:
       eligible — the fail-closed direction. A build that sets
       `virtual_accelerator.standin` fills it in: the derivation in
       `cli/build_profile_standin.py` copies the channel the VA block proves
-      into this one, because the stand-in serves that same simulated machine
+      into this one, because the stand-in serves that same simulated facility
       and a `live` target that refuses itself is the one thing a rehearsal
       deployment cannot ship. With the VA block naming none, none is written
       and the fail-closed direction is unchanged.
@@ -2164,7 +2164,7 @@ keys:
       Per-connector-type override of the deployment-wide
       `control_system.limits_checking` block above, and the reason that block
       grew a per-type shape at all: a deployment running a live machine beside
-      a virtual accelerator holds one limits posture per machine, not one per
+      a virtual accelerator holds one limits posture per control target, not one per
       deployment. It overrides WHOLE -- a block that is present states both
       leaves below and then answers alone, inheriting nothing -- so a
       deployment-wide `optional` meant for a simulator can never complete a
@@ -2175,7 +2175,7 @@ keys:
       evidence is the line in it that takes this block out of the resolved
       connector block -- disjoint from the deployment-wide read in
       `_global_limits_posture` (`section[...]`), so each entry dies with exactly
-      its own reader. The epics and live_standin entries below cite the same
+      its own reader. The epics and standin entries below cite the same
       site on purpose: one type-keyed resolver serves every connector type, a
       custom connector's dotted module path included. No `doocs` entry,
       because no shipped preset writes that block.
@@ -2308,7 +2308,7 @@ keys:
       for the opcua block.
     default: no-fallback
     default_note: an unstated mode is not optional — the write paths fail closed and refuse a channel with no limits record
-  control_system.connector.live_standin.limits_checking:
+  control_system.connector.standin.limits_checking:
     rendered: false
     evidence: 'limits = block\[LIMITS_CHECKING_LEAF\]'
     note: >-
@@ -2323,7 +2323,7 @@ keys:
       where the posture an operator reads is not the posture that runs.
     default: derived
     default_note: falls through to control_system.limits_checking
-  control_system.connector.live_standin.limits_checking.enabled:
+  control_system.connector.standin.limits_checking.enabled:
     rendered: false
     evidence: '_limits_leaf\(block\.get\(enabled_leaf\)\)'
     note: >-
@@ -2332,12 +2332,12 @@ keys:
       types.
     default: no-fallback
     default_note: an unstated leaf is not False — the write paths fail closed
-  control_system.connector.live_standin.limits_checking.mode:
+  control_system.connector.standin.limits_checking.mode:
     rendered: false
     evidence: '_limits_mode\(block\.get\(mode_leaf\)\)'
     note: >-
       The other leaf of the derived block. Same absent/unreadable reading and
-      the same shared reader; a deployment that writes no live_standin block
+      the same shared reader; a deployment that writes no standin block
       has its stand-in target answer the deployment-wide posture.
     default: no-fallback
     default_note: an unstated mode is not optional — the write paths fail closed and refuse a channel with no limits record
@@ -2404,6 +2404,41 @@ keys:
     default: derived
     default_note: >-
       absent or empty means unacknowledged; presence alone is the acknowledgement, never a value comparison
+  control_system.target_switch.start:
+    type: enum
+    values: [live, va, standin]
+    label: Starts on
+    rendered: false
+    evidence: 'START_KEY = "control_system\.target_switch\.start"'
+    note: >-
+      A login file's own start: the target its sessions are switched to when
+      the login's record opens and nobody has switched it yet. Reached by one
+      ordinary switch request, so the switch's gates apply; a refused start
+      leaves the login on the default target, unless the login's own targets
+      leave the default out, in which case it has no control target. Refused
+      in profile.yml, where control_system.type is the deployment's start. One
+      of the two target_switch keys a login file may set, with
+      control_system.target_switch.targets; the rest of the block is the
+      deployment's.
+    default: derived
+    default_note: >-
+      unset means the login starts on the deployment default, control_system.type
+  control_system.target_switch.targets:
+    type: list
+    label: May be on
+    rendered: false
+    evidence: 'TARGETS_KEY = "control_system\.target_switch\.targets"'
+    note: >-
+      The control targets a login may be on at all, each a configured target.
+      The switch refuses any other, the chip offers only these, and while the
+      login's record sits outside them (its start refused or not yet answered)
+      the login has no control target: channel reads and writes are refused
+      with the start's reason and nothing falls back. A one-entry list that
+      leaves the default out is the login's start as well. Unset, the login
+      may be on every configured target. Refused in profile.yml.
+    default: derived
+    default_note: >-
+      unset means the login may be on every target the deployment configures
 
   # ── Archiver ────────────────────────────────────────────────────────
   archiver: {evidence: 'get_config_value\("archiver", \{\}\)', default: {}}
@@ -4917,7 +4952,7 @@ keys:
     note: >-
       The roster, as a LIST — one entry per terminal. A list has no dotted paths
       below it, so the per-entry keys (`name`, `index`, `tier`,
-      `display_name`, `control_identity`, `password`) never enter the union and
+      `display_name`, `description`, `control_identity`, `password`) never enter the union and
       carry no entries here; they are normalized by one function, which is what
       the evidence anchors on. `password`, a login's published starting
       password, is the one key no rendered config carries: `osprey up` reads it
@@ -5186,7 +5221,7 @@ deleted:
 - modules.web_terminals.default_persona  # retired-spelling
   # The Scaffold Gallery's write switch. The gallery shows the agent's artifacts
   # and writes none of them; the parse point refuses the key, naming it and
-  # saying to delete it (`refuse_retired_gallery_write_key`).
+  # `osprey init --revalidate`, which deletes it (`refuse_retired_gallery_write_key`).
 - web.scaffold_gallery
 - web.scaffold_gallery.write_enabled  # retired-spelling
   # OSPREY no longer deletes channel readings, so no window bounds them.
@@ -5637,7 +5672,7 @@ render_contexts:
       claude_code.servers: <server>
       apps: <app>
       apps.<app>.approval: <tool>
-  expected_union_size: 446
+  expected_union_size: 448
   note_union_size: >-
     An assertion: the guard derives the union on every run and fails when this
     figure disagrees with it, or when it is missing. It moves whenever the
@@ -5877,7 +5912,7 @@ notes:
       `bluesky_live`, `bluesky_standin` (bluesky_bridge_connection.SECOND_LANE_KEYS)
       — by `services.bluesky.*`. The live stand-in, the virtual accelerator's
       second instance, is the one exception: it keeps rows of its own,
-      `services.live_standin.*`, because its port is what tells the instance
+      `services.standin.*`, because its port is what tells the instance
       apart. build_profile_load.service_family is the rule in code; the profile
       parser closes an instance's block with it and the guard maps a rendered
       instance key with it before looking for a row.
@@ -6670,6 +6705,7 @@ page_sections:
           artifacts: Before saving or plotting, and relaying a hand-back
           facility-tools-structure: Questions about the machine's structure
           facility-tools-as-built: Facility knowledge on demand
+          control-system-safety-connections: Each connection's detail and exception
           target-roster: Write tier and machines
           helper-logbook-search-tools-attachment-view: Looking at a picture
           helper-logbook-deep-research-tools-sql: The SQL search tool
@@ -7018,7 +7054,8 @@ setting_families:
       - control_system.login_tiers
       - control_system.limits_checking.*
       - control_system.write_tools
-      - control_system.target_switch.*
+      - control_system.target_switch.start
+      - control_system.target_switch.targets
   approval:
     label: Approval
     meaning: >-
@@ -7132,23 +7169,11 @@ setting_families:
       - claude_code.*
       - api
       - api.providers.*
-  # `type` alone leaves the deployment-wide block below: an access level may
-  # start on another of the machines the deployment reaches.
-  control-target:
-    label: Starting machine
-    meaning: >-
-      Which of the deployment's machines a session starts on.
-    scope: tier
-    change_by: profile
-    agent_may_change: false
-    safety: true
-    takes_effect: rebuild
-    keys:
-      - control_system.type
   control-system:
     label: Control system
     meaning: >-
-      How each connector reaches its machine.
+      Which control system the agent talks to, and how each connector reaches
+      the machine.
     scope: deployment
     change_by: profile
     agent_may_change: false

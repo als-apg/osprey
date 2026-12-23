@@ -43,6 +43,10 @@ in place, with the round-trip writer so every comment the operator kept survives
    current one, a commented retired-key example is dropped, and any other
    prose about them, or a connector block the rewrite empties, is printed as a
    step left to do by hand.
+   In the same files, ``approval.tools.<tool>`` for a switch-governed tool and
+   the retired gallery write switch ``web.scaffold_gallery.write_enabled`` (any
+   spelling, its bare block included) are deleted with their own comments;
+   each file that lost one is reported. Neither leaves a step by hand.
 6. What the presets changed since the repo last took them is applied
    (:mod:`osprey.cli.build_profile_updates`): the delta between the saved copy
    under ``.osprey/preset-base/`` and what the presets produce today, in
@@ -52,6 +56,8 @@ in place, with the round-trip writer so every comment the operator kept survives
    leaf ``profile.yml`` lacks is filled once, as before, and whatever else the
    file lacks or states differently is listed. Each added ``config:`` leaf comes
    with the preset's comment; the retired ``app_template:`` key is dropped.
+   A saved copy records what the presets produced then, so a key retired
+   since is read, not refused.
    The deployment's own selections (the keys the manifest marks
    ``deployment-data`` or ``data-map``) are never written, and neither is
    ``control_system.writes``: the output names each. A change the operator
@@ -81,10 +87,14 @@ in place, with the round-trip writer so every comment the operator kept survives
    moved to the current layout, after the root moves: ``git mv`` where
    tracked, file by file into a successor that exists, every retired
    directory the moves empty removed, and each authored ``deck:`` value under
-   the retired decks directory rewritten on its line. A tree in another
+   the retired decks directory rewritten on its line. Retired behaviour keys
+   are renamed in place (``nominal`` to ``start``), and wiring stated one
+   record per address is rewritten to one record per quantity, with a device
+   added for each wired channel no layer placed. A tree in another
    repository (a mounted machine repository, a submodule) is not touched: the
-   commands that move it are printed as steps left to do by hand. A file at
-   both a retired path and its successor stops the rewrite.
+   commands that move it, rename its keys and rewrite its wiring are printed
+   as steps left to do by hand. A file at both a retired path and its
+   successor, or wiring that cannot be rewritten, stops the rewrite.
 11. Nothing is kept in a render's ``.claude/rules/``. Each rule file there
    that ``build/`` or a login render holds as the deployment's own (an edited
    facility description, a claimed copy) moves into ``agent/rules/<name>.md``;
@@ -116,8 +126,10 @@ import hashlib
 import io
 import json
 import re
+import shlex
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -156,6 +168,7 @@ from osprey_connectors.errors import BuildProfileError
 from osprey_facility.retired import (
     Clash,
     KeyRename,
+    KeyReshape,
     LineDelete,
     LineEdit,
     Move,
@@ -165,12 +178,14 @@ from osprey_facility.retired import (
     repository_root,
 )
 from osprey_facility.roots import FacilityRoots
+from osprey_facility.wiring_rewrite import Rewrite, old_form_files, rewrite_wiring
 
 from .build_profile_document import (
     _WEB_TERMINALS,
     _WT_LABEL,
     RENDER_KEYS,
     RETIRED_CATALOG_KEY,
+    RETIRED_GALLERY_WRITE_KEY,
     RETIRED_WRITES_LEAF,
     WRITES_KEY_LEAF,
     _catalog_knobs,
@@ -184,6 +199,7 @@ from .build_profile_document import (
     governed_policy_spellings,
     governed_policy_tools,
     retired_approval_policy_message,
+    retired_gallery_write_spellings,
     retired_write_answer,
     write_spellings_conflict,
 )
@@ -319,6 +335,8 @@ class RevalidateResult:
     """The operator's own ``providers.yml`` entries carried over."""
     retired_policies: list[str] = field(default_factory=list)
     """One line per file that lost ``approval.tools.<tool>`` for a governed tool, naming them."""
+    retired_keys: list[str] = field(default_factory=list)
+    """One line per file that lost a retired key nothing reads, naming it."""
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -346,8 +364,30 @@ def _last_slot(container: Any, key: Any) -> tuple[dict, Any, int]:
     if isinstance(value, CommentedMap) and len(value):
         return _last_slot(value, list(value.keys())[-1])
     if isinstance(value, CommentedSeq) and len(value):
+        _end_to_last_item(value)
         return _last_slot(value, len(value) - 1)
     return container.ca.items, key, 0 if isinstance(container, CommentedSeq) else 2
+
+
+def _end_to_last_item(seq: Any) -> None:
+    """Move the comments after a block list into its last item's trailing slot.
+
+    ruamel keeps the comment lines that follow a block list whose last item is a
+    flow collection (``- {source: a}``) in the list's ``ca.end``, which it writes
+    after whatever comes next in the parent; every other list keeps them in the
+    last item's slot, where a key added after the list is placed after them.
+    """
+    end = getattr(seq.ca, "end", None)
+    if not end:
+        return
+    text = "".join(
+        " " * token.column + token.value if token.value.startswith("#") else token.value
+        for token in end
+    )
+    slot = (seq.ca.items, len(seq) - 1, 0)
+    own, column = _get_tail(slot)
+    _set_tail(slot, (own or "\n") + text, column)
+    seq.ca.end = []
 
 
 def _is_flow(value: Any) -> bool:
@@ -545,9 +585,15 @@ def _locate(
             yield from _locate(mapping[key], target, path)
 
 
-def _rename_key(container: Any, key: str, new_leaf: str) -> None:
-    """Rename *key* to end in *new_leaf*, keeping its position and its comments."""
-    renamed = key.rsplit(".", 1)[0] + "." + new_leaf if "." in key else new_leaf
+def _rename_key(container: Any, key: str, new_leaf: str, *, whole: bool = False) -> None:
+    """Rename *key* to end in *new_leaf*, keeping its position and its comments.
+
+    With *whole*, *new_leaf* is the whole new key, dots and all.
+    """
+    if whole:
+        renamed = new_leaf
+    else:
+        renamed = key.rsplit(".", 1)[0] + "." + new_leaf if "." in key else new_leaf
     position = list(container.keys()).index(key)
     comment = container.ca.items.pop(key, None)
     value = container.pop(key)
@@ -1057,6 +1103,58 @@ def _rewrite_write_keys(document: Any, rel: str, steps: list[str], *, shared: bo
     return True
 
 
+def _move_tier_type(document: Any, rel: str, steps: list[str]) -> bool:
+    """Move a tier's ``control_system.type`` to its start, in place.
+
+    The type is the deployment's; a tier that set one to start its logins on
+    another machine now names that machine as the start, which the login asks
+    for at its first open through the gated switch. Only the flat spelling a
+    tier file carries under ``config:`` is moved, keeping its line and comment.
+    A type that names no single target, a nested spelling and a file that
+    already names its start are left and printed in *steps*; the build refuses
+    the type until they are resolved.
+
+    Returns:
+        Whether the document was changed.
+    """
+    from .build_profile_start import TYPE_KEY, TYPE_TO_START
+
+    config = document.get("config") if isinstance(document, dict) else None
+    if not isinstance(config, dict):
+        return False
+    start_key = "control_system.target_switch.start"
+    if TYPE_KEY not in config:
+        nested = config.get("control_system")
+        if isinstance(nested, dict) and "type" in nested:
+            steps.append(
+                f"{rel} sets `control_system.type`, which is the deployment's; remove it, "
+                f"or set `{start_key}` to `live`, `va` or `standin`"
+            )
+        return False
+    connector = config[TYPE_KEY]
+    if start_key in config:
+        steps.append(
+            f"{rel} sets both `{TYPE_KEY}: {connector}` and "
+            f"`{start_key}: {config[start_key]}`; delete the type line"
+        )
+        return False
+    target = TYPE_TO_START.get(str(connector))
+    if target is None:
+        steps.append(
+            f"{rel} sets `{TYPE_KEY}: {connector}`, which is the deployment's and names no "
+            f"start target; remove it, or set `{start_key}` to `live`, `va` or `standin`"
+        )
+        return False
+    _rename_key(config, TYPE_KEY, "target_switch.start")
+    config[start_key] = target
+    steps.append(
+        f"{rel} set `{TYPE_KEY}: {connector}`, which is the deployment's; it now reads "
+        f"`{start_key}: {target}`, which its logins ask for at their first open "
+        f"through the target switch"
+    )
+    return True
+
+
 def _drop_governed_policies(document: Any, rel: str, report: list[str]) -> bool:
     """Remove ``approval.tools.<tool>`` for every governed tool of one document, in place.
 
@@ -1093,6 +1191,45 @@ def _drop_governed_policies(document: Any, rel: str, report: list[str]) -> bool:
             node = parent
     tools = sorted({tool for _c, _k, tool, _p in hits})
     report.append(f"{rel}: {retired_approval_policy_message(tools)}")
+    return True
+
+
+def _drop_gallery_write_key(document: Any, rel: str, report: list[str]) -> bool:
+    """Remove ``web.scaffold_gallery.write_enabled`` from one document, in place.
+
+    Every spelling the parse point refuses
+    (:func:`~osprey.cli.build_profile_document.retired_gallery_write_spellings`),
+    the bare block included, goes with its own comment; a mapping the removal
+    empties goes too. The gallery writes nothing, so the key switched nothing
+    and nothing is left to do by hand. Each document that lost it is reported
+    in *report* (:attr:`RevalidateResult.retired_keys`).
+
+    Returns:
+        Whether anything was removed.
+    """
+    config = document.get("config") if isinstance(document, dict) else None
+    chains = retired_gallery_write_spellings(config)
+    if not chains:
+        return False
+    for chain in chains:
+        container, key = chain[-1]
+        if key not in container:
+            continue
+        _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+        node = container
+        for parent, parent_key in reversed(chain[:-1]):
+            if len(node) or parent.get(parent_key) is not node:
+                break
+            _drop_node(
+                parent,
+                parent_key,
+                _predecessor(parent, parent_key),
+                _key_column(parent, parent_key, 0),
+            )
+            node = parent
+    report.append(
+        f"{rel}: `{RETIRED_GALLERY_WRITE_KEY}` deleted: the scaffold gallery no longer writes"
+    )
     return True
 
 
@@ -1768,9 +1905,12 @@ class _FacilityPlan:
         moves: The moves made here, in the deployment's own repository.
         deck_edits: The ``deck:`` values rewritten here, after the moves.
         key_edits: The behaviour keys renamed here, after the moves and deck edits.
+        wiring: The facility directories whose wiring is rewritten here, one
+            record per quantity, after everything else.
         trees: Each facility root the moves or edits touch, relative to the
             deployment, whose files the diff covers.
-        manual_steps: The commands for every tree in another repository.
+        manual_steps: The commands for every tree in another repository, and
+            each retired scenario key to rewrite by hand.
     """
 
     moves: tuple[Move, ...] = ()
@@ -1778,6 +1918,7 @@ class _FacilityPlan:
     key_edits: tuple[KeyRename, ...] = ()
     trees: tuple[str, ...] = ()
     manual_steps: tuple[str, ...] = ()
+    wiring: tuple[Path, ...] = ()
 
 
 def _facility_roots(root: Path, documents: dict[str, Any]) -> list[FacilityRoots]:
@@ -1802,6 +1943,30 @@ def _facility_roots(root: Path, documents: dict[str, Any]) -> list[FacilityRoots
         if roots not in found:
             found.append(roots)
     return found
+
+
+def _planned_wiring(directory: Path, moves: Sequence[Move]) -> Rewrite | None:
+    """What the wiring rewrite does to the tree at *directory* once *moves* are made.
+
+    The rewrite reads a tree where its files lie after the moves, and the
+    plan is made before any of them. With moves pending it is worked out on a
+    copy of the tree that has them made, so a problem in a file still at a
+    retired path stops the run before anything is written.
+
+    Returns:
+        The planned rewrite, or ``None`` for a tree with no wiring record of
+        the earlier form.
+    """
+    if not moves:
+        return rewrite_wiring(directory, write=False) if old_form_files(directory) else None
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch) / directory.name
+        shutil.copytree(directory, copy, symlinks=True)
+        for move in moves:
+            target = copy / move.new
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(copy / move.old, target)
+        return rewrite_wiring(copy, write=False) if old_form_files(copy) else None
 
 
 def _plan_facility(
@@ -1851,13 +2016,36 @@ def _plan_facility(
     keys_here: list[KeyRename] = []
     keys_there: list[KeyRename] = []
     seen_keys: set[tuple[Path, str]] = set()
+    reshapes: dict[tuple[Path, str], KeyReshape] = {}
     clashes: list[Clash] = []
     trees: list[str] = []
     elsewhere: list[str] = []
     seen_moves: set[tuple[Path, str]] = set()
     seen_edits: set[tuple[Path, int]] = set()
+    wiring_here: list[Path] = []
+    wiring_there: list[Path] = []
+    wiring_problems: list[str] = []
+    wiring_devices: list[str] = []
     for roots, found in facilities:
         clashes.extend(clash for clash in found.clashes if clash not in clashes)
+        reshapes.update(((step.file.resolve(), step.key), step) for step in found.reshapes)
+        for directory in dict.fromkeys((roots.machine.resolve(), roots.content.resolve())):
+            if directory in wiring_here or directory in wiring_there:
+                continue
+            pending = [move for move in found.moves if move.root.resolve() == directory]
+            planned = _planned_wiring(now(directory), pending)
+            if planned is None:
+                continue
+            wiring_problems.extend(f"{now(directory)}: {problem}" for problem in planned.problems)
+            wiring_devices.extend(
+                f"#   {device} holds {', '.join(planned.held[device])}"
+                for device in planned.devices
+            )
+            if is_ours(directory):
+                wiring_here.append(directory)
+                _append_tree(trees, directory, deployment)
+            else:
+                wiring_there.append(directory)
         for move in found.moves:
             key = (move.root.resolve(), move.old)
             if key in seen_moves:
@@ -1901,7 +2089,19 @@ def _plan_facility(
             f"{named}. Keep one of each, delete the other, and run "
             f"`osprey init --revalidate` again."
         )
+    if wiring_problems:
+        raise BuildProfileError(
+            "The wiring of this deployment could not be rewritten to one record per "
+            "quantity; nothing was changed: " + "; ".join(wiring_problems) + ". Rewrite "
+            "those records by hand and run `osprey init --revalidate` again."
+        )
     manual: list[str] = []
+    if wiring_devices:
+        manual.append(
+            "# The wiring rewrite added a device for each wired channel that no layer placed. "
+            "Rename one in records/devices.yaml where the facility has a better name:"
+        )
+        manual.extend(wiring_devices)
     if elsewhere:
         manual.append(
             f"# {', '.join(elsewhere)} lies outside this deployment or in another repository "
@@ -1910,8 +2110,28 @@ def _plan_facility(
         )
         elsewhere_layout = RetiredLayout(tuple(there), tuple(edits_there), (), tuple(keys_there))
         manual.extend(move_script(elsewhere_layout, after=root_elsewhere))
+    if reshapes:
+        manual.append(
+            "# These scenario keys are retired and take another shape; rewrite each by hand:"
+        )
+        manual.extend(
+            f"#   {_shown(step.file, deployment)}: `{step.key}`: {step.remedy}"
+            for step in reshapes.values()
+        )
+    for directory in wiring_there:
+        manual.append(
+            f"# {directory} lies outside this deployment or in another repository and still "
+            f"states wiring one record per address; nothing there was rewritten. "
+            f"Run this command to rewrite it:"
+        )
+        manual.append(f"python -m osprey_facility.wiring_rewrite {shlex.quote(str(directory))}")
     return _FacilityPlan(
-        tuple(here), tuple(edits_here), tuple(keys_here), tuple(trees), tuple(manual)
+        tuple(here),
+        tuple(edits_here),
+        tuple(keys_here),
+        tuple(trees),
+        tuple(manual),
+        tuple(wiring_here),
     )
 
 
@@ -1954,6 +2174,14 @@ def _apply_facility(root: Path, plan: _FacilityPlan) -> dict[str, str]:
         rename.file.write_text(
             rename.apply(rename.file.read_text(encoding="utf-8")), encoding="utf-8"
         )
+    for directory in plan.wiring:
+        done = rewrite_wiring(directory)
+        if done.problems:
+            raise BuildProfileError(
+                f"The wiring of {directory} could not be rewritten; nothing there was "
+                f"changed: {'; '.join(done.problems)}. Rewrite those records by hand and "
+                f"run `osprey init --revalidate` again."
+            )
     return renamed
 
 
@@ -2576,28 +2804,6 @@ def _restamp_tier(text: str, item: Any) -> str:
     document = _load_text(text, item.rel)
     document["provenance"]["preset_hash"] = item.installed_hash
     return _dump_text(document)
-
-
-def _reference_document(preset: str, *, project_name: str, profile_name: str) -> CommentedMap:
-    """The profile ``osprey init --preset <preset>`` would write, with comments.
-
-    :func:`~osprey.cli.build_profile_emit.materialized_profile` answers the same
-    question as DATA, and the comparison the fill asks its keys of uses it. The
-    comments are the other half of the answer here — the fill copies each key's
-    documentation along with it — and they only exist in the emitted TEXT, so the
-    text is what this parses. The layering is the materializer's, so the two
-    documents are the same document read two ways.
-
-    ``project_name`` is the profile's own ``project_name:``, so the reference
-    states the same value and that key never reads as one to copy in.
-    """
-    from ruamel.yaml import YAML
-
-    from .build_profile_emit import materialized_profile_text
-
-    text = materialized_profile_text(preset, project_name=project_name, profile_name=profile_name)
-    document: CommentedMap = YAML().load(text)
-    return document
 
 
 def _resolve_preset(document: Any, preset: str | None, profile_path: Path) -> str | None:
@@ -3263,18 +3469,124 @@ class _Layer:
     text: str
 
 
-def _rename_standin_key(document: Any) -> bool:
-    """Respell ``virtual_accelerator.live_standin`` as ``virtual_accelerator.standin``, in place.
+#: The stand-in's connector type before it took the target's name.
+_RETIRED_STANDIN_TYPE = "live_standin"
 
-    The loader refuses the retired key; its value and comments carry over.
+
+def _respell_segment(
+    mapping: Any, target: tuple[str, ...], new_leaf: str, prefix: tuple[str, ...] = ()
+) -> bool:
+    """Respell the last segment of *target* as *new_leaf*, however the keys are written.
+
+    A key may hold the whole path, part of it, or the path and more below it
+    (``control_system.connector.live_standin.prefix``); the segment is renamed in
+    whichever key spells it, keeping the key's position and comments.
 
     Returns:
         Whether a key was renamed.
     """
-    found = list(_locate(document, ("virtual_accelerator", "live_standin")))
+    if not isinstance(mapping, dict):
+        return False
+    renamed = False
+    for key in list(mapping.keys()):
+        if not isinstance(key, str):
+            continue
+        parts = tuple(key.split("."))
+        path = prefix + parts
+        if len(path) >= len(target) and path[: len(target)] == target:
+            index = len(target) - len(prefix) - 1
+            respelled = ".".join((*parts[:index], new_leaf, *parts[index + 1 :]))
+            _rename_key(mapping, key, respelled, whole=True)
+            renamed = True
+        elif target[: len(path)] == path:
+            renamed |= _respell_segment(mapping[key], target, new_leaf, path)
+    return renamed
+
+
+def _spells(mapping: Any, target: tuple[str, ...], prefix: tuple[str, ...] = ()) -> bool:
+    """Whether *mapping* states *target* or a key below it, however the keys are written."""
+    if not isinstance(mapping, dict):
+        return False
+    for key in mapping:
+        if not isinstance(key, str):
+            continue
+        path = prefix + tuple(key.split("."))
+        if len(path) >= len(target) and path[: len(target)] == target:
+            return True
+        if target[: len(path)] == path and _spells(mapping[key], target, path):
+            return True
+    return False
+
+
+def _refuse_both_standin_spellings(document: Any, rel: str) -> None:
+    """Refuse a document that states a retired stand-in key beside its successor.
+
+    Renaming the old key onto the new one would silently replace the new
+    block's value with the old one's.
+
+    Raises:
+        BuildProfileError: Naming both keys and the one to remove.
+    """
+    from osprey_connectors.types import STANDIN
+
+    for parent in (
+        ("virtual_accelerator",),
+        ("config", "control_system", "connector"),
+        ("config", "services"),
+    ):
+        old_path = (*parent, _RETIRED_STANDIN_TYPE)
+        new_path = (*parent, STANDIN)
+        if _spells(document, old_path) and _spells(document, new_path):
+            shown = parent[1:] if parent[0] == "config" else parent
+            old = ".".join((*shown, _RETIRED_STANDIN_TYPE))
+            new = ".".join((*shown, STANDIN))
+            raise BuildProfileError(
+                f"{rel} states both `{old}` and `{new}`. `{old}` is the retired spelling "
+                f"of `{new}`, so the two cannot both be kept: remove `{old}` (move any "
+                f"setting it holds that `{new}` lacks into `{new}` first) and run "
+                "`osprey init --revalidate` again. Nothing was rewritten."
+            )
+
+
+def _rename_standin_key(document: Any, rel: str) -> bool:
+    """Respell the stand-in's retired names as ``standin``, in place.
+
+    ``virtual_accelerator.live_standin`` becomes ``virtual_accelerator.standin``;
+    the connector type ``live_standin``, stated as ``connector:`` or as
+    ``config.control_system.type``, becomes ``standin``, and so does the key of a
+    ``config.control_system.connector.live_standin`` block and of a
+    ``config.services.live_standin`` block. The loader refuses every retired
+    spelling; values and comments carry over.
+
+    Args:
+        document: One profile document, edited in place.
+        rel: The document's repo-relative path, for the refusal.
+
+    Returns:
+        Whether anything was renamed.
+
+    Raises:
+        BuildProfileError: When the document states a retired key beside its
+            successor.
+    """
+    from osprey_connectors.types import STANDIN
+
+    _refuse_both_standin_spellings(document, rel)
+
+    found = list(_locate(document, ("virtual_accelerator", _RETIRED_STANDIN_TYPE)))
     for container, key in found:
-        _rename_key(container, key, "standin")
-    return bool(found)
+        _rename_key(container, key, STANDIN)
+    respelled = _respell_segment(
+        document, ("config", "control_system", "connector", _RETIRED_STANDIN_TYPE), STANDIN
+    )
+    respelled |= _respell_segment(document, ("config", "services", _RETIRED_STANDIN_TYPE), STANDIN)
+    for target in (("connector",), ("config", "control_system", "type")):
+        for container, key in _locate(document, target):
+            value = container[key]
+            if isinstance(value, str) and value.strip() == _RETIRED_STANDIN_TYPE:
+                container[key] = STANDIN
+                respelled = True
+    return bool(found) or respelled
 
 
 def _drop_retired_instruction_keys(document: Any) -> list[str]:
@@ -3895,15 +4207,15 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
         [*documents.values(), *(parent for _text, parent in parents.values())]
     )
     rules_named_by_path = any(entry.startswith("rules/") for entry in retired_rules)
-    for doc in documents.values():
+    for rel, doc in documents.items():
         _drop_helper_selections(doc)
         _drop_retired_instruction_keys(doc)
-        _rename_standin_key(doc)
+        _rename_standin_key(doc, rel)
     retired_in_parents: set[str] = set()
     for rel, (text, _parent) in parents.items():
         before.setdefault(rel, text)
         instructions_dropped = _drop_retired_instruction_keys(_parent)
-        if _rename_standin_key(_parent) or instructions_dropped:
+        if _rename_standin_key(_parent, rel) or instructions_dropped:
             retired_in_parents.add(rel)
 
     # ── Root entries at retired root paths: planned before every other pass ──
@@ -4171,6 +4483,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     # must see the tier key where the retired one stood rather than add it.
     for rel, doc in list(documents.items()):
         _drop_governed_policies(doc, rel, result.retired_policies)
+        _drop_gallery_write_key(doc, rel, result.retired_keys)
         rewrote = _rewrite_write_keys(doc, rel, steps)
         dumped = _dump_text(doc)
         text = _rewrite_write_prose(dumped, rel, steps, rewrote=rewrote)
@@ -4185,6 +4498,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
                 f"{TIERS_DIRNAME}/{name}.yml"
             )
         _drop_governed_policies(parent, rel, result.retired_policies)
+        _drop_gallery_write_key(parent, rel, result.retired_keys)
         rewrote = _rewrite_write_keys(parent, rel, steps)
         dumped = _dump_text(parent)
         if dumped != unchanged:
@@ -4219,9 +4533,15 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
                 )
             continue
         dropped = _drop_governed_policies(layer_doc, rel, result.retired_policies)
+        dropped = _drop_gallery_write_key(layer_doc, rel, result.retired_keys) or dropped
+        dropped = _rename_standin_key(layer_doc, rel) or dropped
         rewrote = _rewrite_write_keys(layer_doc, rel, steps, shared=rel in shared_files)
+        moved_type = _move_tier_type(layer_doc, rel, steps)
         rewritten = _rewrite_write_prose(
-            _dump_text(layer_doc) if rewrote or dropped else text, rel, steps, rewrote=rewrote
+            _dump_text(layer_doc) if rewrote or dropped or moved_type else text,
+            rel,
+            steps,
+            rewrote=rewrote,
         )
         if rewritten != text:
             writes[rel] = rewritten
@@ -5111,10 +5431,13 @@ def _set_line_value(container: Any, key: str, value: Any) -> None:
     value = _yaml_value(value)
     if key in container:
         text, column = _get_tail(_last_slot(container, key))
-        container.ca.items.pop(key, None)
+        old = container.ca.items.pop(key, None)
         container[key] = value
         if text:
             _set_tail(_last_slot(container, key), text, column)
+        # The comment lines above the key (slot 1) belong to it, not to its value.
+        if old and len(old) > 1 and old[1]:
+            container.ca.items.setdefault(key, [None, None, None, None])[1] = old[1]
         return
     keys = list(container.keys())
     if not keys:

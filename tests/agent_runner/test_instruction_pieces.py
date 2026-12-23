@@ -138,6 +138,8 @@ SEEDED_AUTHORED = {
     "output-style-control-operator",
     "safety",
     "control-system-safety",
+    "control-system-safety-connections",
+    "control-system-safety-write-switch",
     "opcua-safety",
     "error-handling",
     "error-diagnosis",
@@ -200,6 +202,8 @@ RULE_PARTS = {
     "logbook-assistant-tools-workspace": "logbook-assistant",
     "facility-tools-structure": "facility-tools",
     "facility-tools-as-built": "facility-tools",
+    "control-system-safety-connections": "control-system-safety",
+    "control-system-safety-write-switch": "control-system-safety",
     "helper-roster-list": "helper-roster",
     "target-roster-machines": "target-roster",
     "control-system-directory-curated": "control-system-directory",
@@ -273,19 +277,28 @@ def test_seeded_sources_exist_and_rows_are_whole_generated_osprey_rows():
 def test_seeded_placement_mirrors_today():
     pieces = instruction_pieces()
     # Identity with verify-first, the facility description, the timezone and
-    # the safety rules are everyone's, always.
-    for name in ("identity", "facility", "facility-tools", "timezone", "safety", "opcua-safety"):
+    # the safety rules are everyone's, always: a helper can hold the code
+    # executor, so the control-system core is its text too.
+    for name in (
+        "identity",
+        "facility",
+        "facility-tools",
+        "timezone",
+        "safety",
+        "control-system-safety",
+        "control-system-safety-write-switch",
+        "opcua-safety",
+    ):
         piece = pieces.get(name)
         assert piece.readers == piece_readers("everyone", "always", ("claude-md",)), name
     assert pieces.get("identity").condition is None
     assert pieces.get("facility").condition is None
-    # The control-system core, the target roster, the skill pointers, the
-    # helper roster, the directory, the task habits and the context notes are
-    # the main session's alone; the error protocol is everyone's.
+    # The target roster, the skill pointers, the helper roster, the directory,
+    # the task habits and the context notes are the main session's alone; the
+    # error protocol is everyone's.
     assert pieces.get("error-handling").reader("claude-md").reader == "everyone"
     for name in (
         *LOGINS,
-        "control-system-safety",
         "target-roster",
         "error-diagnosis",
         "artifacts",
@@ -295,6 +308,9 @@ def test_seeded_placement_mirrors_today():
         "context-management",
         "measurements",
         "single-pass-models",
+        "facility-tools-structure",
+        "facility-tools-as-built",
+        "control-system-safety-connections",
     ):
         piece = pieces.get(name)
         assert piece.readers == piece_readers("main", "always", ("claude-md",)), name
@@ -377,13 +393,15 @@ def test_safety_flag_marks_the_safety_pieces():
     assert flagged == {
         "safety",
         "control-system-safety",
+        "control-system-safety-connections",
+        "control-system-safety-write-switch",
         "target-roster",
         "target-roster-machines",
         "opcua-safety",
     }
 
 
-def test_a_rule_part_follows_its_rule_and_is_read_where_the_rule_is():
+def test_a_rule_part_follows_its_rule_and_is_read_where_and_when_the_rule_is():
     pieces = instruction_pieces()
     names = pieces.names()
     for name, rule in RULE_PARTS.items():
@@ -393,7 +411,9 @@ def test_a_rule_part_follows_its_rule_and_is_read_where_the_rule_is():
             n in RULE_PARTS and RULE_PARTS[n] == rule
             for n in names[names.index(rule) + 1 : names.index(name)]
         ), name
-        assert (part.readers, part.safety) == (head.readers, head.safety), name
+        placed = [(r.home, r.read, r.after) for r in part.readers]
+        assert placed == [(r.home, r.read, r.after) for r in head.readers], name
+        assert part.safety == head.safety, name
 
 
 # ── Tier predicates ──────────────────────────────────────────────────────
@@ -432,7 +452,7 @@ def test_rule_conditions_follow_todays_guards():
     assert holds("workflows", LOGBOOK)
     assert not holds("context-management", KNOWLEDGE)
     assert holds("context-management", CONTROL)
-    served = {"facility_facts": {"models": [{"name": "LTB", "served": True, "periodic": False}]}}
+    served = {"facility_facts": {"models": [{"name": "LTB", "simulated": True, "periodic": False}]}}
     assert holds("single-pass-models", {**CONTROL, **served})
     assert not holds("single-pass-models", CONTROL)
     assert not holds("single-pass-models", {**CHANNEL_FINDER, **served})
@@ -535,7 +555,11 @@ def test_known_helper_and_skill_homes_are_accepted():
 
 def test_default_catalog_knows_every_bundled_helper_and_skill():
     catalog = BuildArtifactCatalog.default()
-    helpers = {n.split("/", 1)[1] for n in catalog.all_names() if n.startswith("agents/")}
+    helpers = {
+        a.canonical_name.split("/", 1)[1]
+        for a in catalog.all_artifacts()
+        if a.canonical_name.startswith("agents/")
+    }
     skills = {
         a.canonical_name.split("/")[1]
         for a in catalog.all_artifacts()
@@ -612,9 +636,9 @@ def test_pieces_are_frozen():
 
 #: Every bundled helper, from the artifact catalog.
 HELPERS = sorted(
-    n.split("/", 1)[1]
-    for n in BuildArtifactCatalog.default().all_names()
-    if n.startswith("agents/")
+    a.canonical_name.split("/", 1)[1]
+    for a in BuildArtifactCatalog.default().all_artifacts()
+    if a.canonical_name.startswith("agents/")
 )
 HELPER_PIECES = [p for p in instruction_pieces().all() if _helper_piece(p)]
 

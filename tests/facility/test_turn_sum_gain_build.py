@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import record_addresses
 from osprey_facility import source_tree
 from osprey_facility.build import build_facility
 from osprey_facility.errors import FacilityBuildError
@@ -83,7 +84,7 @@ def test_a_calibration_on_a_turn_array_stops_the_build(tmp_path: Path) -> None:
     facility_dir = _tree(tmp_path)
     models = yaml.safe_load((facility_dir / source_tree.path("models")).read_text())
     (ring,) = [model for model in models if model["name"] == RING]
-    (record,) = [entry for entry in ring["wiring"] if entry["address"] == SUM_1]
+    (record,) = [entry for entry in ring["wiring"] if SUM_1 in record_addresses(entry)]
     record["calibration"] = {"curve": {"linear": {"gain": 2.0, "offset": 0.0}}}
     (facility_dir / source_tree.path("models")).write_text(yaml.safe_dump(models, sort_keys=False))
 

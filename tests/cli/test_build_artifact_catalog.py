@@ -49,13 +49,6 @@ class TestBuildArtifactCatalogDefault:
     def test_get_unknown_returns_none(self, registry):
         assert registry.get("nonexistent/artifact") is None
 
-    def test_all_names_sorted(self, registry):
-        names = registry.all_names()
-        assert names == sorted(names)
-
-    def test_all_names_nonempty(self, registry):
-        assert len(registry.all_names()) > 0
-
     def test_get_by_output(self, registry):
         art = registry.get_by_output(".mcp.json")
         assert art is not None
@@ -192,14 +185,12 @@ class TestCustomRegistry:
     def test_empty_registry(self):
         reg = BuildArtifactCatalog([])
         assert reg.all_artifacts() == []
-        assert reg.all_names() == []
         assert reg.get("anything") is None
 
     def test_custom_artifacts(self):
         art = BuildArtifact("my/thing", "my.j2", "my.md", "My thing")
         reg = BuildArtifactCatalog([art])
         assert reg.get("my/thing") is art
-        assert reg.all_names() == ["my/thing"]
 
 
 class TestInstructionsRender:

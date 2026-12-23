@@ -4,9 +4,8 @@ The individual gates are each pinned by their own suite. What is *not* pinned
 anywhere else is the property that spans them: a refused write produces a
 record an operator reads with the same query, whichever writer produced it.
 The web terminal itself writes nothing to the render, so the writer the agent
-can still reach is the ``setup_patch`` MCP tool; the protected set it consults
-is the one :func:`~osprey.interfaces.web_terminal.ownership.reserved_write_channel`
-answers, pinned here against a real render.
+can still reach is the ``setup_patch`` MCP tool, pinned here against a real
+render.
 
 * **The refusal is durable and singular.** One ``audit`` entry per refused
   attempt in the agent record, carrying every envelope field. Not two entries
@@ -22,7 +21,6 @@ answers, pinned here against a real render.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -34,8 +32,6 @@ from osprey.audit.envelope import (
 )
 from osprey.audit.protected import POSTURE_SOURCE_ENV_VAR, PROTECTED_SURFACES
 from osprey.cli.profile_conventions import RESERVED_PATH_CHANNELS
-from osprey.cli.templates.manager import TemplateManager
-from tests._preset_data import create_project_as_built
 
 SETUP_MOD = "osprey.mcp_server.workspace.tools.setup"
 
@@ -50,52 +46,6 @@ AUDIT_RECORD_FIELDS = {"ts", *AuditEnvelope.REQUIRED_FIELDS, "detail"}
 #: The phrase ``setup_patch`` opens its activity-feed line with, so one search
 #: over the operator's feed finds every refused config write.
 CONFIG_FEED_PHRASE = "BLOCKED a protected config key"
-
-# ── Fixtures ─────────────────────────────────────────────────────────
-
-
-@pytest.fixture(scope="module")
-def _baked_project(tmp_path_factory) -> Path:
-    """One real render, shared by the module; tests get a private copy.
-
-    Rendering is expensive enough that one per test dominates the suite, and
-    nothing here needs a pristine tree -- the per-test copy carries any
-    edits a case makes.
-    """
-    manager = TemplateManager()
-    project_dir = create_project_as_built(
-        manager,
-        project_name="protected-writes",
-        output_dir=tmp_path_factory.mktemp("protected-writes-bake"),
-        data_bundle="demo",
-        context={"channel_finder_mode": "hierarchical"},
-    )
-    manager.regenerate_claude_code(project_dir)
-    return project_dir
-
-
-@pytest.fixture
-def project_dir(_baked_project, tmp_path) -> Path:
-    """A private copy of the render, with its absolute self-references re-anchored.
-
-    A render records the path it was built at (``project_root`` in config.yml,
-    the manifest's build args). Copying the bytes without rewriting those would
-    point every resolution back at the shared bake and let one test's writes
-    reach another's tree.
-    """
-    import shutil
-
-    copy = tmp_path / "project"
-    shutil.copytree(_baked_project, copy, symlinks=True)
-    old, new = str(_baked_project).encode(), str(copy).encode()
-    for path in copy.rglob("*"):
-        if path.is_symlink() or not path.is_file():
-            continue
-        data = path.read_bytes()
-        if old in data:
-            path.write_bytes(data.replace(old, new))
-    return copy
-
 
 # ── Readers ──────────────────────────────────────────────────────────
 
@@ -112,41 +62,6 @@ def audit_records(recorded_entries, surface: str | None = None) -> list[dict]:
     entries = sorted(recorded_entries("audit"), key=lambda entry: entry.ts)
     bodies = [dict(e.body) for e in entries if e.body["surface"] in wanted]
     return sorted(bodies, key=lambda body: wanted.index(body["surface"]))
-
-
-class TestTheGateIsDiscriminating:
-    """The protected set is a fence, not a wall: what it leaves open stays open."""
-
-    def test_a_knowledge_page_is_still_writable(self, project_dir):
-        """The knowledge bundle is the one directory of the facility tree left open."""
-        from osprey.interfaces.web_terminal.ownership import reserved_write_channel
-
-        assert reserved_write_channel(project_dir, "data/facility/knowledge/x.md") is None
-        assert reserved_write_channel(project_dir, "data/facility/knowledge") is None
-
-        for authored in ("data/facility/limits.yaml", "data/facility"):
-            channel = reserved_write_channel(project_dir, authored)
-            assert channel is not None and "`facility/`" in channel
-
-    def test_the_graph_views_are_refused(self, project_dir):
-        """The graph view and its index are build output, derived from the facility tree."""
-        from osprey.interfaces.web_terminal.ownership import reserved_write_channel
-
-        for view in ("data/graph/facility.ttl", "data/channel_databases/graph.duckdb"):
-            channel = reserved_write_channel(project_dir, view)
-            assert channel is not None and "`facility/`" in channel
-
-    def test_a_knowledge_page_linked_into_the_facility_tree_is_refused(self, project_dir):
-        """The opening is for the file the bytes land in, not the name spelled."""
-        from osprey.interfaces.web_terminal.ownership import reserved_write_channel
-
-        knowledge = project_dir / "data" / "facility" / "knowledge"
-        knowledge.mkdir(parents=True, exist_ok=True)
-        (knowledge / "alias.md").symlink_to("../limits.yaml")
-
-        channel = reserved_write_channel(project_dir, "data/facility/knowledge/alias.md")
-
-        assert channel is not None and "`facility/`" in channel
 
 
 # ── setup_patch: the one surface that publishes out-of-process ───────

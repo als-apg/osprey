@@ -12,6 +12,7 @@ import numpy as np
 from osprey.channel_roster import registered_channels
 from osprey.mcp_server.control_system import target_banner
 from osprey.mcp_server.control_system.error_handling import connector_error_handler
+from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
 from osprey.mcp_server.control_system.server import mcp
 from osprey.mcp_server.errors import make_error
 from osprey_connectors.archive_targets import archive_targets, archive_withheld
@@ -19,7 +20,7 @@ from osprey_connectors.archiver import PROCESSING_MODES
 from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.refusals import KIND_WORDS
 from osprey_connectors.simulation.values import LABELLED_TYPES, channel_labels
-from osprey_connectors.types import published_machine_kind, resolve_archiver_type
+from osprey_connectors.types import published_target_kind, resolve_archiver_type
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -319,7 +320,7 @@ def _provenance(
         situation: The session's target, as resolved once for this read.
     """
     return {
-        "target": situation.control_target,
+        "target": situation.control_target or NO_TARGET_WORD,
         "target_source": TARGET_SOURCE_SESSION if situation.switched else TARGET_SOURCE_BASELINE,
         "archiver_type": resolve_archiver_type(archiver_section),
         "archiver_backend": type(connector).__name__,
@@ -363,7 +364,7 @@ def _cadence_seconds(timestamps: "pd.Series[pd.Timestamp]") -> int | float | Non
 
 def _machine_words(target: str) -> str:
     """The words a refusal names the machine *target* is by: the published kind's."""
-    return KIND_WORDS[published_machine_kind(target)]
+    return KIND_WORDS[published_target_kind(target)]
 
 
 def _roster_labels(config: dict[str, Any]) -> dict[str, tuple[str, ...]]:
@@ -564,14 +565,17 @@ async def archiver_read(
         # store for the virtual accelerator. A session on any other target is
         # told it has no archive, never shown another machine's past.
         situation = target_banner.resolve_target_situation()
-        if archive_withheld(registry.config.raw, situation.control_target):
+        # A login with no control target has no machine whose past this is.
+        target_banner.refuse_without_a_target(situation, subject="The archive read")
+        machine = situation.control_target or ""  # a target: refused above without one
+        if archive_withheld(registry.config.raw, machine):
             served = sorted(archive_targets(registry.config.raw))
             if resolve_archiver_type(registry.config.archiver) == _NO_ARCHIVER:
                 # The deployment states it keeps no history: the same answer,
                 # with no target to send the session to.
                 return make_error(
                     "no_archive",
-                    f"No archive for {_machine_words(situation.control_target)} here: this "
+                    f"No archive for {_machine_words(machine)} here: this "
                     f"deployment keeps no history (archiver.type is {_NO_ARCHIVER}), so no "
                     "target of it has a past to read.",
                     [
@@ -584,7 +588,7 @@ async def archiver_read(
             holds = ", ".join(_machine_words(t) for t in served) or "no machine"
             return make_error(
                 "no_archive",
-                f"No archive for {_machine_words(situation.control_target)} here: this "
+                f"No archive for {_machine_words(machine)} here: this "
                 f"deployment's archiver ({resolve_archiver_type(registry.config.archiver)}) "
                 f"holds the past of {holds}, and a session is never shown another "
                 "machine's past.",

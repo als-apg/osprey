@@ -196,7 +196,10 @@ The config block
          resolves to ``default_tier`` —
          read-only, so a hastily added user lands on the safe side; an entry with
          an explicit ``tier`` picks it, and an optional ``display_name``
-         becomes that user's browser tab title. An entry may name a **role**
+         becomes that user's browser tab title and the name their sessions
+         are told at start. An optional ``description`` says who the person is
+         in one line, such as a job in the facility; see
+         :ref:`multi-user-signed-in`. An entry may name a **role**
          instead of a tier — one mapping written once rather than a tier
          pinned per user, and the half a single sign-on provider's groups can
          decide; see :ref:`multi-user-role-from-sso`. Behind a login wall an
@@ -256,11 +259,8 @@ The config block
          entry under ``config:`` in ``profile.yml`` — and rebuild. A roster change
          made directly in the built ``build/config.yml`` deploys, but the next
          build overwrites it. An operator's own text goes in
-         ``agent/context/<user>/extra.md``. It is built into that person's own
-         login and needs a :ref:`person file <multi-user-person-file>` for
-         them, ``users/<user>.yml``, which may be empty; a shared login cannot
-         have one, and the build says to put that text in the shared baseline
-         instead. A change to it takes effect at the next rebuild.
+         ``agent/context/<user>/extra.md`` (:ref:`profile-context-baseline`);
+         a shared login cannot have one.
 
          Beside those directories sits ``agent/context/base.md`` — the shared
          baseline every terminal's text starts from. ``osprey init``
@@ -487,8 +487,7 @@ Setting ``registry.url`` in the profile's ``config:`` block
 else, and that value wins.
 
 The scaffolded pipeline builds only the facility's own service images, not
-these, so the facility's pipeline must push them — one more for each person
-file.
+these, so the facility's pipeline must push them.
 Put that job in ``ops/ci-extra.yml`` (see :doc:`../../deploy-a-facility`).
 Build the deployment's image first, from ``build/.image/<project_name>``, then
 each login's image from its own context, ``build/.image/<project_name>-<render>``,
@@ -518,14 +517,12 @@ set every variable ``image_tag`` names first, or the command refuses:
        docker push "$image"
      done
 
-The list follows the roster and the ``shown`` lines, so a render added for a
-named card is built and pushed without a pipeline edit.
+The list follows the roster, the person files and the ``shown`` lines, so a
+render added for a card or a person is built and pushed without a pipeline
+edit.
 
 A login's image holds only its own render on top of the deployment's, so the
 registry stores the shared layers once per build rather than once per login.
-A person's image is built the same way as a login's, from
-``build/.image/<project_name>-<name>``, and one missing at start time is
-refused the same way.
 
 The pipeline pushes the auth sidecar under its name too, unless
 ``modules.web_terminals.auth.image`` pins a published one; see :doc:`login`.
@@ -663,6 +660,71 @@ showing a gap.
    at the same level as ``config.yml`` itself — anyone who can edit a notice can
    already edit your deployment's configuration. The ``footer`` is a plain
    string and is always escaped.
+
+.. _multi-user-signed-in:
+
+How the assistant knows who it is working with
+----------------------------------------------
+
+When a session starts, the assistant is told who it is working with. The
+facts come from the roster, so you do not need a person file or a text of
+your own for it. Set ``display_name`` and, if you like, ``description`` on a
+roster entry:
+
+.. code-block:: yaml
+
+   modules.web_terminals:
+     users:
+     - name: alice
+       index: 0
+       display_name: Alice Example
+       description: accelerator physicist, injector lead
+
+Every session in Alice's terminal then starts with this line:
+
+.. code-block:: text
+
+   User: Alice Example (alice), accelerator physicist, injector lead.
+
+Without a ``display_name`` the line uses the login name, and without a
+``description`` it ends after the name. The description is one line of text.
+``osprey scaffold web-terminals lint`` and the build refuse a description with
+a line break inside it. A longer text about a person belongs in
+``agent/context/<name>/extra.md``.
+
+On a shared login several people open the same card, so the line names the
+person who started the session. Behind a login wall that is the roster person
+who signed in: under ``password`` the roster name they signed in with, and
+under single sign-on the entry whose ``oidc_subject`` matches the identity the
+provider asserted.
+
+.. code-block:: text
+
+   User: Alice Example (alice), accelerator physicist, injector lead, who started this session on the shared login Operations (ops).
+
+If the person is not on the roster, or the deployment has no login wall, the
+line says so instead:
+
+.. code-block:: text
+
+   User: not known from the roster; this session runs on the shared login Operations (ops).
+
+The assistant never sees the identity the sign-in asserted, only the roster
+entry it matched. No mail address is written into a shared login's container.
+
+Keep these limits in mind:
+
+- The line comes from the ``panels-context`` hook. A login whose hook list does
+  not name it gets no line.
+- On a shared login the line names the person who started the session. When a
+  second person continues that session, the assistant still knows only the
+  first.
+- The line tells the assistant who it is working with and grants nothing. What
+  a session may do is decided by its login and tier, as before.
+
+The facts travel in each login's container environment, not in a render, so
+everyone on a tier keeps sharing one image. A change reaches a terminal when
+``osprey up`` recreates its container.
 
 Logging out and switching users
 -------------------------------

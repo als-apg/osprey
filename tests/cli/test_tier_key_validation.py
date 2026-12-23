@@ -225,6 +225,18 @@ def test_a_login_naming_the_image_platform_is_refused_naming_the_profile(tmp_pat
         # The deployment's neighbours of the two keys an access level sets.
         ("config:\n  hooks.debug: true\n", "hooks.debug", 2),
         ("config:\n  simulation.tick_s: 1\n", "simulation.tick_s", 2),
+        # A login states its own start; every other control_system key is the deployment's.
+        ("config:\n  control_system.type: epics\n", "control_system.type", 2),
+        (
+            "config:\n  control_system.connector.epics.probe_channel: SR:X\n",
+            "control_system.connector.epics.probe_channel",
+            2,
+        ),
+        (
+            "config:\n  control_system.target_display_names.live: Ring\n",
+            "control_system.target_display_names.live",
+            2,
+        ),
     ],
 )
 def test_a_login_setting_a_deployment_key_is_refused_naming_file_and_line(

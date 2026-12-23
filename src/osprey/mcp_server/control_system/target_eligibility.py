@@ -132,7 +132,7 @@ from osprey_connectors.ipc import (
 )
 from osprey_connectors.posture_env import is_readonly_run
 from osprey_connectors.simulator import virtual_accelerator_active
-from osprey_connectors.standin import LIVE_STANDIN_PORT_KEY, live_standin_active
+from osprey_connectors.standin import STANDIN_PORT_KEY, standin_active
 from osprey_connectors.types import (
     TARGET_LIVE,
     TARGET_STANDIN,
@@ -291,11 +291,11 @@ def _resolved_writes(config: Any, target: str, writes_enabled: bool | None) -> b
 # ---------------------------------------------------------------------------
 
 
-def endpoint_is_live_standin(config: Any, endpoint: Endpoint | None) -> bool:
+def endpoint_is_standin(config: Any, endpoint: Endpoint | None) -> bool:
     """Whether a derived *endpoint* is this deployment's own live stand-in.
 
     The step between :func:`derive_endpoints` — which says where a session would
-    land — and :func:`~osprey_connectors.standin.live_standin_active`, which says
+    land — and :func:`~osprey_connectors.standin.standin_active`, which says
     whether landing there is landing on the stand-in. It lives beside the
     derivation because its callers reach it from one: the roster labels the
     target an operator is told they are on from this answer, and the switch
@@ -325,7 +325,7 @@ def endpoint_is_live_standin(config: Any, endpoint: Endpoint | None) -> bool:
         # The endpoint's port is whatever config carried, and a value that names
         # no port names no stand-in either.
         return False
-    return bool(live_standin_active(config, endpoint_host=str(endpoint.host), endpoint_port=port))
+    return bool(standin_active(config, endpoint_host=str(endpoint.host), endpoint_port=port))
 
 
 def _port_number(port: object) -> int:
@@ -338,7 +338,7 @@ def _port_number(port: object) -> int:
 def endpoint_is_virtual_accelerator(config: Any, endpoint: Endpoint | None) -> bool:
     """Whether a derived *endpoint* is this deployment's own virtual accelerator.
 
-    The simulator's twin of :func:`endpoint_is_live_standin`: the step between
+    The simulator's twin of :func:`endpoint_is_standin`: the step between
     :func:`derive_endpoints` for the ``va`` target and
     :func:`~osprey_connectors.simulator.virtual_accelerator_active`, which says
     whether landing there is landing on the container this deployment built.
@@ -431,6 +431,9 @@ def evaluate_eligibility(
     Checks run in order and the first failure is the reported reason, so the
     answer names the nearest thing to fix rather than the whole list:
 
+    0. the target is one the login's own ``control_system.target_switch.targets``
+       lists, when its login file names any
+       (``not_login_target``); no direction is exempt;
     1. the target resolves to a connector type at all;
     2. ``control_system.connector.<type>`` exists, and carries no env-var
        placeholder its resolution left unsubstituted
@@ -475,7 +478,7 @@ def evaluate_eligibility(
     a block half authored — would otherwise be a target a session could leave
     and never come back to. Coming home still has to pass 1, 2, 5 and 6: the
     target resolves, its block exists, the stand-in is really this deployment's
-    stand-in, a simulated machine does not dial the real one, and an invented
+    stand-in, a simulated facility does not dial the real one, and an invented
     present is not paired with an invented past.
 
     Args:
@@ -485,7 +488,7 @@ def evaluate_eligibility(
             not the deployment baseline, :data:`DIRECTION_BACK` for a return to
             the baseline. Checks 3, 4, 7 and 8 read it, and the
             baseline a return exempts may be any of the three targets — a
-            deployment whose own ``control_system.type`` is ``live_standin``
+            deployment whose own ``control_system.type`` is ``standin``
             comes home to ``standin``.
         writes_enabled: Whether writes to *target* are allowed. Unlike
             :func:`derive_endpoints`, whose default is the configured tier,
@@ -505,6 +508,24 @@ def evaluate_eligibility(
     Returns:
         The verdict, its machine-readable reason, and a sentence naming the fix.
     """
+    # (0) The login's own targets come before everything the config says about
+    # the machine, and before the return exemption: a login that may be on
+    # ``live`` only has no home on the stand-in to come back to.
+    from osprey.mcp_server.control_system.login_start import (
+        REASON_NOT_LOGIN_TARGET,
+        TARGETS_KEY,
+        login_targets,
+    )
+
+    own = login_targets(config)
+    if own is not None and target not in own:
+        words = ", ".join(f"`{name}`" for name in own) or "no target"
+        return Eligibility(
+            False,
+            REASON_NOT_LOGIN_TARGET,
+            f"This login may be on {words} only ({TARGETS_KEY}); `{target}` is not one of them.",
+        )
+
     try:
         derivation = derive_endpoints(
             config,
@@ -602,9 +623,7 @@ def evaluate_eligibility(
                 "active, so a target without one is never switched to.",
             )
 
-    if target == TARGET_STANDIN and not endpoint_is_live_standin(
-        config, derivation.selected_endpoint()
-    ):
+    if target == TARGET_STANDIN and not endpoint_is_standin(config, derivation.selected_endpoint()):
         endpoint = derivation.selected_endpoint()
         where = f"{endpoint.host}:{endpoint.port}" if endpoint is not None else "nowhere"
         return Eligibility(
@@ -612,7 +631,7 @@ def evaluate_eligibility(
             REASON_STANDIN_NOT_DEPLOYED,
             f"Refusing target {target!r}: '{block_key}.gateways.{selected_role}' "
             f"selects {where}, which is not the stand-in this deployment "
-            f"co-deploys on '{LIVE_STANDIN_PORT_KEY}' over the loopback "
+            f"co-deploys on '{STANDIN_PORT_KEY}' over the loopback "
             "interface. The stand-in target names the soft IOC the deployment "
             "runs for itself, so a block pointed anywhere else would put a real "
             f"machine behind a soft label. Point '{block_key}.gateways' at the "
@@ -671,7 +690,7 @@ def evaluate_eligibility(
     )
 
 
-def switch_direction(target: str, control_target: str, default_target: str) -> str:
+def switch_direction(target: str, control_target: str | None, default_target: str) -> str:
     """Which way a switch to *target* runs, from where the deployment is standing.
 
     A switch is a *return* only when the target is this deployment's own baseline
@@ -687,7 +706,7 @@ def switch_direction(target: str, control_target: str, default_target: str) -> s
 def target_availability(
     config: Any,
     target: str,
-    control_target: str,
+    control_target: str | None,
     default_target: str,
     *,
     writes_enabled: bool | None = None,
@@ -739,7 +758,11 @@ def target_availability(
         config_path=config_path,
     )
 
-    if target == control_target:
+    # A target the login may not be on is refused as such even when it is the
+    # active one: "already active" would read as the login being on it.
+    from osprey.mcp_server.control_system.login_start import REASON_NOT_LOGIN_TARGET
+
+    if target == control_target and verdict.reason != REASON_NOT_LOGIN_TARGET:
         return TargetAvailability(
             target=target,
             eligible=verdict.eligible,
@@ -1173,7 +1196,7 @@ def evaluate_switch(
     config: Any,
     wanted: str,
     *,
-    current_target: str,
+    current_target: str | None,
     baseline: str,
     in_flight: Sequence[Any] = (),
     reports: Sequence[Any] = (),
@@ -1217,7 +1240,7 @@ def evaluate_switch(
     Args:
         config: The full rendered config mapping.
         wanted: The target the deployment is being asked to move to.
-        current_target: The target it is on right now.
+        current_target: The target it is on right now, or ``None`` on none.
         baseline: The target this deployment's own config selects.
         in_flight: The live in-flight markers, oldest first. Entries that are
             not mappings are residue and are ignored.

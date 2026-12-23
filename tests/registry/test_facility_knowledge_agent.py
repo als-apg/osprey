@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import pytest
 
-from osprey.cli.templates.claude_code import bundled_helper_text
 from osprey.registry.mcp import FRAMEWORK_AGENTS, resolve_agents, resolve_servers
+from tests._helper_text import helper_text
 from tests.registry._ctx import base_ctx
 
 # ---------------------------------------------------------------------------
@@ -125,7 +125,7 @@ class TestFacilityKnowledgeAgentTemplate:
         return ctx
 
     def _render(self, tm, ctx: dict) -> str:
-        return bundled_helper_text(tm.jinja_env, "facility-knowledge", ctx)
+        return helper_text(tm.jinja_env, "facility-knowledge", ctx)
 
     def test_renders_when_enabled(self, template_manager):
         ctx = self._full_ctx(enabled=True)

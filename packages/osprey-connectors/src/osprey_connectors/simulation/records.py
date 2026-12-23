@@ -39,9 +39,9 @@ __all__ = [
     "RespondsRecord",
     "ScenarioRecord",
     "ScenariosDocument",
-    "SeedRecord",
-    "SeedsDocument",
-    "ServedModelsDocument",
+    "BehaviourRecord",
+    "BehavioursDocument",
+    "SimulatedModelsDocument",
     "StreamRecord",
     "TopoffRecord",
     "VariablesDocument",
@@ -147,7 +147,7 @@ class AlarmLimitsRecord(TypedDict, total=False):
     alarm: Sequence[float | None]
 
 
-class SeedRecord(TypedDict, total=False):
+class BehaviourRecord(TypedDict, total=False):
     """One channel's behaviour in ``behaviours.json``.
 
     A waveform's start value is ``start``, a list, or ``start_array``, the
@@ -220,7 +220,7 @@ class ModelEntry(TypedDict):
 
     name: str
     engine: str | None
-    served: bool
+    simulated: bool
     settings: Mapping[str, object]
     deck: str | None
     wiring: Sequence[WiringRecord]
@@ -305,8 +305,25 @@ class _ErrorRecord(TypedDict):
     inactive: NotRequired[str]
 
 
+class _InactiveChannelFault(TypedDict):
+    """A scenario's channel fault that has no effect, and why.
+
+    ``fault`` is the fault word; ``inactive`` says why it has no effect, as on
+    a channel of a model the deployment does not simulate; ``model`` names
+    that model.
+    """
+
+    fault: str
+    inactive: str
+    model: str
+
+
 class ScenarioRecord(TypedDict, total=False):
-    """One scenario of ``scenarios.json``."""
+    """One scenario of ``scenarios.json``.
+
+    ``channel_faults`` holds the faults the simulator applies;
+    ``inactive_channel_faults`` those it does not, by address.
+    """
 
     name: Required[str]
     description: str
@@ -318,13 +335,13 @@ class ScenarioRecord(TypedDict, total=False):
     couple: Mapping[str, Sequence[CouplingTerm]]
     noise: Mapping[str, NoiseRecord]
     channel_faults: Mapping[str, str]
-    stopped_servers: Sequence[str]
+    inactive_channel_faults: Mapping[str, _InactiveChannelFault]
     still: Sequence[str]
     errors: Mapping[str, _ErrorRecord]
 
 
-class ServedModelsDocument(TypedDict):
-    """``served_models.json``: the models the render serves, in serving order."""
+class SimulatedModelsDocument(TypedDict):
+    """``simulated_models.json``: the models the render serves, in serving order."""
 
     schema: str
     models: Sequence[str]
@@ -334,16 +351,14 @@ class AddressesDocument(TypedDict):
     """``addresses.json``: every channel address, sorted, and the simulator's own addresses.
 
     ``status`` lists each served physics model's status address and
-    ``server_health`` each served model's server health addresses.
-    ``ioc_health`` is the key that list was first written under, read when a
-    document has no ``server_health``; a build that wrote neither lists none.
+    ``server_health`` each served model's server health addresses; a build
+    that wrote none lists none.
     """
 
     schema: str
     channels: Sequence[str]
     status: Sequence[str]
     server_health: NotRequired[Sequence[str]]
-    ioc_health: NotRequired[Sequence[str]]
 
 
 class VariablesDocument(TypedDict):
@@ -355,11 +370,11 @@ class VariablesDocument(TypedDict):
     channels: Sequence[ChannelRecord]
 
 
-class SeedsDocument(TypedDict):
+class BehavioursDocument(TypedDict):
     """``behaviours.json``: each simulated channel's behaviour, by address."""
 
     schema: str
-    behaviours: Mapping[str, SeedRecord]
+    behaviours: Mapping[str, BehaviourRecord]
 
 
 class ScenariosDocument(TypedDict):

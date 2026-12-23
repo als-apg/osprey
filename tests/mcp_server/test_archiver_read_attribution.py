@@ -73,7 +73,7 @@ async def test_a_stand_in_session_is_not_shown_the_simulators_store(
     tmp_path, monkeypatch, archiver_read, control_context_root, write_control_context
 ):
     """The owner's shape: baselined on the stand-in, simulator built, mongodb store."""
-    _project(tmp_path, monkeypatch, archiver=STORE_BLOCK, baseline="live_standin", simulator=True)
+    _project(tmp_path, monkeypatch, archiver=STORE_BLOCK, baseline="standin", simulator=True)
     write_control_context(control_context_root, target="standin")
     fn, connector = archiver_read
 
@@ -92,7 +92,7 @@ async def test_a_stand_in_session_is_not_shown_the_simulators_store(
 async def test_a_live_session_is_not_shown_the_simulators_store(
     tmp_path, monkeypatch, archiver_read, control_context_root, write_control_context
 ):
-    _project(tmp_path, monkeypatch, archiver=STORE_BLOCK, baseline="live_standin", simulator=True)
+    _project(tmp_path, monkeypatch, archiver=STORE_BLOCK, baseline="standin", simulator=True)
     write_control_context(control_context_root, target="live")
     fn, connector = archiver_read
 
@@ -105,7 +105,7 @@ async def test_a_simulator_session_is_shown_its_store_whatever_the_baseline(
     tmp_path, monkeypatch, archiver_read, control_context_root, write_control_context
 ):
     """Switched to ``va`` from a stand-in baseline: the store is the simulator's."""
-    _project(tmp_path, monkeypatch, archiver=STORE_BLOCK, baseline="live_standin", simulator=True)
+    _project(tmp_path, monkeypatch, archiver=STORE_BLOCK, baseline="standin", simulator=True)
     write_control_context(control_context_root, target="va")
     fn, connector = archiver_read
 
@@ -183,7 +183,7 @@ async def test_the_mock_archiver_is_left_to_the_pairing(
 
 @pytest.mark.parametrize(
     ("baseline", "target"),
-    [("virtual_accelerator", "va"), ("live_standin", "standin"), ("epics", "live")],
+    [("virtual_accelerator", "va"), ("standin", "standin"), ("epics", "live")],
 )
 async def test_a_deployment_that_keeps_no_history_tells_every_target_so(
     tmp_path,

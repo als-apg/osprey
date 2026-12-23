@@ -240,9 +240,9 @@ the bridge has accepted the start behind your approval prompt. The queue is
 draining from that moment. There is no other shape — this call either arms the
 queue or refuses, and every refusal carries a code you branch on (see below).
 
-`queue_start` follows the switch position of the lane's machine: at asked a
+`queue_start` follows the write switch position of the lane's target: at asked a
 person approves it and that approval starts the queue; at allowed the login's
-switch position approves it and the queue starts without a prompt. There is no
+write switch position approves it and the queue starts without a prompt. There is no
 second confirmation anywhere. If the start is
 refused with `launch_token_invalid` or `launch_token_required`, that is not a
 step you can complete —
@@ -272,12 +272,12 @@ that unblocks the queue.
 Two layers gate the queue. They fail in visibly different ways, and telling
 them apart is what lets you explain a blocked plan instead of retrying it.
 
-### Layer 1: the write posture of the machine the lane drives, applied before the tool runs
+### Layer 1: the write posture of the target the lane drives, applied before the tool runs
 
-Write posture is per control target, not one switch for the deployment.
+Write posture is per control target, not one write switch for the deployment.
 `control_system.writes` is the tier's ceiling, `never`, `asked` or `allowed`, for every
-machine; the owner's switch, turned on per machine from the chip, picks which
-— so a deployment can be armed on its virtual accelerator and left unarmed on
+target; the owner's write switch, turned on per target from the chip, picks which
+— so a login can be armed on the virtual accelerator and left unarmed on
 the live machine. Each queue lane is bound at build time to one
 target, and that target's posture is what applies to a call on that lane.
 
@@ -295,13 +295,13 @@ yours.
 written once, before any session has picked a target — so the refusal arrives
 per call instead. `queue_add` and `queue_start` re-read the bound lane's posture
 themselves, and the same call therefore succeeds on the simulator's lane and is
-refused with `writes_disabled` on the live one. Report which machine refused it.
-Do not re-send it to the other lane unless the operator asked for that machine.
+refused with `writes_disabled` on the live one. Report which target refused it.
+Do not re-send it to the other lane unless the operator asked for that target.
 
 Everything short of the queue still works: `list_plans`, `write_plan`,
 `validate_plan`, the three draft tools, and every read. So a plan can still be
 chosen, authored, validated and staged where a human can see it — it simply
-cannot be queued or started until writes are armed for the machine that lane
+cannot be queued or started until writes are armed for the target that lane
 drives. Offer that, rather than stopping at "I can't".
 
 **Both halts stay available.** The kill switch selects the arming pair by name,
@@ -454,8 +454,10 @@ it:
   it measured, as data rather than pixels. It comes back as panels, each with a
   title, axis labels and units, `annotations` worth relaying, and exactly one
   mark — `lines`, `bars`, `heatmap`, or a `heatmap_summary` standing in for a
-  grid too large to send as cells. The whole figure is point-bounded, so a
-  200k-row run and a 20-row run cost the same to read; **the tool's own
+  grid too large to send as cells. The whole figure is bounded in points and in
+  size, so a long or wide run comes back thinned, with series, cells or panels
+  left out where it is still too large. `annotations` name what a panel leaves
+  out and `note` says how many panels are shown; relay both. **The tool's own
   docstring states the bounds and the mark vocabulary in full** — read them
   there rather than assuming numbers. This is the same figure the human's
   BLUESKY panel is drawing, which is what lets you and them discuss one
@@ -640,10 +642,10 @@ know why it was requested.
 - **Never** answer `interrupted_item_in_queue` by starting again — the item has
   to be removed first, and only then can the plan be re-staged and added.
 - **Never** treat a denied `queue_add`/`queue_start` as a bridge refusal — a
-  deployment that may write to no machine at all denies the call before it is
+  deployment that may write to no control target at all denies the call before it is
   sent, so there is nothing to branch on and nothing to retry. Say that writes
   are off. A `writes_disabled` refusal that does come back is the other case:
-  that lane's machine is unarmed while another one here may not be.
+  that lane's target is unarmed while another one here may not be.
 - **Never** reword a bridge refusal — branch on `detail.code` and relay the
   bridge's own sentence, so you and the human's panel describe the same event
   the same way.

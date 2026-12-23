@@ -14,7 +14,7 @@
  * what it is for — never by how it is wired. The deployment may override the
  * name per target (`control_system.target_display_names`, published by the
  * route as `display_name`); the defaults live in {@link KIND_WORDS}, keyed on
- * the `machine_kind` GET publishes (`real` | `rehearsal` | `virtual`). The
+ * the `target_kind` GET publishes (`real` | `rehearsal` | `virtual`). The
  * server's own label stays on tooltips, where the implementation vocabulary
  * belongs.
  *
@@ -87,7 +87,7 @@ export function isPosition(value) {
 }
 
 /**
- * The machine kinds, as GET publishes them in each row's `machine_kind`
+ * The machine kinds, as GET publishes them in each row's `target_kind`
  * (C-KIND) and as the stylesheet keys `data-target-kind` on. One vocabulary
  * for the wire, the tables below and the CSS, so no surface translates.
  */
@@ -96,15 +96,15 @@ export const KIND_REHEARSAL = 'rehearsal';
 export const KIND_VIRTUAL = 'virtual';
 
 /**
- * A row's machine kind: its published `machine_kind` when it is one of the
+ * A row's machine kind: its published `target_kind` when it is one of the
  * three, the real machine otherwise — never derived from the target name or
  * the label, and failing toward the loud answer. The one normalisation;
  * {@link module:control-target-chip.kindAttr} is this, said for the CSS.
  * @param {any} row
  * @returns {string}
  */
-export function machineKind(row) {
-  const published = String(row?.machine_kind || '')
+export function targetKind(row) {
+  const published = String(row?.target_kind || '')
     .trim()
     .toLowerCase();
   return published === KIND_REHEARSAL || published === KIND_VIRTUAL ? published : KIND_REAL;
@@ -292,6 +292,23 @@ export function programHolders(row) {
   return `${PROGRAM_HOLD_SENTENCE} Held by ${each.join('; ')}.`;
 }
 
+/** What the chip names in place of a machine while this login has no control target. */
+export const NO_TARGET_NAME = 'No control target';
+
+/**
+ * What the chip says for a login that has no control target: its record sits
+ * outside the targets its login file lists, because the start was refused or
+ * is still unanswered. No machine is named — the one the record holds is not
+ * one this login may use — and the state says which of the two it is.
+ * @param {{start?: string|null, start_refused?: string|null}} none
+ * @returns {{name: string, state: string, kind: string, word: 'locked'}}
+ */
+export function noTargetReading(none) {
+  let state = 'no start';
+  if (none.start) state = none.start_refused ? 'start refused' : 'starting…';
+  return { name: NO_TARGET_NAME, state, kind: 'none', word: 'locked' };
+}
+
 /**
  * Refusal code → the short phrase the operator reads.
  *
@@ -323,6 +340,8 @@ export const REASON_PHRASES = {
   standin_not_deployed: 'stand-in not deployed',
   reaches_live_machine: 'points at the live machine',
   selected_role_missing: 'no endpoint for role',
+  not_login_target: "not this login's",
+  no_control_target: 'no control target',
   [REASON_STORE_UNAVAILABLE]: 'store unavailable',
   [REASON_CONTEXT_OWNED_ELSEWHERE]: 'held elsewhere',
   [REASON_SWITCH_FAILED]: 'not applied',
@@ -489,6 +508,11 @@ export function lockReason(row, state, position = 'asked') {
  * @returns {{text: string, tone: string}|null}
  */
 export function bannerNote(state) {
+  // No control target is the widest fact there is: nothing this login asks
+  // reaches a machine until its start lands.
+  if (state?.no_target) {
+    return { text: String(state.no_target.detail || NO_TARGET_NAME), tone: 'error' };
+  }
   if (state?.owner?.self === false) {
     return { text: contextHolderWords(state.owner).long, tone: 'warn' };
   }

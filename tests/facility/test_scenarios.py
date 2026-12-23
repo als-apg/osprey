@@ -64,8 +64,8 @@ def test_a_tango_address_error_round_trips(tmp_path: Path) -> None:
             "name": "optics",
             "engine": "pyat",
             "wiring": [
-                {"address": "Q1:SP", "element": "Q1"},
-                {"address": TANGO, "element": "BPM1", "engine": {"axis": "x"}},
+                {"inputs": [{"address": "Q1:SP"}], "element": "Q1"},
+                {"reads": [{"address": TANGO}], "element": "BPM1", "engine": {"axis": "x"}},
             ],
         }
     ]
@@ -75,7 +75,7 @@ def test_a_tango_address_error_round_trips(tmp_path: Path) -> None:
     }
     tree["simulation/scenarios/tango.yaml"] = {
         "errors": errors,
-        "channel_faults": {"Q1:SP": "stuck"},
+        "channel_faults": {"stuck": ["Q1:SP"]},
     }
 
     document = build_facility(

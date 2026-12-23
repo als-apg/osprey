@@ -187,7 +187,7 @@ class TestServiceDiagnostics:
         service = ARIELSearchService(
             config=config,
             pool=MagicMock(),
-            repository=MagicMock(),
+            repository=MagicMock(count_entries=AsyncMock(return_value=0)),
         )
 
         request = ARIELSearchRequest(query="test")

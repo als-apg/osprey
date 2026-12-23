@@ -71,16 +71,18 @@ version (`0.0.postN+g…`, numbered from the checkout it was built in), or
 
 `osprey_dt4acc.engine` is the plug-in. A facility build calls `prepare`,
 `locate`, `element_index`, `deck_length`, `describe`, `start_values` and
-`error_variables` (each element wired with a `main_strength` setpoint is
-displaceable by `dx` and `dy`, in metres, up to 10 mm; each error is an
-`ErrorSlot`); the virtual accelerator calls
+`error_variables` (each element wired with a `main_strength` or multipole
+setpoint is displaceable by `dx` and `dy`, in metres, up to 10 mm; each error
+is an `ErrorSlot`), and, for the pyAML view, `polynomial_kicks` (the deck with
+named kicks carried as dipole polynomials); the virtual accelerator calls
 `build` (a served LUME model), `undefined` (the readings a ring with no
 closed orbit leaves without a value, and why) and `response_matrix` (orbit
 only; returns a `ResponseMatrix`). `error_text` reports a failed build in one
 line. `NoClosedOrbit` is the engine's one solve error (`SOLVE_ERRORS`) and
 `RequestRefused` its one refusal (`REFUSAL_ERRORS`, a `ValueError`). `ENGINE`
-is the name the engine is registered under, and `SOLVE` the one solve mode a
-`Prepared` states (`periodic`). The model `build` returns is read through its
+is the name the engine is registered under, `SOLVE` the one solve mode a
+`Prepared` states (`periodic`), and `deck_format` (`pyat`) says the deck is a
+lattice file `at.load_lattice` reads. The model `build` returns is read through its
 LUME interface, so its class is not public; an element id that no element or
 several hold stops the facility build with a `FacilityBuildError`
 (`osprey_facility.errors`), which is how a caller catches it.

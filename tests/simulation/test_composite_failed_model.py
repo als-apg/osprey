@@ -390,8 +390,7 @@ def _stub_view(root: Path, settings: Mapping[str, Any] | None = None, engine: st
     wiring = [
         {
             "id": str(index),
-            "address": channel["address"],
-            "direction": "read",
+            "reads": [{"address": channel["address"]}],
             "engine_role": "readback",
             "plane": None,
             "refresh": "pass",
@@ -399,7 +398,7 @@ def _stub_view(root: Path, settings: Mapping[str, Any] | None = None, engine: st
         for index, channel in enumerate(channels[:3])
     ]
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [STUB_STATUS],
@@ -410,7 +409,7 @@ def _stub_view(root: Path, settings: Mapping[str, Any] | None = None, engine: st
                 {
                     "name": "M",
                     "engine": engine,
-                    "served": True,
+                    "simulated": True,
                     "settings": dict(settings or {}),
                     "deck": None,
                     "wiring": wiring,
@@ -418,7 +417,7 @@ def _stub_view(root: Path, settings: Mapping[str, Any] | None = None, engine: st
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],

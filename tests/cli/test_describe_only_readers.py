@@ -214,32 +214,33 @@ def test_an_allowed_tier_reaching_live_is_a_live_writer(tmp_path) -> None:
     assert WRITES_KEY in findings[0].message
 
 
-def test_a_never_tier_reaching_live_is_not_a_live_writer(tmp_path) -> None:
-    config = _walled_config(
-        tmp_path, {"control_system.type": "epics", "control_system.writes": "never"}
-    )
-
-    assert _live_writers(lint_profile_config(config, profile_root=tmp_path)) == []
-
-
-def test_a_never_tier_over_an_allowed_profile_is_not_a_live_writer(tmp_path) -> None:
-    config = _walled_config(
-        tmp_path,
-        {"control_system.writes": "never"},
-        **{"control_system.type": "epics", "control_system.writes": "allowed"},
-    )
-
-    assert _live_writers(lint_profile_config(config, profile_root=tmp_path)) == []
-
-
-def test_an_allowed_tier_on_a_simulator_only_deployment_is_not_a_live_writer(tmp_path) -> None:
-    config = _walled_config(
-        tmp_path,
-        {
-            "control_system.type": "virtual_accelerator",
-            "control_system.connector.virtual_accelerator.serving": "in_process",
-            "control_system.writes": "allowed",
-        },
-    )
+@pytest.mark.parametrize(
+    ("tier_config", "profile_keys"),
+    [
+        pytest.param(
+            {"control_system.type": "epics", "control_system.writes": "never"},
+            {},
+            id="never-tier-reaching-live",
+        ),
+        pytest.param(
+            {"control_system.writes": "never"},
+            {"control_system.type": "epics", "control_system.writes": "allowed"},
+            id="never-tier-over-an-allowed-profile",
+        ),
+        pytest.param(
+            {
+                "control_system.type": "virtual_accelerator",
+                "control_system.connector.virtual_accelerator.serving": "in_process",
+                "control_system.writes": "allowed",
+            },
+            {},
+            id="allowed-tier-on-a-simulator-only-deployment",
+        ),
+    ],
+)
+def test_a_tier_that_cannot_write_live_is_not_a_live_writer(
+    tmp_path, tier_config: dict, profile_keys: dict
+) -> None:
+    config = _walled_config(tmp_path, tier_config, **profile_keys)
 
     assert _live_writers(lint_profile_config(config, profile_root=tmp_path)) == []

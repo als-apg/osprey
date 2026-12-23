@@ -39,7 +39,7 @@ import {
 } from './draft.js';
 import { fadeOutOverlay } from '../modal-overlay.js';
 import { mountSettingsDialog } from './dialog.js';
-import { registerSettingsFooter, registerSettingsView, textEl } from './page.js';
+import { overviewChanged, registerSettingsFooter, registerSettingsView, textEl } from './page.js';
 import { el } from '/design-system/js/dom.js';
 import { hasDiff, lineLabel, textLineParts } from './diff.js';
 
@@ -385,6 +385,7 @@ export function renderTray(body, { title, overview, back }) {
       }
     }
     busy = false;
+    overviewChanged();
     await loadDraft().catch(() => {});
     redraw();
   }
@@ -449,6 +450,7 @@ export function renderTray(body, { title, overview, back }) {
         return;
       }
       close();
+      overviewChanged();
       await loadDraft().catch(() => {});
       back();
     });

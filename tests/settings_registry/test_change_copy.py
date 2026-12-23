@@ -18,8 +18,7 @@ import pytest
 import yaml
 from tests.settings_registry.test_vocabulary import _forbidden_names, _offences
 
-from osprey import settings_registry
-from osprey.settings_registry import CHANGE_MARKS, SettingsRegistry, packaged_manifest_path
+from osprey.settings_registry import CHANGE_MARKS, packaged_manifest_path
 
 #: The parts of the flow ``change_copy`` holds words for.
 CHANGE_COPY_PARTS = frozenset(
@@ -54,15 +53,6 @@ REQUEST_STATES = frozenset(
 def manifest() -> Mapping[str, Any]:
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     return yaml.load(packaged_manifest_path().read_text(encoding="utf-8"), Loader=loader)
-
-
-@pytest.fixture(scope="module")
-def packaged() -> Iterator[SettingsRegistry]:
-    settings_registry.registry.cache_clear()
-    try:
-        yield settings_registry.registry()
-    finally:
-        settings_registry.registry.cache_clear()
 
 
 def _leaves(where: str, value: Any) -> Iterator[tuple[str, Any]]:

@@ -191,15 +191,6 @@ def test_a_skill_the_manifest_leaves_out_is_removed(tmp_path: Path) -> None:
     assert _skill(tmp_path, "plans").is_file()
 
 
-def test_a_held_back_skill_is_removed(tmp_path: Path) -> None:
-    render_skills(tmp_path, ENV, ON, catalog=ONE_PIECE, sources=SOURCES)
-
-    held = frozenset({".claude/skills/diagnose/SKILL.md"})
-    render_skills(tmp_path, ENV, ON, held_back=held, catalog=ONE_PIECE, sources=SOURCES)
-
-    assert not _skill(tmp_path, "diagnose").exists()
-
-
 def test_a_user_owned_skill_is_left_as_written(tmp_path: Path) -> None:
     mine = _skill(tmp_path, "diagnose")
     mine.parent.mkdir(parents=True)

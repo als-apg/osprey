@@ -32,12 +32,13 @@ OPTIONAL_FUNCTIONS = (
     "element_index",
     "error_text",
     "error_variables",
+    "polynomial_kicks",
     "response_matrix",
     "undefined",
 )
 
 #: The optional values the engine states.
-OPTIONAL_VALUES = ("REFUSAL_ERRORS", "SOLVE_ERRORS")
+OPTIONAL_VALUES = ("REFUSAL_ERRORS", "SOLVE_ERRORS", "deck_format")
 
 
 def test_the_engine_satisfies_the_plugin_protocol() -> None:

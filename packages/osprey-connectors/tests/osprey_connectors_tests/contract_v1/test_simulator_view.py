@@ -57,8 +57,10 @@ def test_a_reader_reads_back_what_the_build_wrote(render: Path) -> None:
     view = SimulatorView.of_render(render)
 
     assert view.channels() == tuple(sorted([*SETPOINTS, READBACK]))
-    assert view.served() == ("texture",)
-    assert [(m.name, m.engine, m.served) for m in view.models()] == [("texture", "texture", True)]
+    assert view.simulated() == ("texture",)
+    assert [(m.name, m.engine, m.simulated) for m in view.models()] == [
+        ("texture", "texture", True)
+    ]
     assert view.physics_models() == ()
 
     setpoint = view.channel("CV1:MAG:A:SP")

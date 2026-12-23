@@ -780,6 +780,8 @@ def make_deployment(ctx: Ctx) -> None:
     profile["config"].update(_config_block(ctx, BASE))
     # The machine root marks its own start set; the bundle's is cancelled.
     profile["config"]["simulation.default_scenarios"] = None
+    # An external worker's machine is not in the render; the deployer names it.
+    profile["config"]["services.bluesky.target"] = "live"
     _dump(repo / "profile.yml", profile)
 
     _dump(repo / EXTENDED_FILE, {"config": _config_block(ctx, EXTENDED)})

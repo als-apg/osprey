@@ -30,7 +30,7 @@ from tests.cli.instruction_count import PRESETS, _helpers, _split, count_presets
 #: The homes a session reads before its first turn.
 ALWAYS_ON_HOMES = frozenset({"claude-md", "output-style"})
 
-#: What every reader is given wherever the facility has a timezone set.
+#: What every login places wherever the facility has a timezone set.
 EVERYONE = frozenset(
     {
         "identity",
@@ -67,6 +67,8 @@ CONTROL = (
         "context-management",
         "control-assistant",
         "control-system-safety",
+        "control-system-safety-connections",
+        "control-system-safety-write-switch",
         "error-diagnosis",
         "helper-roster",
         "helper-roster-list",

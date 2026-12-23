@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, SupportsFloat, SupportsIndex, TypeVar
 
 from osprey.port_layout import default_port, resolve_port_base
 from osprey.simulation import DEFAULT_SCENARIOS_KEY
+from osprey.simulation.no_effect import NoEffect, without_effect
 from osprey.simulation.targets import (
     HISTORY_TARGET,
     SIMULATOR_TARGETS,
@@ -129,6 +130,9 @@ class ApplyResult:
     ingested_entries: int = 0
     """Entries from a facility logbook the logbook held; when non-zero the
     logbook was neither purged nor seeded."""
+    no_effect: tuple[NoEffect, ...] = ()
+    """What the active scenarios state that has no effect on this deployment,
+    and why (see :func:`~osprey.simulation.no_effect.without_effect`)."""
 
 
 @dataclass
@@ -279,9 +283,7 @@ def apply_scenarios(
     Raises:
         ValueError: If the render carries no simulator view, a scenario name is
             unknown, the requested set does not compose (channel collision), or
-            a requested scenario stops an IOC of a model the render does not
-            serve, or one the osprey-connectors it was built with cannot stop
-            (its ``inactive_servers``), or ``target`` is not a simulator target.
+            ``target`` is not a simulator target.
             Nothing has been written.
         RuntimeError: A session holds a plot and its job could not be run;
             nothing has been written.
@@ -306,7 +308,6 @@ def apply_scenarios(
             "Run 'osprey build'."
         )
     scenarios = _scenarios(view)
-    _refuse_inactive_stops(scenarios, names)
 
     # Default anchor in the FACILITY zone (not UTC): the anchor's tzinfo is the
     # zone each seeded logbook entry's relative time-of-day resolves into, and it
@@ -389,6 +390,7 @@ def apply_scenarios(
         telemetry_only=telemetry_only,
         ingested_entries=ingested,
         session_seeds=tuple(session_seeds),
+        no_effect=without_effect(scenarios, active),
     )
 
 
@@ -524,29 +526,6 @@ def _scenarios(view: SimulatorView) -> dict[str, Any]:
     # released connectors floor it also runs against has no records module.
     # So the value stays as ``_plain`` returns it.
     return {str(scenario["name"]): _plain(scenario) for scenario in view.scenarios()}
-
-
-def _refuse_inactive_stops(
-    scenarios: Mapping[str, Mapping[str, Any]], names: Sequence[str]
-) -> None:
-    """Refuse a requested scenario that stops an IOC this render cannot stop.
-
-    The view keeps the name of an IOC whose model the render does not serve out
-    of the scenario's ``stopped_servers`` and lists it under ``inactive_servers``
-    instead, so the scenario would apply without the stop it describes. Applying
-    it is refused rather than run half-way.
-
-    Raises:
-        ValueError: A requested scenario lists an inactive IOC.
-    """
-    for name in names:
-        inactive = (scenarios.get(name) or {}).get("inactive_servers") or {}
-        if inactive:
-            listed = ", ".join(f"{ioc} ({why})" for ioc, why in sorted(inactive.items()))
-            raise ValueError(
-                f"Scenario {name!r} stops IOC(s) this render does not serve: {listed}; "
-                "serve their model to apply it."
-            )
 
 
 def _plain(value: Any) -> Any:
@@ -701,6 +680,46 @@ def activate_default_scenarios(
     if target == HISTORY_TARGET:
         _seed_scenario_sessions(config, project_dir, result.active, archive_job)
     return result.active
+
+
+class NoActiveSetError(RuntimeError):
+    """A reset was asked of a simulator target no set was ever applied to."""
+
+
+def reset_target(config: Mapping[str, Any], project_dir: Path | str, target: str) -> list[str]:
+    """Put a simulator target into its start state, as an apply of its set does.
+
+    Nothing is written into the target's ``active_scenarios`` file: its
+    modification time moves on
+    (:func:`~osprey_connectors.simulation.state.signal_reset`), so the set and
+    its anchor stay and an apply that lands meanwhile is never overwritten.
+    Every simulator instance that reads the file -- the container's runner and
+    every in-process connector -- rebuilds each model at the active set on its
+    next look, as after an apply, and drops every client write; the in-process
+    connectors empty their journal. Nothing stored is touched.
+
+    Args:
+        config: The project's loaded ``config.yml``.
+        project_dir: The deployment repo root.
+        target: The simulator target, ``va`` or ``standin``.
+
+    Returns:
+        The active set, ``nominal`` first.
+
+    Raises:
+        NoActiveSetError: No set was ever applied to the target, so there is
+            no state file to signal.
+    """
+    from osprey_connectors.simulation.state import parse_active_state, signal_reset
+
+    target = require_simulator_target(target)
+    path = target_state_dir(config, Path(project_dir), target) / ACTIVE_SCENARIOS_FILENAME
+    try:
+        text = path.read_text(encoding="utf-8")
+        signal_reset(path)
+    except FileNotFoundError:
+        raise NoActiveSetError(f"no scenario set was ever applied to {target}") from None
+    return resolve_active_scenarios(parse_active_state(text)[0])
 
 
 def default_set_draws_plots(config: Mapping[str, Any], project_dir: Path | str) -> bool:

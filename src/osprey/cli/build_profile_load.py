@@ -521,31 +521,11 @@ LOGIN_DEPLOYMENT_FACTS = frozenset(
     }
 )
 
-#: The known keys of a tier (a login), declared by name: what the card's agent
-#: is, the ``provenance:`` block ``osprey init`` writes, and the per-render
-#: keys. A login adds to the deployment's agent and never inherits from
-#: elsewhere, subtracts, or restates a deployment fact.
-TIER_KIND_KEYS = (
-    frozenset(
-        {
-            "name",
-            "model",
-            "channel_finder_mode",
-            "default_panel",
-            "panel_presets",
-            "hooks",
-            "skills",
-            "agents",
-            "output_styles",
-            "web_panels",
-            "mcp_servers",
-            "config",
-            "provenance",
-            "lists",
-        }
-    )
-    | RENDER_KEYS
-)
+#: The known keys of a tier (a login): every root key that is neither
+#: root-only nor a deployment fact, plus the per-render keys. A login adds to
+#: the deployment's agent and never inherits from elsewhere, subtracts, or
+#: restates a deployment fact.
+TIER_KIND_KEYS = (ROOT_KIND_KEYS - ROOT_ONLY_KEYS - LOGIN_DEPLOYMENT_FACTS) | RENDER_KEYS
 
 _KIND_KEYS: Mapping[ProfileKind, frozenset[str]] = {
     ProfileKind.ROOT: ROOT_KIND_KEYS,
@@ -1785,10 +1765,10 @@ def _apply_connector_shorthand(raw: dict[str, Any]) -> dict[str, Any]:
 
     The value is validated against
     :data:`~osprey_connectors.types.SET_CONTROL_SYSTEM_TYPES` — the built-in
-    connector types the CLI offers, plus ``live_standin``. That list rather
+    connector types the CLI offers, plus ``standin``. That list rather
     than :data:`~osprey_connectors.types.CLI_CONTROL_SYSTEM_TYPES` because the
     two questions differ: a deployment that already runs a stand-in may be
-    pointed at it (``osprey set connector=live_standin``), while ``osprey
+    pointed at it (``osprey set connector=standin``), while ``osprey
     init`` never materializes a project onto one, having no stand-in to point
     at. The nearest-type suggestion draws from the same list, so a typo for the
     stand-in is corrected rather than told the type does not exist.

@@ -681,6 +681,21 @@ html:not([data-control-target="off"]) .sidebar-target {
   box-shadow: inset 3px 0 0 var(--text-primary);
 }
 
+/* No control target: no machine, so no outline of one. The chip is a muted
+   hairline with its name in italics, reading as an absence rather than as a
+   fourth kind of machine. */
+.control-target-chip[data-target-kind="none"] {
+  border-style: solid;
+  border-color: var(--text-muted);
+  box-shadow: none;
+  background: transparent;
+}
+
+.control-target-chip[data-target-kind="none"] .ctc-short {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 /* Allowed on the live machine is the loudest state: nobody is asked before
    hardware moves, and it alone fills the block. */
 .sidebar-target .control-target-chip[data-target-kind="real"]:is([data-state="allowed"], [data-program="true"]):not([data-pending="true"]) {
@@ -1098,7 +1113,8 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
    banner; the state it carries is what makes it worth looking at.
 
    Everything is keyed off four data attributes the chip module sets —
-   `data-target-kind` (real | rehearsal | virtual, GET's `machine_kind`),
+   `data-target-kind` (real | rehearsal | virtual, GET's `target_kind`; none
+   while the login has no control target),
    `data-state` (off | asked | allowed | locked), `data-enforceable`,
    `data-pending` — so no colour name and no state word lives in the JS.
 

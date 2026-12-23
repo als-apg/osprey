@@ -40,8 +40,8 @@ from osprey.port_layout import PORT_BASE_CONFIG_KEY
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import (
     CLI_CONTROL_SYSTEM_TYPES,
-    LIVE_STANDIN,
     SET_CONTROL_SYSTEM_TYPES,
+    STANDIN,
 )
 from tests._text import flat
 
@@ -64,13 +64,6 @@ def test_connector_joins_the_shorthand_override_keys() -> None:
 
 
 # ── folding into the literal dotted config key ───────────────────────────────
-
-
-def test_parse_folds_shorthand_into_dotted_config_key() -> None:
-    """``connector:`` resolves to ``config['control_system.type']``."""
-    profile = _parse_profile({"name": "x", "connector": "virtual_accelerator"})
-
-    assert profile.config[CONNECTOR_CONFIG_KEY] == "virtual_accelerator"
 
 
 def test_parse_consumes_the_shorthand_key() -> None:
@@ -211,9 +204,10 @@ def test_shorthand_in_a_plain_profile_file_is_folded(tmp_path: Path) -> None:
 # ── value validation ─────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("connector", CLI_CONTROL_SYSTEM_TYPES)
-def test_every_cli_connector_type_is_accepted(connector: str) -> None:
-    """The shorthand accepts exactly the types the config CLI offers."""
+@pytest.mark.parametrize("connector", SET_CONTROL_SYSTEM_TYPES)
+def test_every_settable_connector_type_is_accepted(connector: str) -> None:
+    """The shorthand folds every settable type, the stand-in included, into
+    ``config['control_system.type']``."""
     profile = _parse_profile({"name": "x", "connector": connector})
 
     assert profile.config[CONNECTOR_CONFIG_KEY] == connector
@@ -242,7 +236,7 @@ def test_unrecognizable_connector_lists_every_valid_choice() -> None:
 
     message = str(excinfo.value)
     assert "Valid connectors are:" in message
-    for choice in CLI_CONTROL_SYSTEM_TYPES:
+    for choice in SET_CONTROL_SYSTEM_TYPES:
         assert choice in message
 
 
@@ -383,7 +377,7 @@ def test_osprey_set_retires_the_shorthands_it_rewrites(tmp_path: Path) -> None:
 #
 # The live stand-in is a control target of its own, reached by pointing a
 # deployment at the soft IOC it already runs. That makes it a legal value for
-# the shorthand — `osprey set connector=live_standin` is the flip an operator
+# the shorthand — `osprey set connector=standin` is the flip an operator
 # performs — and an illegal one for `osprey init`, which materializes a fresh
 # project that has no stand-in yet. Two lists, one shorthand: what the value is
 # validated against is the wider one, and `init` is narrowed by refusing the
@@ -392,26 +386,19 @@ def test_osprey_set_retires_the_shorthands_it_rewrites(tmp_path: Path) -> None:
 
 def test_set_list_is_the_cli_list_plus_the_stand_in() -> None:
     """The settable types are the initable ones and nothing but the stand-in."""
-    assert SET_CONTROL_SYSTEM_TYPES == [*CLI_CONTROL_SYSTEM_TYPES, LIVE_STANDIN]
+    assert SET_CONTROL_SYSTEM_TYPES == [*CLI_CONTROL_SYSTEM_TYPES, STANDIN]
 
 
 def test_the_stand_in_stays_out_of_the_init_list() -> None:
     """A fresh project is never materialized onto a stand-in it does not have."""
-    assert LIVE_STANDIN not in CLI_CONTROL_SYSTEM_TYPES
-
-
-def test_parse_accepts_the_stand_in() -> None:
-    """``connector: live_standin`` folds to the literal key like any other type."""
-    profile = _parse_profile({"name": "x", "connector": LIVE_STANDIN})
-
-    assert profile.config[CONNECTOR_CONFIG_KEY] == LIVE_STANDIN
+    assert STANDIN not in CLI_CONTROL_SYSTEM_TYPES
 
 
 def test_a_cli_edit_accepts_the_stand_in() -> None:
-    """``--set connector=live_standin`` survives the edit's own validation."""
-    edit = cli_edit_layer((f"connector={LIVE_STANDIN}",))
+    """``--set connector=standin`` survives the edit's own validation."""
+    edit = cli_edit_layer((f"connector={STANDIN}",))
 
-    assert edit == {"config": {CONNECTOR_CONFIG_KEY: LIVE_STANDIN}}
+    assert edit == {"config": {CONNECTOR_CONFIG_KEY: STANDIN}}
 
 
 def test_misspelled_stand_in_suggests_the_stand_in() -> None:
@@ -421,19 +408,11 @@ def test_misspelled_stand_in_suggests_the_stand_in() -> None:
 
     message = str(excinfo.value)
     assert "Unknown connector 'live_standn'" in message
-    assert f"did you mean {LIVE_STANDIN!r}?" in message
-
-
-def test_invalid_connector_lists_the_stand_in_among_the_choices() -> None:
-    """The refusal names every settable type, the stand-in included."""
-    with pytest.raises(BuildProfileError) as excinfo:
-        _parse_profile({"name": "x", "connector": "site"})
-
-    assert LIVE_STANDIN in str(excinfo.value)
+    assert f"did you mean {STANDIN!r}?" in message
 
 
 def test_set_points_a_deployment_at_its_stand_in(lifecycle_repo: Path) -> None:
-    """``osprey set connector=live_standin`` writes the profile's control key.
+    """``osprey set connector=standin`` writes the profile's control key.
 
     The verb is the flip an operator performs on a deployment that already runs
     a stand-in; going back is the same command naming ``epics``.
@@ -442,12 +421,12 @@ def test_set_points_a_deployment_at_its_stand_in(lifecycle_repo: Path) -> None:
     runner = CliRunner()
 
     result = runner.invoke(
-        set_command, ["--repo", str(repo), f"connector={LIVE_STANDIN}"], catch_exceptions=False
+        set_command, ["--repo", str(repo), f"connector={STANDIN}"], catch_exceptions=False
     )
 
     assert result.exit_code == 0, result.output
     profile_text = (repo / "profile.yml").read_text(encoding="utf-8")
-    assert f"control_system.type: {LIVE_STANDIN}" in profile_text
+    assert f"control_system.type: {STANDIN}" in profile_text
 
     back = runner.invoke(
         set_command, ["--repo", str(repo), "connector=epics"], catch_exceptions=False
@@ -458,7 +437,7 @@ def test_set_points_a_deployment_at_its_stand_in(lifecycle_repo: Path) -> None:
 
 
 def test_init_still_refuses_the_stand_in_as_a_flag(tmp_path: Path) -> None:
-    """``osprey init --connector live_standin`` materializes nothing.
+    """``osprey init --connector standin`` materializes nothing.
 
     ``init`` carries no ``--connector`` option at all — the shorthands are
     registered as hidden, always-refusing flags that point at the ``--set``
@@ -468,7 +447,7 @@ def test_init_still_refuses_the_stand_in_as_a_flag(tmp_path: Path) -> None:
     target = tmp_path / "my-deployment"
     result = CliRunner().invoke(
         init,
-        [str(target), "--preset", "hello-world", "--no-git", "--connector", LIVE_STANDIN],
+        [str(target), "--preset", "hello-world", "--no-git", "--connector", STANDIN],
     )
 
     assert result.exit_code != 0
@@ -484,4 +463,4 @@ def test_init_help_names_every_initable_connector_and_the_stand_in() -> None:
     assert result.exit_code == 0, result.output
     text = flat(result.output)
     assert ", ".join(CLI_CONTROL_SYSTEM_TYPES) in text
-    assert LIVE_STANDIN in text
+    assert STANDIN in text

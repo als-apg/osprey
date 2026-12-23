@@ -42,9 +42,9 @@ def _rule_part_sources(rule: str) -> list[str]:
 
 def _catalog_agent_names() -> set[str]:
     return {
-        name.removeprefix("agents/")
-        for name in BuildArtifactCatalog.default().all_names()
-        if name.startswith("agents/")
+        a.canonical_name.removeprefix("agents/")
+        for a in BuildArtifactCatalog.default().all_artifacts()
+        if a.canonical_name.startswith("agents/")
     }
 
 

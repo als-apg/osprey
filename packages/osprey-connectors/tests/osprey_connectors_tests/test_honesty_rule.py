@@ -39,7 +39,7 @@ from osprey_connectors.honesty import (
 from osprey_connectors.types import MOCK_ARCHIVER
 
 VA = "virtual_accelerator"
-STANDIN = "live_standin"
+STANDIN = "standin"
 
 #: The two invented-history machines, as a baseline control-system type.
 each_machine = pytest.mark.parametrize("machine", [VA, STANDIN], ids=["va", "standin"])

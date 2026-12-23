@@ -662,3 +662,186 @@ def test_main_names_the_detached_agent_pane(monkeypatch, capsys, temp_snapshot_d
     snapshot = json.loads((temp_snapshot_dir / "osprey-workspace-sess-1.json").read_text())
     assert snapshot["tiles"] == []
     assert snapshot["popouts"] == ["terminal"]
+
+
+# ---------------------------------------------------------------------------
+# The signed-in person — OSPREY_TERMINAL_PERSON beside OSPREY_TERMINAL_USER
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def no_person(monkeypatch):
+    """Run outside any web terminal's identity, whatever shell runs the suite."""
+    monkeypatch.delenv("OSPREY_TERMINAL_PERSON", raising=False)
+    monkeypatch.delenv("OSPREY_TERMINAL_USER", raising=False)
+    monkeypatch.delenv("OSPREY_TERMINAL_DESCRIPTION", raising=False)
+    monkeypatch.delenv("OSPREY_SIGNED_IN", raising=False)
+
+
+@pytest.mark.usefixtures("no_person")
+@pytest.mark.parametrize(
+    ("login", "person", "line"),
+    [
+        pytest.param("alovelace", "Ada Lovelace", "User: Ada Lovelace (alovelace).", id="named"),
+        pytest.param("bob", "bob", "User: bob.", id="no-display-name"),
+        pytest.param(None, "Ada Lovelace", "User: Ada Lovelace.", id="no-login"),
+        pytest.param(
+            "ada", "  Grace\n Hopper\t", "User: Grace Hopper (ada).", id="whitespace-folded"
+        ),
+    ],
+)
+def test_user_line_names_the_person_and_the_login(monkeypatch, login, person, line):
+    if login is not None:
+        monkeypatch.setenv("OSPREY_TERMINAL_USER", login)
+    monkeypatch.setenv("OSPREY_TERMINAL_PERSON", person)
+
+    assert panels._build_user_line(panels.os.environ) == line
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        pytest.param({}, id="no-roster"),
+        pytest.param({"OSPREY_TERMINAL_USER": "ops-review"}, id="shared-card"),
+        pytest.param({"OSPREY_TERMINAL_USER": "alice", "OSPREY_TERMINAL_PERSON": "  "}, id="blank"),
+    ],
+)
+def test_no_person_means_no_user_line(env):
+    assert panels._build_user_line(env) is None
+
+
+@pytest.mark.usefixtures("no_person")
+def test_main_tells_two_logins_of_one_image_apart(monkeypatch, capsys):
+    """The same hook bytes in the same image name whoever's container runs them."""
+    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+    seen = []
+    for login, person in (("alovelace", "Ada Lovelace"), ("bob", "bob")):
+        monkeypatch.setenv("OSPREY_TERMINAL_USER", login)
+        monkeypatch.setenv("OSPREY_TERMINAL_PERSON", person)
+        _stub_stdin(monkeypatch, {"session_id": "sess-1"})
+        assert panels.main() == 0
+        seen.append(json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"])
+
+    assert seen == ["User: Ada Lovelace (alovelace).", "User: bob."]
+
+
+@pytest.mark.usefixtures("no_person")
+def test_main_puts_the_user_line_first(monkeypatch, capsys):
+    monkeypatch.setenv("OSPREY_TERMINAL_USER", "alovelace")
+    monkeypatch.setenv("OSPREY_TERMINAL_PERSON", "Ada Lovelace")
+    monkeypatch.setenv("OSPREY_WEB_UX", "terminal")
+    _stub_urlopen(monkeypatch, payload=_TILED_PAYLOAD)
+    _stub_stdin(monkeypatch, {"session_id": "sess-1"})
+
+    assert panels.main() == 0
+
+    context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    assert context.startswith("User: Ada Lovelace (alovelace). This session serves")
+
+
+@pytest.mark.usefixtures("no_person")
+def test_main_shared_card_session_gets_no_user_line(monkeypatch, capsys):
+    """A shared card is not a person: its container carries no person, so no line."""
+    monkeypatch.setenv("OSPREY_TERMINAL_USER", "ops-review")
+    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+
+    assert panels.main() == 0
+    assert capsys.readouterr().out == ""
+
+
+# ---------------------------------------------------------------------------
+# The roster description, and who started a session on a shared login
+# ---------------------------------------------------------------------------
+
+
+_ALICE = {"name": "alice", "display_name": "Alice Example", "description": "accelerator physicist"}
+_OPS = {"name": "ops", "display_name": "Operations"}
+
+
+@pytest.mark.parametrize(
+    ("env", "line"),
+    [
+        pytest.param(
+            {
+                "OSPREY_TERMINAL_USER": "alice",
+                "OSPREY_TERMINAL_PERSON": "Alice Example",
+                "OSPREY_TERMINAL_DESCRIPTION": "accelerator physicist",
+            },
+            "User: Alice Example (alice), accelerator physicist.",
+            id="named",
+        ),
+        pytest.param(
+            {
+                "OSPREY_TERMINAL_USER": "bob",
+                "OSPREY_TERMINAL_PERSON": "bob",
+                "OSPREY_TERMINAL_DESCRIPTION": " injector\n lead ",
+            },
+            "User: bob, injector lead.",
+            id="no-display-name-folded",
+        ),
+        pytest.param(
+            {"OSPREY_TERMINAL_USER": "alice", "OSPREY_TERMINAL_DESCRIPTION": "physicist"},
+            None,
+            id="description-without-person",
+        ),
+    ],
+)
+def test_own_login_line_ends_with_the_description(env, line):
+    assert panels._build_user_line(env) == line
+
+
+def test_a_long_description_is_cut():
+    env = {"OSPREY_TERMINAL_PERSON": "bob", "OSPREY_TERMINAL_DESCRIPTION": "x" * 500}
+
+    assert panels._build_user_line(env) == f"User: bob, {'x' * 200}."
+
+
+@pytest.mark.parametrize(
+    ("value", "line"),
+    [
+        pytest.param(
+            {"login": _OPS, "person": _ALICE},
+            "User: Alice Example (alice), accelerator physicist, who started this session "
+            "on the shared login Operations (ops).",
+            id="known",
+        ),
+        pytest.param(
+            {"login": {"name": "ops"}, "person": {"name": "bob"}},
+            "User: bob, who started this session on the shared login ops.",
+            id="bare-names",
+        ),
+        pytest.param(
+            {"login": _OPS, "person": None},
+            "User: not known from the roster; this session runs on the shared login "
+            "Operations (ops).",
+            id="not-known",
+        ),
+    ],
+)
+def test_shared_login_line_names_who_started_the_session(value, line):
+    assert panels._build_user_line({"OSPREY_SIGNED_IN": json.dumps(value)}) == line
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["not json", "[]", json.dumps({"person": _ALICE}), json.dumps({"login": {}, "person": None})],
+    ids=["malformed", "not-an-object", "no-login", "empty-login"],
+)
+def test_an_unusable_stamp_says_nothing(raw):
+    assert panels._build_user_line({"OSPREY_SIGNED_IN": raw}) is None
+
+
+@pytest.mark.usefixtures("no_person")
+def test_main_names_who_started_a_shared_login_session(monkeypatch, capsys):
+    monkeypatch.setenv("OSPREY_TERMINAL_USER", "ops")
+    monkeypatch.setenv("OSPREY_SIGNED_IN", json.dumps({"login": _OPS, "person": _ALICE}))
+    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+    _stub_stdin(monkeypatch, {"session_id": "sess-1"})
+
+    assert panels.main() == 0
+
+    context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    assert context == (
+        "User: Alice Example (alice), accelerator physicist, who started this session "
+        "on the shared login Operations (ops)."
+    )

@@ -412,9 +412,9 @@ class RemoteEngine(ModuleType):
 
     Its attributes are exactly the names the route's inventory states for the
     engine: each function a callable that crosses to the host;
-    ``deckless_start_values`` the stated value; ``REFUSAL_ERRORS`` and
-    ``SOLVE_ERRORS`` the proxy's :class:`_RemoteRefusal` and
-    :class:`_RemoteSolveError`; ``error_text`` the engine's text for an error
+    ``deckless_start_values`` and ``deck_format`` the stated values;
+    ``REFUSAL_ERRORS`` and ``SOLVE_ERRORS`` the proxy's :class:`_RemoteRefusal`
+    and :class:`_RemoteSolveError`; ``error_text`` the engine's text for an error
     it raised, carried with the error.
 
     Args:
@@ -432,6 +432,8 @@ class RemoteEngine(ModuleType):
         for attr in route.inventory.names.get(name, ()):
             if attr == "deckless_start_values":
                 value: object = bool(values.get(attr, False))
+            elif attr == "deck_format":
+                value = values.get(attr)
             elif attr == "REFUSAL_ERRORS":
                 value = (_RemoteRefusal,)
             elif attr == "SOLVE_ERRORS":

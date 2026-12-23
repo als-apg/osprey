@@ -727,7 +727,7 @@ jobs:
     timeout-minutes: 60
     env:
       # scripts/check_connectors_v1_freeze.py V1_CONTRACT_TAG.
-      CONTRACT_TAG: osprey-connectors-v2026.12.2
+      CONTRACT_TAG: osprey-connectors-v2026.12.4
       # The tag's checkout, beside HEAD's rather than inside it.
       CONTRACT_DIR: contract
     steps:
@@ -2792,7 +2792,7 @@ jobs:
         - group: target-switch
           suites: >-
             tests/va/e2e/test_target_switch.py tests/va/e2e/test_bench_ioc_live.py
-            tests/va/e2e/test_live_standin.py tests/va/e2e/test_per_target_posture.py
+            tests/va/e2e/test_standin.py tests/va/e2e/test_per_target_posture.py
             tests/va/e2e/test_model_status_va.py tests/va/e2e/test_ca_loop_exit.py
             tests/va/e2e/test_instance_scenarios.py
           als_lane: false

@@ -177,6 +177,19 @@ def test_new_public_api_fails_at_its_outermost_object(repo: Path) -> None:
     ]
 
 
+def test_the_v2_package_is_no_departure(repo: Path) -> None:
+    _write(
+        repo,
+        {
+            "v2/__init__.py": "",
+            "v2/record.py": '__all__ = ["Record"]\nclass Record:\n    pass\n',
+        },
+    )
+    assert _changed(repo) == []
+    _write(repo, {"v2x.py": "def new():\n    pass\n"})
+    assert _changed(repo) == ["osprey_connectors.v2x: new public API"]
+
+
 def test_an_accepted_name_passes_and_brings_nothing_else(repo: Path, monkeypatch) -> None:
     monkeypatch.setattr(guard, "ACCEPTED_NAMES", frozenset({"osprey_connectors.factory.Other"}))
     _write(
@@ -223,22 +236,33 @@ def test_every_accepted_name_is_public_api_of_the_tree() -> None:
 
 def test_the_changes_the_guard_cannot_see_are_recorded() -> None:
     """The guard does not report a value changed inside a ``Literal`` annotation, nor a
-    refusal added to a reader, so each is recorded by hand: the kind answers'
-    ``simulator`` -> ``virtual``, and the behaviours document's file name and its
-    refusal of the retired spellings. Each is named, and each is public API of the tree."""
-    kinds = {
-        "osprey_connectors.types.machine_kind",
-        "osprey_connectors.types.published_machine_kind",
-        "osprey_connectors.posture_store.WriteVerdict.kind",
-    }
+    refusal added to a reader, so each is recorded by hand: the behaviours document's
+    file name and its refusal of the retired spellings; the composite's start-state
+    reset and its refusal of an out-of-band client write; and a control-context
+    record's target widened to name no target. Each is named, and each is public API
+    of the tree."""
     behaviours = {
         "osprey_connectors.simulation.view.SimulatorView",
         "osprey_connectors.simulation.view.SimulatorView.document",
         "osprey_connectors.simulation.texture.TextureModel",
     }
-    assert set(guard.ACCEPTED_UNSEEN_CHANGES) == kinds | behaviours
-    assert all("virtual" in guard.ACCEPTED_UNSEEN_CHANGES[path] for path in kinds)
+    composite = {
+        "osprey_connectors.simulation.composite.Composite.reset",
+        "osprey_connectors.simulation.composite.Composite.set",
+        "osprey_connectors.simulation.composite.Composite.write",
+    }
+    no_target = {"osprey_connectors.control_context.ControlContext.target"}
+    assert set(guard.ACCEPTED_UNSEEN_CHANGES) == behaviours | composite | no_target
+    assert "str | None" in guard.ACCEPTED_UNSEEN_CHANGES[next(iter(no_target))]
     assert all("behaviours" in guard.ACCEPTED_UNSEEN_CHANGES[path] for path in behaviours)
+    assert (
+        "rebuilds"
+        in guard.ACCEPTED_UNSEEN_CHANGES["osprey_connectors.simulation.composite.Composite.reset"]
+    )
+    assert all(
+        "value_range" in guard.ACCEPTED_UNSEEN_CHANGES[path]
+        for path in composite - {"osprey_connectors.simulation.composite.Composite.reset"}
+    )
     tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
     assert set(guard.ACCEPTED_UNSEEN_CHANGES) <= tree
 

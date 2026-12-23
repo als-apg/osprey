@@ -427,6 +427,7 @@ def _with_own_texts(render: Path, root: Path) -> Path:
 
     from osprey.cli.build_persistence import PIECES_RECORD_FILENAME
     from osprey.cli.templates.claude_code import base_fact
+    from osprey.cli.templates.person_text import person_text_file
     from osprey.settings_changes.line_words import assistant_words
 
     copied = Path(shutil.copytree(render, root / "render-with-own-texts", symlinks=True))
@@ -461,17 +462,23 @@ def _with_own_texts(render: Path, root: Path) -> Path:
             "target": target,
         }
 
+    person = row(
+        f"person-{ROUTE_ADMIN}",
+        f"person:{ROUTE_ADMIN}",
+        assistant_words()["person_title"],
+        PERSON_TEXT_SOURCE,
+        f"agent/context/{ROUTE_ADMIN}/extra.md",
+    )
+    # The record keeps no person's text; it stays in that person's own file.
+    person.update(body="", source=None, description="")
     record["pieces"] += [
         row(OWN_TEXT, "deployment", OWN_TEXT_TITLE, OWN_TEXT_SOURCE, f"agent/rules/{OWN_TEXT}.md"),
-        row(
-            f"person-{ROUTE_ADMIN}",
-            f"person:{ROUTE_ADMIN}",
-            assistant_words()["person_title"],
-            PERSON_TEXT_SOURCE,
-            f"agent/context/{ROUTE_ADMIN}/extra.md",
-        ),
+        person,
     ]
     path.write_text(json.dumps(record), encoding="utf-8")
+    own = person_text_file(copied, ROUTE_ADMIN)
+    own.parent.mkdir(parents=True, exist_ok=True)
+    own.write_text(PERSON_TEXT_SOURCE, encoding="utf-8")
     return copied
 
 
@@ -604,7 +611,7 @@ def test_no_ids_in_the_change_routes(
     monkeypatch.setenv(STORE_ROOT_ENV, str(store))
     monkeypatch.setenv(ADMINS_ENV, ROUTE_ADMIN)
     render = _with_own_texts(fixture_renders.admin, tmp_path)
-    facts = read_render(render)
+    facts = read_render(render, ROUTE_ADMIN)
     lines = _text_lines(facts)
     served = _route_payloads(render, store, lines)
     names = {piece.name for piece in facts.instructions}
@@ -687,7 +694,7 @@ def test_no_ids_in_the_text_lines_of_the_admins_preview(
     monkeypatch.setenv(STORE_ROOT_ENV, str(store))
     monkeypatch.setenv(ADMINS_ENV, prepare.ADMIN)
     render = _with_own_texts(fixture_renders.admin, tmp_path)
-    facts = read_render(render)
+    facts = read_render(render, ROUTE_ADMIN)
     lines = _text_lines(facts)
     refs = [
         (prepare._seed(store, handle, old, new, marks=(), source={"text": None}), handle)

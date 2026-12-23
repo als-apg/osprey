@@ -122,6 +122,8 @@ class RowResponse(BaseModel):
     facets: dict[str, Any] = {}
     attachment_count: int = 0
     has_images: bool = False
+    record_count: int = 0
+    channel_count: int = 0
     enhancements: dict[str, str] = {}
     entry_url: str | None = None
     score: float | None = None

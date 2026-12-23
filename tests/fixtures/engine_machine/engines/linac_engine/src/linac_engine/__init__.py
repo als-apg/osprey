@@ -30,6 +30,8 @@ from typing import Any
 from lume.model import LUMEModel
 from lume.variables import ScalarVariable, Variable
 
+from osprey_connectors.simulation.engines import wired_channels
+
 __all__ = [
     "ENGINE",
     "REFUSAL_ERRORS",
@@ -172,6 +174,7 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
         ValueError: A record naming no element, or no known quantity, or a
             written position.
     """
+    wiring_record = _channel(wiring_record)
     quantity = _quantity(wiring_record)
     if _field(wiring_record, "direction") == "write":
         if quantity != KICK:
@@ -180,6 +183,13 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
     if quantity == KICK:
         return {"engine_role": "readback", "plane": "x", "refresh": "pass", "kind": KICK}
     return {"engine_role": "monitor", "plane": "x", "refresh": "pass", "kind": "monitor"}
+
+
+def _channel(wiring_record: Any) -> Any:
+    """The one channel a record is described by: its input, else its first read."""
+    if _field(wiring_record, "address") is not None:
+        return wiring_record
+    return wired_channels([wiring_record])[0]
 
 
 def start_values(
@@ -192,7 +202,7 @@ def start_values(
     shapes: Mapping[str, Any] | None = None,  # noqa: ARG001
 ) -> Mapping[str, Any]:
     """Every corrector starts unkicked, so every kick and every position reads 0."""
-    return {str(_field(record, "address")): 0.0 for record in wiring or ()}
+    return {str(record["address"]): 0.0 for record in wired_channels(wiring or ())}
 
 
 # -- the model -----------------------------------------------------------------------
@@ -266,7 +276,7 @@ def _split(wiring: Iterable[Any]) -> tuple[dict[str, str], dict[str, str], dict[
     setpoints: dict[str, str] = {}
     readbacks: dict[str, str] = {}
     monitors: dict[str, str] = {}
-    for record in wiring:
+    for record in wired_channels(wiring):
         role = describe(record)["engine_role"]
         bucket = {"setpoint": setpoints, "readback": readbacks}.get(role, monitors)
         bucket[str(_field(record, "address"))] = str(_field(record, "element"))

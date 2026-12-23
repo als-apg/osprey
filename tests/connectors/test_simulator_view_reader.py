@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
     ENGINE_ROLES,
@@ -66,7 +67,7 @@ def test_every_accessor_answers(demo_view: Path) -> None:
     assert view.code == variables["code"]
     assert [model.name for model in view.models()] == [m["name"] for m in variables["models"]]
     assert all(isinstance(model, Model) for model in view.models())
-    assert view.served() == ("BR", "BTS", "LTB", "SR", TEXTURE)
+    assert view.simulated() == ("BR", "BTS", "LTB", "SR", TEXTURE)
     assert [model.name for model in view.physics_models()] == ["BR", "BTS", "LTB", "SR"]
     assert view.channels() == tuple(addresses["channels"])
     assert dict(view.status_addresses()) == {
@@ -76,11 +77,11 @@ def test_every_accessor_answers(demo_view: Path) -> None:
 
     sr = view.model("SR")
     assert sr.engine == "pyat"
-    assert sr.served is True
+    assert sr.simulated is True
     assert sr.deck == demo_view / "decks" / "SR.json"
     assert sr.deck.is_file()
     assert dict(sr.settings) == {"pyat": {"solve": "periodic"}}
-    wiring = {model["name"]: model["wiring"] for model in variables["models"]}
+    wiring = {model["name"]: wired_channels(model["wiring"]) for model in variables["models"]}
     assert len(sr.bindings) == len(wiring["SR"]) > 0
     line = view.model("BTS")
     assert dict(line.settings)["pyat"]["solve"] == "single_pass"
@@ -110,9 +111,9 @@ def test_every_accessor_answers(demo_view: Path) -> None:
 
     seeds = _raw(demo_view, "behaviours.json")["behaviours"]
     seeded = next(iter(seeds))
-    assert view.seed(seeded) is not None
-    assert dict(view.seed(seeded) or {}).keys() == seeds[seeded].keys()
-    assert view.seed("NO:SUCH:ADDRESS") is None
+    assert view.behaviour(seeded) is not None
+    assert dict(view.behaviour(seeded) or {}).keys() == seeds[seeded].keys()
+    assert view.behaviour("NO:SUCH:ADDRESS") is None
     assert [scenario["name"] for scenario in view.scenarios()] == [
         s["name"] for s in _raw(demo_view, "scenarios.json")["scenarios"]
     ]
@@ -144,7 +145,7 @@ def test_monitor_bindings_of_a_plane_are_the_element_reads_on_that_axis(demo_vie
     expected = [
         record["address"]
         for model in models
-        for record in model["wiring"]
+        for record in wired_channels(model["wiring"])
         if record["engine_role"] == "monitor" and record["plane"] == "x"
     ]
 

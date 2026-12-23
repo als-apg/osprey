@@ -14,7 +14,6 @@ path, manifest key or not.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -39,15 +38,6 @@ ACCESS_LEVEL_KEYS = (
     "claude_code.hooks.Notification",
     "claude_code.hooks.PreCompact",
 )
-
-
-@pytest.fixture(scope="module")
-def packaged() -> Iterator[SettingsRegistry]:
-    settings_registry.registry.cache_clear()
-    try:
-        yield settings_registry.registry()
-    finally:
-        settings_registry.registry.cache_clear()
 
 
 def test_the_login_keys_are_the_tool_policies_but_setup_patch(packaged: SettingsRegistry) -> None:
@@ -95,18 +85,13 @@ def test_the_access_level_families(packaged: SettingsRegistry) -> None:
     assert packaged.scope_of_path("simulation.tick_s") is Scope.DEPLOYMENT
 
 
-def test_the_machine_a_session_starts_on_is_an_access_level_choice(
+def test_the_machine_a_session_starts_on_is_the_deployment_s(
     packaged: SettingsRegistry,
 ) -> None:
-    target = next(f for f in packaged.families if f.id == "control-target")
-    assert target.scope is Scope.TIER
-    assert target.agent_may_change is False
-    assert target.safety is True
-    assert target.keys == ("control_system.type",)
-    assert packaged.scope_of_path("control_system.type") is Scope.TIER
-    # How each connector reaches its machine stays the deployment's.
-    assert packaged.scope_of_path("control_system.connector") is Scope.DEPLOYMENT
-    assert packaged.scope_of_path("control_system.connector.epics.gateways") is Scope.DEPLOYMENT
+    # The stack a plan runs on is wired from the deployment's type, so the type
+    # a session's gates judge against is the deployment's too.
+    assert all(f.id != "control-target" for f in packaged.families)
+    assert packaged.scope_of_path("control_system.type") is Scope.DEPLOYMENT
 
 
 @pytest.mark.parametrize(

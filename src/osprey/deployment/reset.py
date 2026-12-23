@@ -1192,7 +1192,7 @@ def _as_built_config(repo_root: Path) -> dict:
     try:
         from osprey_connectors.config import ConfigBuilder
 
-        return ConfigBuilder(str(config_path)).raw_config or {}
+        return ConfigBuilder(str(config_path), load_env=False).raw_config or {}
     except Exception as exc:  # an unreadable build must not block a reset
         logger.warning(
             "Could not read this deployment's rendered config from %s (%s). Reset will "

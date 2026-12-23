@@ -414,9 +414,10 @@ PARITY_ROWS = [
     pytest.param(
         _app_render,
         "ops",
-        "users/ops.yml: 'ops' would render to build/<project>-ops, which the app render "
-        "'ops' already renders to (same render and image name). Rename one of the two.",
-        id="c6-app-render-collision",
+        "users/ops.yml: 'ops' is a shared login in modules.web_terminals.shared, a card "
+        "everyone on the roster opens; a person file is laid over one person's own card only. "
+        "Delete users/ops.yml.",
+        id="c6-app-render-is-a-shared-login",
     ),
     pytest.param(
         _person_edit(BASE, "alcie"),
@@ -456,6 +457,16 @@ PARITY_ROWS = [
         "every login: set it in profile.yml and remove it from tiers/readonly.yml.",
         id="tier-deployment-scoped",
     ),
+    pytest.param(
+        _tier_edit("  control_system.type: mock\n"),
+        PERSON,
+        "tiers/readonly.yml:3 sets control_system.type, which the deployment decides "
+        "for every login: set it in profile.yml and remove it from tiers/readonly.yml. "
+        "To start these logins on another machine, set "
+        "control_system.target_switch.start to `live`, `va` or `standin`; "
+        "`osprey init --revalidate` makes that move.",
+        id="tier-control-type",
+    ),
 ]
 
 
@@ -483,20 +494,6 @@ def test_build_and_validate_refuse_with_the_same_sentence(
     for result in (whole, alone):
         assert result.exit_code == 2, result.output
         assert _validate_refusals(result.output) == [_flat(message)]
-
-
-# --- the machine an access level starts on --------------------------------------
-
-
-def test_an_access_level_starts_on_another_machine_than_the_deployment(tmp_path: Path) -> None:
-    repo = _deployment(tmp_path)
-    _write_tier(repo, LEVEL, "config:\n  control_system.type: mock\n")
-    _built(repo)
-
-    assert _dig(_render_config(repo, f"{PROJECT}-{LEVEL}"), "control_system.type") == "mock"
-    root = yaml.safe_load((_build_dir(repo) / "config.yml").read_text(encoding="utf-8"))
-    assert _dig(root, "control_system.type") == "virtual_accelerator"
-    assert _validate(repo).exit_code == 0
 
 
 # --- moving the person to another access level ---------------------------------

@@ -149,9 +149,9 @@ from osprey_connectors.posture_env import is_readonly_run
 from osprey_connectors.types import (
     CONTROL_TARGETS,
     TIER_WORDS,
-    machine_kind,
-    published_machine_kind,
+    published_target_kind,
     resolve_target,
+    target_kind_by_name,
     tier_allows,
     tier_writes,
 )
@@ -1267,7 +1267,9 @@ def _verdict_kind(
     decides what it is (C-KIND), or the configuration where no server runs.
     """
     try:
-        return None if machine_kind(section, target) is None else published_machine_kind(target)
+        return (
+            None if target_kind_by_name(section, target) is None else published_target_kind(target)
+        )
     except Exception:  # the kind is a word in a refusal; it must not decide one
         logger.debug("Could not name the machine kind of %r", target, exc_info=True)
         return None

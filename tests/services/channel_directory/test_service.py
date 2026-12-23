@@ -242,9 +242,9 @@ def _own_standin(config: dict[str, Any]) -> dict[str, Any]:
     gateway = {"read_only": {"address": "localhost", "port": 5094}}
     config["control_system"] = {
         **config["control_system"],
-        "connector": {"live_standin": {"gateways": gateway}},
+        "connector": {"standin": {"gateways": gateway}},
     }
-    config.setdefault("services", {})["live_standin"] = {"port": 5094}
+    config.setdefault("services", {})["standin"] = {"port": 5094}
     return config
 
 

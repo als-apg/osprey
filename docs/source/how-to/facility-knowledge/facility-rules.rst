@@ -104,11 +104,9 @@ the copy in your repo:
   login unless its frontmatter says otherwise
   (:ref:`profile-instruction-text`).
 
-From a web terminal, the settings page shows each instruction text as the
-assistant reads it, and a login can request a change to a part of one in
-place; the assistant can also draft a change with its ``draft_setting_change``
-tool. The admin answers either under **Incoming change requests**, and an
-accepted change reaches the repository through a pull request
+From a web terminal, the settings page shows each rule as the assistant reads
+it and takes a request to change it, which reaches the repository through a
+pull request once the admin accepts it
 (:ref:`web-terminal-text-change-requests`).
 
 Answer provenance (verify-first)

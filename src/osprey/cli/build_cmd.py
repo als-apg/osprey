@@ -2736,6 +2736,8 @@ def _render_project(
             after the file).
         person: The person whose render this is, for a person's render: their
             ``agent/context/<person>/extra.md`` is placed in it and in no other.
+            A group's render places the text of each card it runs instead
+            (:func:`_render_people`).
 
     Returns:
         The rendered project directory.
@@ -2770,8 +2772,8 @@ def _render_project(
         selected_panel_errors,
     )
     from .build_profile_standin import (
-        live_standin_config_overrides,
-        live_standin_duplicate_key_errors,
+        standin_config_overrides,
+        standin_duplicate_key_errors,
     )
     from .build_profile_watchdogs import (
         copy_enabled_watchdogs,
@@ -2917,7 +2919,7 @@ def _render_project(
         # the va_archiver block applies to the archive's coordinates, and here the
         # duplicate is a real gateway address sitting in the profile while the
         # deployment is on the stand-in.
-        standin_duplicates = live_standin_duplicate_key_errors(
+        standin_duplicates = standin_duplicate_key_errors(
             build_profile.virtual_accelerator, build_profile.config
         )
         if standin_duplicates:
@@ -3002,7 +3004,7 @@ def _render_project(
             # Reads the render because the stand-in's probe channel is the sandbox
             # VA's: whatever the template put there is the fallback for a profile
             # that named none of its own.
-            "virtual_accelerator": live_standin_config_overrides(
+            "virtual_accelerator": standin_config_overrides(
                 build_profile.virtual_accelerator,
                 {**build_profile.config, **facility_fill},
                 _rendered_config(render_dir),
@@ -3396,8 +3398,8 @@ def _render_project(
     # The deployment's instruction pieces (agent/rules/, agent/context/), loaded
     # once for this render's login: the render places them, and its pieces
     # record lists them. A login's render is a web terminal's and reads the
-    # shared base text unless its login file turns `seed_base` off; a person's
-    # render adds that person's own text.
+    # shared base text unless its login file turns `seed_base` off; it holds
+    # the own text of every person whose card runs it.
     from osprey.deployment.web_terminals.render_naming import reads_shared_base
 
     from .profile_conventions import load_deployment_pieces
@@ -3406,7 +3408,7 @@ def _render_project(
     pieces = load_deployment_pieces(
         repo_root,
         login=ROOT_LOGIN if own_render else profile_path.stem,
-        person=person,
+        people=() if own_render else _render_people(shared, render or profile_path.stem, person),
         web_terminal_base=not own_render and reads_shared_base(profile_path),
     )
     if app_skills:
@@ -3885,6 +3887,25 @@ def _persons(
     return tuple(persons)
 
 
+def _render_people(shared: _SharedRenderInputs, render: str, person: str | None) -> tuple[str, ...]:
+    """The people whose own text render group *render* holds, in name order.
+
+    A person's render holds that person's. A group's render holds the text of
+    every card the group runs, but for a card with a person file, which runs
+    its own render.
+    """
+    if person is not None:
+        return (person,)
+    own = {file.stem for file, *_ in shared.persons or ()}
+    return tuple(
+        sorted(
+            card
+            for card, group in shared.applications.card_render.items()
+            if group == render and card not in own
+        )
+    )
+
+
 def _render_projects(
     shared: _SharedRenderInputs,
     zones: _RenderZones,
@@ -3943,25 +3964,37 @@ def _render_projects(
     # the same list again.
     already_warned = unknown_root_entries(shared.repo_root)
 
+    from .build_profile_start import login_start_errors, login_start_where
+
     rendered: list[Path] = []
     for group, person, layer, project, resolved in renders:
         logger.debug("  Rendering %r (tier %r) → %s/", person or group, layer.stem, project)
         if selections_out is not None:
             selections_out.update(render_convention_selections(resolved.profile))
-        rendered.append(
-            _render_project(
-                shared,
-                resolved,
-                profile_path=layer,
-                project_name=project,
-                output_dir=zones.stage,
-                deployment=False,
-                progress=logger.debug,
-                extra_known=already_warned,
-                render=group,
-                person=person,
-            )
+        render_dir = _render_project(
+            shared,
+            resolved,
+            profile_path=layer,
+            project_name=project,
+            output_dir=zones.stage,
+            deployment=False,
+            progress=logger.debug,
+            extra_known=already_warned,
+            render=group,
+            person=person,
         )
+        # A login's start and own targets must be targets its render configures; the connector
+        # table is the deployment's, so the render is what can answer.
+        try:
+            layer_rel = layer.relative_to(shared.repo_root).as_posix()
+        except ValueError:
+            layer_rel = str(layer)
+        start_errors = login_start_errors(
+            _rendered_config(render_dir), login_start_where(layer, layer_rel)
+        )
+        if start_errors:
+            raise BuildProfileError(start_errors[0])
+        rendered.append(render_dir)
     return rendered
 
 
@@ -5111,12 +5144,15 @@ def _build_repo(
         )
         # Only a chat provider can drive the agent; an embeddings-only one is
         # named by an embedding module instead, so it is left out of the list.
+        # A retired name is left out too; the check below refuses it.
         from osprey.agent_runner.provider_env import non_chat_provider_refusal
-        from osprey.models.provider_registry import get_provider_registry
+        from osprey.models.provider_registry import get_provider_registry, retired_provider_notice
 
         registry = get_provider_registry()
         catalog_names = ", ".join(
-            name for name in sorted(catalog.entries) if registry.is_chat(name)
+            name
+            for name in sorted(catalog.entries)
+            if registry.is_chat(name) and not retired_provider_notice(name)
         )
         if not build_profile.provider:
             raise click.UsageError(
@@ -5124,6 +5160,14 @@ def _build_repo(
                 f"one of {catalog_names}, or run `osprey set provider=<name>`. Those "
                 f"are the entries of {catalog_named}; add your own there for a gateway "
                 "it does not list."
+            )
+        # Check retired names first: the repo's providers.yml may still list the
+        # old entry, so the catalog check below could pass. The fix is to switch
+        # provider, not to edit the catalog.
+        retired_notice = retired_provider_notice(build_profile.provider)
+        if retired_notice:
+            raise click.UsageError(
+                f"{PROFILE_FILENAME} names provider `{build_profile.provider}`. {retired_notice}"
             )
         if build_profile.provider not in catalog.entries:
             raise click.UsageError(

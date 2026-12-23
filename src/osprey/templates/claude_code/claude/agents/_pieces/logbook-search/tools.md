@@ -9,4 +9,5 @@ You have access to these ARIEL MCP tools:
 - `browse` — List recent entries with optional filters
 - `filter_options` — Discover available authors and source systems
 - `entry_get` — Fetch full entry details by ID
+- `entry_screen_record` — Read a screen record of an entry (`record_count` in its result): the channels, values and writes of a logged screen
 - `capabilities` — Check available search modes and modules

@@ -545,7 +545,7 @@ def test_the_plan_listing_is_authored_around_generated_rows() -> None:
 
 _SINGLE_PASS = {
     "enabled_servers": ["controls"],
-    "facility_facts": {"models": [{"name": "LTB", "served": True, "periodic": False}]},
+    "facility_facts": {"models": [{"name": "LTB", "simulated": True, "periodic": False}]},
 }
 
 
@@ -609,6 +609,27 @@ def test_the_pyat_deck_sentences_agree_with_the_deck_count() -> None:
     text = _skill("helper-pyat-specialist-models", ctx)
     assert "apply to the periodic\ndeck `SR` only.\nThe single-pass deck `LTB` follows" in text
     assert "`s/decks/`:\n\n- `SR`: `sr` (periodic)\n- `LTB`: `l` (single-pass)\n\nLoad" in text
+
+
+def test_a_model_is_unloadable_by_the_deck_format_its_engine_states_not_by_its_name() -> None:
+    models = [
+        {"name": "SR", "engine": "dt4acc", "simulated": True, "deck_format": "pyat"},
+        {"name": "LINAC", "engine": "pyorbit", "simulated": True, "deck_format": None},
+        {"name": "texture", "engine": "texture", "simulated": True, "deck_format": None},
+    ]
+    decks = [{"model": "SR", "path": "sr", "periodic": True}]
+    ctx = {
+        "enabled_agents": ["pyat-specialist"],
+        "served_decks": decks,
+        "simulator_dir": "s",
+        "facility_facts": {"models": models},
+    }
+    text = _skill("helper-pyat-specialist-models", ctx)
+    assert "`LINAC` is served too, by an engine pyAT cannot load" in text
+    assert "`SR` is served too" not in text
+    assert "`texture`" not in text
+    ring_only = {**ctx, "facility_facts": {"models": models[:1] + models[2:]}}
+    assert "pyAT cannot load" not in _skill("helper-pyat-specialist-models", ring_only)
 
 
 def test_the_timezone_text_is_authored_and_the_build_ends_it_with_a_blank_line() -> None:

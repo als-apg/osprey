@@ -213,6 +213,40 @@ def bare_project(tmp_path) -> Path:
     return project
 
 
+def _person_text_row(project: Path, login: str) -> dict:
+    """A person's row as the build records it, metadata only; the text in its own file."""
+    from osprey.cli.templates.person_text import PERSON_TEXTS_DIR
+
+    (project / PERSON_TEXTS_DIR).mkdir(parents=True, exist_ok=True)
+    (project / PERSON_TEXTS_DIR / f"{login}.md").write_text(f"{login}'s own words.\n")
+    return {
+        "name": f"person-{login}",
+        "description": "",
+        "body": "",
+        "source": None,
+        "readers": [{"reader": "main", "home": "claude-md", "position": 0, "read": "always"}],
+        "kind": "authored",
+        "owner": f"person:{login}",
+        "present": True,
+        "shown": "text",
+    }
+
+
+@pytest.mark.usefixtures("notes")
+@pytest.mark.parametrize("login", ["alice", "bob", "carol", ""])
+def test_the_assistant_detail_shows_only_the_signed_in_logins_own_text(bare_project, login):
+    """Two people of one access level share a render; each page lists its own text."""
+    from osprey.cli.build_persistence import PIECES_RECORD_SCHEMA, write_pieces_record
+
+    rows = [_person_text_row(bare_project, "alice"), _person_text_row(bare_project, "bob")]
+    write_pieces_record(bare_project, {"schema": PIECES_RECORD_SCHEMA, "pieces": rows})
+
+    text = _client(bare_project, login=login).get("/api/settings/assistant").text
+
+    for person in ("alice", "bob"):
+        assert (f"{person}'s own words" in text) is (person == login), (person, login)
+
+
 @pytest.mark.usefixtures("notes")
 def test_overview_reads_a_project_without_a_render(bare_project):
     response = _client(bare_project).get("/api/settings")

@@ -96,6 +96,7 @@ from osprey.deployment.web_terminals.roster import (
     effective_image_source,
     entry_is_shared,
     expand_tier_principals,
+    forwarded_identity_for,
     image_tag_problem,
     is_app_entry,
     resolve_access_principals,
@@ -111,6 +112,7 @@ from osprey.integrations.canopy import CHANNELS_FILE as CANOPY_CHANNELS_FILE
 from osprey.interfaces.design_system.favicon import favicon_data_uri
 from osprey.interfaces.live_switches import STORE_ROOT_ENV as LIVE_SWITCHES_ENV
 from osprey.interfaces.web_auth import DEFAULT_SESSION_LIFETIME
+from osprey.interfaces.web_terminal.signed_in import openers_value
 from osprey.port_layout import _MAX_PORT, default_port, resolve_port_base
 from osprey.services.auth_sidecar.roster_env import (
     HISTORY_ALL,
@@ -1309,8 +1311,26 @@ def render_web_terminals(
         for entry in resolved_users
         if entry["render"] in (settings_admin_renders or set())
     )
+    # The roster's people as a shared login's container lists them, so the web
+    # terminal can tell the agent which of them opened the session. Each is
+    # keyed by the subject the sidecar forwards for them, which the method
+    # decides; a person it forwards nothing for cannot be recognised and is
+    # left out. Shared logins are not people and are never listed.
+    opener_auth = _auth_tls_context(web_terminals)
+    openers = openers_value(
+        (identity, entry)
+        for entry in resolved_users
+        if not is_app_entry(entry) and not entry_is_shared(entry)
+        if (
+            identity := forwarded_identity_for(
+                entry, method=opener_auth["auth_method"], claim=opener_auth["auth_oidc_claim"]
+            )
+        )
+        is not None
+    )
     services = []
     for entry in resolved_users:
+        not_a_person = is_app_entry(entry) or entry_is_shared(entry)
         user_ports = allocate_ports(base_ports, entry["index"])
         launch_token_env_vars = _launch_token_env_vars(
             entry, launch_token_renders, application_token_renders
@@ -1398,6 +1418,27 @@ def render_web_terminals(
                 # svc.display_name %}` guard false, so no env line is emitted and
                 # the app falls back to config web.app_name.
                 "display_name": entry.get("display_name"),
+                # The person this terminal runs for -> OSPREY_TERMINAL_PERSON,
+                # which the panels-context hook names to the agent at session
+                # start. A run-time fact, because several logins of one tier
+                # share one image. The roster `display_name`, else the login
+                # name. None for a card that is not one person's — a shared
+                # app, or an entry whose `access` admits others. A shared
+                # login's sessions are told who started them from `openers`
+                # below instead.
+                "person": None if not_a_person else entry.get("display_name") or entry["name"],
+                # The roster `description`, one line on who that person is ->
+                # OSPREY_TERMINAL_DESCRIPTION, which the hook adds to the same
+                # line. None beside a None person, and when the roster sets none.
+                "description": (
+                    None if not_a_person else (entry.get("description") or "").strip() or None
+                ),
+                # A shared login's table of the people who may have opened it ->
+                # OSPREY_TERMINAL_OPENERS; None on a person's own card and on an
+                # app, which leaves the template's guard false.
+                "openers": (
+                    openers if entry_is_shared(entry) and not is_app_entry(entry) else None
+                ),
                 # Optional per-user default theme -> OSPREY_WEB_THEME. Same
                 # shape as display_name above: absent (the common case) leaves
                 # the template's `{% if svc.theme %}` guard false, so no env

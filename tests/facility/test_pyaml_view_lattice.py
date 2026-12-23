@@ -20,6 +20,7 @@ import yaml
 
 from osprey.apps.sdk.testing import calibrated_setting, measured_sr_deck, model
 from osprey.facility.views.pyaml import CONFIGURATION_FILE, LATTICE_FILE, view_names
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.measurement_groups import measurement_groups
 from osprey_facility.records import FacilityRecords
 from tests.facility._pyaml_trees import (
@@ -46,7 +47,7 @@ def _view(built: BuiltProject) -> Path:
 
 def _element_of(document: dict[str, Any], address: str) -> str:
     (model,) = [model for model in document["models"] if model["name"] == "SR"]
-    (entry,) = [entry for entry in model["wiring"] if entry["address"] == address]
+    (entry,) = [entry for entry in wired_channels(model["wiring"]) if entry["address"] == address]
     return str(entry["element"])
 
 

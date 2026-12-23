@@ -11,10 +11,10 @@ What these tests pin, in the order the record is built:
 1. **The declared target wins.** A lane whose config block says ``target: va``
    reports ``va`` even when the deployment baseline says something else — that
    disagreement is the normal shape of the second lane, not an error.
-2. **A legacy deployment still gets an honest answer.** No ``target:`` key is
-   every single-lane deployment shipped so far; those derive the baseline by
-   the SAME rule the host side uses (``target_banner.resolve_default_target``),
-   and the two are asserted equal here rather than assumed.
+2. **No declared target is no target.** The build writes every lane's
+   target or refuses the render, so a lane block without one is an older
+   render or an unreadable config. The bridge reports no target for it and
+   refuses to execute, rather than lending it the deployment baseline.
 3. **The record is STATIC.** The whole point of the producer split: the bridge
    reports its lane, the host composes the active/inactive view. A fabricated
    session switch — a real state file, written and then switched, exactly as
@@ -165,55 +165,44 @@ async def test_an_unset_lane_env_is_the_historical_service_key(deployment) -> No
 
 
 # =========================================================================
-# The legacy deployment: no `target:` key at all
+# A lane with no `target:` key
 # =========================================================================
 
 
 @pytest.mark.parametrize(
-    ("control_system_type", "expected"),
-    [
-        ("virtual_accelerator", "va"),
-        ("live_standin", "standin"),
-        ("epics", "live"),
-        (IN_PROCESS, "va"),
-    ],
+    "control_system_type", ["virtual_accelerator", "standin", "epics", IN_PROCESS, "doocs"]
 )
-async def test_a_legacy_lane_derives_the_deployment_baseline(
-    deployment, control_system_type, expected
-) -> None:
-    """No `target:` key means a single-lane deploy, which serves the baseline.
-
-    The simulator in process resolving to `va` is its baseline in either venue,
-    and the host side answers the same way, which the next test pins rather
-    than restates.
-    """
-    deployment(control_system_type=control_system_type, targets=None)
-
-    assert (await _capability()).lane_target == expected
-
-
-@pytest.mark.parametrize(
-    "control_system_type", ["virtual_accelerator", "live_standin", "epics", IN_PROCESS, "doocs"]
-)
-async def test_the_legacy_fallback_agrees_with_the_host_side_baseline(
+async def test_a_lane_that_declares_no_target_serves_none_and_cannot_execute(
     deployment, control_system_type
 ) -> None:
-    """Bridge and host must not hold two opinions about one lane's target.
+    """No surface invents the machine a lane runs plans on.
 
-    The host refuses `queue_add` while the recorded control target differs from
-    the lane's; if this module derived the baseline by its own rule, a deployment
-    could be refused for a mismatch neither side actually has.
+    The deployment baseline is not the lane's machine: beside a co-deployed
+    simulator a single lane on a ``live`` baseline runs plans on ``va``. So a
+    block with no ``target`` reports none, and the record names the key.
     """
     deployment(control_system_type=control_system_type, targets=None)
 
-    assert (await _capability()).lane_target == target_banner.resolve_default_target()
+    capability = await _capability()
+
+    assert capability.lane_target is None
+    assert capability.can_execute is False
+    assert capability.reason == qb.REASON_CONFIG_UNREADABLE
+    assert "services.bluesky.target" in capability.detail
+
+
+def test_a_lane_that_declares_no_target_takes_no_write_grant(deployment) -> None:
+    deployment(control_system_type="epics", targets=None)
+
+    with pytest.raises(RuntimeError, match=r"services\.bluesky\.target is not set"):
+        qb.require_lane_target("run a plan")
 
 
 async def test_an_unreadable_config_still_yields_a_lane_identity(monkeypatch) -> None:
     """The capability record is fail-closed, so it is also never half-built.
 
     `config_unreadable` is a real reason code with a real record; a consumer
-    reading `lane_target` off it must find a string, not a hole.
+    reading it finds the lane, and no target rather than a guessed one.
     """
 
     def raising_get_config_value(_key: str, _default: Any = None, _config_path: Any = None) -> Any:
@@ -226,7 +215,7 @@ async def test_an_unreadable_config_still_yields_a_lane_identity(monkeypatch) ->
 
     assert capability.reason == qb.REASON_CONFIG_UNREADABLE
     assert capability.lane == qb.DEFAULT_LANE
-    assert capability.lane_target in target_state.TARGET_NAMES
+    assert capability.lane_target is None
 
 
 # =========================================================================
@@ -288,7 +277,9 @@ def test_the_health_fallback_dict_matches_the_record(deployment) -> None:
 
     from osprey.services.bluesky_bridge.app import app as bridge_app
 
-    deployment(control_system_type="virtual_accelerator", lane="bluesky_va")
+    deployment(
+        control_system_type="virtual_accelerator", lane="bluesky_va", targets={"bluesky_va": "va"}
+    )
     bridge_app_module.set_queue_backend(_ExplodingBackend())
 
     with TestClient(bridge_app) as client:

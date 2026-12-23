@@ -327,6 +327,7 @@ _FRAMEWORK_AGENT_EXPECTED: dict[str, dict[str, list[str]]] = {
             "mcp__ariel__browse",
             "mcp__ariel__filter_options",
             "mcp__ariel__entry_get",
+            "mcp__ariel__entry_screen_record",
             "mcp__ariel__capabilities",
             "mcp__ariel__attachment_view",
             "mcp__osprey_workspace__facility_description",
@@ -355,6 +356,7 @@ _FRAMEWORK_AGENT_EXPECTED: dict[str, dict[str, list[str]]] = {
             "mcp__ariel__browse",
             "mcp__ariel__filter_options",
             "mcp__ariel__entry_get",
+            "mcp__ariel__entry_screen_record",
             "mcp__ariel__capabilities",
             "mcp__ariel__sql_query",
             "mcp__ariel__entries_by_ids",
@@ -513,8 +515,9 @@ def test_narrowed_skill_selection_renders_only_the_selected_skills(tmp_path):
 
     skills_dir = project / ".claude" / "skills"
     rendered = sorted(p.name for p in skills_dir.iterdir()) if skills_dir.exists() else []
-    # `artifacts` and `diagnose` ship with the always-on pointers that name them.
-    assert rendered == ["artifacts", "diagnose", "session-report"]
+    # `artifacts`, `diagnose` and (controls on) `control-system-connections`
+    # ship with the always-on rules that name them.
+    assert rendered == ["artifacts", "control-system-connections", "diagnose", "session-report"]
 
 
 # ---------------------------------------------------------------------------
@@ -1081,9 +1084,10 @@ def test_build_command_fails_on_violation(tmp_path, caplog):
     # The validator's diagnostic is logged, so it reaches the operator on
     # stderr rather than stdout. click's Result.output mixes both streams and
     # cannot distinguish them, so assert on the record itself.
-    assert "bogus" in caplog.text or "phantom_tool" in caplog.text, (
-        f"build should name the violation; got records:\n"
-        f"{[record.getMessage()[:120] for record in caplog.records]}"
+    # Agent and tool in ONE record: other records may name the agent's file.
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("bogus" in m and "mcp__nonexistent__phantom_tool" in m for m in messages), (
+        f"build should name the violation; got records:\n{[m[:120] for m in messages]}"
     )
 
 

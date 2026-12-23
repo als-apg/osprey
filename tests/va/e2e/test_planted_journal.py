@@ -11,7 +11,7 @@ writes, under the active set the containers serve, naming writable setpoints
 at values inside their bands and away from their defaults -- before booting
 two containers over the same view and state directory, the sandbox
 (``VA_INSTANCE=virtual_accelerator``) and the stand-in
-(``VA_INSTANCE=live_standin``). A wired setpoint's start value is its wiring
+(``VA_INSTANCE=standin``). A wired setpoint's start value is its wiring
 default and a texture setpoint's is its seed's nominal, and the journal names
 one of each kind. Three ticks after each container serves, every such setpoint
 reads its start value over Channel Access.
@@ -54,7 +54,7 @@ CONTAINER_PREFIX = "osprey-va-e2e-journal"
 
 #: The instance each container serves as.
 SANDBOX_INSTANCE = "virtual_accelerator"
-STANDIN_INSTANCE = "live_standin"
+STANDIN_INSTANCE = "standin"
 INSTANCES = (SANDBOX_INSTANCE, STANDIN_INSTANCE)
 
 #: A local run on Apple Silicon is emulated.
@@ -108,7 +108,7 @@ def _seed_nominals(view: SimulatorView) -> dict[str, float]:
     nominals: dict[str, float] = {}
     for address in view.channels():
         channel = view.channel(address)
-        nominal = (view.seed(address) or {}).get("start")
+        nominal = (view.behaviour(address) or {}).get("start")
         if _writable_setpoint(channel) and channel.owner == TEXTURE and nominal is not None:
             if channel.value_type in LABELLED_TYPES:
                 nominal = list(channel.options or DEFAULT_BOOL_OPTIONS).index(nominal)
@@ -120,10 +120,19 @@ def _writable_setpoint(channel: Channel) -> bool:
     return channel.role == "setpoint" and channel.writable
 
 
+def _state_stamp(stat: os.stat_result) -> list[int]:
+    """The state stamp a journal records: the state file's inode, mtime and size."""
+    return [stat.st_ino, stat.st_mtime_ns, stat.st_size]
+
+
 def _plant_journal(state_dir: Path, planted: dict[str, float]) -> Path:
     """Write the journal the mock connector would have written; return its path."""
     from osprey_connectors.control_system._va_in_process_connector import active_set_sha256
-    from osprey_connectors.simulation.state import read_active_state, resolve_active_scenarios
+    from osprey_connectors.simulation.state import (
+        ACTIVE_SCENARIOS_FILENAME,
+        read_active_state,
+        resolve_active_scenarios,
+    )
 
     active = resolve_active_scenarios(read_active_state(state_dir)[0])
     path = state_dir.joinpath(*JOURNAL)
@@ -131,6 +140,7 @@ def _plant_journal(state_dir: Path, planted: dict[str, float]) -> Path:
     writes = [[seq, address, value] for seq, (address, value) in enumerate(planted.items(), 1)]
     document = {
         "active_set_sha256": active_set_sha256(active),
+        "state_stamp": _state_stamp((state_dir / ACTIVE_SCENARIOS_FILENAME).stat()),
         "seq": len(writes),
         "writes": writes,
     }
@@ -238,7 +248,7 @@ def _serving(project: e2e_conftest.VaProject, *, instance: str) -> Iterator[int]
             "-e",
             f"VA_INSTANCE={instance}",
             "-e",
-            f"VA_POLL_INTERVAL_S={TICK_S}",
+            f"VA_TICK_S={TICK_S}",
             "-e",
             "VA_STATE_DIR=/state/simulation",
             *e2e_conftest.data_root_run_args(project.data_dir),

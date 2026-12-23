@@ -1498,11 +1498,11 @@ class TestDemoTiersAndApps:
                 "username": host["services"]["postgresql"]["username"],
                 "database_name": host["services"]["postgresql"]["database_name"],
             },
-            # The single lane declares no `target`: it is addressed by the
-            # fallback, the simulator the baseline names.
-            "bluesky": {"port": host["services"]["bluesky"]["port"]},
+            # The single lane declares the machine its wiring reaches: the
+            # co-deployed simulator.
+            "bluesky": {"port": host["services"]["bluesky"]["port"], "target": "va"},
             "virtual_accelerator": {"port": host["services"]["virtual_accelerator"]["port"]},
-            "live_standin": {"port": host["services"]["live_standin"]["port"]},
+            "standin": {"port": host["services"]["standin"]["port"]},
             # The demo turns the server fleet on; the tier's `server_fleet` tool
             # dials the host's fleet service.
             "server_fleet": {"port": host["services"]["server_fleet"]["port"]},

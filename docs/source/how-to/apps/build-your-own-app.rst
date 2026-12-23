@@ -112,16 +112,16 @@ of the stack. ``osprey health`` lists it beside the other services.
 Open a terminal and look at the sidebar: under **Apps** there is a
 **Scaffold** row — the label is ``panel.label`` in ``app.yml``, which
 ``osprey app new`` leaves for you to change to *Corrector trim*. Click it: the
-panel shows the channel's name, its readback and the machine the readback came
-from — the one on your :ref:`control-target chip
-<web-terminal-session-posture>`. Switch the chip to another machine and the
+panel shows the channel's name, its readback and the control target the
+readback came from — the one on your :ref:`control-target chip
+<web-terminal-session-posture>`. Switch the chip to another target and the
 panel follows at its next refresh.
 
 Then ask the agent: *what is corrector HCM01 set to?* It calls
 ``mcp__corrector-trim__read_channel`` and answers from the same backend. Ask
 it to *set the corrector-trim channel to 0.5 A*:
 
-- with the switch for that machine *off*, the call is refused and the agent
+- with the write switch for that target *off*, the call is refused and the agent
   says to arm the switch from the chip;
 - at *asked*, an approval card appears in the chat: the app, the tool, the
   machine, and the line *Set SR:MAG:HCM:01:CURRENT:SP to 0.5, now 0.32* —
@@ -209,13 +209,13 @@ because your own routes will do the same:
 
 **It answers for the login that asked.** The terminal passes the login's name
 to the backend; ``owner_from_header`` reads it and ``owner_target`` turns it
-into that login's control target, the machine its chip points at. The backend
-never chooses a machine itself, and the same route answers two operators from
-two machines when their chips differ. Two Channel Access machines are the
+into that login's control target, the one its chip points at. The backend
+never chooses a target itself, and the same route answers two operators from
+two targets when their chips differ. Two Channel Access targets are the
 exception: a process has one Channel Access context, so ``build_connector``
 refuses a second until the backend restarts. A backend that must serve both at
 once takes its connectors from a ``ConnectorHostPool``, which runs each
-machine's connector in a process of its own.
+target's connector in a process of its own.
 
 **It writes through the connector, under that login.** ``build_connector``
 asks OSPREY for a connector to the target; ``bind_owner`` names whose write it
@@ -225,7 +225,7 @@ your code does none of that. A refusal arrives as ``ChannelWriteBlockedError``
 and the backend passes its sentence on.
 
 A backend connects once and then answers for every login, so it has no one
-login's switch to ask when it connects. Where a target states a read gateway
+login's write switch to ask when it connects. Where a target states a read gateway
 and a write gateway, its connector takes the write gateway when the
 deployment's tier allows writes to that target, and the read gateway
 otherwise. The choice allows no write: each one is still decided for the login
@@ -680,11 +680,9 @@ rules above.
 Logins
 ======
 
-``profile.yml`` says which apps the deployment runs, and each app's entry there
-says who sees it. Each login's tier says whether it may write with the apps it
-shows.
-
-``apps.<name>.shown`` lists who the app is shown to:
+``profile.yml`` says which apps the deployment runs and, in each app's
+``shown`` line, who sees it. Each login's tier says whether it may write with
+the apps it shows.
 
 .. code-block:: yaml
 
@@ -717,12 +715,10 @@ does. A line names any of:
      - The person card whose identity is ``<id>``.
 
 With no ``shown`` line the app is shown on the host and on every login whose
-file says ``lists: add`` (the default), and hidden under ``lists: own``
-(:doc:`/how-to/build-profiles`). A written line is the whole list: without
-``host`` the app is off the host render, and ``shown: []`` shows it to nobody.
-With web terminals off, card names and ``user:`` members select nothing, and
-lint lists them. A login file carries no ``apps:``; ``osprey init
---revalidate`` moves an older one onto the app's line.
+file says ``lists: add`` (the default), and hidden under ``lists: own``. A
+written line is the whole list: without ``host`` the app is off the host
+render, and ``shown: []`` shows it to nobody. A login file carries no
+``apps:``; ``osprey init --revalidate`` moves an older one onto the app's line.
 
 A card whose apps differ from the rest of its tier gets a render and an image
 of its own, named after the tier and the app: if alice runs ``readonly``, hers
@@ -760,8 +756,9 @@ the panel.
   user can match. The agent is judged by the login alone, so the login keeps
   the app's tools and skill. The key never decides a write.
 
-Where several members select one card, the most specific wins: a card name or
-``user:``, then ``tier:``, then ``roster``; two of the same rank must agree.
+For ``panel_hidden`` and ``access``, where several members select one card,
+the most specific wins: a card name or ``user:``, then ``tier:``, then
+``roster``; two of the same rank must agree.
 An ``extends:`` base or a variant overlay replaces the ``shown`` line below it
 rather than adding to it, and merges ``panel_hidden`` and ``access`` member by
 member.
@@ -1016,7 +1013,7 @@ ceiling. The backend's own ``control_system.writes`` is the highest tier in
 that map, in a deployment and under ``serve`` alike: the root render's tier
 is the root agent's and does not hold a backend back. So the owner of a backend served on a login at ``asked`` or
 ``allowed`` may write, with no configuration written by the test;
-``served.tiers`` is the map. A write also needs the owner's switch for the
+``served.tiers`` is the map. A write also needs the owner's write switch for the
 target at ``asked`` or ``allowed``. The position is in the owner's record,
 ``served.record_path(owner)``; with no record there it is ``off``, as in a
 deployment.

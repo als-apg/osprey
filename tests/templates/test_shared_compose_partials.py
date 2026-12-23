@@ -142,7 +142,7 @@ _IMAGE_KINDS = {"unset": {}, "null": None, "own": {"image": "OWN"}, "foreign": {
 @pytest.mark.parametrize(
     ("keys", "own_image"),
     [
-        (["virtual_accelerator", "live_standin"], "osprey-va"),
+        (["virtual_accelerator", "standin"], "osprey-va"),
         (["bluesky", "bluesky_va"], "osprey-bluesky-bridge"),
         (["qmd"], "osprey-qmd"),
     ],

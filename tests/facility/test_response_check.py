@@ -22,6 +22,7 @@ import yaml
 from click.testing import CliRunner, Result
 
 from osprey.cli.main import cli
+from osprey_connectors.simulation.engines import record_addresses
 from osprey_facility.build import build_facility
 from osprey_facility.layers.mml import response_check
 from osprey_facility.layers.mml.importer import LAYER_DIR, import_mml
@@ -366,7 +367,7 @@ def test_a_corrector_record_naming_no_element_stops_the_build_before_the_respons
     path = _facility(repo) / LAYER_DIR / "models.yaml"
     models = yaml.safe_load(path.read_text(encoding="utf-8"))
     wiring = next(model for model in models if model["name"] == "SR")["wiring"]
-    record = next(record for record in wiring if record["address"] == address)
+    record = next(record for record in wiring if address in record_addresses(record))
     record.pop("element", None)
     record.pop("slices", None)
     path.write_text(yaml.safe_dump(models, sort_keys=False), encoding="utf-8")
@@ -755,7 +756,7 @@ def test_a_monitor_with_a_table_calibration_is_left_out_and_counted(synthetic: P
     document = build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
     model = next(model for model in document["models"] if model["name"] == "SR")
     address = "QK:BPMx:1:CUR:RB"
-    record = next(record for record in model["wiring"] if record["address"] == address)
+    record = next(record for record in model["wiring"] if address in record_addresses(record))
     record["calibration"] = {
         "curve": {"table": {"grid": [-1000.0, 0.0, 1000.0], "values": [-1.0, 0.0, 1.0]}},
         "inverse": {"table": {"grid": [-1.0, 0.0, 1.0], "values": [-1000.0, 0.0, 1000.0]}},
@@ -909,8 +910,8 @@ def _scenario_document(engine: str) -> dict[str, Any]:
                 "name": "M",
                 "engine": engine,
                 "wiring": [
-                    {"id": "w1", "address": "M:CMD", "element": "E"},
-                    {"id": "w2", "address": "M:RB", "element": "E"},
+                    {"id": "w1", "inputs": [{"address": "M:CMD"}], "element": "E"},
+                    {"id": "w2", "reads": [{"address": "M:RB"}], "element": "E"},
                 ],
             }
         ],

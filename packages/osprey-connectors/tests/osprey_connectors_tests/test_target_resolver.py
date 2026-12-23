@@ -1,7 +1,7 @@
 """The one place a control target becomes a connector type — and its refusals.
 
 A control target (``live`` / ``va`` / ``standin``) is a run-time argument; a
-connector type (``epics`` / ``virtual_accelerator`` / ``live_standin`` / …) is
+connector type (``epics`` / ``virtual_accelerator`` / ``standin`` / …) is
 what a config selects. Each target names a machine — the facility's own, the
 virtual accelerator, the soft-IOC stand-in the deployment runs itself. Every
 holder
@@ -30,7 +30,7 @@ from osprey_connectors.types import (
     EPICS,
     IN_PROCESS,
     INVENTED_HISTORY_TYPES,
-    LIVE_STANDIN,
+    STANDIN,
     STANDIN_TYPES,
     TARGET_LIVE,
     TARGET_STANDIN,
@@ -75,14 +75,14 @@ def test_the_three_targets_are_live_va_and_standin():
 
 def test_the_stand_in_is_a_type_of_its_own_whose_history_is_invented():
     """Keyed apart from ``epics``, and grouped with the VA for the archive rule."""
-    assert LIVE_STANDIN == "live_standin"
-    assert STANDIN_TYPES == (LIVE_STANDIN,)
-    assert INVENTED_HISTORY_TYPES == (VIRTUAL_ACCELERATOR, LIVE_STANDIN)
+    assert STANDIN == "standin"
+    assert STANDIN_TYPES == (STANDIN,)
+    assert INVENTED_HISTORY_TYPES == (VIRTUAL_ACCELERATOR, STANDIN)
 
 
 def test_channel_access_is_spoken_by_epics_the_va_and_the_stand_in():
     """The one wire the queue worker executes plans against; the rest browse."""
-    for connector_type in (EPICS, VIRTUAL_ACCELERATOR, LIVE_STANDIN):
+    for connector_type in (EPICS, VIRTUAL_ACCELERATOR, STANDIN):
         assert connector_transport({"type": connector_type}) == TRANSPORT_CA
     assert connector_transport({"type": DOOCS}) == _TRANSPORT_DOOCS
     assert connector_transport(_in_process()) == TRANSPORT_IN_PROCESS
@@ -129,7 +129,7 @@ def test_the_resolved_type_is_the_connector_sub_block_key():
     [
         _section(EPICS),
         _section(VIRTUAL_ACCELERATOR),
-        _section(LIVE_STANDIN),
+        _section(STANDIN),
         _in_process(),
         _section(),
         None,
@@ -144,7 +144,7 @@ def test_the_resolved_type_is_the_connector_sub_block_key():
     ],
 )
 def test_standin_resolves_to_the_stand_in_block_whatever_the_baseline_is(section: Any):
-    assert resolve_target(section, TARGET_STANDIN) == LIVE_STANDIN
+    assert resolve_target(section, TARGET_STANDIN) == STANDIN
 
 
 # ---------------------------------------------------------------------------
@@ -247,7 +247,7 @@ def test_the_stand_in_and_the_simulator_are_not_a_second_real_machine(caplog: An
         {
             "epics": {"address": "gw"},
             "virtual_accelerator": {"timeout_s": 5.0},
-            "live_standin": {"address": "127.0.0.1"},
+            "standin": {"address": "127.0.0.1"},
         },
     )
 
@@ -271,7 +271,7 @@ def test_live_never_falls_back_to_hardware_on_a_bare_config():
 
 
 @pytest.mark.parametrize(
-    "baseline", [VIRTUAL_ACCELERATOR, LIVE_STANDIN], ids=["va-baseline", "standin-baseline"]
+    "baseline", [VIRTUAL_ACCELERATOR, STANDIN], ids=["va-baseline", "standin-baseline"]
 )
 def test_a_stand_in_block_is_not_a_candidate_for_the_live_machine(baseline: str):
     """The shape every deployment running the stand-in has: two live-looking blocks."""
@@ -279,25 +279,25 @@ def test_a_stand_in_block_is_not_a_candidate_for_the_live_machine(baseline: str)
         baseline,
         {
             "epics": {"gateways": {"read_only": {"address": "gw"}}},
-            "live_standin": {"gateways": {"read_only": {"address": "standin"}}},
+            "standin": {"gateways": {"read_only": {"address": "standin"}}},
         },
     )
 
     assert resolve_target(section, TARGET_LIVE) == EPICS
-    assert resolve_target(section, TARGET_STANDIN) == LIVE_STANDIN
+    assert resolve_target(section, TARGET_STANDIN) == STANDIN
 
 
 def test_a_stand_in_baseline_is_never_returned_as_its_own_live_type():
     """``standin`` reaches the stand-in; ``live`` has to name a machine it isn't."""
-    section = _section(LIVE_STANDIN, {"live_standin": {"gateways": {"read_only": {}}}})
+    section = _section(STANDIN, {"standin": {"gateways": {"read_only": {}}}})
 
-    assert resolve_target(section, TARGET_STANDIN) == LIVE_STANDIN
+    assert resolve_target(section, TARGET_STANDIN) == STANDIN
     with pytest.raises(ValueError) as excinfo:
         resolve_target(section, TARGET_LIVE)
 
     message = str(excinfo.value)
     assert "control_system.connector" in message
-    assert LIVE_STANDIN in message
+    assert STANDIN in message
 
 
 # ---------------------------------------------------------------------------
@@ -316,7 +316,6 @@ def test_a_stand_in_baseline_is_never_returned_as_its_own_live_type():
         "live ",
         "epics",
         "virtual_accelerator",
-        "live_standin",
         0,
         True,
     ],
@@ -329,7 +328,6 @@ def test_a_stand_in_baseline_is_never_returned_as_its_own_live_type():
         "padded",
         "connector-type-epics",
         "connector-type-va",
-        "connector-type-standin",
         "zero",
         "bool",
     ],
@@ -364,7 +362,7 @@ def test_the_no_argument_resolver_falls_back_to_the_simulator():
     ("control_system_type", "expected"),
     [
         (VIRTUAL_ACCELERATOR, TARGET_VA),
-        (LIVE_STANDIN, TARGET_STANDIN),
+        (STANDIN, TARGET_STANDIN),
         (EPICS, TARGET_LIVE),
         (DOOCS, TARGET_LIVE),
     ],
@@ -400,7 +398,7 @@ def test_resolving_a_target_does_not_mutate_the_section():
         (None, True),
         (_section(EPICS), False),
         (_section(DOOCS), False),
-        (_section(LIVE_STANDIN), False),
+        (_section(STANDIN), False),
     ],
     ids=["served-simulator", "in-process-simulator", "no-section", "epics", "doocs", "standin"],
 )

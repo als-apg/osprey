@@ -6,7 +6,8 @@
  * `author:bob` and `author:"bob beam"` work for every dimension name the
  * deployment declares (`capabilities.filter_dimensions`, matched ignoring
  * case); `date:YYYY-MM-DD` and `date:YYYY-MM` set the `time` window (one day,
- * or the first to the last day of the month). A token whose prefix is not a
+ * or the first to the last day of the month); `channel:NAME` keeps the entries
+ * whose screen records list exactly that channel. A token whose prefix is not a
  * dimension stays in the query and is reported in `unknown`.
  *
  * A token is **complete** when whitespace follows it or it is a closed quote.
@@ -16,7 +17,7 @@
  * completes it.
  */
 
-import { normalizeFilter, TIME } from './filter-state.js';
+import { CHANNEL, normalizeFilter, TIME, valueKey } from './filter-state.js';
 
 /** @typedef {import('./filter-state.js').Filter} Filter */
 
@@ -113,13 +114,14 @@ export function dateWindow(value) {
  * Lift the operator tokens of `text`.
  * @param {string} text
  * @param {Array<{name: string}>|null|undefined} dimensions - capabilities.filter_dimensions;
- *   null knows no dimension, so only `date:` lifts
+ *   null knows no dimension, so only `date:` and `channel:` lift
  * @param {{final?: boolean}} [options] - `final`: the end of the text completes a token
  * @returns {{query: string, filters: Filter, unknown: string[]}}
  */
 export function liftOperators(text, dimensions, { final = false } = {}) {
   /** @type {Map<string, string>} */
   const names = new Map((dimensions ?? []).map((d) => [d.name.toLowerCase(), d.name]));
+  names.set(CHANNEL, CHANNEL);
   /** @type {string[]} */
   const kept = [];
   /** @type {Set<string>} */
@@ -166,7 +168,7 @@ export function addLifted(filter, lifted) {
 
 /**
  * `filter` without the values `lifted` contributed: its dimension values
- * (ignoring case) and its window when the window is still the lifted one.
+ * (by `valueKey`) and its window when the window is still the lifted one.
  * @param {unknown} filter
  * @param {Filter} lifted
  * @returns {Filter}
@@ -178,8 +180,8 @@ export function removeLifted(filter, lifted) {
       if (sameWindow(out[TIME], value)) delete out[TIME];
       continue;
     }
-    const drop = new Set(value.map((/** @type {string} */ v) => v.toLowerCase()));
-    out[key] = (out[key] ?? []).filter((/** @type {string} */ v) => !drop.has(v.toLowerCase()));
+    const drop = new Set(value.map((/** @type {string} */ v) => valueKey(key, v)));
+    out[key] = (out[key] ?? []).filter((/** @type {string} */ v) => !drop.has(valueKey(key, v)));
   }
   return normalizeFilter(out);
 }
@@ -194,8 +196,8 @@ export function holdsLifted(filter, lifted) {
   const f = normalizeFilter(filter);
   return Object.entries(normalizeFilter(lifted)).every(([key, value]) => {
     if (key === TIME) return sameWindow(f[TIME], value);
-    const have = new Set((f[key] ?? []).map((/** @type {string} */ v) => v.toLowerCase()));
-    return value.every((/** @type {string} */ v) => have.has(v.toLowerCase()));
+    const have = new Set((f[key] ?? []).map((/** @type {string} */ v) => valueKey(key, v)));
+    return value.every((/** @type {string} */ v) => have.has(valueKey(key, v)));
   });
 }
 

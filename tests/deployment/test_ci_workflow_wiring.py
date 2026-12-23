@@ -1851,7 +1851,7 @@ UNIT_LANE_IGNORE_EXEMPTIONS = frozenset(
         "tests/va/test_timed_passes_live.py",
         "tests/va/test_injection_live.py",
         "tests/va/test_turn_by_turn_live.py",
-        "tests/va/test_stopped_servers_live.py",
+        "tests/va/test_unreachable_channels_live.py",
         "tests/va/test_server_fleet_live.py",
         "tests/va/test_put_kinds_live.py",
         "tests/va/test_put_record_live.py",
@@ -4509,7 +4509,8 @@ def test_only_the_model_free_lane_files_carry_the_marker(workflow: dict[str, Any
     anywhere else under ``tests/e2e/`` is read from source instead of from a
     whole-directory collection."""
     root = CI_YML.parents[2]
-    lane = set(_model_free_lanes_paths(workflow))
+    # A module no CI job runs claims no lane, and runs with no provider named.
+    lane = {*_model_free_lanes_paths(workflow), *framework_checks.E2E_OFF_CI}
     stray = sorted(
         path.relative_to(root).as_posix()
         for path in (root / "tests" / "e2e").rglob("test_*.py")
@@ -5386,10 +5387,11 @@ def test_every_browser_suite_is_collected_by_exactly_one_browser_step(
     workflow: dict[str, Any],
 ) -> None:
     collectors = _browser_collectors(workflow)
+    # A module no CI job runs is collected by no step, and by exactly none.
     wrong = {
         suite: collectors.get(suite, [])
         for suite in _browser_suites_on_disk()
-        if len(collectors.get(suite, [])) != 1
+        if len(collectors.get(suite, [])) != (0 if suite in framework_checks.E2E_OFF_CI else 1)
     }
     assert wrong == {}, (
         f"browser suites not collected by exactly one browser-lane step (the unit lane "

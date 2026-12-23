@@ -49,12 +49,12 @@ def blind(monkeypatch):
         (posture_store, "_tree_is_bound"),
         (posture_store, "_control_context_tree"),
         (posture_store, "resolve_target"),
-        (posture_store, "machine_kind"),
+        (posture_store, "target_kind_by_name"),
         (posture_store, "current_owner"),
         (posture_store, "owner_tier_term"),
         (posture_store, "_launch_pin_term"),
         (types, "resolve_target"),
-        (types, "machine_kind"),
+        (types, "target_kind_by_name"),
     ):
         monkeypatch.setattr(module, name, _fail(name))
 

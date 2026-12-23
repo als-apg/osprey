@@ -793,7 +793,7 @@ _TARGET_BASELINE_LINE = "Target: deployment baseline (state unavailable)"
 
 
 #: The words each machine kind is spoken of by on this prompt, keyed by the
-#: kind the twin's :func:`published_machine_kind` answers. A restated copy of
+#: kind the twin's :func:`published_target_kind` answers. A restated copy of
 #: ``osprey_connectors.write_target.KIND_BANNERS`` (C-WORDS, D4) — this hook is
 #: deployed standalone and cannot import it, so a test pins the two — and
 #: deliberately NOT the refusal words (``KIND_WORDS``), which complete a
@@ -813,18 +813,17 @@ _REAL_SWITCH_WARNING = (
 
 
 def _target_kind(target, hook_input=None):
-    """The kind of machine *target* is, from the twin's C-KIND reader only.
+    """The target kind of *target*, from the twin's C-KIND reader only.
 
-    Never the ``real_machine`` claim and never the label string: a label is
-    display text a writer minted, and a claim is a second source that can
-    disagree with the one every other surface reads. The reader answers
-    ``rehearsal`` only for this deployment's own stand-in, as a live controls
-    server publishes it or, with no report naming it, as the configuration
-    shows it; every other answer — a ``standin`` pointing anywhere else, no
+    Never the label string: a label is display text a writer minted, a second
+    source that can disagree with the one every other surface reads. The
+    reader answers ``rehearsal`` only for this deployment's own stand-in, as a
+    live controls server publishes it or, with no report naming it, as the
+    configuration shows it; every other answer — a ``standin`` pointing anywhere else, no
     readable configuration, a name the reader does not know — is ``real``, so
     the one direction a wrong answer can go is towards the louder words.
     """
-    kind = _target_state.published_machine_kind(target, hook_input=hook_input)
+    kind = _target_state.published_target_kind(target, hook_input=hook_input)
     return kind if kind in _KIND_WORDS else "real"
 
 
@@ -1375,7 +1374,7 @@ def _target_identity_phrase(record: dict | None, target: str, hook_input=None) -
     exists to remove.
 
     The words come from the machine KIND (:func:`_target_kind`), never from the
-    writer's label or its ``real_machine`` claim: the rehearsal reads "Rehearsal
+    writer's label: the rehearsal reads "Rehearsal
     — nothing moves" only while the stand-in really is this deployment's, and a
     ``standin`` pointing anywhere else reads as the real machine.
 
@@ -2260,7 +2259,7 @@ _LANE_KEYS = ("bluesky", "bluesky_va", "bluesky_live", "bluesky_standin")
 #: import neither ``osprey_connectors.types`` nor ``target_state``'s
 #: ``TARGET_VA``/``TARGET_LIVE``/``TARGET_STANDIN``.
 _VIRTUAL_ACCELERATOR_TYPE = "virtual_accelerator"
-_LIVE_STANDIN_TYPE = "live_standin"
+_STANDIN_TYPE = "standin"
 _TARGET_VA = "va"
 _TARGET_LIVE = "live"
 _TARGET_STANDIN = "standin"
@@ -2269,7 +2268,7 @@ _TARGET_STANDIN = "standin"
 #: absent from this table describes the facility's own machine, hence ``live``.
 _DEFAULT_TARGETS = {
     _VIRTUAL_ACCELERATOR_TYPE: _TARGET_VA,
-    _LIVE_STANDIN_TYPE: _TARGET_STANDIN,
+    _STANDIN_TYPE: _TARGET_STANDIN,
 }
 
 
@@ -2458,7 +2457,7 @@ def _unresolved_lane_lines(situation: _LaneSituation, action: str) -> list[str]:
             f"({_lane_roster_text(situation)})."
         ]
     return [
-        f"⚠️  NO ACTIVE BLUESKY PLAN LANE — the deployment is on the "
+        f"⚠️  NO ACTIVE BLUESKY PLAN LANE — this login is on the "
         f"{_sanitize_label(situation['control_target'])} target, which no single rendered lane "
         f"serves (rendered lanes: {_lane_roster_text(situation)}). {action} will be "
         f"REFUSED."
@@ -2558,7 +2557,7 @@ def _describe_queue_add(
         lines.append(
             f"Bluesky PLAN lane: {lane_key} "
             f"(target: {_lane_target_phrase(situation, _lane_target_of(situation, lane_key))}) "
-            f"— the lane serving the deployment's target, which is where this plan binds."
+            f"— the lane serving this login's target, which is where this plan binds."
         )
 
     base_url = _lane_bridge_url(lane_key, config)
@@ -2637,7 +2636,7 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
         ]
         if active:
             lines.append(
-                f"The lane serving the deployment's target is {active!r} "
+                f"The lane serving this login's target is {active!r} "
                 f"(target: {_lane_target_phrase(situation, _lane_target_of(situation, active))})."
             )
         return lines, None
@@ -2653,31 +2652,31 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
     bound_line = f"Bluesky PLAN lane: {shown} (target: {bound_phrase})"
 
     if active == requested:
-        return [f"{bound_line} — the lane the deployment's target is on."], requested
+        return [f"{bound_line} — the lane serving this login's target."], requested
 
     if situation["control_target"] is None:
         # The lane is real and the queue below is genuinely its own; what cannot
-        # be said is whether it is the lane the deployment is on. Saying "mismatch"
+        # be said is whether it is the lane this login is on. Saying "mismatch"
         # here would be a claim the record never made.
         return [
             bound_line,
             "The control target could not be read, so this prompt cannot say "
-            "whether that is the lane the deployment is on. Approval is not blocked; a "
+            "whether that is the lane this login is on. Approval is not blocked; a "
             "start on a lane the deployment has left is refused by the deployment.",
         ], requested
 
     lines = [
-        f"⚠️  LANE MISMATCH — the {shown!r} lane serves {bound_phrase}; the deployment "
+        f"⚠️  LANE MISMATCH — the {shown!r} lane serves {bound_phrase}; this login "
         f"is on the {_control_target_phrase(situation)} target. Starting will be REFUSED."
     ]
     if active:
         lines.append(
-            f"The lane serving the deployment's target is {active!r} — start that one "
+            f"The lane serving this login's target is {active!r} — start that one "
             f"instead, but only if its queue is what should run."
         )
     else:
         lines.append(
-            f"No single rendered lane serves the deployment's target "
+            f"No single rendered lane serves this login's target "
             f"(rendered lanes: {_lane_roster_text(situation)})."
         )
     # Last, directly above the listing it owns: the warning leads, and the label

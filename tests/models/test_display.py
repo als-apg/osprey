@@ -28,6 +28,10 @@ from osprey.models.display import claude_code_alias_candidates, display_model_na
         ("ollama/gpt-oss:20b", "gpt-oss:20b"),
         ("gemini-3.8-flash", "gemini-3.8-flash"),
         ("deepseek-v4-pro", "deepseek-v4-pro"),
+        ("claude-sonnet-5-5@google", "Sonnet 5.5 (google)"),
+        ("claude-opus-5-5@google[1m]", "Opus 5.5 (google)"),
+        ("gpt-6-luna@openai", "gpt-6-luna (openai)"),
+        ("claude-sonnet-4-5@20250929", "Sonnet 4.5"),
     ],
 )
 def test_display_model_name(model_id, expected):

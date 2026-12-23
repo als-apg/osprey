@@ -54,7 +54,9 @@ scenario became active. A ``disconnected`` reading reads not-a-number when it
 is a float, else the value it served when its scenario became active; a
 disconnected setpoint's readback is that reading, and a setpoint that is its
 own readback reads its demand. :meth:`Composite.output_severity` names every
-disconnected reading with the ``udf`` condition. A channel fault acts on live
+disconnected reading with the ``udf`` condition. An ``unreachable`` channel,
+and every further address of its record, is listed by :meth:`Composite.stopped`:
+a reader gets no answer from it. A channel fault acts on live
 reads, writes and severity only; :meth:`Composite.readings` serves history
 without it.
 
@@ -66,7 +68,7 @@ that value; a condition :meth:`Composite.output_severity` names stands above it.
 **A model with no deck.** A model whose record names no deck and wires no
 channel is not built: there is nothing for an engine to serve, and the
 facility describes such a machine so that its channels are the texture's. Its
-status is ``no deck`` (:data:`~osprey_connectors.simulation.status.STATUS_NO_DECK`),
+status is ``no_deck`` (:data:`~osprey_connectors.simulation.status.STATUS_NO_DECK`),
 its log records an ``unbuilt`` event, and it is no failure.
 
 **A failed child.** A child whose engine raises while it is built or read is
@@ -160,8 +162,7 @@ from osprey_connectors.simulation import _typed_arrays, values
 from osprey_connectors.simulation.alarms import LimitAlarm, limit_alarm
 from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS, ChannelFault
 from osprey_connectors.simulation.engine_runtime import lookup_engine
-from osprey_connectors.simulation.engines import ENGINE_GROUP
-from osprey_connectors.simulation.servers import server_addresses
+from osprey_connectors.simulation.engines import ENGINE_GROUP, wired_channels
 from osprey_connectors.simulation.state import (
     ACTIVE_SCENARIOS_FILENAME,
     composed_set,
@@ -212,7 +213,7 @@ __all__ = [
 logger = get_logger("simulation_composite")
 
 #: The serving instances a model log record names.
-_INSTANCES = ("virtual_accelerator", "live_standin", "in_process")
+_INSTANCES = ("virtual_accelerator", "standin", "in_process")
 
 #: The longest status text, in UTF-8 bytes.
 _STATUS_MAX_BYTES = 1023
@@ -319,6 +320,45 @@ def _for_variable(variable: Variable, value: object) -> object:
     if isinstance(variable, NDVariable):
         return np.asarray(value, dtype=variable.dtype).reshape(variable.shape)
     return value
+
+
+def _band_refusal(value: object, band: Sequence[float | None]) -> str | None:
+    """Why ``value`` lies outside ``band`` (``[low, high]``, a null side unbounded), else ``None``.
+
+    A number is outside when it is NaN or past a side. A waveform, a nested
+    list or an array of numbers, is outside when any element is; the reason
+    names the first such element by its row-major index. A label, a string or
+    a boolean is never measured against a band.
+    """
+    low, high = band
+    if isinstance(value, bool | np.bool_ | str):
+        return None
+    if isinstance(value, int | float | np.integer | np.floating):
+        number = float(value)
+        shown = value if isinstance(value, int | float) else number
+        if (
+            math.isnan(number)
+            or (low is not None and number < low)
+            or (high is not None and number > high)
+        ):
+            return f"{shown!r} is outside [{low}, {high}]"
+        return None
+    if not isinstance(value, list | tuple | np.ndarray):
+        return None
+    try:
+        elements = np.asarray(value, dtype=np.float64).ravel()
+    except (TypeError, ValueError):
+        return None
+    outside = np.isnan(elements)
+    if low is not None:
+        outside |= elements < low
+    if high is not None:
+        outside |= elements > high
+    hits = np.flatnonzero(outside)
+    if not hits.size:
+        return None
+    index = int(hits[0])
+    return f"element {index}: {float(elements[index])!r} is outside [{low}, {high}]"
 
 
 def _server_health_variable(address: str, signal: str) -> Variable:
@@ -543,13 +583,6 @@ class Composite(LUMEModel):
             for signals in view.server_health_by_model().values()
             for signal, address in signals.items()
         }
-        #: Every address of the view, by the simulated server serving it.
-        self._server_addresses: dict[str, frozenset[str]] = server_addresses(
-            physics,
-            {address: str(record.get("owner")) for address, record in self._channels.items()},
-            view.status_addresses(),
-            view.server_health_by_model(),
-        )
 
         self._variables: dict[str, Variable] = {}
         for address in view.channels():
@@ -568,7 +601,7 @@ class Composite(LUMEModel):
         for address, signal in self._server_health.items():
             self._variables[address] = _server_health_variable(address, signal)
 
-        self._signature: tuple[str, int] | None | bool = False
+        self._signature: tuple[int, int, int] | None | bool = False
         self._refresh()
 
     # -- construction --------------------------------------------------------
@@ -576,7 +609,9 @@ class Composite(LUMEModel):
     def _child(self, source: Model) -> _Child:
         name = source.name
         owned = sorted(address for address, owner in self._owner.items() if owner == name)
-        wiring = [binding.record for binding in source.bindings]
+        # Start values and written channels are per channel; a record of
+        # weighted inputs alone has no channel of its own.
+        wiring = [entry for entry in wired_channels(source.wiring) if not entry.get("mixed")]
         defaults = {
             str(entry["address"]): entry.get("default")
             for entry in wiring
@@ -636,7 +671,7 @@ class Composite(LUMEModel):
         """Build a child at its active state; a raise leaves it failed with the engine's text.
 
         A child that names no deck and wires no channel is left unbuilt, with
-        the ``no deck`` status.
+        the ``no_deck`` status.
         """
         source = child.source
         self._mark_baseline(child)
@@ -652,7 +687,7 @@ class Composite(LUMEModel):
             child.engine = self._engine(str(source.engine))
             child.model = child.engine.build(
                 child.name,
-                [binding.record for binding in source.bindings],
+                list(source.wiring),
                 source.deck,
                 source.settings,
                 active=dict(child.active),
@@ -915,13 +950,30 @@ class Composite(LUMEModel):
 
     # -- the active scenarios ------------------------------------------------
 
-    def _state_signature(self) -> tuple[str, int] | None:
+    def _state_signature(self) -> tuple[int, int, int] | None:
+        """The ``active_scenarios`` file's inode, modification time and size; ``None`` when absent.
+
+        An apply replaces the file by a new one, so its inode differs from the
+        file it replaced even in the second a reset moved the old one's time to;
+        a reset (:func:`~osprey_connectors.simulation.state.signal_reset`) moves
+        the time a whole second on.
+        """
         if self._state_path is None:
             return None
         try:
-            return (str(self._state_path), self._state_path.stat().st_mtime_ns)
+            stat = self._state_path.stat()
         except FileNotFoundError:
             return None
+        return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+    def _state_epoch(self) -> tuple[list[str], tuple[int, int, int] | None]:
+        """The active set and the :meth:`_state_signature` it was built from, as last looked at.
+
+        The file is not looked at again: this is the state a write just taken
+        landed on.
+        """
+        signature = self._signature
+        return list(self._active), None if isinstance(signature, bool) else signature
 
     def _refresh(self) -> None:
         """Rebuild when the ``active_scenarios`` file changed since the last look."""
@@ -959,7 +1011,6 @@ class Composite(LUMEModel):
         noise: dict[str, NoiseRecord] = {}
         still: set[str] = set()
         channel_faults: dict[str, str] = {}
-        stopped_servers: set[str] = set()
         faulted_by: dict[str, set[str]] = {}
         overridden_by: dict[str, set[str]] = {}
         for name in active:
@@ -983,7 +1034,6 @@ class Composite(LUMEModel):
             noise.update(scenario.get("noise") or {})
             still.update(str(address) for address in scenario.get("still") or ())
             channel_faults.update(scenario.get("channel_faults") or {})
-            stopped_servers.update(str(server) for server in scenario.get("stopped_servers") or ())
 
         resolved: dict[str, list[ResolvedCoupling]] = {}
         for address, terms in couple.items():
@@ -1021,21 +1071,6 @@ class Composite(LUMEModel):
             child.last_good = {}
             self._build(child)
         self._apply_channel_faults(channel_faults)
-        self._apply_stopped_servers(stopped_servers)
-
-    def _apply_stopped_servers(self, stopped_servers: set[str]) -> None:
-        """Stop the named simulated servers: none of their addresses answers a reader."""
-        stopped: set[str] = set()
-        for server in sorted(stopped_servers):
-            addresses = self._server_addresses.get(server)
-            if addresses is None:
-                logger.warning(
-                    f"Ignoring stopped server {server!r}: the view serves no such server"
-                )
-                continue
-            stopped.update(addresses)
-        self._stopped = frozenset(stopped)
-        self._moving = self._moving - self._stopped
 
     def _child_active(
         self,
@@ -1061,6 +1096,7 @@ class Composite(LUMEModel):
         as served, unfaulted, at this instant.
         """
         held: set[str] = set()
+        stopped: set[str] = set()
         faulted: dict[str, ChannelFault] = {}
         derived: dict[str, ChannelFault] = {}
         severity: dict[str, str] = {}
@@ -1069,6 +1105,9 @@ class Composite(LUMEModel):
             channel = self._channels.get(str(address))
             if fault is None or channel is None:
                 logger.warning(f"Ignoring channel fault {word!r} on {address!r}")
+                continue
+            if not fault.answers:
+                stopped.update((str(address), *self._further.get(str(address), ())))
                 continue
             if channel.get("role") != SETPOINT:
                 faulted[str(address)] = fault
@@ -1090,7 +1129,8 @@ class Composite(LUMEModel):
         self._held_writes = frozenset(held)
         self._faulted = dict(sorted(faulted.items()))
         self._fault_severity = severity
-        self._moving = self._moving - frozenset(faulted)
+        self._stopped = frozenset(stopped)
+        self._moving = self._moving - frozenset(faulted) - self._stopped
         self._snapshot = self._served(list(self._faulted), self._read_instant(self._clock()))
         self._texture_demands = {}
 
@@ -1134,12 +1174,12 @@ class Composite(LUMEModel):
         return self._with_further(self._moving)
 
     def stopped(self) -> frozenset[str]:
-        """The addresses of the simulated servers the active scenarios stop.
+        """The addresses the active scenarios make ``unreachable``, with their further addresses.
 
         A reader of one of them gets no answer: the in-process connector
         raises, the served virtual accelerator withholds its reply. The
         composite itself still computes them, so a channel answers with its
-        current value, never a frozen one, once its server is no longer stopped.
+        current value, never a frozen one, once it is reachable again.
         """
         self._refresh()
         return self._stopped
@@ -1554,7 +1594,8 @@ class Composite(LUMEModel):
 
         Raises:
             WriteRefusedError: (a ``ValueError``) A name is not a channel of the
-                view, a value is refused for its channel, or a child refuses the
+                view, a value is refused for its channel (a number outside the
+                channel's ``value_range`` among them), or a child refuses the
                 write; every earlier child has its previous inputs back.
                 ``address`` names the channel when one channel was refused.
             ReadOnlyError: A name is not a settable channel.
@@ -1640,11 +1681,24 @@ class Composite(LUMEModel):
             raise WriteRefusedError(str(exc), address=name) from exc
         return self._record_of.get(name, name), stored
 
+    def _require_in_band(self, name: str, stored: values.StoredValue) -> None:
+        """Refuse a value outside the channel's ``value_range`` (:func:`_band_refusal`).
+
+        Raises:
+            WriteRefusedError: ``stored`` is a number, or a waveform with an
+                element, outside the band.
+        """
+        band: Sequence[float | None] | None = self._channels[name].get("value_range")
+        reason = _band_refusal(stored, band) if band else None
+        if reason is not None:
+            raise WriteRefusedError(reason, address=name)
+
     def _write(self, values_by_name: Mapping[str, object], *, client: bool) -> float:
         """Write channels at one reading of the clock; returns that reading.
 
         A client write is told to the texture at the reading, a restore with
-        no instant.
+        no instant. A client write outside a channel's ``value_range`` is
+        refused, never brought into the band; a restore puts back what was.
         """
         self._refresh()
         t_s = float(self._clock())
@@ -1653,6 +1707,8 @@ class Composite(LUMEModel):
         coerced: dict[str, values.StoredValue] = {}
         for name, value in values_by_name.items():
             own, coerced[own] = self._coerced(name, value)
+            if client:
+                self._require_in_band(name, coerced[own])
         self._apply(coerced, t_s, client=client, at=t_s if client else None)
         return t_s
 
@@ -1784,13 +1840,24 @@ class Composite(LUMEModel):
 
     @override
     def reset(self) -> None:
-        """Return every child to its start state; a failed child is rebuilt.
+        """Put the composite into its start state: every child is rebuilt.
 
-        Setpoints return to their active writes or defaults, the texture to its
-        nominals and active writes; session writes are dropped, the ones a
-        channel fault holds among them. A faulted reading keeps the value it
-        served when its fault became active. An evolving composite advances
-        each child to the clock right after, which anchors its time anew.
+        The same rebuild an apply of the active scenarios makes: every child
+        is built again at the active set, the texture returns to its nominals
+        and active writes, session writes are dropped, the ones a channel
+        fault holds among them, and a faulted reading serves the value it
+        reads at the reset. An evolving composite anchors its time anew.
+        """
+        self._refresh()
+        self._rebuild(self._active)
+
+    def _restart(self) -> None:
+        """Return every child to its start values without building it again.
+
+        What a replay of another connector's writes starts from: setpoints
+        return to their active writes or defaults and the texture to its
+        nominals; a failed child is rebuilt. A faulted reading keeps the value
+        it served when its fault became active.
         """
         self._refresh()
         for child in self._children.values():

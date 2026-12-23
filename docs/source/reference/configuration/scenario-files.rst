@@ -26,17 +26,13 @@ Every key is optional.
        scenario is active. On an injection chain's setpoint it is the value
        the chain starts at, and an override of the request starts no shot.
    * - ``errors``
-     - What is physically wrong in the simulated machine, by where it sits:
+     - What is physically wrong in the simulated facility, by where it sits:
        ``channels``, ``devices``, ``elements`` and ``places``. `Errors`_ says
        what each block takes.
    * - ``channel_faults``
-     - ``{<address>: stuck | frozen | disconnected}``, faults of the channel
-       itself. They work on any simulated channel, wired to a model or not.
-       `Channel faults`_ says what each does.
-   * - ``stopped_servers``
-     - ``[sim-<model>, ...]``, the simulated servers stopped while the
-       scenario is active. ``sim-texture`` serves every channel no served
-       model wires. No channel of a stopped server answers a read or a write.
+     - Faults of the channel itself, keyed by the fault word (``stuck``,
+       ``frozen``, ``disconnected``, ``unreachable``), each listing addresses
+       and selections. `Channel faults`_ says what each does.
    * - ``archiver``
      - ``[{channel, events}]``, the history each channel's archive shows.
        `Archive events`_ describes the events.
@@ -68,7 +64,7 @@ Every key is optional.
        sigma that is a fraction of the reading.
    * - ``still``
      - ``all``, or a list of addresses and selections (see
-       `Select readings to still`_). While the scenario is active, those
+       `Select channels`_). While the scenario is active, those
        readings serve without drift, couplings or noise; readout errors
        still apply.
    * - ``clock``
@@ -86,15 +82,6 @@ Every key is optional.
        scenarios state it, the smallest number serves. A step change reads
        every served name, so choose a number that makes it rare against the
        client's write rate.
-   * - ``start``
-     - ``true`` puts the scenario in the start set of every simulator
-       instance the deployment runs: the set an instance that has never
-       been given one starts in.
-   * - ``start_on``
-     - The simulator instances whose start set holds the scenario, a list of
-       ``va`` and ``standin``: ``start_on: [standin]`` starts it on the live
-       stand-in alone. A scenario states ``start`` or ``start_on``, not both.
-       An instance the deployment does not run is no error.
    * - ``sessions``
      - Past agent sessions, ``[{slug, title, when, parts}]``. Each part has
        a ``title`` and ``turns``; a ``/clear`` starts the next part. A turn
@@ -115,7 +102,7 @@ Errors
 ======
 
 An error is stated where it physically sits, so a scenario reads like the
-machine and names no model. The build finds the model that simulates each
+facility and names no model. The build finds the model that simulates each
 error and stops on one it cannot place, naming the fix.
 
 .. code-block:: yaml
@@ -153,7 +140,15 @@ The fields a model takes are its engine's. The build stops on a field the
 element or channel does not take, and lists the ones it does.
 
 An error on a model the deployment does not simulate is accepted and has no
-effect; one that names nothing on the facility stops the build.
+effect; one that names nothing on the facility stops the build. ``osprey sim
+apply``, ``sim status`` and ``sim list`` name such errors of the active
+scenarios by count and model, listing up to three by where they are stated:
+
+.. code-block:: text
+
+   (line-gone: errors at 1 location have no effect (model LTB not simulated): devices.LTB/Q1)
+
+Such an error still conflicts as any other does.
 
 A scenario reaches each channel or element once: a device error and an error
 on one of the device's elements stop the build.
@@ -173,22 +168,20 @@ moved reading. The ``noise`` block and the error field ``noise`` are two
 quantities. A channel fault holds its channel whole, so a set with a channel
 fault and an error on that channel is refused.
 
-Select readings to still
-========================
+Select channels
+===============
 
-Any scenario can still a family of readings by selecting it from the facility
-file's own records. Each selection names a model or a place, and the build
-resolves it to plain addresses:
+``still`` and ``channel_faults`` name channels by address or by selection. A
+selection picks channels by where they sit, so a scenario need not know which
+model simulates them; the build resolves it to plain addresses:
 
 .. code-block:: yaml
 
    still:
-     - {model: <model>, engine_role: monitor}
-     - {place: <place>, signal: <signal>}
+     - {place: <place>, engine_role: monitor}
+     - {group: <group>, signal: <signal>}
      - <address>
 
-- ``model``: channels a wiring record of that model names, or on a device of
-  that model.
 - ``place``: channels on that place or on a place under it.
 - ``group``: channels on a device of that group.
 - ``signal``: channels stating that ``signal``.
@@ -197,9 +190,9 @@ resolves it to plain addresses:
 - ``plane``: channels whose wiring record has that plane.
 
 A channel must match every key of a selection. The build stops on a
-selection that names neither a model nor a place. It also stops on a
-selection that matches no float channel. A matched channel that is not a
-float is left out.
+selection that names neither a place nor a group, and on one that names a
+model. Under ``still`` it also stops on a selection that matches no float
+channel, and a matched channel that is not a float is left out.
 
 Archive events
 ==============
@@ -233,13 +226,24 @@ The position is one of these:
 
 A ``step`` on a float channel may end with ``until``, ``until_offset`` or
 ``until_when``. The end must match the step's position and come later than it.
-After the end, the channel returns to its baseline. A daily ``at_time`` step
+After the end, the channel returns to the value it has without the step. A daily ``at_time`` step
 does not end.
 
 .. _scenario-channel-faults:
 
 Channel faults
 ==============
+
+A channel fault breaks the channel, not the device behind it. Each fault word
+lists the channels it breaks, as addresses and selections (`Select channels`_):
+
+.. code-block:: yaml
+
+   channel_faults:
+     unreachable:
+       - {place: BTS, signal: current_setpoint}
+     stuck:
+       - SR:MAG:HCM:01:CURRENT:SP
 
 .. list-table::
    :header-rows: 1
@@ -271,13 +275,37 @@ Channel faults
      - float: not-a-number; any other type: the value served when the fault
        became active
      - ``udf`` on the disconnected reading
+   * - ``unreachable``
+     - any channel
+     - no answer
+     - no answer
+     - no answer
+     - n/a
 
 A disconnected setpoint's readback is the disconnected reading. A setpoint
 that is its own readback reads its demand and reports ``udf`` itself.
 
-A channel fault holds in both venues of the simulator
-(:ref:`va-two-venues`). ``offline``, a read that never answers, is not one of
-these faults.
+An unreachable channel behaves like one whose server is down, and answers with
+its current value once the fault is cleared. Every other channel keeps
+answering: a scenario can silence a line's magnet currents, not its statuses.
+
+A channel fault works on any simulated channel, wired to a model or not, and
+holds in both venues of the simulator (:ref:`va-two-venues`). The build stops,
+naming the fix, on an empty list, a word that holds no list, a selection that
+matches no channel, a channel of a role its word does not fault, a channel two
+words reach (through its own address or another address of its wiring entry),
+the form ``{<address>: <word>}`` and ``stopped_servers``.
+
+A fault on a channel of a model the deployment does not simulate is accepted
+and has no effect. ``osprey sim apply``, ``sim status`` and ``sim list`` name
+such faults of the active scenarios by word and count, and the model; three
+or fewer are listed by address:
+
+.. code-block:: text
+
+   (line-gone: 2 unreachable channel faults have no effect (model LTB not simulated): LTB:Q1:SP, LTB:Q2:SP)
+
+Such a fault still holds its channel whole when sets are checked for conflicts.
 
 On an injection chain (:ref:`va-injection-chain`) a ``stuck`` or
 ``disconnected`` request starts no shot, and a ``frozen`` reading raises no
@@ -304,29 +332,32 @@ current ones.
      - Meaning
      - Current names
    * - scenario
-     - A named set of changes to the simulated machine, one file.
+     - A named set of changes to the simulated facility, one file.
      - scenario
    * - model
-     - One simulated machine. A variable belongs to its model alone: two
-       models may each hold a variable of one name.
+     - One unit of simulation: an engine, its settings, a deck if the
+       engine reads one, and its wiring. A variable belongs to its model
+       alone: two models may each hold a variable of one name.
      - model, served model, physics model
    * - errors
-     - What is wrong inside a machine, stated where it sits: a misalignment, a
-       field error, a wrong polarity.
+     - What is physically wrong in the simulated facility, stated where it
+       sits: a misalignment, a field error, a wrong polarity.
      - ``errors``, error target, error seed, engine variable
    * - channel fault
-     - A channel that is stuck, frozen or disconnected. The only meaning of
-       "fault".
+     - A channel that is stuck, frozen, disconnected or unreachable. The only
+       meaning of "fault".
      - ``channel_faults``
    * - active set
-     - The scenarios switched on in one simulator.
+     - The scenarios last applied to one simulator target.
      - active set, active scenarios, scenario set, scenario state
    * - start set
-     - The set a simulator starts with when none was ever applied to it.
-     - start set, ``simulation.default_scenarios``, default set, start marks
-   * - base machine
-     - The simulated machine with no scenario active.
-     - the scenario ``nominal``, baseline scenario, clean model
+     - The set ``osprey up`` applies to a simulator target that has never had
+       one.
+     - start set, ``simulation.default_scenarios``, default set
+   * - base scenario
+     - The scenario in every active set (stored name ``nominal``). A target
+       that has never had a set applied runs it alone.
+     - ``nominal``, baseline scenario, clean model, base machine
    * - conflict
      - Two scenarios of one active set change the same thing: the value or
        the behaviour of one channel, or one error field of one channel or
@@ -334,10 +365,10 @@ current ones.
        channel, or the channel or element and the field.
      - overlap, collision, "does not compose", "touch", ``Overlap``
    * - target
-     - The control target only, the machine a session talks to: ``live``,
+     - The control target only, the one a login is on: ``live``,
        ``va``, ``standin``. A simulator is called by its control target.
      - control target; also "simulator target", instance,
-       ``virtual_accelerator`` / ``live_standin``; also what a scenario writes
+       the connector type ``virtual_accelerator``; also what a scenario writes
    * - apply time
      - The instant an active set was applied; stored history is placed
        against it.

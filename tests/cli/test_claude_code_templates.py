@@ -28,7 +28,7 @@ from osprey.cli.templates import claude_code
 from osprey.cli.templates.manager import TemplateManager
 from osprey.registry.mcp import framework_mixed_read_write_tools, writes_check_matchers
 from osprey_facility.errors import FacilityFileError
-from tests._facility_file import FACILITY_V5, write_facility_document, write_facility_v4
+from tests._facility_file import FACILITY_V6, write_facility_document, write_facility_v4
 from tests._preset_data import create_project_as_built
 from tests._skill_text import skill_template
 
@@ -68,7 +68,7 @@ def _build_ctx(tmp_path, *, writes_enabled: bool = True, claude_code_overrides: 
 
 
 def test_mixed_read_write_tools_key_is_always_present(tmp_path):
-    """Present as a list in BOTH writes states.
+    """Present, with the same tools, in BOTH writes states.
 
     The kill-switch block that used to own the mixed/pure-write distinction
     runs only when writes are off; this key must not inherit that condition,
@@ -77,7 +77,10 @@ def test_mixed_read_write_tools_key_is_always_present(tmp_path):
     """
     for writes_enabled in (True, False):
         ctx = _build_ctx(tmp_path, writes_enabled=writes_enabled)
-        assert isinstance(ctx["mixed_read_write_tools"], list)
+        assert ctx["mixed_read_write_tools"] == [
+            "mcp__python__execute",
+            "mcp__python__execute_file",
+        ]
 
 
 def test_mixed_read_write_tools_names_both_python_exec_tools(tmp_path):
@@ -151,7 +154,10 @@ def test_killswitch_still_pulls_mixed_tools_from_ask(tmp_path):
 # Agent-facing words for the three-position switch (D7, template half)
 # ---------------------------------------------------------------------------
 
-_SAFETY_CORE = "claude_code/claude/rules/control-system-safety.md"
+_SAFETY_CORE = (
+    "claude_code/claude/rules/control-system-safety.md",
+    "claude_code/claude/rules/_parts/control-system-safety-write-switch.md",
+)
 _TARGET_ROSTER = "claude_code/claude/rules/target-roster.md.j2"
 _CONNECTIONS_SKILL = "claude_code/claude/skills/control-system-connections/SKILL.md.j2"
 _BLUESKY_SKILL = "claude_code/claude/skills/operating-bluesky-plans/SKILL.md"
@@ -160,8 +166,8 @@ _DEMO_SKILL = "claude_code/claude/skills/demo-ui/SKILL.md"
 
 #: The approval sentence every tier's connection skill carries, whatever its ceiling.
 _APPROVAL_SENTENCE = (
-    "a person approves each write while the machine is at asked; at allowed the "
-    "login's switch position approves it, and limits still apply"
+    "a person approves each write while the target is at asked; at allowed the "
+    "login's write switch position approves it, and limits still apply"
 )
 
 #: The one sentence each tier's roster says about its own ceiling.
@@ -210,7 +216,7 @@ def test_safety_rule_names_who_approves_each_write(tmp_path, tier):
     """Human approval is the switch position's, not a per-tool policy's: a person at
     asked, the login's position at allowed, and the limits check either way. The
     core names the three positions; the connection skill names who approves."""
-    core = _flat(_render_at_tier(tmp_path, tier, _SAFETY_CORE))
+    core = _flat(" ".join(_render_at_tier(tmp_path, tier, part) for part in _SAFETY_CORE))
     skill = _flat(_render_at_tier(tmp_path, tier, _CONNECTIONS_SKILL))
     assert _APPROVAL_SENTENCE in skill
     for text in (core, skill):
@@ -240,8 +246,8 @@ def test_safety_rule_drops_one_approval_is_the_whole_gate(tmp_path, tier):
     for text in (skill, queue):
         assert "one approval is the whole gate" not in text
         assert "approval prompt is the whole gate" not in text
-        assert "`queue_start` follows the switch position of the lane's machine" in text
-        assert "at allowed the login's switch position approves it" in text
+        assert "`queue_start` follows the write switch position of the lane's target" in text
+        assert "at allowed the login's write switch position approves it" in text
     assert "`allowed` or `never`" not in queue
 
 
@@ -285,7 +291,7 @@ def test_a_v3_facility_file_is_not_used_and_the_warning_names_the_rebuild(tmp_pa
     [record] = [r for r in caplog.records if r.name == _TEMPLATE_LOGGER]
     assert record.levelno == logging.WARNING
     assert record.getMessage() == (
-        f"The facility file is not used: {path} is {_V3}; this reader reads {FACILITY_V5} "
+        f"The facility file is not used: {path} is {_V3}; this reader reads {FACILITY_V6} "
         "-- rebuild with osprey build"
     )
 
@@ -304,7 +310,7 @@ def test_a_v4_facility_file_is_read_as_before(tmp_path):
     document = {"identity": {"code": "lab"}, "channels": []}
     write_facility_v4(tmp_path, document)
 
-    assert claude_code._read_facility(tmp_path) == {**document, "schema": FACILITY_V5}
+    assert claude_code._read_facility(tmp_path) == {**document, "schema": FACILITY_V6}
 
 
 def test_a_missing_facility_file_is_an_empty_facility(tmp_path):

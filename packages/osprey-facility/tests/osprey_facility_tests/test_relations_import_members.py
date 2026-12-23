@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 from osprey_facility.layers.relations.facility import FacilityIndex
@@ -148,14 +149,6 @@ class TestGroupAnotherSourceHas:
         assert written == [{"id": "SUPPLIES", "members": ["PDU"]}]
         assert stub["citations"] == [{"document": "schedule", "version": "A", "locator": "p. 1"}]
 
-    def test_an_unknown_member_of_another_sources_group_is_refused(self, tmp_path: Path) -> None:
-        rows = _rows(tmp_path, "SUPPLIES,NOPE,,,,\n")
-        refusals = Refusals()
-        assert groups(rows, _index(tmp_path), {}, refusals) == []
-        (error,) = refusals.errors()
-        assert error.record_id == "NOPE"
-        assert error.detail == "unknown device (members.csv row 2)"
-
     def test_a_held_stub_row_adds_no_citation(self, tmp_path: Path) -> None:
         index = _index(tmp_path)
         index.groups["SUPPLIES"].add("PDU")
@@ -166,8 +159,15 @@ class TestGroupAnotherSourceHas:
 
 
 class TestRefusedRows:
-    def test_an_unknown_member_is_refused(self, tmp_path: Path) -> None:
-        rows = _rows(tmp_path, "RACKED,NOPE,,,,\n")
+    @pytest.mark.parametrize(
+        "group",
+        [
+            pytest.param("RACKED", id="of_a_new_group"),
+            pytest.param("SUPPLIES", id="of_another_sources_group"),
+        ],
+    )
+    def test_an_unknown_member_is_refused(self, tmp_path: Path, group: str) -> None:
+        rows = _rows(tmp_path, f"{group},NOPE,,,,\n")
         refusals = Refusals()
         assert groups(rows, _index(tmp_path), {}, refusals) == []
         (error,) = refusals.errors()

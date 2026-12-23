@@ -8,13 +8,13 @@
 # served transports against it.
 #
 # The container serves the simulator view a build writes under
-# `<render>/data/simulator/`: `served_models.json`, `addresses.json`,
+# `<render>/data/simulator/`: `simulated_models.json`, `addresses.json`,
 # `variables.json`, `behaviours.json`, `scenarios.json` and the decks of the
 # deck-backed models. Given no argument, the gate renders that view from the
 # packaged example facility under src/osprey/templates/facilities/example
 # (PRESET_FACILITY), the way `osprey build` does; given a render's data root
 # (a directory holding `simulator/`), it serves that view. The physics
-# assertions (steps 2, 3, 5, 6, 7) hold only for a view whose served models
+# assertions (steps 2, 3, 5, 6, 7) hold only for a view whose simulated models
 # include one wiring the channels named below.
 #
 # Either way the gate serves a COPY of the view under the `still` scenario.
@@ -24,7 +24,7 @@
 #
 # Before asserting anything, the gate proves it is measuring its OWN container:
 # every Channel Access step below runs from the host, and a host client is
-# pointed at a PORT, not at a container. A second virtual accelerator holding
+# pointed at a PORT, not at a container. A second simulator holding
 # that port serves the same channel names with the same quiescent zeros, so it
 # would satisfy or fail these steps while this gate reported on a machine it
 # never started. The identity handshake that runs before step 1 closes that.
@@ -63,7 +63,7 @@
 #   5. The model RPC answers from the HOST over the published PVAccess
 #      port: `status` carries exactly its six keys and reports the instance
 #      and the endpoint this gate booted; `info` lists the view's served
-#      addresses and the served models' own variables; a token-less `set` is
+#      addresses and the simulated models' own variables; a token-less `set` is
 #      refused and writes nothing; and a `set` bearing this run's minted token
 #      is accepted, after which `diff` puts the served reading and the model's
 #      truth exactly the written offset apart. The refusal is required to be
@@ -173,9 +173,8 @@ EXCITE_VALUE="0.5"
 MOVED_THRESHOLD_M="1e-8"
 
 # ${EXCITE_PV}'s drive band is [-12, 12] (the preset's limits.yaml). A put past the
-# top of it must land clamped at the limit rather than being refused or taken
-# literally.
-DRIVE_HIGH="12.0"
+# top of it must be refused, as the simulator in process refuses it, and leave
+# the setpoint where it was: never clamped at the limit, never taken literally.
 OVER_DRIVE="20.0"
 
 # The control PV the runner must not claim is NOT named here on purpose: step 4
@@ -208,8 +207,8 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             DATA_ROOT="$(cd "${1}" && pwd)"
-            if [[ ! -f "${DATA_ROOT}/simulator/served_models.json" ]]; then
-                echo "FATAL: no simulator/served_models.json under ${DATA_ROOT}; run \`osprey build\` first" >&2
+            if [[ ! -f "${DATA_ROOT}/simulator/simulated_models.json" ]]; then
+                echo "FATAL: no simulator/simulated_models.json under ${DATA_ROOT}; run \`osprey build\` first" >&2
                 exit 1
             fi
             shift
@@ -326,8 +325,8 @@ if "still" not in {scenario["name"] for scenario in scenarios}:
     sys.exit("the view lists no `still` scenario: rebuild the render")
 state.mkdir(parents=True, exist_ok=True)
 (state / "active_scenarios").write_text("still\n", encoding="utf-8")
-served = json.loads((view / "served_models.json").read_text(encoding="utf-8"))["models"]
-print(f"  served models: {', '.join(served)}")
+simulated = json.loads((view / "simulated_models.json").read_text(encoding="utf-8"))["models"]
+print(f"  simulated models: {', '.join(simulated)}")
 print("  active scenarios: still")
 PY
 
@@ -909,7 +908,7 @@ echo "--- [5/8] The model RPC from the host: status, info, a refused write, an a
 #     it named and the port it published), not against a constant, and must
 #     carry exactly its six keys;
 #   - `info` must list exactly the served view's addresses as served and each
-#     model variable under a model `served_models.json` names;
+#     model variable under a model `simulated_models.json` names;
 #   - the token-less `set` must be refused with the "no token presented"
 #     sentence and NOT with the one about writes being disabled, so a
 #     container that never received a token cannot satisfy it; and the fault
@@ -922,7 +921,7 @@ echo "--- [5/8] The model RPC from the host: status, info, a refused write, an a
 # The fault to write is not named here. The view's own variables.json says
 # which model owns ${GATE_PV}, and that model declares the reading's offset as
 # `<model>/${GATE_PV}/offset` -- so the gate measures the write on the one
-# reading it perturbs. A view whose served models declare no such variable
+# reading it perturbs. A view whose simulated models declare no such variable
 # carries no fault to write, and the write half says so and is skipped.
 #
 # The runner publishes a model write on its next periodic pass, so the served
@@ -980,7 +979,7 @@ def read(name):
     return json.loads((view / name).read_text(encoding="utf-8"))
 
 
-served_models = read("served_models.json")["models"]
+simulated_models = read("simulated_models.json")["models"]
 owners = {str(c["address"]): str(c.get("owner")) for c in read("variables.json")["channels"]}
 
 ctx = Context("pva")
@@ -994,7 +993,7 @@ def call(verb, **kwargs):
 status = call("status")
 print(f"  status      : instance={status.get('instance')} endpoint={status.get('endpoint')}")
 print(f"                queue_depth={status.get('queue_depth')!r}")
-print(f"  served      : {', '.join(served_models)} (served_models.json)")
+print(f"  simulated   : {', '.join(simulated_models)} (simulated_models.json)")
 if set(status) != STATUS_KEYS:
     raise SystemExit(f"FATAL: status carries {sorted(status)}, not {sorted(STATUS_KEYS)}")
 if status["last_failed_pass"] is not None:
@@ -1043,16 +1042,16 @@ if served_names != expected:
     )
 model_variables = {entry["name"]: entry for entry in by_surface.get(SURFACE_MODEL_ONLY, [])}
 strays = sorted(
-    name for name in model_variables if name.partition("/")[0] not in served_models
+    name for name in model_variables if name.partition("/")[0] not in simulated_models
 )
 if strays:
-    raise SystemExit(f"FATAL: info lists model variables of no served model: {strays[:5]}")
+    raise SystemExit(f"FATAL: info lists model variables of no simulated model: {strays[:5]}")
 print(f"  info        : {len(served_names)} served, {len(model_variables)} model variables")
 
 owner = owners.get(gate_pv)
 fault = f"{owner}/{gate_pv}/offset"
 if fault not in model_variables:
-    print(f"  note        : the served models declare no {fault!r}, so there is no fault to write")
+    print(f"  note        : the simulated models declare no {fault!r}, so there is no fault to write")
     print("OK: the model RPC answered the host; the view carries no model fault to write")
     raise SystemExit(0)
 if model_variables[fault]["read_only"]:
@@ -1141,36 +1140,44 @@ print(f"  restored    : {fault} back to 0, served and truth agree again")
 print("OK: the model RPC answered the host, refused the token-less write and took the other")
 PY
 
-echo "--- [6/8] PVA put above the drive limit lands clamped, on both views ---"
-in_container_py \
-    -e "SP_PV=${EXCITE_PV}" -e "OVER_DRIVE=${OVER_DRIVE}" -e "DRIVE_HIGH=${DRIVE_HIGH}" \
-    <<'PY' || ca_fail "PVA put was not clamped to the drive limit"
+echo "--- [6/8] PVA put above the drive limit is refused, on both views ---"
+STEP6_OUT="$(in_container_py \
+    -e "SP_PV=${EXCITE_PV}" -e "OVER_DRIVE=${OVER_DRIVE}" \
+    <<'PY'
 import os
 
-from p4p.client.thread import Context
+from p4p.client.thread import Context, RemoteError
 
 sp = os.environ["SP_PV"]
 over = float(os.environ["OVER_DRIVE"])
-high = float(os.environ["DRIVE_HIGH"])
 
 ctx = Context("pva")
 before = float(ctx.get(sp, timeout=15))
-ctx.put(sp, over, timeout=30)
+try:
+    ctx.put(sp, over, timeout=30)
+except RemoteError as exc:
+    print(f"  {sp}: put({over:g}) refused: {exc}")
+else:
+    raise SystemExit(f"FATAL: a put of {over:g} to {sp}, past its drive limit, was not refused")
 after = float(ctx.get(sp, timeout=15))
 
 print(f"  {sp}: {before:g} -> put({over:g}) -> {after:g}")
-if abs(after - high) > 1e-9:
+if after != before:
     raise SystemExit(
-        f"FATAL: a put of {over:g} left {sp} at {after:g}; the drive limit is {high:g}, "
-        "so it should have landed clamped there"
+        f"FATAL: a refused put of {over:g} moved {sp} from {before:g} to {after:g}; "
+        "a refused put must leave the setpoint where it was"
     )
-print(f"OK: the over-range put landed clamped at the drive limit ({high:g})")
+print(f"HELD={before!r}")
+print(f"OK: the over-range put was refused and {sp} held {before:g}")
 PY
+)" || { printf '%s\n' "${STEP6_OUT}"; ca_fail "PVA put past the drive limit was not refused"; }
+printf '%s\n' "${STEP6_OUT}"
+HELD_VALUE="$(printf '%s\n' "${STEP6_OUT}" | sed -n 's/^HELD=//p')"
 
-# The clamp must be visible on the OTHER view too. The address is served on
-# both Channel Access and PVAccess, and a clamp that moved only the transport
-# the client used would leave the two views disagreeing about the machine.
-"${VENV_PY}" - "${EXCITE_PV}" "${DRIVE_HIGH}" <<'PY' || ca_fail "the clamped value did not reach the CA view"
+# The refusal must hold on the OTHER view too. The address is served on both
+# Channel Access and PVAccess, and a put that moved only the other transport
+# would leave the two views disagreeing about the machine.
+"${VENV_PY}" - "${EXCITE_PV}" "${HELD_VALUE}" <<'PY' || ca_fail "the refused put moved the CA view"
 import asyncio
 import os
 import sys
@@ -1185,17 +1192,17 @@ async def caget(pv: str, timeout: float = 15.0):
 
 
 async def main() -> None:
-    sp, high = sys.argv[1], float(sys.argv[2])
+    sp, held = sys.argv[1], float(sys.argv[2])
     v = await caget(sp, timeout=15)
     if v is None:
         raise SystemExit(f"FATAL: no CA connection to {sp}")
     print(f"  CA view of {sp}: {float(v):g}")
-    if abs(float(v) - high) > 1e-9:
+    if float(v) != held:
         raise SystemExit(
-            f"FATAL: the PVA put clamped to {high:g} but the Channel Access view reads "
-            f"{float(v):g}; the two views of one address have diverged"
+            f"FATAL: the PVA view held {held:g} after the refused put but the Channel "
+            f"Access view reads {float(v):g}; the two views of one address have diverged"
         )
-    print("OK: both views of the address carry the clamped value")
+    print("OK: both views of the address still carry the value held before the put")
 
 
 # os._exit rather than a normal exit: with the name server unreachable, the aioca

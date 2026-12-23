@@ -23,6 +23,7 @@ from osprey_facility.errors import FacilityBuildError
 from osprey_facility.pairing import NOT_FOLLOWED, pair_follows
 from osprey_facility.records import FacilityRecords
 from osprey_facility.schema import core
+from osprey_facility.wiring_records import described_channel
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._pyaml_trees import built_document, measured_tree
 from tests.facility._synthetic_trees import plain_tree, write_tree
@@ -304,7 +305,7 @@ def _marking(monkeypatch: pytest.MonkeyPatch, address: str) -> None:
 
     def marked(record: Any) -> dict[str, Any]:
         description = dict(describe(record))
-        if pyat.field(record, "address") == address:
+        if described_channel(record)["address"] == address:
             description["marks"] = ["command"]
         return description
 
@@ -407,7 +408,7 @@ def test_a_bound_or_idle_on_a_further_address_stops_the_build(
 
     assert _further_stop(tmp_path, tree) == (
         f"facility: command-invalid: channel {FURTHER} — `{key}` on {FURTHER}, which wiring "
-        f"record SR/QD:SP states under `also`; fix: state `{key}` on {SETPOINT} only; it holds "
+        f"record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: state `{key}` on {SETPOINT} only; it holds "
         "under each of its addresses"
     )
 
@@ -419,7 +420,7 @@ def test_a_start_window_on_a_further_address_stops_the_build(
 
     assert _further_stop(tmp_path, tree) == (
         f"facility: command-invalid: channel {FURTHER} — `start_window_s` on {FURTHER}, which "
-        f"wiring record SR/QD:SP states under `also`; fix: state `start_window_s` on {SETPOINT} "
+        f"wiring record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: state `start_window_s` on {SETPOINT} "
         "only; it holds under each of its addresses"
     )
 

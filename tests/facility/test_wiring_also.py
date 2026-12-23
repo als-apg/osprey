@@ -26,6 +26,7 @@ from osprey.services.bluesky_bridge.devices._specs_from_file import (
     SETTLE_TOLERANCE_KEY,
     UNIT_KEY,
 )
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import SimulatorView
 from osprey_facility import RECORD_FACTS, TEXTURE, source_tree
 from osprey_facility.errors import FacilityBuildError
@@ -33,15 +34,16 @@ from osprey_facility.records import FacilityRecords
 from tests.facility._injection_fixture import FIXTURE as INJECTION
 from tests.facility._injection_fixture import MODEL as INJECTION_MODEL
 from tests.facility._pyaml_trees import built_document, measured_tree, view_inputs
+from tests.facility._synthetic_trees import wiring_entry
 
 #: A reading and a setpoint the measured tree wires, and a second address for each.
 READING, READING_ALSO = "BPM1:X", "RACK3:UNIT1:X"
 SETPOINT, SETPOINT_ALSO = "QD:SP", "RACK3:UNIT2:SP"
 
 
-def _record(tree: dict[str, Any], address: str) -> dict[str, Any]:
-    """The wiring record of model SR whose ``address`` is ``address``."""
-    return next(r for r in model(tree, "SR")["wiring"] if r["address"] == address)
+def _entry(tree: dict[str, Any], address: str) -> dict[str, Any]:
+    """The entry of ``address`` under the ``inputs`` or ``reads`` of model SR's wiring record."""
+    return wiring_entry(tree, "SR", address)
 
 
 def _channel(tree: dict[str, Any], address: str) -> dict[str, Any]:
@@ -55,8 +57,8 @@ def _tree() -> dict[str, Any]:
         {"id": READING_ALSO, "on": {"device": "SR/BPM1"}},
         {"id": SETPOINT_ALSO, "on": {"device": "SR/QD"}},
     ]
-    _record(tree, READING)["also"] = [READING_ALSO]
-    _record(tree, SETPOINT)["also"] = [SETPOINT_ALSO]
+    _entry(tree, READING)["also"] = [READING_ALSO]
+    _entry(tree, SETPOINT)["also"] = [SETPOINT_ALSO]
     return tree
 
 
@@ -91,7 +93,7 @@ def test_the_view_lists_a_further_address_as_the_models_channel(tmp_path: Path) 
     assert owners[READING_ALSO] == owners[READING] == "SR"
     assert owners[SETPOINT_ALSO] == owners[SETPOINT] == "SR"
     (sr,) = [entry for entry in variables["models"] if entry["name"] == "SR"]
-    also = {entry["address"]: entry.get("also") for entry in sr["wiring"]}
+    also = {entry["address"]: entry.get("also") for entry in wired_channels(sr["wiring"])}
     assert also[READING] == [READING_ALSO]
     assert also[SETPOINT] == [SETPOINT_ALSO]
     assert also["QF:SP"] is None
@@ -146,11 +148,11 @@ def test_a_further_address_of_a_bool_record_is_built_with_its_records_labels(
 ) -> None:
     tree = {
         rel: yaml.safe_load((INJECTION / rel).read_text(encoding="utf-8"))
-        for rel in (source_tree.path(name) for name in ("models", "limits", "channels"))
+        for rel in (source_tree.path(name) for name in ("models", "limits", "channels", "devices"))
     }
     tree["records/channels.yaml"][0].update(value_type="bool", options=["Idle", "Fire"])
     tree["records/channels.yaml"].append({"id": "INJ:RACK:REQ"})
-    model(tree, INJECTION_MODEL)["wiring"][0]["also"] = ["INJ:RACK:REQ"]
+    model(tree, INJECTION_MODEL)["wiring"][0]["inputs"][0]["also"] = ["INJ:RACK:REQ"]
 
     row = _row(built_document(tmp_path, tree)[0], "INJ:RACK:REQ")
 
@@ -184,7 +186,7 @@ def test_the_facts_count_a_further_address_with_its_records_signal_and_pair(
     tmp_path: Path,
 ) -> None:
     tree = _tree()
-    _record(tree, "QF:SP")["also"] = _record(tree, SETPOINT).pop("also")
+    _entry(tree, "QF:SP")["also"] = _entry(tree, SETPOINT).pop("also")
     _channel(tree, SETPOINT_ALSO)["on"] = {"device": "SR/QF"}
     _channel(tree, "QF:SP")["signal"] = "current_setpoint"
     document, _ = built_document(tmp_path / "paired", tree)
@@ -210,18 +212,19 @@ def test_a_facility_stating_no_also_is_written_as_before(tmp_path: Path) -> None
     """
     plain = _tree()
     for address in (READING, SETPOINT):
-        del _record(plain, address)["also"]
+        del _entry(plain, address)["also"]
     _channel(plain, SETPOINT_ALSO)["role"] = "setpoint"
 
     with_also = _variables(tmp_path / "also", _tree())
     without = _variables(tmp_path / "plain", plain)
 
     (sr,) = [entry for entry in without["models"] if entry["name"] == "SR"]
-    assert all("also" not in entry for entry in sr["wiring"])
+    assert all("also" not in entry for entry in wired_channels(sr["wiring"]))
     stripped = copy.deepcopy(with_also)
     for entry in stripped["models"]:
         for record in entry["wiring"]:
-            record.pop("also", None)
+            for channel in (*record.get("inputs", ()), *record.get("reads", ())):
+                channel.pop("also", None)
     for channel in stripped["channels"]:
         if channel["address"] in (READING_ALSO, SETPOINT_ALSO):
             channel["owner"] = "texture"
@@ -238,11 +241,11 @@ def test_a_facility_stating_no_also_is_written_as_before(tmp_path: Path) -> None
 
 def test_a_further_address_that_is_no_channel_stops_the_build(tmp_path: Path) -> None:
     tree = _tree()
-    _record(tree, READING)["also"] = ["RACK3:UNIT9:X"]
+    _entry(tree, READING)["also"] = ["RACK3:UNIT9:X"]
 
     assert _stop(tmp_path, tree) == (
-        "facility: reference-missing: wiring SR/BPM1:X — simulation/models.yaml `also` names channel "
-        "RACK3:UNIT9:X, which does not exist; fix: add channel RACK3:UNIT9:X or correct `also`"
+        "facility: reference-missing: wiring SR/SR/BPM1/BPM1.x — simulation/models.yaml `reads.also` names channel "
+        "RACK3:UNIT9:X, which does not exist; fix: add channel RACK3:UNIT9:X or correct `reads.also`"
     )
 
 
@@ -272,7 +275,7 @@ def test_a_kind_slot_stated_on_a_further_address_stops_the_build(
     _channel(tree, READING_ALSO)[slot] = value
 
     assert _stop(tmp_path, tree) == _further_stop(
-        slot, READING_ALSO, "SR/BPM1:X", READING, "pair-invalid"
+        slot, READING_ALSO, "SR/SR/BPM1/BPM1.x", READING, "pair-invalid"
     )
 
 
@@ -283,7 +286,7 @@ def test_a_unit_on_a_further_address_stops_the_build(tmp_path: Path, unit: str) 
     _channel(tree, READING_ALSO)["unit"] = unit
 
     assert _stop(tmp_path, tree) == _further_stop(
-        "unit", READING_ALSO, "SR/BPM1:X", READING, "value-invalid"
+        "unit", READING_ALSO, "SR/SR/BPM1/BPM1.x", READING, "value-invalid"
     )
 
 
@@ -292,8 +295,8 @@ def test_a_seed_on_a_further_address_stops_the_build(tmp_path: Path) -> None:
     tree["simulation/behaviours.yaml"] = {READING_ALSO: {"noise": {"absolute": 0.1}}}
 
     assert _stop(tmp_path, tree) == (
-        "facility: seed-invalid: channel RACK3:UNIT1:X — `simulation` on RACK3:UNIT1:X, which "
-        "wiring record SR/BPM1:X states under `also`; fix: state `simulation` on BPM1:X only; "
+        "facility: behaviour-invalid: channel RACK3:UNIT1:X — `simulation` on RACK3:UNIT1:X, which "
+        "wiring record SR/SR/BPM1/BPM1.x states under `also`; fix: state `simulation` on BPM1:X only; "
         "it holds under each of its addresses"
     )
 
@@ -305,7 +308,7 @@ def test_a_tolerance_on_a_further_address_stops_the_build(tmp_path: Path) -> Non
 
     assert _stop(tmp_path, tree) == (
         "facility: value-invalid: channel RACK3:UNIT2:SP — `tolerance` on RACK3:UNIT2:SP, "
-        "which wiring record SR/QD:SP states under `also`; fix: state `tolerance` on QD:SP "
+        "which wiring record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: state `tolerance` on QD:SP "
         "only; it holds under each of its addresses"
     )
 
@@ -313,22 +316,22 @@ def test_a_tolerance_on_a_further_address_stops_the_build(tmp_path: Path) -> Non
 def test_a_further_address_naming_the_records_own_pair_stops_the_build(tmp_path: Path) -> None:
     """Two setpoints may share a readback; two addresses of one setpoint are not two."""
     tree = _tree()
-    _record(tree, "QF:SP")["also"] = _record(tree, SETPOINT).pop("also")
+    _entry(tree, "QF:SP")["also"] = _entry(tree, SETPOINT).pop("also")
     _channel(tree, SETPOINT_ALSO).update(on={"device": "SR/QF"}, pair="QF:RB")
 
     assert _stop(tmp_path, tree) == _further_stop(
-        "pair", SETPOINT_ALSO, "SR/QF:SP", "QF:SP", "pair-invalid"
+        "pair", SETPOINT_ALSO, "SR/SR/QF/QFA+1.PolynomB[1]", "QF:SP", "pair-invalid"
     )
 
 
 def test_a_pair_stated_on_a_further_address_alone_stops_the_build(tmp_path: Path) -> None:
     tree = _tree()
-    _record(tree, "QF:SP")["also"] = _record(tree, SETPOINT).pop("also")
+    _entry(tree, "QF:SP")["also"] = _entry(tree, SETPOINT).pop("also")
     del _channel(tree, "QF:SP")["pair"]
     _channel(tree, SETPOINT_ALSO).update(on={"device": "SR/QF"}, pair="QF:RB")
 
     assert _stop(tmp_path, tree) == _further_stop(
-        "pair", SETPOINT_ALSO, "SR/QF:SP", "QF:SP", "pair-invalid"
+        "pair", SETPOINT_ALSO, "SR/SR/QF/QFA+1.PolynomB[1]", "QF:SP", "pair-invalid"
     )
 
 
@@ -366,70 +369,69 @@ def test_every_record_fact_on_a_further_address_stops_the_build(tmp_path: Path, 
     _channel(tree, SETPOINT_ALSO)[slot] = _STATED[slot]
 
     assert _stop(tmp_path, tree) == _further_stop(
-        slot, SETPOINT_ALSO, "SR/QD:SP", SETPOINT, RECORD_FACTS[slot]
+        slot, SETPOINT_ALSO, "SR/SR/QD/QD.PolynomB[1]", SETPOINT, RECORD_FACTS[slot]
     )
 
 
 def test_a_pair_naming_a_readbacks_further_address_stops_the_build(tmp_path: Path) -> None:
     tree = _tree()
     tree["records/channels.yaml"].append({"id": "RACK3:UNIT2:RB", "on": {"device": "SR/QF"}})
-    _record(tree, "QF:RB")["also"] = ["RACK3:UNIT2:RB"]
+    _entry(tree, "QF:RB")["also"] = ["RACK3:UNIT2:RB"]
     _channel(tree, "QF:SP")["pair"] = "RACK3:UNIT2:RB"
 
     assert _stop(tmp_path, tree) == (
         "facility: pair-invalid: channel QF:SP — `pair` names RACK3:UNIT2:RB, which wiring "
-        "record SR/QF:RB states under `also`; fix: name QF:RB as the pair"
+        "record SR/SR/QF/QFA.PolynomB[1] states under `also`; fix: name QF:RB as the pair"
     )
 
 
 def test_an_address_two_records_name_stops_the_build(tmp_path: Path) -> None:
     tree = _tree()
     tree["records/channels.yaml"].append({"id": "RACK3:UNIT3:X", "on": {"device": "SR/BPM1"}})
-    _record(tree, READING)["also"] = [READING_ALSO, "RACK3:UNIT3:X"]
-    _record(tree, "BPM1:Y")["also"] = ["RACK3:UNIT3:X"]
+    _entry(tree, READING)["also"] = [READING_ALSO, "RACK3:UNIT3:X"]
+    _entry(tree, "BPM1:Y")["also"] = ["RACK3:UNIT3:X"]
 
     assert _stop(tmp_path, tree) == (
-        "facility: wiring-conflict: channel RACK3:UNIT3:X — wiring records SR/BPM1:X, "
-        "SR/BPM1:Y each name the address; fix: name the address in one wiring record, once, "
-        "as its `address` or under `also`"
+        "facility: wiring-conflict: channel RACK3:UNIT3:X — wiring records SR/SR/BPM1/BPM1.x, "
+        "SR/SR/BPM1/BPM1.y each name the address; fix: name the address once, under `reads` or an `also` "
+        "of one record; only an input feeds several records"
     )
 
 
 def test_a_further_address_another_record_wires_stops_the_build(tmp_path: Path) -> None:
     tree = _tree()
-    _record(tree, READING)["also"] = ["BPM1:Y"]
+    _entry(tree, READING)["also"] = ["BPM1:Y"]
 
     assert _stop(tmp_path, tree) == (
-        "facility: wiring-conflict: channel BPM1:Y — wiring records SR/BPM1:X, SR/BPM1:Y each "
-        "name the address; fix: name the address in one wiring record, once, as its `address` "
-        "or under `also`"
+        "facility: wiring-conflict: channel BPM1:Y — wiring records SR/SR/BPM1/BPM1.x, SR/SR/BPM1/BPM1.y each "
+        "name the address; fix: name the address once, under `reads` or an `also` of one "
+        "record; only an input feeds several records"
     )
 
 
 def test_an_address_one_record_names_twice_stops_the_build(tmp_path: Path) -> None:
     tree = _tree()
-    _record(tree, READING)["also"] = [READING_ALSO, READING_ALSO]
+    _entry(tree, READING)["also"] = [READING_ALSO, READING_ALSO]
 
     assert _stop(tmp_path, tree) == (
-        "facility: wiring-conflict: channel RACK3:UNIT1:X — wiring record SR/BPM1:X names the "
-        "address more than once; fix: name the address in one wiring record, once, as its "
-        "`address` or under `also`"
+        "facility: wiring-conflict: channel RACK3:UNIT1:X — wiring record SR/SR/BPM1/BPM1.x names the "
+        "address more than once; fix: name the address once, under `reads` or an `also` of "
+        "one record; only an input feeds several records"
     )
 
 
 def test_a_second_record_on_one_monitor_reading_stops_the_build(tmp_path: Path) -> None:
-    """Two records on one reading were served wrongly before; the build now names ``also``."""
+    """One reading of a monitor is one record; a second address is a further read or an ``also``."""
     tree = _tree()
-    del _record(tree, READING)["also"]
+    del _entry(tree, READING)["also"]
     model(tree, "SR")["wiring"].append(
-        {"address": READING_ALSO, "element": "BPM1", "engine": {"axis": "x"}}
+        {"reads": [{"address": READING_ALSO}], "element": "BPM1", "engine": {"axis": "x"}}
     )
 
     assert _stop(tmp_path, tree) == (
-        "facility: engine-invalid: model SR — BPM1:X and RACK3:UNIT1:X both read x of monitor "
-        "BPM1, which has one reading per axis; state RACK3:UNIT1:X under `also` of BPM1:X's "
-        "record; fix: correct the model's settings or wiring so its pyat engine can declare "
-        "its errors"
+        "facility: layer-duplicate: wiring SR/SR/BPM1/BPM1.x — layer authored states it twice "
+        "(simulation/models.yaml, simulation/models.yaml); fix: keep one record per id in layer "
+        "authored"
     )
 
 
@@ -450,7 +452,7 @@ def test_a_scenario_block_keyed_by_a_further_address_is_written_under_the_record
         "name": "shifted",
         "overrides": {SETPOINT_ALSO: -90.0},
         "noise": {READING_ALSO: {"absolute": 0.2}},
-        "channel_faults": {READING_ALSO: "frozen"},
+        "channel_faults": {"frozen": [READING_ALSO]},
     }
     tree["simulation/scenarios/quiet.yaml"] = {"name": "quiet", "still": [READING_ALSO]}
 
@@ -460,6 +462,42 @@ def test_a_scenario_block_keyed_by_a_further_address_is_written_under_the_record
     assert scenarios["shifted"]["noise"] == {READING: {"absolute": 0.2}}
     assert scenarios["shifted"]["channel_faults"] == {READING: "frozen"}
     assert scenarios["quiet"]["still"] == [READING]
+
+
+def test_two_words_on_a_record_and_its_further_address_stop_the_build(tmp_path: Path) -> None:
+    tree = _tree()
+    tree["simulation/scenarios/split.yaml"] = {
+        "name": "split",
+        "channel_faults": {"stuck": [SETPOINT], "disconnected": [SETPOINT_ALSO]},
+    }
+
+    message = _stop(tmp_path, tree)
+
+    assert f"both reach {SETPOINT} and {SETPOINT_ALSO}, addresses of one wiring record" in message
+    assert f"fault {SETPOINT} under one word" in message
+
+
+def test_two_scenarios_faulting_a_record_and_its_further_address_do_not_compose(
+    tmp_path: Path,
+) -> None:
+    from osprey_connectors.simulation.state import scenario_targets, validate_composition
+
+    tree = _tree()
+    tree["simulation/scenarios/held.yaml"] = {
+        "name": "held",
+        "channel_faults": {"stuck": [SETPOINT]},
+    }
+    tree["simulation/scenarios/lost.yaml"] = {
+        "name": "lost",
+        "channel_faults": {"disconnected": [SETPOINT_ALSO]},
+    }
+
+    scenarios = _scenarios(tmp_path, tree)
+    view = {name: scenario_targets(scenario) for name, scenario in scenarios.items()}
+
+    assert scenarios["lost"]["channel_faults"] == {SETPOINT: "disconnected"}
+    (overlap,) = validate_composition(view, ["held", "lost"])
+    assert SETPOINT in str(overlap)
 
 
 def test_a_further_address_of_an_unserved_model_keeps_its_own_scenario_keys(
