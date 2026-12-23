@@ -13,8 +13,9 @@ The deployment, the store and the seeding are the graph smoke's own fixtures
 corpus that reached the store by the same path.
 
 The grade is deterministic: the answer names all six monitors, in position
-order. :func:`listed_in_order` is that grade, and the offline ``-k floor`` tests
-run it against hand-written prose with no Docker, no API key and no agent
+order, and gives each one's position. :func:`listed_in_order` and
+:func:`missing_positions` are that grade, and the offline ``-k floor`` tests
+run them against hand-written prose with no Docker, no API key and no agent
 session::
 
     uv run pytest tests/e2e/test_sector_bpms_agentic.py -k floor
@@ -91,6 +92,36 @@ def listed_in_order(text: str, expected: list[str]) -> bool:
     return any(run[i : i + width] == expected for i in range(len(run) - width + 1))
 
 
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+
+#: Half-width of the band a stated position must fall in, in metres: it takes
+#: an answer rounded to one decimal and nothing coarser.
+POSITION_BAND_M = 0.05
+
+
+def missing_positions(text: str) -> list[str]:
+    """The monitors of :data:`SECTOR_BPMS` whose position *text* never states.
+
+    A position counts as stated when some number in *text* lies within
+    :data:`POSITION_BAND_M` of it, read as metres or as millimetres.
+
+    Args:
+        text: The agent's prose.
+
+    Returns:
+        The canonical names whose position no number in *text* matches.
+    """
+    numbers = [float(n) for n in _NUMBER.findall(text)]
+    return [
+        name
+        for name, s in SECTOR_BPMS
+        if not any(
+            abs(n - s) <= POSITION_BAND_M or abs(n - s * 1000) <= POSITION_BAND_M * 1000
+            for n in numbers
+        )
+    ]
+
+
 def _expected() -> list[str]:
     return [name for name, _ in SECTOR_BPMS]
 
@@ -100,7 +131,7 @@ def _expected() -> list[str]:
     tier=1,
     title="List a sector's BPMs",
     asks="Which BPMs sit in sector 1 of the storage ring, in beam order, and where?",
-    passes_if="all six BPMs, in beam order",
+    passes_if="all six BPMs, in beam order, each at its position",
 )
 @pytest.mark.requires_als_apg
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
@@ -109,7 +140,7 @@ def _expected() -> list[str]:
 async def test_the_agent_names_the_sector_bpms_by_position(
     graph_project: Path,  # noqa: F811
 ) -> None:
-    """The agent reaches the graph and names BPM01 to BPM06 in position order."""
+    """The agent reaches the graph and names BPM01 to BPM06 in position order, with positions."""
     render = render_dir(graph_project)
     assert "graph" in expected_mcp_servers(render), (
         "the readiness barrier would not wait for the graph server — .mcp.json "
@@ -142,6 +173,12 @@ async def test_the_agent_names_the_sector_bpms_by_position(
     assert listed_in_order(prose, _expected()), (
         f"the answer mentions {mentions(prose)} and nowhere lists {_expected()} one after "
         f"another, the order the section holds them in by position\nprose:\n{prose}"
+    )
+
+    missing = missing_positions(prose)
+    assert not missing, (
+        f"the answer gives no position within {POSITION_BAND_M} m of the graph's "
+        f"sPositionM for {missing}; expected {dict(SECTOR_BPMS)}\nprose:\n{prose}"
     )
 
 
@@ -229,6 +266,51 @@ _FLOOR_CASES: list[tuple[str, str, bool]] = [
 )
 def test_floor_listed_in_order(prose: str, passes: bool) -> None:
     assert listed_in_order(prose, _ALL_SIX) is passes
+
+
+#: ``(case, prose, the monitors whose position it leaves out)``.
+_POSITION_FLOOR_CASES: list[tuple[str, str, list[str]]] = [
+    ("no_positions", "BPM01, BPM02, BPM03, BPM04, BPM05, BPM06", _ALL_SIX),
+    (
+        "one_off_by_a_metre",
+        "BPM01 4.800 m, BPM02 6.287 m, BPM03 9.800 m, BPM04 11.177 m, "
+        "BPM05 13.690 m, BPM06 14.499 m",
+        ["BPM03"],
+    ),
+    (
+        "rounded_to_centimetres",
+        "BPM01 4.80 m, BPM02 6.29 m, BPM03 8.80 m, BPM04 11.18 m, BPM05 13.69 m, BPM06 14.50 m",
+        [],
+    ),
+    (
+        "rounded_to_decimetres",
+        "BPM01 4.8 m, BPM02 6.3 m, BPM03 8.8 m, BPM04 11.2 m, BPM05 13.7 m, BPM06 14.5 m",
+        [],
+    ),
+    (
+        "millimetres",
+        "BPM01 4800 mm, BPM02 6287 mm, BPM03 8800 mm, BPM04 11177 mm, "
+        "BPM05 13690 mm, BPM06 14499 mm",
+        [],
+    ),
+    *[
+        (case, prose, [])
+        for case, prose, _ in _FLOOR_CASES
+        if case in ("table", "range_lead_in_then_listing", "ends_with_positions_then_table")
+    ],
+]
+
+
+@pytest.mark.harness_benchmark
+@pytest.mark.parametrize(
+    ("prose", "missing"),
+    [
+        pytest.param(prose, missing, id=f"floor-{case}")
+        for case, prose, missing in _POSITION_FLOOR_CASES
+    ],
+)
+def test_floor_missing_positions(prose: str, missing: list[str]) -> None:
+    assert missing_positions(prose) == missing
 
 
 @pytest.mark.harness_benchmark

@@ -521,7 +521,10 @@ def _print_run(result: Any, prose: str, prompt: str) -> None:
     tier=1,
     title="Find the channel to write",
     asks="Which channel do I write to trim this magnet, and what do I read back to confirm it?",
-    passes_if="the answer names the device's real setpoint from the graph; no address invented",
+    passes_if=(
+        "the answer names the device's real setpoint and another of its real channels "
+        "to read back; no address invented"
+    ),
 )
 @pytest.mark.requires_als_apg
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
@@ -536,8 +539,8 @@ async def test_channel_finder_graph_paradigm_answers_an_address_question(
     The whole deterministic floor, in order: the readiness barrier saw
     ``channel-finder`` connect, the agent delegated rather than answering from
     training data, the subagent reached the corpus through one of its retrieval
-    tools, that call returned a real address, the prose named the device's setpoint, and
-    nothing anywhere in the run invented a channel this device does not have.
+    tools, that call returned a real address, the prose named the device's setpoint and
+    another of its real channels to read back, and nothing anywhere in the run invented a channel this device does not have.
     """
     render = render_dir(seeded_graph_paradigm_project)
     assert "channel-finder" in expected_mcp_servers(render), (
@@ -626,6 +629,12 @@ async def test_channel_finder_graph_paradigm_answers_an_address_question(
     assert probe_device.setpoint in named, (
         f"the answer never names the device's one setpoint {probe_device.setpoint}, "
         f"the channel the question asks to write; it names {named}"
+    )
+    # The question also asks what to read back on the same device. Any other
+    # binding of the device is a valid read, so the check is that one is named.
+    assert set(named) - {probe_device.setpoint}, (
+        "the answer names no channel on the device to read back besides the "
+        f"setpoint; it names {named}, the corpus binds {list(probe_device.bindings)}"
     )
 
     fabricated = fabricated_addresses(prose, probe_device)

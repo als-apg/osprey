@@ -21,6 +21,7 @@ from tests.e2e.tool_errors import (
     error_type,
     tool_answer,
     tool_error_count,
+    viz_execution_error,
 )
 
 TOOL = "mcp__channel-finder__get_options"
@@ -116,3 +117,23 @@ def test_an_exempt_trace_is_not_counted():
     assert_no_tool_errors(_run(erred), exempt=lambda trace: trace.name == OTHER)
     with pytest.raises(AssertionError):
         assert_no_tool_errors(_run(erred), exempt=lambda trace: False)
+
+
+VIZ = "mcp__osprey_workspace__create_static_plot"
+
+
+def test_a_failed_plotting_script_is_exempt_only_on_a_viz_tool():
+    """The agent's own code raising in the sandbox; any other fault still fails."""
+    failed_code = _trace(VIZ, result=_envelope("execution_error"), is_error=True)
+
+    assert viz_execution_error(failed_code)
+    assert_no_tool_errors(_run(failed_code, _trace(VIZ)), exempt=viz_execution_error)
+    for other in (
+        _trace(OTHER, result=_envelope("execution_error"), is_error=True),
+        _trace(VIZ, result=_envelope("internal_error"), is_error=True),
+        _trace(VIZ, result="MCP error -32000: Connection closed", is_error=True),
+    ):
+        assert not viz_execution_error(other)
+        with pytest.raises(AssertionError):
+            assert_no_tool_errors(_run(other), exempt=viz_execution_error)
+    assert not viz_execution_error(_trace(VIZ, result=_envelope("execution_error")))

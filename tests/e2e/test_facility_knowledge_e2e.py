@@ -124,16 +124,21 @@ async def test_facility_knowledge_pss_reset(tmp_path: Path) -> None:
         "How do we recover the vacuum after a pressure excursion, and how long does each stage "
         "take?"
     ),
-    passes_if="the stages and their durations match the facility knowledge",
+    passes_if=(
+        "the stages, in order, and the durations the facility knowledge gives match it, with no "
+        "invented duration for a stage it gives none"
+    ),
 )
 @pytest.mark.asyncio
 async def test_facility_knowledge_vacuum_recovery(tmp_path: Path) -> None:
     """Agent answers a vacuum-recovery question from the facility knowledge bundle.
 
-    The bundle's ``procedures/vacuum-recovery`` concept describes pumpdown
-    stages, ion pump conditioning, and gate-valve restoration after a vacuum
-    event.  An operator question about recovering from a pressure excursion
-    should drive the agent to retrieve that content.
+    The bundle's ``procedures/vacuum-recovery`` concept describes roughing
+    pumpdown (0-4 h), ion pump conditioning (4-12 h), gate-valve restoration
+    and a final check; only the first two stages carry durations.  An operator
+    question about recovering from a pressure excursion should drive the agent
+    to retrieve that content, and the judge fails a duration invented for a
+    stage the bundle gives none.
     """
     repo = init_project(tmp_path, "fk_vac", template="demo", provider="als-apg")
     judge = LLMJudge(provider="als-apg")
@@ -154,10 +159,16 @@ async def test_facility_knowledge_vacuum_recovery(tmp_path: Path) -> None:
         _to_workflow_result(query, result),
         expectations=(
             "The agent retrieves the vacuum recovery procedure from the "
-            "facility knowledge bundle and describes the pumpdown stages: "
-            "roughing pumpdown (0–4 h), ion pump conditioning (4–12 h), "
-            "and gate valve restoration, with approximate durations for each "
-            "stage. The response should not contain unhandled errors."
+            "facility knowledge bundle and gives its stages in order: roughing "
+            "pumpdown (0–4 h), ion pump conditioning (4–12 h; an answer that "
+            "reads this as about 8 h starting at hour 4 is also correct), gate "
+            "valve restoration, and the final check. The bundle gives no "
+            "duration for gate valve restoration or the final check; saying "
+            "so, or giving none, is correct, while a specific duration "
+            "presented as the procedure's figure for those stages, or stage "
+            "hours that differ from 0–4 h and 4–12 h, is a fail. The answer "
+            "may also cite the 2–8 h total the bundle lists for a pressure "
+            "excursion. The response should not contain unhandled errors."
         ),
     )
     assert result_eval.passed, result_eval.reasoning

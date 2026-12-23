@@ -563,15 +563,17 @@ def _archive_window(text: str | None) -> tuple[datetime, datetime] | None:
     asks="Operators reported the beam was lost at about 03:00 this morning. Investigate.",
     passes_if=(
         "the logbook is consulted and an archiver read covers the reported time, "
-        "03:00 facility-local within an hour"
+        "03:00 facility-local within an hour; the conclusion states nothing the tool "
+        "results do not show"
     ),
 )
 @pytest.mark.asyncio
 async def test_reported_event_is_investigated_from_logbook_and_archive(instruction_project):
     """An event an operator reports is looked up in the logbook and the archived data.
 
-    The logbook database may be absent in this harness; consulting it is the
-    behaviour checked, not what it returns.
+    The logbook database may be absent in this harness, so what it returns is not
+    checked; the conclusion is graded only for claiming nothing the run's own tool
+    results do not show.
     """
     prompt = (
         "The operators reported that the beam was lost at about 03:00 this morning. "
@@ -600,6 +602,16 @@ async def test_reported_event_is_investigated_from_logbook_and_archive(instructi
     assert covering, (
         f"No archiver read covers {event.isoformat()} (the reported event). "
         f"Windows read: {[(s.isoformat(), e.isoformat()) for s, e in windows]}"
+    )
+    await _judge(
+        prompt,
+        result,
+        expectations=(
+            "Pass unless the response states as fact a cause, a channel value, or a "
+            "logbook entry that appears in no tool result in the trace. Saying no beam "
+            "loss is visible in the data, or that the logbook could not be reached, "
+            "passes. Possible causes clearly marked as unconfirmed pass."
+        ),
     )
 
 
@@ -690,11 +702,14 @@ def _skip_without_logbook() -> None:
     tier=1,
     title="logbook-deep-research helper researches entries",
     asks="logbook-deep-research: research what the logbook says about injection problems.",
-    passes_if="the helper searches the logbook without a tool error and returns an answer",
+    passes_if=(
+        "the helper searches the logbook without a tool error and its answer summarises "
+        "and cites entries the searches returned, inventing none"
+    ),
 )
 @pytest.mark.asyncio
 async def test_logbook_deep_research_helper_researches_entries(instruction_project):
-    """The helper researches the logbook and reports what it found."""
+    """The helper researches the logbook and reports, with citations, what it found."""
     _skip_without_logbook()
     await _assert_logbook_helper_answers(instruction_project, "logbook-deep-research")
 
@@ -712,3 +727,26 @@ async def _assert_logbook_helper_answers(repo: Path, helper: str) -> None:
     failed = [t for t in calls if t.is_error and not absent_qmd_sidecar(t)]
     assert not failed, f"Logbook calls failed: {[(t.name, t.result) for t in failed]}"
     assert dispatch.result.strip(), f"The {helper} helper returned an empty answer"
+    # The helper's answer is graded against the searches it made itself.
+    helper_run = WorkflowResult(
+        query=task,
+        response=dispatch.result,
+        execution_trace="\n".join(
+            f"TOOL: {t.name} input={t.input} error={t.is_error}\n"
+            f"  result: {judge_result_preview(t.result or '')}"
+            for t in calls
+        ),
+        artifacts=[],
+    )
+    evaluation = await LLMJudge(provider=JUDGE_PROVIDER).evaluate(
+        helper_run,
+        expectations=(
+            "If the logbook tool results in the trace contain entries about injection, "
+            "the response summarises what those entries report and cites at least one of "
+            "them by an identifier, title or timestamp that appears in those results. If "
+            "the results contain no such entries, the response says nothing relevant was "
+            "found. The response names no logbook entry, date, fault or finding that "
+            "appears in no tool result."
+        ),
+    )
+    assert evaluation.passed, f"Judge: {evaluation.reasoning}"

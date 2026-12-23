@@ -1,8 +1,8 @@
 """The shared picture-trace assertions, exercised on hand-built traces.
 
 ``tests/e2e/ariel_picture.py`` grades agentic runs by what the tool trace
-shows: the seeded picture was viewed, and viewed inside a ``logbook-search``
-subagent turn, with no ARIEL tool erring. Those assertions decide a benchmark's
+shows: the seeded picture was viewed, and viewed inside a logbook subagent
+(``logbook-search`` or ``logbook-deep-research``) turn, with no ARIEL tool erring. Those assertions decide a benchmark's
 verdict, so they are pinned here without an agent or a stack.
 """
 
@@ -50,6 +50,10 @@ def _check(traces: list[Any]) -> None:
 
 def test_view_under_the_delegating_tool_use_passes() -> None:
     _check([_delegation(LOGBOOK_SUBAGENT, "toolu_1"), _view("toolu_1")])
+
+
+def test_view_under_a_deep_research_parent_passes() -> None:
+    _check([_delegation("logbook-deep-research", "toolu_1"), _view("toolu_1")])
 
 
 def test_view_under_the_reported_agent_id_passes() -> None:

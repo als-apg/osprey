@@ -51,6 +51,8 @@ CASE = PictureCase(
     ),
     prompt="What is the run identifier of the sector 9 horizontal orbit drift study in the logbook?",
     answer="QX-7713",
+    # The score is plot reading alone; opening the entry is graded in Tier 1.
+    follow_up=False,
 )
 
 
@@ -67,8 +69,5 @@ async def test_agent_finds_the_run_id_in_an_unmentioned_plot(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Asked for a run identifier, the logbook agent finds it in the entry's plot.
-
-    Asked next to open the entry, the agent shows it with the plot it discussed.
-    """
+    """Asked for a run identifier, the logbook agent finds it in the entry's plot."""
     await run_picture_case(CASE, tmp_path, request, monkeypatch, caplog)

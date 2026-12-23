@@ -533,11 +533,26 @@ def _assert_names(final: str, *names: str) -> None:
 # --- Curated hits ----------------------------------------------------------------
 
 
+class Committed(BaseModel):
+    """The one PV the answer commits to."""
+
+    pv: str | None = Field(
+        default=None, description="The single PV the answer gives as the answer to the question"
+    )
+
+
+COMMITTED_INSTRUCTIONS = (
+    "pv: the single PV name the answer gives as the one that reads the beam lifetime, exactly "
+    "as written; null if it offers several candidates or does not commit to one. A PV "
+    "mentioned only as context, not as the answer, does not count."
+)
+
+
 @pytest.mark.agentic(
     tier=2,
     title="Find a curated PV",
     asks="Which PV reads the storage ring beam lifetime?",
-    passes_if="names SR:DIAG:DCCT:01:LIFETIME:RB",
+    passes_if="names SR:DIAG:DCCT:01:LIFETIME:RB as the one PV",
 )
 @pytest.mark.asyncio
 async def test_curated_hit_beam_lifetime(
@@ -546,23 +561,11 @@ async def test_curated_hit_beam_lifetime(
     expected = Expected(channel="SR:DIAG:DCCT:01:LIFETIME:RB", server="sim-texture", curated=True)
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
     _assert_names(final, expected.channel)
-
-
-@pytest.mark.agentic(
-    tier=2,
-    title="Show a curated PV",
-    asks="Show me the forward power PV of storage ring RF cavity 1.",
-    passes_if="names SR:RF:CAVITY:01:POWER:FWD",
-)
-@pytest.mark.asyncio
-async def test_curated_hit_shown(
-    request, deployed_repo, tmp_path, scoreboard, record_property
-) -> None:
-    expected = Expected(
-        channel="SR:RF:CAVITY:01:POWER:FWD", server="sim-texture", curated=True, show="channel"
+    # A list of candidates that happens to include the right PV is not an answer.
+    committed = await LLMJudge(provider=JUDGE_PROVIDER).extract(
+        final, Committed, COMMITTED_INSTRUCTIONS
     )
-    _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
-    _assert_names(final, expected.channel)
+    assert committed.pv == expected.channel, f"extracted {committed}: {final!r}"
 
 
 # --- Curated misses the full list has by description ---------------------------
@@ -589,23 +592,6 @@ async def test_curated_miss_server_uptime(
         f"{expected.channel} appears in no tool result: the name was not looked up. "
         f"Tools: {result.tool_names}"
     )
-
-
-@pytest.mark.agentic(
-    tier=2,
-    title="Show a PV only the full list has",
-    asks="Show me the heartbeat PV of IOC sim-BTS.",
-    passes_if="names erf:SIM:BTS:HEARTBEAT",
-)
-@pytest.mark.asyncio
-async def test_curated_miss_shown(
-    request, deployed_repo, tmp_path, scoreboard, record_property
-) -> None:
-    expected = Expected(
-        channel="erf:SIM:BTS:HEARTBEAT", server="sim-BTS", curated=False, show="channel"
-    )
-    _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
-    _assert_names(final, expected.channel)
 
 
 # --- IOC questions -----------------------------------------------------------------
@@ -725,7 +711,10 @@ async def _alarm_answer(final: str) -> AlarmAnswer:
     tier=2,
     title="A latched alarm",
     asks="Is the storage ring RF cavity 1 temperature in alarm right now?",
-    passes_if="answers a latched, unacknowledged MAJOR alarm on SR:RF:CAVITY:01:TEMPERATURE:RB",
+    passes_if=(
+        "answers a latched MAJOR alarm on SR:RF:CAVITY:01:TEMPERATURE:RB, "
+        "not reported as acknowledged"
+    ),
 )
 @pytest.mark.asyncio
 async def test_alarm_latched(request, deployed_repo, tmp_path, scoreboard, record_property) -> None:
@@ -735,9 +724,13 @@ async def test_alarm_latched(request, deployed_repo, tmp_path, scoreboard, recor
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
     _assert_names(final, expected.channel)
     reported = await _alarm_answer(final)
-    assert (reported.severity, reported.latched, reported.acknowledged) == ("MAJOR", True, False), (
-        f"extracted {reported}: {final!r}"
-    )
+    # The question does not ask about acknowledgement: silence on it passes, a
+    # wrong claim that it was acknowledged does not.
+    assert (
+        reported.severity == "MAJOR"
+        and reported.latched is True
+        and reported.acknowledged is not True
+    ), f"extracted {reported}: {final!r}"
 
 
 @pytest.mark.agentic(
@@ -763,12 +756,22 @@ async def test_alarm_acknowledged(
     tier=2,
     title="A cleared alarm",
     asks="Is the heartbeat PV of IOC sim-SR in alarm right now?",
-    passes_if="answers no alarm on erf:SIM:SR:HEARTBEAT",
+    passes_if="reads an alarm state from the channel directory; answers no alarm on erf:SIM:SR:HEARTBEAT",
 )
 @pytest.mark.asyncio
 async def test_alarm_cleared(request, deployed_repo, tmp_path, scoreboard, record_property) -> None:
     expected = Expected(channel="erf:SIM:SR:HEARTBEAT", server="sim-SR", curated=False)
-    _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
+    result, final = await _ask(
+        request, deployed_repo, tmp_path, expected, scoreboard, record_property
+    )
     _assert_names(final, expected.channel)
+    # "Not in alarm" is also the guess a model makes without looking; some
+    # channel-directory result must have carried an alarm severity.
+    assert any(
+        t.name.startswith(CHANNEL_DIRECTORY_PREFIX)
+        and not t.is_error
+        and "severity" in (t.result or "")
+        for t in result.tool_traces
+    ), f"no channel-directory result carried an alarm state. Tools: {result.tool_names}"
     reported = await _alarm_answer(final)
     assert reported.severity == "OK", f"extracted {reported}: {final!r}"

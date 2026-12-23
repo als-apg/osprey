@@ -7,8 +7,8 @@ against a deployment built from the demo preset unchanged, and
 asserts the same chain for every case: the agent delegates to a logbook
 subagent (``logbook-search`` or ``logbook-deep-research``, both of which carry
 ``attachment_view``), that subagent views the plot with ``attachment_view``,
-the answer names what only the plot shows, and a follow-up turn opens the entry
-together with the plot.
+the answer names what only the plot shows, and, unless the case turns the
+follow-up off, a follow-up turn opens the entry together with the plot.
 
 The entry is seeded through the native write path ``entry_create`` uses
 (:func:`~osprey.services.ariel_search.attachments.store_native_attachment`
@@ -85,6 +85,9 @@ class PictureCase:
         answer: The text the final answer must contain, matched case-blind.
         distractors: Text-only entries seeded beside the target; none
             carries ``answer`` and none has a picture.
+        follow_up: Whether the run also asks to open the entry and grades that
+            ``entry_open`` carries the plot; a case that grades plot reading
+            alone sets it off.
     """
 
     plot_path: Path
@@ -92,6 +95,7 @@ class PictureCase:
     prompt: str
     answer: str
     distractors: tuple[str, ...] = ()
+    follow_up: bool = True
 
 
 LOGBOOK_SUBAGENT = "logbook-search"
@@ -368,7 +372,7 @@ async def run_picture_case(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Run *case* as one agent session plus a follow-up turn, and assert the chain.
+    """Run *case* as one agent session, plus a follow-up turn if it asks, and assert the chain.
 
     See the module docstring for what each assertion proves.
     """
@@ -416,6 +420,8 @@ async def run_picture_case(
     assert case.answer.lower() in final.lower(), (
         f"the answer does not name {case.answer!r}, which only the plot carries: {final!r}"
     )
+    if not case.follow_up:
+        return
 
     session_id = result.result.session_id
     assert session_id, "the first turn reported no session id to resume"

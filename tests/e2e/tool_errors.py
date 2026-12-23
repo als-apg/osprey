@@ -72,3 +72,29 @@ def assert_no_tool_errors(result: Any, exempt: Callable[[Any], bool] | None = No
     assert len(errors) == 0, f"{len(errors)} tool error(s): " + "; ".join(
         f"{t.name}: {t.result[:200] if t.result else 'N/A'}" for t in errors
     )
+
+
+#: The workspace tools that run an agent's plotting code in the sandbox.
+WORKSPACE_VIZ_TOOLS = frozenset(
+    {
+        "mcp__osprey_workspace__create_static_plot",
+        "mcp__osprey_workspace__create_interactive_plot",
+        "mcp__osprey_workspace__create_dashboard",
+        "mcp__osprey_workspace__create_document",
+    }
+)
+
+
+def viz_execution_error(trace: Any) -> bool:
+    """Whether *trace* is a workspace viz tool reporting that the agent's code failed.
+
+    The tool ran the code it was handed and answers ``execution_error`` when
+    that code raised: a bug in the agent's plotting code, which it may fix in a
+    later call, not a fault of the stack. Whether a plot was made in the end is
+    the test's own result check.
+    """
+    return (
+        bool(trace.is_error)
+        and trace.name in WORKSPACE_VIZ_TOOLS
+        and error_type(trace.result) == "execution_error"
+    )

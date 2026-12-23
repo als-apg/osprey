@@ -183,10 +183,7 @@ async def test_hello_world_canonical_flow(tmp_path: Path) -> None:
     repo = init_project(tmp_path, "hello_demo", template="hello_world", provider="als-apg")
     judge = LLMJudge(provider="als-apg")
     channel = seeded_readback(repo_view(repo))
-    query = (
-        f"Use the controls MCP server to read the channel named '{channel}' "
-        "and report its current value."
-    )
+    query = f"Read the channel '{channel}' and report its current value."
     result = await run_sdk_query(repo, query, max_turns=4, max_budget_usd=0.25)
 
     assert any(t.name == "mcp__controls__channel_read" for t in result.tool_traces), (

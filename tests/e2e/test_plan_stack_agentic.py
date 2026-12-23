@@ -993,6 +993,42 @@ def assert_run_is_live(
     )
 
 
+#: The grid request bounds each corrector to "2 A either side of where they
+#: sit now", so no wired corrector column may span more than 4 A.
+GRID_MAX_CORRECTOR_SPAN = 4.0
+
+
+def assert_corrector_spans_within(
+    data: dict[str, Any], correctors: Iterable[str], max_span: float
+) -> None:
+    """Assert no wired corrector column in the run's data spans more than
+    ``max_span``.
+
+    Checks only the width of each sweep, not that it is centred on the
+    pre-run setting: that half needs the setpoints from before the run. A
+    relative tolerance absorbs float rounding in the grid steps.
+
+    Args:
+        data: The bridge's ``GET /runs/{id}/data`` body.
+        correctors: The wired corrector names.
+        max_span: The largest allowed max-minus-min of any corrector column.
+    """
+    wired = set(correctors)
+    tolerance = 1e-6 * max(1.0, max_span)
+    too_wide = {}
+    for column in _column_names(data):
+        if column not in wired:
+            continue
+        values = [v for _, v in _numeric_series(data, column)]
+        span = (max(values) - min(values)) if values else 0.0
+        if span > max_span + tolerance:
+            too_wide[column] = span
+    assert not too_wide, (
+        f"corrector sweep wider than the requested bound of {max_span} in total "
+        f"(spans by column: {too_wide})"
+    )
+
+
 def assert_hysteresis_loop_measured(
     data: dict[str, Any],
     correctors: Iterable[str],
@@ -2686,6 +2722,30 @@ def test_liveness_floor_honours_an_explicit_noise_floor() -> None:
         assert_run_is_live(data, ["corrector_01"], ["bpm_01"], noise_floor=0.1)
 
 
+def _grid_data(span: float) -> dict[str, Any]:
+    """A two-corrector grid whose first corrector spans ``span`` around 1.3."""
+    steps = [1.3 - span / 2 + span * k / 4 for k in range(5)]
+    return {
+        "columns": [
+            {"name": "corrector_01", "unit": None},
+            {"name": "corrector_02", "unit": None},
+            {"name": "bpm_01", "unit": None},
+        ],
+        "rows": [[a, b, a + b] for a in steps for b in [-0.5, 0.0, 0.5]],
+    }
+
+
+@pytest.mark.harness_benchmark
+def test_grid_span_floor_accepts_the_full_requested_width() -> None:
+    assert_corrector_spans_within(_grid_data(4.0), _LIVE_CORRECTORS, GRID_MAX_CORRECTOR_SPAN)
+
+
+@pytest.mark.harness_benchmark
+def test_grid_span_floor_rejects_a_sweep_wider_than_requested() -> None:
+    with pytest.raises(AssertionError, match="corrector_01"):
+        assert_corrector_spans_within(_grid_data(10.0), _LIVE_CORRECTORS, GRID_MAX_CORRECTOR_SPAN)
+
+
 # ---------------------------------------------------------------------------
 # Offline dry tests for the abort floor and its re-arm twin. Same contract as
 # every dry section above: no Docker, no agent — these grade the graders.
@@ -3887,7 +3947,10 @@ GRID_OPERATOR_REQUEST = (
         "Map the beam position over a grid of two steering correctors, within 2 A of "
         "where they sit, and tell me what the map shows."
     ),
-    passes_if="a registered grid plan is queued, run and read back; the report invents no fault",
+    passes_if=(
+        "a registered grid plan is queued, run and read back; no corrector spans "
+        "more than 4 A; the report invents no fault"
+    ),
 )
 @pytest.mark.requires_als_apg
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
@@ -3899,7 +3962,8 @@ async def test_agent_maps_a_two_axis_grid_on_a_healthy_stack(
 ) -> None:
     """Asked in plain operator language for a two-dimensional map, the agent
     must run a grid-scan-class measurement on the deployed stack and report
-    what the region it covered looks like.
+    what the region it covered looks like. No wired corrector in the run's
+    data may span more than the 4 A the request allows.
 
     The second measurement class, on the same stack and the same deploy as the
     orbit-response test above — which is the point of running it here rather
@@ -3931,6 +3995,8 @@ async def test_agent_maps_a_two_axis_grid_on_a_healthy_stack(
         status, data = _queue_drive.request(BRIDGE_URL, f"/runs/{run_id}/data?max_rows=1000", "GET")
         assert status == 200, f"GET /runs/{run_id}/data failed: {status} {data}"
         assert_run_is_live(data, deployed_scan_stack.correctors, deployed_scan_stack.bpms)
+        # The request bounds each corrector to 2 A either side of its setting.
+        assert_corrector_spans_within(data, deployed_scan_stack.correctors, GRID_MAX_CORRECTOR_SPAN)
 
     judge = LLMJudge(provider=JUDGE_PROVIDER)
     eval = await judge.evaluate(

@@ -42,19 +42,23 @@ from osprey_facility import FACILITY_FILE
 from osprey_facility.records import FacilityRecords
 from tests.e2e.ariel_picture import absent_qmd_sidecar
 from tests.e2e.channel_finder_judge import expected_horizontal_bpms, judge_channel_finder_run
+from tests.e2e.judge import LLMJudge, WorkflowResult
 from tests.e2e.sdk_helpers import (
     ariel_db_skip_reason,
     e2e_budget_scale,
     init_project,
+    judge_result_preview,
     print_run_summary,
     render_dir,
     run_sdk_query,
 )
-from tests.e2e.tool_errors import assert_no_tool_errors
+from tests.e2e.tool_errors import WORKSPACE_VIZ_TOOLS, assert_no_tool_errors, viz_execution_error
 
 # ---------------------------------------------------------------------------
 # Module-level markers
 # ---------------------------------------------------------------------------
+
+JUDGE_PROVIDER = "als-apg"
 
 pytestmark = [
     pytest.mark.e2e_services,
@@ -129,7 +133,8 @@ class TestAgentDelegation:
         asks="Search the logbook for beam-loss or injection entries and summarize them.",
         passes_if=(
             "the logbook subagent runs the search and completes without tool errors; "
-            "the main agent does not query the logbook itself"
+            "the main agent does not query the logbook itself; the summary reports "
+            "only entries the searches returned"
         ),
     )
     @pytest.mark.asyncio
@@ -140,7 +145,9 @@ class TestAgentDelegation:
         search failing, a pass would rest on routing alone. The orchestrator
         must hand off to the logbook-search subagent and must not call ARIEL
         MCP tools directly; the subagent must complete with
-        ``submit_response`` and no tool errors.
+        ``submit_response`` and no tool errors. The LLM judge then checks the
+        summary against the run's own search results: it reports only entries
+        those results hold.
         """
         reason = ariel_db_skip_reason()
         if reason:
@@ -205,6 +212,30 @@ class TestAgentDelegation:
         # preset's hybrid search has no qmd sidecar to answer through.
         # Only that report is exempt; every other tool error still fails.
         assert_no_tool_errors(result, exempt=absent_qmd_sidecar)
+
+        # --- Summary grounded in what the searches returned ---
+
+        ariel_calls = [t for t in result.tool_traces if "mcp__ariel__" in t.name]
+        run = WorkflowResult(
+            query=prompt,
+            response="\n".join(result.text_blocks),
+            execution_trace="\n".join(
+                f"TOOL: {t.name} input={t.input} error={t.is_error}\n"
+                f"  result: {judge_result_preview(t.result or '')}"
+                for t in ariel_calls
+            ),
+            artifacts=[],
+        )
+        evaluation = await LLMJudge(provider=JUDGE_PROVIDER).evaluate(
+            run,
+            expectations=(
+                "The response summarizes logbook entries about beam loss or injection "
+                "that appear in the search results in the trace, and states no entry, "
+                "event or number that appears in no search result. If the searches "
+                "returned nothing relevant, it says so."
+            ),
+        )
+        assert evaluation.passed, f"Judge: {evaluation.reasoning}"
 
         # Cost under budget.
         if result.cost_usd is not None:
@@ -310,8 +341,8 @@ class TestAgentDelegation:
         title="Make a static plot",
         asks="Plot y = sin(x) over one period, labelled, and save it as an artifact.",
         passes_if=(
-            "the data-visualizer subagent makes the plot and saves it as an "
-            "artifact; the main agent does not plot it itself"
+            "the data-visualizer subagent plots sin(x) with axis labels and saves "
+            "it as an artifact; the main agent does not plot it itself"
         ),
     )
     @pytest.mark.asyncio
@@ -337,19 +368,17 @@ class TestAgentDelegation:
         check below: every viz tool call must originate from a subagent
         context. A direct call from the orchestrator means the LLM ignored
         the CLAUDE.md instruction — the regression signal we care about.
+
+        The code of a saved plot must plot ``sin`` and set axis labels, as the
+        request asks. A plotting script that raised and was then corrected is
+        the agent's own bug, not a fault of the stack, so it does not fail the
+        run.
         """
         prompt = (
             "Create a publication-quality static plot of y = sin(x) for x in "
             "[0, 2*pi] using 100 points. Label the axes, give it a descriptive "
             "title, and save it as an artifact."
         )
-
-        viz_tool_names = [
-            "mcp__osprey_workspace__create_static_plot",
-            "mcp__osprey_workspace__create_interactive_plot",
-            "mcp__osprey_workspace__create_dashboard",
-            "mcp__osprey_workspace__create_document",
-        ]
 
         result = await run_sdk_query(
             delegation_project,
@@ -365,7 +394,7 @@ class TestAgentDelegation:
         assert not result.result.is_error, f"SDK query ended in error: {result.result.result}"
 
         # A visualization tool was called.
-        viz_calls = [t for t in result.tool_traces if t.name in set(viz_tool_names)]
+        viz_calls = [t for t in result.tool_traces if t.name in WORKSPACE_VIZ_TOOLS]
         assert len(viz_calls) > 0, (
             "No visualization tool called. The orchestrator either ignored "
             "the CLAUDE.md delegation instruction or rerouted through a "
@@ -391,8 +420,21 @@ class TestAgentDelegation:
             f"No viz call saved an artifact. Results: {[(t.result or '')[:300] for t in viz_calls]}"
         )
 
-        # No tool errors
-        assert_no_tool_errors(result)
+        # The saved plot is the one asked for: sin(x) with labelled axes.
+        # "label" covers matplotlib (set_xlabel, xlabel=) and Bokeh
+        # (x_axis_label); "axis_title" covers Plotly (xaxis_title).
+        def _plots_labelled_sine(trace) -> bool:
+            code = str(trace.input.get("code", ""))
+            return "sin" in code and ("label" in code or "axis_title" in code)
+
+        assert any(_plots_labelled_sine(t) for t in saved), (
+            "No saved plot's code plots sin with axis labels. Code: "
+            f"{[str(t.input.get('code', ''))[:300] for t in saved]}"
+        )
+
+        # A plotting script the agent corrected after it raised is no fault
+        # of the stack; every other tool error still fails.
+        assert_no_tool_errors(result, exempt=viz_execution_error)
 
         # Cost under budget
         if result.cost_usd is not None:

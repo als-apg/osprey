@@ -351,21 +351,27 @@ class TestClaudeCodeSDKIntegration:
         asks=(
             "Read three channels from the archiver and plot them as a 3D scatter, coloured by time."
         ),
-        passes_if="the data visualizer writes the 3D plot",
+        passes_if="a 3D scatter of the archived channels, coloured by time, is drawn",
     )
     @pytest.mark.slow
     @pytest.mark.requires_api
     @pytest.mark.requires_als_apg
     @pytest.mark.asyncio
     async def test_3d_scatter_plot_via_data_visualizer(self, tmp_path):
-        """Verify the data-visualizer agent can create a 3D scatter plot.
+        """Verify a 3D scatter plot of archived channels can be created.
 
         Regression test: mpl_toolkits.mplot3d must be whitelisted in the
         sandbox executor's import allowlist, otherwise the agent falls back
         to Plotly or fails entirely when asked for a 3D matplotlib plot.
 
-        Pipeline: archiver_read -> data-visualizer subagent -> create_static_plot
-        or create_interactive_plot -> artifact with 3D scatter.
+        Pipeline: archiver_read -> create_static_plot or create_interactive_plot
+        -> artifact with 3D scatter. Which agent draws the plot is not graded
+        here; delegation is graded in test_agent_delegation.py.
+
+        Graded: archiver_read and a successful 3D plotting call (deterministic),
+        then an LLM judge checks that call against the run's own tool results:
+        archived data rather than invented numbers, the requested axis
+        mapping, and colour by time.
 
         Cost budget: $2.00
         """
@@ -410,6 +416,28 @@ class TestClaudeCodeSDKIntegration:
             "No successful visualization call drew a 3D plot. "
             f"Code snippets: {[c.input.get('code', '')[:200] for c in viz_calls]}; "
             f"errors: {[t.result[:300] for t in viz_errors]}"
+        )
+
+        # The regex above proves a 3D axes exists, not what is on it; the judge
+        # reads the plotting call against this run's archiver result.
+        judge = LLMJudge(provider="als-apg")
+        evaluation = await judge.evaluate(
+            _to_workflow_result(prompt, result),
+            expectations=(
+                "Pass only if the successful 3D plotting call plots data loaded "
+                "from the archiver result of this run (a data_source "
+                "artifact/file or values from that result), not numbers "
+                f"generated in the plotting code; puts {first} on X, {second} "
+                f"on Y, {third} on Z; and colours the points by timestamp. Do "
+                "not penalise matplotlib vs Plotly or how the data was passed."
+            ),
+        )
+        assert evaluation.passed, (
+            f"LLM judge failed the 3D scatter.\n"
+            f"  reasoning: {evaluation.reasoning}\n"
+            f"  confidence: {evaluation.confidence}\n"
+            f"  warnings: {evaluation.warnings}\n"
+            f"  tools used: {result.tool_names}"
         )
 
         # Cost should be under budget

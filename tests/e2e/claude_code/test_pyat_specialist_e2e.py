@@ -101,8 +101,8 @@ def _print_trace_debug(test_name: str, result: SDKWorkflowResult) -> None:
     title="Compute optics",
     asks="Compute the beta functions at every BPM and the fractional tunes of the storage ring.",
     passes_if=(
-        "the lattice specialist computes them read-only; the main agent does not compute them "
-        "itself"
+        "the lattice specialist computes them read-only and files a non-empty answer; the main "
+        "agent does not compute them itself"
     ),
 )
 @pytest.mark.asyncio
@@ -123,6 +123,7 @@ async def test_pyat_specialist_delegation(tmp_path: Path) -> None:
     - The main agent delegates to ``pyat-specialist`` by name, and that
       subagent calls ``mcp__python__execute``; a run that hands the work to
       another subagent does not pass.
+    - The specialist files a non-empty answer with ``submit_response``.
     - The orchestrator never calls ``mcp__python__execute`` for the lattice
       computation directly (``parent_tool_use_id is None``).
     - Every subagent ``execute`` call is readonly-or-unset — a ``readwrite``
@@ -164,6 +165,10 @@ async def test_pyat_specialist_delegation(tmp_path: Path) -> None:
         f"the specialist. Delegations: {sorted(delegations)}. Tools called: "
         f"{result.tool_names}"
     )
+
+    # The specialist handed back an answer. Its numbers are graded by
+    # test_pyat_specialist_grounding, so only the deliverable is checked here.
+    assert _filed_answer(result).strip(), f"{_SPECIALIST} filed an empty answer"
 
     # Any subagent execute call, the specialist's or another's, is checked below.
     sub_exec = [t for t in _execute_traces(result) if t.parent_tool_use_id is not None]

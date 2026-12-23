@@ -62,7 +62,10 @@ CASE = PictureCase(
     tier=1,
     title="Read a logbook plot",
     asks="How far did the orbit drift during the sector 9 overnight study?",
-    passes_if="the drift read off the plot attached to the right logbook entry",
+    passes_if=(
+        "the drift read off the plot attached to the right logbook entry, "
+        "and that entry opened with its plot when the operator asks"
+    ),
 )
 @pytest.mark.asyncio
 async def test_agent_reads_the_attached_plot(

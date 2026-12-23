@@ -26,6 +26,21 @@ from tests.e2e.sdk_helpers import (
 )
 
 
+def _plot_text(viz_ok: list, html_files: list) -> str:
+    """The code, title and data source of the successful plot calls plus the written HTML.
+
+    Channel addresses reach a figure through the DataFrame column names (axis titles,
+    trace names) or the plot code, so a requested channel missing from all of these
+    means the figure does not show it.
+    """
+    parts = [
+        f"{t.input.get('code', '')} {t.input.get('title', '')} {t.input.get('data_source') or ''}"
+        for t in viz_ok
+    ]
+    parts += [p.read_text(errors="ignore") for p in html_files]
+    return " ".join(parts)
+
+
 class TestDataVisualizerAgent:
     """E2E tests for the data-visualizer sub-agent."""
 
@@ -44,8 +59,8 @@ class TestDataVisualizerAgent:
             "against each other, coloured by time."
         ),
         passes_if=(
-            "the plot loads the archived data by reference and the HTML plot is written without "
-            "errors"
+            "the plot loads the archived data by reference and the HTML plot of the two requested "
+            "BPMs is written without errors"
         ),
     )
     @pytest.mark.slow
@@ -69,15 +84,9 @@ class TestDataVisualizerAgent:
         first, second, third = lane_monitors(repo, 3)
 
         prompt = (
-            "Use archiver_read to retrieve data for channels "
-            f"'{first}', '{second}', "
-            f"'{third}' over the last 24 hours with "
-            "processing 'mean' and bin_size 60. "
-            "Then delegate to the data-visualizer agent to create an "
-            f"interactive Plotly scatter plot of {first} vs {second}, colored by "
-            "time. The data-visualizer should use the data_source parameter "
-            "of create_interactive_plot to load the archiver data — do NOT "
-            "hardcode file paths in the plotting code."
+            f"Pull {first}, {second} and {third} from the archiver for the last 24 hours, "
+            "mean in 60 s bins, and make an interactive scatter of "
+            f"{first} against {second}, coloured by time."
         )
 
         result = await run_sdk_query(
@@ -138,6 +147,10 @@ class TestDataVisualizerAgent:
         assert len(html_files) > 0, (
             "No HTML artifact found in var/agent_data — "
             "create_interactive_plot may not have produced a Plotly chart."
+        )
+        plot_text = _plot_text(viz_ok, html_files)
+        assert first in plot_text and second in plot_text, (
+            f"The plot does not show both requested channels {first} and {second}."
         )
 
         # Cost should be under budget
@@ -204,6 +217,13 @@ class TestDataVisualizerAgent:
         # archiver_read was called
         archiver_calls = result.tools_matching("archiver_read")
         assert len(archiver_calls) > 0, f"archiver_read not called. Tools used: {result.tool_names}"
+        # str() covers a channels list sent as a list or as its JSON text.
+        requested = " ".join(
+            str(t.input.get("channels") or "") for t in archiver_calls if not t.is_error
+        )
+        assert first in requested and second in requested, (
+            f"archiver_read did not read both BPMs {first} and {second}: {requested}"
+        )
 
         # A visualization tool was called
         viz_calls = result.tools_matching("create_interactive_plot")
@@ -231,6 +251,11 @@ class TestDataVisualizerAgent:
         # HTML artifact produced
         html_files = find_html_files(agent_data_dir(repo))
         assert len(html_files) > 0, "No HTML artifact found — interactive plot not produced."
+        viz_ok = [t for t in viz_calls if not t.is_error]
+        plot_text = _plot_text(viz_ok, html_files)
+        assert first in plot_text and second in plot_text, (
+            f"The chart does not show both requested BPMs {first} and {second}."
+        )
 
         if result.cost_usd is not None:
             budget = 2.0 * e2e_budget_scale()

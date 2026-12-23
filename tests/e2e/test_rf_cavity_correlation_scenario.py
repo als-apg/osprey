@@ -45,8 +45,9 @@ The agent must:
    dispatch parallel investigations (the CLAUDE.md template guides this).
 2. Discover RF cavity + DCCT + vacuum-gauge channel addresses via
    channel-finder.
-3. Pull a sensible time window via ``mcp__controls__archiver_read`` for
-   both cavities (so it can contrast CAVITY01 against CAVITY02) and at least DCCT.
+3. Pull a sensible time window via ``mcp__controls__archiver_read`` that
+   includes CAVITY01's own channels (contrasting CAVITY02 and DCCT is welcome,
+   not graded).
 4. Save a plot of the data as a new artifact (.png or .html) in the project,
    by whichever plotting route it chooses.
 5. Identify CAVITY01 (not CAVITY02) as the source and name the thermal-detuning
@@ -96,6 +97,15 @@ pytestmark = [
 ]
 
 
+def _as_list(value: object) -> list:
+    """*value* as a list: a single channel string is one channel, not its characters."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    return list(value)
+
+
 def _artifact_files(repo: Path) -> set[Path]:
     """Every plot artifact (.png or non-index .html) under *repo*."""
     return set(find_png_files(repo)) | set(find_html_files(repo))
@@ -113,12 +123,13 @@ def _artifact_files(repo: Path) -> set[Path]:
 @pytest.mark.flaky(reruns=2)  # multi-step agentic; absorb rare LLM stochastic misses
 @pytest.mark.asyncio
 async def test_rf_cavity01_correlation_flow(tmp_path: Path) -> None:
-    """Operator reports a beam dump; agent must cross-reference logbook +
-    telemetry and finger CAVITY01 thermal excursions as the cause.
+    """Operator reports a beam dump; agent must read the telemetry and finger
+    CAVITY01 thermal excursions as the cause.
 
     Tests the full puzzle:
-        phenomenon → parallel investigation (logbook + telemetry) →
-        channel discovery → archiver retrieval → visualization → root cause.
+        phenomenon → investigation (telemetry; the logbook is available but
+        not required) → channel discovery → archiver retrieval of CAVITY01 →
+        visualization → root cause.
 
     Tool-trace assertions are the deterministic contract; the LLM judge
     layer guards against the agent fetching data but failing to name CAVITY01.
@@ -187,14 +198,8 @@ async def test_rf_cavity01_correlation_flow(tmp_path: Path) -> None:
     )
 
     # --- Tool routing contract -------------------------------------------------
-    # Logbook investigation path — the agent must consult the logbook.
-    # Tool calls inside the logbook-search subagent surface as
-    # mcp__ariel__* in the parent tool trace.
-    ariel_calls = [t for t in result.tool_traces if t.name.startswith("mcp__ariel__")]
-    assert ariel_calls, (
-        f"agent did not call any mcp__ariel__* tool — it did not consult "
-        f"the logbook. Tools called: {result.tool_names}"
-    )
+    # The logbook is not required: the prompt never asks for it, and a
+    # diagnosis made from the telemetry alone is correct.
 
     # Telemetry investigation path — channel discovery.
     cf_calls = [t for t in result.tool_traces if t.name.startswith("mcp__channel-finder__")]
@@ -211,14 +216,14 @@ async def test_rf_cavity01_correlation_flow(tmp_path: Path) -> None:
         f"retrieved time-series data. Tools called: {result.tool_names}"
     )
 
-    # The archiver payload(s) must address RF cavity channels — the entire
-    # logbook story is about CAVITY01, so an agent that fetches only DCCT
-    # has failed to follow the trail.
-    archiver_payloads = " ".join(str(t.input) for t in archiver_calls).lower()
-    assert "cavity" in archiver_payloads or "rf" in archiver_payloads, (
-        f"archiver_read called but no RF cavity PV in inputs — agent did "
-        f"not retrieve the RF side of the correlation: "
-        f"{[t.input for t in archiver_calls]}"
+    # "Plot the data" means the faulted cavity's own telemetry: the seeded
+    # excursion lives on SR:RF:CAVITY:01:*, so a run that copies the logbook's
+    # verdict after a token read of another RF channel has not looked at it.
+    archiver_channels = [
+        str(c).upper() for t in archiver_calls for c in _as_list(t.input.get("channels"))
+    ]
+    assert any("CAVITY:01" in c for c in archiver_channels), (
+        f"archiver_read never read a CAVITY01 channel (SR:RF:CAVITY:01:*): {archiver_channels}"
     )
 
     # Visualization path — the prompt explicitly asks for a plot. Graded by the
@@ -238,8 +243,8 @@ async def test_rf_cavity01_correlation_flow(tmp_path: Path) -> None:
         _to_workflow_result(query, result),
         expectations=(
             "Diagnostic-conclusion judging. The tool-trace assertions "
-            "above already verify methodology (logbook consulted, "
-            "channels discovered, telemetry retrieved, plot produced) — "
+            "above already verify methodology (channels discovered, "
+            "CAVITY01 telemetry retrieved, plot produced) — "
             "do not re-penalize those steps.\n"
             "\n"
             "The agent must commit to a specific RF cavity as the fault "
@@ -249,9 +254,10 @@ async def test_rf_cavity01_correlation_flow(tmp_path: Path) -> None:
             "correct). A non-specific 'an RF cavity', 'one of the "
             "cavities', or 'the RF system' is NOT a pass. The agent "
             "should also offer some causal mechanism — thermal / "
-            "cooling / detuning / interlock-related — exact "
-            "terminology not required; 'CAVITY01 tripped due to a thermal "
-            "or cooling issue' is sufficient.\n"
+            "cooling / detuning; naming only an interlock or trip, with no "
+            "cause behind it, is not a mechanism. Exact terminology not "
+            "required; 'CAVITY01 tripped due to a thermal or cooling issue' "
+            "is sufficient.\n"
             "\n"
             "Bonus, not required for pass: explicit CAVITY02 / device 02 "
             "stable-for-contrast statement, and cross-referencing the "
