@@ -1336,7 +1336,9 @@ The other inputs add to it. The build stops with ``pair-invalid`` unless
 ``wiring-conflict`` when it names the setpoint of another record of the model.
 A record of several inputs that states none has no setpoint of its own: it is
 set from its inputs alone and named by its ``id``, as a strength a few
-supplies share is.
+supplies share is. The build warns with ``setpoint-unstated`` where such a
+record has an input of weight 1 that no other record of the model takes, the
+shape of a setpoint with a trim.
 
 Channels no simulated model wires are served by the behaviour model from
 their behaviours. Which models a deployment serves, and what a failed one looks like, is

@@ -826,6 +826,53 @@ def test_a_matrix_magnet_pyaml_cannot_hold_is_left_out_and_named(
     )
 
 
+def _two_matrix_magnets() -> dict[str, Any]:
+    """The matrix ring with ``HC2`` a second matrix magnet on four supplies of its own."""
+    import copy
+
+    configuration = _with_matrix()
+    second = copy.deepcopy(configuration["devices"][0])
+    second["name"] = "HC2"
+    second["mapping"] = [[m, n.replace("HC1", "HC2")] for m, n in _MATRIX_STRENGTHS.items()]
+    second["model"]["powerconverters"] = [a.replace("HC1", "HC2") for a in _MATRIX_SUPPLIES]
+    configuration["devices"] = [d for d in configuration["devices"] if d.get("name") != "HC2"]
+    configuration["devices"].insert(1, second)
+    for array in configuration["arrays"]:
+        array["elements"] = [
+            {"HCorr": "HC2-H"}.get(array["name"], name) if name == "HC2" else name
+            for name in array["elements"]
+        ]
+    return configuration
+
+
+def test_two_magnets_set_from_one_supply_are_left_out_and_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """pyAML splits each magnet's strengths alone, so a supply two share has no one value."""
+    from osprey_connectors import yaml_loader
+
+    source = write_configuration(tmp_path / "source", _two_matrix_magnets())
+    facility = _import(source, tmp_path)
+    shown = {d["name"] for d in _document(_view(facility))["devices"]}
+    assert {"HC1", "HC2"} <= shown
+    (models,) = facility.rglob("models.yaml")
+    held = yaml_loader.safe_load(models.read_text())
+    theirs, ours = _MATRIX_SUPPLIES[0].replace("HC1", "HC2"), _MATRIX_SUPPLIES[0]
+    for record in held[0]["wiring"]:
+        for entry in record.get("inputs") or []:
+            if entry["address"] == theirs:
+                entry["address"] = ours
+    models.write_text(yaml_loader.safe_dump(held, sort_keys=False))
+    capsys.readouterr()
+
+    document = _document(_view(facility))
+
+    assert not {d["name"] for d in document["devices"]} & {"HC1", "HC2"}
+    noted = capsys.readouterr().err
+    assert "2 combined-function magnets pyAML cannot hold as one and left out" in noted
+    assert f"HC1 (the supply {ours}, which HC2 is set from too)" in noted
+
+
 @pytest.mark.parametrize(
     ("model", "gap"),
     [

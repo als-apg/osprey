@@ -19,7 +19,7 @@ import pytest
 from osprey.facility.views.simulator import simulator_wiring
 from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.records import FacilityRecords
-from tests.facility.test_wiring_slots import _files, _lines, _records, _run
+from tests.facility.test_wiring_slots import ENGINE, _files, _lines, _records, _run
 
 FIXES = "provenance/fixes.yaml"
 
@@ -300,3 +300,95 @@ class TestOwnSetpoint:
         result = self._built(tmp_path, "SR/Q1", *further, setpoint=setpoint, ok=False)
         assert not result.ok
         assert problem in "\n".join(_lines(result))
+
+
+_SUM = {"inputs": [{"address": "Q1:SP"}, {"address": "TRIM:SP"}], "setpoint": "Q1:SP"}
+_ONE = {"inputs": [{"address": "Q1:SP"}]}
+_ONE_WEIGHTED = {"inputs": [{"address": "Q1:SP", "weight": 2.0}]}
+_UNSTATED = {"inputs": [{"address": "Q1:SP"}, {"address": "TRIM:SP"}]}
+
+
+def _two_records(first: dict[str, Any], second: dict[str, Any]) -> dict[str, Any]:
+    """*first* as the record on element A, *second* as a record of another quantity."""
+    files = _files({**second, "element": "B", "engine": {**ENGINE, "attribute": "PolynomA"}})
+    _input_channels(files, "TRIM:SP", "PS1", "PS2")
+    wiring = files["simulation/models.yaml"][0]["wiring"]
+    wiring[0].pop("setpoint", None)
+    wiring[0].update(first)
+    return files
+
+
+class TestOneOwner:
+    """A channel is the own setpoint of one record, however and in whatever order stated."""
+
+    @pytest.mark.parametrize("order", [(_SUM, _ONE), (_ONE, _SUM)], ids=["sum-first", "sum-last"])
+    def test_a_stated_setpoint_that_another_record_owns_stops_in_either_order(
+        self, tmp_path, order
+    ):
+        result = _run(tmp_path, _two_records(*order))
+
+        assert not result.ok
+        (line,) = [line for line in _lines(result) if "wiring-conflict" in line]
+        assert "`setpoint` names Q1:SP, which is the setpoint of record" in line
+
+    @pytest.mark.parametrize(
+        "order", [(_SUM, _ONE_WEIGHTED), (_ONE_WEIGHTED, _SUM)], ids=["sum-first", "sum-last"]
+    )
+    def test_a_weighted_single_input_owns_nothing_in_either_order(self, tmp_path, order):
+        result = _run(tmp_path, _two_records(*order))
+
+        assert result.ok, _lines(result)
+        records = FacilityRecords(result.validated.document)
+        written = [
+            entry
+            for entry in wired_channels(simulator_wiring(records, "SR"))
+            if entry["direction"] == "write" and not entry.get("held")
+        ]
+        own = [entry["address"] for entry in written if not entry.get("mixed")]
+        assert own == ["Q1:SP"]
+        assert len([entry for entry in written if entry.get("mixed")]) == 1
+
+
+def _warnings(result: Any) -> list[str]:
+    return [w.line for w in result.validated.warnings if w.kind == "setpoint-unstated"]
+
+
+class TestUnstatedSetpoint:
+    """A record of several inputs that states no setpoint is served mixed, and said so."""
+
+    def test_a_setpoint_with_a_trim_and_no_setpoint_stated_is_warned_of(self, tmp_path):
+        files = _files()
+        _input_channels(files, "TRIM:SP")
+        files["simulation/models.yaml"][0]["wiring"][0].update(_UNSTATED)
+
+        result = _run(tmp_path, files)
+
+        assert result.ok, _lines(result)
+        (line,) = _warnings(result)
+        assert "takes 2 inputs and states no `setpoint`" in line
+        assert "served mixed" in line
+        assert line.endswith(
+            "fix: state `setpoint: Q1:SP` if that input is the quantity's own setpoint"
+        )
+
+    def test_a_stated_setpoint_is_not_warned_of(self, tmp_path):
+        files = _files()
+        _input_channels(files, "TRIM:SP")
+        files["simulation/models.yaml"][0]["wiring"][0].update(_SUM)
+
+        result = _run(tmp_path, files)
+
+        assert result.ok, _lines(result)
+        assert _warnings(result) == []
+
+    def test_strengths_that_share_every_supply_are_not_warned_of(self, tmp_path):
+        """The rows of a matrix magnet: each input feeds another record too."""
+        rows = (
+            {"inputs": [{"address": "PS1"}, {"address": "PS2"}]},
+            {"inputs": [{"address": "PS1"}, {"address": "PS2", "weight": -1.0}]},
+        )
+
+        result = _run(tmp_path, _two_records(*rows))
+
+        assert result.ok, _lines(result)
+        assert _warnings(result) == []

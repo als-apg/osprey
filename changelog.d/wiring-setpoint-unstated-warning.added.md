@@ -1,0 +1,1 @@
+The facility build warns with `setpoint-unstated` when a wiring record of several inputs states no `setpoint` but has an input no other record takes, and finds two records owning one setpoint in whichever order they are stated.

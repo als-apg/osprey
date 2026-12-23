@@ -843,6 +843,34 @@ def _combined(
     return section, None
 
 
+def _fed_twice(bodies: Mapping[str, Sequence[_Magnet]]) -> dict[str, str]:
+    """Each magnet set from a supply another magnet is set from too, with that reason.
+
+    pyAML writes every supply of a magnet when it sets one of its strengths,
+    at the split of that magnet's strengths alone, so a supply two magnets
+    share has no value both agree on. Such magnets are left out of the view.
+    """
+    feeds: dict[str, list[str]] = {}
+    for body, strengths in bodies.items():
+        addresses = {
+            str(entry["address"])
+            for magnet in strengths
+            if magnet.supplied
+            for entry in magnet.entry.get("inputs") or []
+        }
+        for address in sorted(addresses):
+            feeds.setdefault(address, []).append(body)
+    reasons: dict[str, str] = {}
+    for address, fed in sorted(feeds.items()):
+        for body in fed:
+            others = [other for other in fed if other != body]
+            if others:
+                reasons.setdefault(
+                    body, f"the supply {address}, which {' and '.join(others)} is set from too"
+                )
+    return reasons
+
+
 def _supplied_model(
     strengths: Sequence[_Magnet], deck: _Deck, records: FacilityRecords
 ) -> tuple[dict[str, Any] | None, str | None]:
@@ -1320,8 +1348,14 @@ def _configuration(
     whole: dict[tuple[str, str], dict[str, Any]] = {}
     split: list[str] = []
     left: list[str] = []
+    fed = _fed_twice(elements.bodies)
     for body, strengths in elements.bodies.items():
-        combined, reason = _combined(body, strengths, models, names, deck, records)
+        combined: dict[str, Any] | None
+        reason: str | None
+        if body in fed:
+            combined, reason = None, fed[body]
+        else:
+            combined, reason = _combined(body, strengths, models, names, deck, records)
         if combined is not None:
             whole.update(dict.fromkeys((magnet.key for magnet in strengths), combined))
         elif any(magnet.supplied for magnet in strengths):

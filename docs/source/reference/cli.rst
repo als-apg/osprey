@@ -1410,6 +1410,11 @@ The operator screens drawn from the built facility are written by
    machine root and lists no application and no dependency, prints one
    ``facility: kind-deferred: measurement <model> — …; fix: …`` warning, in
    ``osprey build`` and in this command; the exit code is unchanged.
+   A wiring record of several inputs that states no ``setpoint`` and has an
+   input of weight 1 no other record of its model takes prints one
+   ``facility: setpoint-unstated: wiring <id> — …; fix: …`` warning, in
+   ``osprey build`` and in this command; the exit code is unchanged. The
+   record is served by its ``id`` and set from its inputs alone.
    A group whose sources state different members prints one
    ``members-disagree`` warning naming which source states which member; the
    group carries them all.
@@ -1522,21 +1527,26 @@ The operator screens drawn from the built facility are written by
 ``osprey facility import pyaml CONFIGURATION [--allow-partial] [--repo DIRECTORY]``
    Write a pyAML configuration as the pyaml layer's sources under
    ``facility/imported/pyaml/`` and seed the limit, identity and measurement
-   files that do not exist yet. Each magnet is a device named as the configuration
-   names it, magnets on one setpoint share its wiring record, a setpoint and
-   its readback are one record, and every array
-   is a group. A combined-function magnet whose channels hold its strengths
-   (``identity_cfm_model`` on ``physics``) is one device of class
-   ``CombinedFunctionMagnet`` and one device per strength, named as its
-   ``mapping`` names it and ``part_of`` the magnet. One whose strengths share
-   its supplies (``linear_cfm_model``) is the same devices, with the supplies
-   as setpoints of the magnet and one wiring record per strength that sums
-   them, each weighted by the strength's matrix row over its pseudo factor; it
-   is listed under ``could not express`` when it states pseudo offsets or when
-   its supplies at zero do not give the strength its lattice element holds.
-   ``CONFIGURATION`` is the configuration's top
+   files that do not exist yet. ``CONFIGURATION`` is the configuration's top
    file (``.yaml``, ``.yml`` or ``.json``); pyAML reads the files it includes
-   and the lattice its simulator names relative to it. The import prints three
+   and the lattice its simulator names relative to it. What it writes:
+
+   - Each magnet is a device named as the configuration names it. Magnets on
+     one setpoint share its wiring record, and a setpoint and its readback
+     are one record.
+   - Every array is a group.
+   - A combined-function magnet whose channels hold its strengths
+     (``identity_cfm_model`` on ``physics``) is one device of class
+     ``CombinedFunctionMagnet`` and one device per strength, named as its
+     ``mapping`` names it and ``part_of`` the magnet.
+   - One whose strengths share its supplies (``linear_cfm_model``) is the
+     same devices, with the supplies as setpoints of the magnet and one
+     wiring record per strength that sums them, each weighted by the
+     strength's matrix row over its pseudo factor. It is listed under
+     ``could not express`` when it states pseudo offsets or when its supplies
+     at zero do not give the strength its lattice element holds.
+
+   The import prints three
    groups: ``mapped:``, ``left empty:`` (what the facility file holds that
    pyAML does not state) and ``could not express: <n>``, each element, key or
    value with its reason. A non-zero count prints ``import pyaml: not-expressed: ...``,

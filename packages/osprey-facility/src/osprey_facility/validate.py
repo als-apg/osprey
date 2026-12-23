@@ -379,7 +379,7 @@ def run_stages(
     checks: list[tuple[str, Stage]] = [
         ("schema", lambda v: check_schema(need(v.document), need(v.sources))),
         ("references", lambda v: check_references(need(v.sources), need(v.combined))),
-        ("records", lambda v: check_records(need(v.document), v.facility_dir)),
+        ("records", _records_stage),
         *later,
     ]
     for name, check in checks:
@@ -1487,6 +1487,14 @@ def _relation_slot(detail: str) -> str | None:
     return None
 
 
+def _records_stage(validated: Validated) -> list[FacilityBuildError]:
+    """The record checks, with the warnings of a clean pass."""
+    errors = check_records(need(validated.document), validated.facility_dir)
+    if not errors:
+        validated.warnings.extend(_unstated_setpoints(need(validated.document)))
+    return errors
+
+
 def check_records(
     document: Mapping[str, Any], facility_dir: Path | None = None
 ) -> list[FacilityBuildError]:
@@ -1723,6 +1731,71 @@ def _array_file_problem(path: Path, shape: list[int], stated: str) -> tuple[str 
             f"as {stated}",
         )
     return None, remedy
+
+
+def _unweighted(entry: Mapping[str, Any]) -> bool:
+    weight = entry.get("weight")
+    return weight is None or (not isinstance(weight, bool | str) and weight == 1)
+
+
+def _own_setpoint_of(record: Mapping[str, Any]) -> str | None:
+    """The channel that is a wiring record's own setpoint, or ``None`` when it has none.
+
+    The rule the simulation's ``wired_channels`` serves by: a record's one
+    input, or of several the input its ``setpoint`` names, either at weight 1.
+    """
+    inputs = [entry for entry in record.get(INPUTS) or [] if isinstance(entry, dict)]
+    if len(inputs) == 1:
+        found = inputs
+    else:
+        named = record.get("setpoint")
+        found = [entry for entry in inputs if named is not None and entry.get("address") == named]
+    if len(found) == 1 and _unweighted(found[0]):
+        return str(found[0].get("address"))
+    return None
+
+
+def _unstated_setpoints(document: Mapping[str, Any]) -> list[FacilityBuildWarning]:
+    """Warn of each record of several inputs that states no ``setpoint`` and looks like it has one.
+
+    Such a record has no setpoint of its own: it is served by its ``id`` and
+    set from its inputs alone. That is what a strength a few supplies share
+    is, and every input of such a record feeds other records too. A record
+    with an input of weight 1 that no other record of its model takes is the
+    shape of a main setpoint with a trim, where the author most likely meant
+    that input as the setpoint; only that shape is warned of.
+    """
+    index = _Index(document)
+    taken: dict[tuple[str, str], int] = {}
+    several: list[tuple[str, Mapping[str, Any], list[Mapping[str, Any]]]] = []
+    record: Mapping[str, Any]
+    inputs: list[Mapping[str, Any]]
+    for model, record in index.records:
+        inputs = [entry for entry in record.get(INPUTS) or [] if isinstance(entry, dict)]
+        for address in {str(entry.get("address")) for entry in inputs}:
+            taken[str(model), address] = taken.get((str(model), address), 0) + 1
+        if len(inputs) > 1 and "setpoint" not in record:
+            several.append((str(model), record, inputs))
+    warnings: list[FacilityBuildWarning] = []
+    for of_model, record, inputs in several:
+        alone = [
+            str(entry.get("address"))
+            for entry in inputs
+            if _unweighted(entry) and taken[of_model, str(entry.get("address"))] == 1
+        ]
+        if not alone:
+            continue
+        warnings.append(
+            FacilityBuildWarning(
+                "setpoint-unstated",
+                "wiring",
+                str(record.get("id")),
+                f"takes {len(inputs)} inputs and states no `setpoint`; it has no setpoint of "
+                "its own and is served mixed, set from its inputs alone",
+                f"state `setpoint: {alone[0]}` if that input is the quantity's own setpoint",
+            )
+        )
+    return warnings
 
 
 class _Records:
@@ -3943,26 +4016,32 @@ class _Records:
             )
 
     def _one_owner(self) -> Iterator[FacilityBuildError]:
-        """One record of a model has a channel as its own setpoint."""
-        owners: dict[tuple[str, str], str] = {}
+        """A channel is the own setpoint of at most one record of a model.
+
+        A record's own setpoint is its one input, or of several the input its
+        ``setpoint`` names, either at weight 1. Whichever way two records come
+        to own one channel, and in whichever order they are stated, each
+        record that states ``setpoint`` stops.
+        """
+        owners: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
         for model, record in self.index.records:
-            stated = record.get(INPUTS)
-            inputs = [entry for entry in stated or [] if isinstance(entry, dict)]
-            if len(inputs) == 1:
-                named = inputs[0].get("address")
-            elif "setpoint" in record:
-                named = record["setpoint"]
-            else:
+            named = _own_setpoint_of(record)
+            if named is not None:
+                owners.setdefault((str(model), named), []).append(record)
+        for (_model, named), records in owners.items():
+            if len(records) < 2:
                 continue
-            key, wid = (str(model), str(named)), str(record.get("id"))
-            first = owners.setdefault(key, wid)
-            if first != wid and "setpoint" in record:
+            for stated in records:
+                if "setpoint" not in stated:
+                    continue
+                wid = str(stated.get("id"))
+                other = next(str(r.get("id")) for r in records if r is not stated)
                 yield self._error(
                     "wiring-conflict",
                     "wiring",
                     wid,
-                    stating_files(record, "setpoint"),
-                    f"`setpoint` names {named}, which is the setpoint of record {first}",
+                    stating_files(stated, "setpoint"),
+                    f"`setpoint` names {named}, which is the setpoint of record {other}",
                     f"a channel is the own setpoint of one quantity; drop `setpoint` here or "
                     f"name another input of {wid}",
                 )

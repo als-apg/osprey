@@ -354,7 +354,7 @@ lattice element named as the magnet and each channel holds its strength as is.
 Otherwise each strength stays a magnet of its own on the shared element. A
 magnet whose strengths are set from shared supplies is written with pyAML's
 matrix model where the calibration of each strength is a strictly monotone
-table, and left out otherwise. The build notes either on stderr. Every group holding an element is one array, named after the group; the
+table and no other magnet is set from one of its supplies, and left out otherwise. The build notes either on stderr. Every group holding an element is one array, named after the group; the
 array of a group one role names holds the role's members alone, a group both
 corrector roles name also gives ``<group>_h`` and ``<group>_v``, and a role
 naming several groups is one array named after the role. A periodic model whose
