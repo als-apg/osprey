@@ -574,7 +574,7 @@ def _sentence(refusal: Refusal, *, where: str, label: str, level: str) -> str:
     if fault is Fault.PER_LOGIN_CHOICE:
         return (
             f"{where}: `{p['dotted']}` is {p['value']!r}; a person's approval choice is exactly "
-            f"`always` (ask first) or `skip` (run without asking), set as "
+            f"`refuse` (never run), `always` (ask first) or `skip` (run without asking), set as "
             f"approval.tools.<tool>. Set one of those in person file `{label}`, or "
             f"remove it."
         )
