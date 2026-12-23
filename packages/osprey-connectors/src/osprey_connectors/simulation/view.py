@@ -1178,9 +1178,11 @@ class SimulatorView:
                 {str(scenario["name"]): scenario for scenario in self.scenarios()},
                 key,
                 {
-                    str(channel["address"]): channel.get("default")
+                    str(address): channel["default"]
                     for model in self.models()
                     for channel in wired_channels(model.wiring)
+                    if channel.get("default") is not None
+                    for address in (channel["address"], *(channel.get("also") or ()))
                 },
             )
         return self._envelopes[key].get(address, 0.0)

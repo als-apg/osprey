@@ -66,6 +66,7 @@ from osprey_facility import TEXTURE, source_tree, wiring_addresses
 from osprey_facility.errors import FacilityBuildError, FacilityBuildWarning, exact_number
 from osprey_facility.pairing import simulated_pairs
 from osprey_facility.provenance import add_defaults, set_place_from
+from osprey_facility.records import FacilityRecords
 from osprey_facility.relations import (
     ACCEPTED,
     claim_keys,
@@ -1062,12 +1063,11 @@ def _nominal_band(run: _Run) -> None:
 
     channels = {c["id"]: c for c in run.document.get("channels", [])}
     defaults: dict[str, tuple[Any, dict[str, Any]]] = {}
-    wired: dict[str, Any] = {}
+    wired: set[str] = set()
     for model in run.document.get("models", []):
         for record in model.get("wiring", []):
+            wired.update(wiring_addresses(record))
             for _side, _position, entry in channel_entries(record):
-                if isinstance(entry.get("address"), str):
-                    wired.setdefault(entry["address"], entry.get("default"))
                 if "default" in entry:
                     defaults[entry["address"]] = (entry["default"], record)
     setpoint_of = simulated_pairs(channels)
@@ -1123,7 +1123,9 @@ def _nominal_band(run: _Run) -> None:
                 )
             )
 
-    _relative_noise(run, channels, wired, setpoint_of)
+    records = FacilityRecords(run.document)
+    starts = {address: records.engine_start(address) for address in wired}
+    _relative_noise(run, channels, starts, setpoint_of)
 
     for address, limit in limit_records(run.document).items():
         span = record_range(limit)
@@ -1169,9 +1171,10 @@ def _relative_noise(
     starts: Mapping[str, Any],
     setpoint_of: Mapping[str, str],
 ) -> None:
-    """The rules of a relative noise on a wired reading, whose start value its engine gives.
+    """The rules of a relative noise on a wired channel, whose start value its engine gives.
 
-    ``starts`` holds that value by wired address. It has to be a number, and
+    ``starts`` holds that value by wired address, ``None`` for a channel the
+    engine gives none, as one wired only as a weight. It has to be a number, and
     the reading's motion at it stays inside its setpoint's tolerance.
     """
     from osprey_connectors.simulation.envelope import motion_envelope
@@ -1193,7 +1196,7 @@ def _relative_noise(
                     "scenario",
                     scenario["name"],
                     stating_files(scenario, "noise", _MODELS_FILE),
-                    f"`noise.{address}` is relative, and the channel's start value is no number",
+                    f"`noise.{address}` is relative, and the channel has no numeric start value",
                     remedy,
                 )
     for address in sorted(set(starts) & set(channels)):

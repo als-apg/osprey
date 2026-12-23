@@ -1631,6 +1631,42 @@ def test_a_channel_fault_applies_on_a_model_that_is_not_simulated(
     assert {own, further} <= set(simulator.stopped())
 
 
+def test_relative_noise_on_an_also_address_is_taken_of_the_start_value_of_its_record(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    """SR alone simulated: an LTB reading's ``also`` address is a channel of its own.
+
+    Its start value is its wiring record's, as the ``address`` beside it has.
+    """
+    from osprey_connectors.simulation.view import SimulatorView
+
+    facility = copy.deepcopy(built_demo.facility)
+    read = next(
+        entry
+        for record in _model(facility, "LTB")["wiring"]
+        for entry in record.get("reads") or []
+        if entry.get("default")
+    )
+    own, further = read["address"], f"{read['address']}:ALT"
+    (channel,) = [c for c in facility["channels"] if c["id"] == own]
+    channel.pop("simulation", None)
+    facility["channels"].append({**channel, "id": further})
+    read["also"] = [further]
+    noise = {address: {"relative": 0.001} for address in (own, further)}
+    facility["scenarios"] = [{"name": "loud", "noise": noise}]
+    render_dir = tmp_path / "render"
+    render_dir.mkdir()
+    _render_simulator(
+        render_dir, facility, {"simulation": {"models": ["SR"]}}, built_demo.facility_dir
+    )
+
+    view = SimulatorView.open(render_dir / "data" / "simulator")
+
+    expected = pytest.approx(6 * 0.001 * abs(read["default"]))
+    assert view.motion_envelope(own, active=("loud",)) == expected
+    assert view.motion_envelope(further, active=("loud",)) == expected
+
+
 @pytest.mark.parametrize("clock", ["wall", "passes"])
 def test_a_scenarios_clock_is_carried_verbatim(
     tmp_path: Path, built_demo: BuiltProject, clock: str

@@ -800,6 +800,28 @@ class TestRelativeNoiseOnAWiredReading:
         files["simulation/scenarios/loud.yaml"] = {"noise": {"QD:RB": {"relative": 0.001}}}
         _ok(tmp_path, files)
 
+    def test_a_channel_wired_only_as_a_weight_has_no_start_value_and_stops(self, tmp_path):
+        """The engine gives a weight channel no start value, so the fraction is of nothing."""
+        files = _tree()
+        files["records/channels.yaml"] += [
+            _setpoint("QD:SP2", "SR/QD"),
+            _setpoint("QD:W", "SR/QD"),
+        ]
+        _model(files, "SR")["wiring"][1]["inputs"].append({"address": "QD:SP2", "weight": "QD:W"})
+        files["simulation/scenarios/loud.yaml"] = {"noise": {"QD:W": {"relative": 0.001}}}
+
+        (error,) = _run(tmp_path, files).errors
+
+        assert (error.kind, error.record_id) == ("behaviour-invalid", "loud")
+        assert "`noise.QD:W` is relative" in error.detail
+
+    def test_a_scenario_may_state_it_on_a_further_address_of_a_reading(self, tmp_path):
+        files = _with_a_noisy_readback({"absolute": 0.0001}, tolerance=0.1)
+        files["records/channels.yaml"].append({"id": "QD:RB2", "on": {"device": "SR/QD"}})
+        _model(files, "SR")["wiring"][1]["reads"][0]["also"] = ["QD:RB2"]
+        files["simulation/scenarios/loud.yaml"] = {"noise": {"QD:RB2": {"relative": 0.001}}}
+        _ok(tmp_path, files)
+
 
 # --- the in-memory build on the synthetic A/B slice deck ------------------------------
 
