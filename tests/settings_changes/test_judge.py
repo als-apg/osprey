@@ -89,6 +89,11 @@ def _raw_line(handle: str, old: Any, new: Any, file_kind: FileKind, **fields: An
     )
 
 
+def _line_id(value: Any) -> str | None:
+    """A table id for a line, its target and change; pytest names every other value."""
+    return f"{value.handle}:{value.old}->{value.new}" if isinstance(value, Line) else None
+
+
 def _facts(**fields: Any) -> ChangeFacts:
     """A login that can keep a person file, serving ``channel_read``, approval on."""
     base: dict[str, Any] = {
@@ -174,61 +179,64 @@ def test_forbidden_values_are_refused(reg, line: Line, fault: str) -> None:
     assert _fault(judge_change(reg, _facts(), LOGIN, line)) == fault
 
 
-def test_turning_the_limits_check_on_is_not_forbidden(reg) -> None:
-    line = _raw_line("control_system.limits_checking.enabled", False, True, FileKind.PROFILE)
-    # Not forbidden; the row is simply not one the page offers.
-    assert _fault(judge_line_registry(reg, line)) == "not_proposable"
-
-
-# --- retired spellings -------------------------------------------------------
+# --- lines the registry alone refuses or passes ------------------------------
 
 
 @pytest.mark.parametrize(
-    ("handle", "new"),
-    [("control_system.writes_enabled", True), ("approval.tools.execute", "skip")],
-)
-def test_retired_spellings_are_refused(reg, handle: str, new: Any) -> None:
-    line = _raw_line(handle, None, new, FileKind.PROFILE)
-    assert _fault(judge_line_registry(reg, line)) == "retired_spelling"
-
-
-# --- rows that are not proposable, values outside the domain -----------------
-
-
-@pytest.mark.parametrize(
-    "line",
+    ("line", "fault"),
     [
-        _line("system.timezone", "UTC", "Europe/Berlin"),
-        _raw_line("no.such.setting", 1, 2, FileKind.PROFILE),
-        _raw_line("control_system.writes", "off", "allowed", FileKind.PROFILE),
+        # Not forbidden; the row is simply not one the page offers.
+        (
+            _raw_line("control_system.limits_checking.enabled", False, True, FileKind.PROFILE),
+            "not_proposable",
+        ),
+        # Rows the page does not offer.
+        (_line("system.timezone", "UTC", "Europe/Berlin"), "not_proposable"),
+        (_raw_line("no.such.setting", 1, 2, FileKind.PROFILE), "not_proposable"),
+        (_raw_line("control_system.writes", "off", "allowed", FileKind.PROFILE), "not_proposable"),
+        # Retired spellings.
+        (
+            _raw_line("control_system.writes_enabled", None, True, FileKind.PROFILE),
+            "retired_spelling",
+        ),
+        (_raw_line("approval.tools.execute", None, "skip", FileKind.PROFILE), "retired_spelling"),
+        # Values outside the domain.
+        (_line("code_review.level", "block", "warn"), "not_in_domain"),
+        (_line("code_review.time_limit", 60.0, "soon"), "not_in_domain"),
+        (_line("code_review.time_limit", 60.0, True), "not_in_domain"),
+        (_line("code_review.enabled", True, "no"), "not_in_domain"),
+        (_line("code_review.modes", ["readwrite"], "readonly"), "not_in_domain"),
+        (_line("skills:diagnose", False, "on"), "not_in_domain"),
+        (_line("watchdogs.beam.enabled", True, 0), "not_in_domain"),
+        (_raw_line("limits:SR:RF:01", None, {"speed": 3}, FileKind.LIMITS), "not_in_domain"),
+        (
+            _raw_line("limits:SR:RF:01", None, {"max_value": "high"}, FileKind.LIMITS),
+            "not_in_domain",
+        ),
+        (_raw_line("limits:SR:RF:01", None, [1, 2], FileKind.LIMITS), "not_in_domain"),
+        (_line("text:safety", {"a": 1}, "New words."), "not_in_domain"),
+        # A value equal to the one seen.
+        (_line("code_review.level", "block", "block"), "value_unchanged"),
+        (_line("text:safety", "Same words.", "Same words."), "value_unchanged"),
+        # A line in a file its target does not land in.
+        (_line("code_review.level", "block", "flag", file_kind=FileKind.PERSON), "not_per_login"),
+        (_line("skills:diagnose", False, True, file_kind=FileKind.PERSON), "not_per_login"),
+        (_raw_line("text:safety", "Old words.", "New words.", FileKind.PROFILE), "not_proposable"),
+        (_raw_line("text:safety", "Old words.", "New words.", FileKind.PERSON), "not_per_login"),
+        (
+            _raw_line("person-text:alice", "Old words.", "New words.", FileKind.PERSON),
+            "not_per_login",
+        ),
+        # A person skill is an OSPREY library skill; a name that spells a removal is refused.
+        (_line("person-skill:skills/own", False, True), "skill_not_shipped"),
+        (_line("person-skill:-diagnose", False, True), "skill_turned_off_per_login"),
+        # A person's own piece is never a text target.
+        (_line("text:person-alice", "x", "y"), "text_person_owned"),
     ],
+    ids=_line_id,
 )
-def test_rows_that_are_not_proposable_are_refused(reg, line: Line) -> None:
-    assert _fault(judge_line_registry(reg, line)) == "not_proposable"
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        _line("code_review.level", "block", "warn"),
-        _line("code_review.time_limit", 60.0, "soon"),
-        _line("code_review.time_limit", 60.0, True),
-        _line("code_review.enabled", True, "no"),
-        _line("code_review.modes", ["readwrite"], "readonly"),
-        _line("skills:diagnose", False, "on"),
-        _line("watchdogs.beam.enabled", True, 0),
-        _raw_line("limits:SR:RF:01", None, {"speed": 3}, FileKind.LIMITS),
-        _raw_line("limits:SR:RF:01", None, {"max_value": "high"}, FileKind.LIMITS),
-        _raw_line("limits:SR:RF:01", None, [1, 2], FileKind.LIMITS),
-    ],
-)
-def test_values_outside_the_domain_are_refused(reg, line: Line) -> None:
-    assert _fault(judge_line_registry(reg, line)) == "not_in_domain"
-
-
-def test_a_value_equal_to_the_one_seen_is_refused(reg) -> None:
-    line = _line("code_review.level", "block", "block")
-    assert _fault(judge_line_registry(reg, line)) == "value_unchanged"
+def test_a_line_the_registry_refuses(reg, line: Line, fault: str) -> None:
+    assert _fault(judge_line_registry(reg, line)) == fault
 
 
 @pytest.mark.parametrize(
@@ -267,25 +275,6 @@ def test_never_runs_is_a_per_login_choice(reg, old: str, new: str) -> None:
     assert person_choice_registry_fault(reg, "approval.tools.channel_read", new) is None
 
 
-def test_a_setting_for_every_login_cannot_be_a_per_login_line(reg) -> None:
-    line = _line("code_review.level", "block", "flag", file_kind=FileKind.PERSON)
-    assert _fault(judge_line_registry(reg, line)) == "not_per_login"
-
-
-def test_a_handle_in_the_wrong_file_is_refused(reg) -> None:
-    line = _line("skills:diagnose", False, True, file_kind=FileKind.PERSON)
-    assert _fault(judge_line_registry(reg, line)) == "not_per_login"
-
-
-def test_a_person_skill_is_an_osprey_library_skill(reg) -> None:
-    assert _fault(judge_line_registry(reg, _line("person-skill:skills/own", False, True))) == (
-        "skill_not_shipped"
-    )
-    assert _fault(judge_line_registry(reg, _line("person-skill:-diagnose", False, True))) == (
-        "skill_turned_off_per_login"
-    )
-
-
 @pytest.mark.parametrize(
     "facts",
     [
@@ -307,11 +296,6 @@ def test_a_login_without_a_person_file_has_no_per_login_lines(reg, facts, line) 
     assert not person_file_possible(facts)
     assert _fault(judge_change(reg, facts, LOGIN, line)) == "no_person_file"
     assert _fault(row_refusal(reg, facts, LOGIN, line.handle)) == "no_person_file"
-
-
-def test_rows_for_every_login_stay_open_to_a_shared_login(reg) -> None:
-    line = _line("code_review.level", "block", "flag")
-    assert judge_change(reg, _facts(shared_login=True), LOGIN, line) is None
 
 
 @pytest.mark.parametrize(
@@ -338,43 +322,82 @@ def test_a_per_login_choice_follows_the_access_level(reg, facts, tool, fault) ->
 # --- skills, watchdogs, limits -----------------------------------------------
 
 
-def test_a_skill_for_every_login_is_the_admins_to_propose(reg) -> None:
-    line = _line("skills:diagnose", True, False)
-    assert _fault(judge_change(reg, _facts(), LOGIN, line)) == "not_proposable"
-    assert judge_change(reg, _facts(), ADMIN, line) is None
+#: A login whose own person file turned ``session-report`` on.
+OWN_SKILL = _facts(
+    skills=frozenset({"diagnose", "session-report"}),
+    person_skills=frozenset({"session-report"}),
+)
+#: A login whose access level's file sets the ``channel_read`` choice.
+TIER_CHOICE = _facts(sources=MappingProxyType({"approval.tools.channel_read": ("tiers/x.yml:2",)}))
 
 
-def test_person_skills_on_and_off(reg) -> None:
-    facts = _facts(
-        skills=frozenset({"diagnose", "session-report"}),
-        person_skills=frozenset({"session-report"}),
-    )
-    off_own = _line("person-skill:session-report", True, False)
-    off_level = _line("person-skill:diagnose", True, False)
-    assert judge_change(reg, facts, LOGIN, off_own) is None
-    assert _fault(judge_change(reg, facts, LOGIN, off_level)) == "skill_turned_off_per_login"
-    missing = _line("person-skill:no-such-skill", False, True)
-    assert _fault(judge_change(reg, facts, LOGIN, missing)) == "skill_not_shipped"
-    setup = _line("person-skill:setup-mode", False, True)
-    assert _fault(judge_change(reg, _facts(setup_door=False), LOGIN, setup)) == (
-        "skill_no_setup_door"
-    )
-    assert judge_change(reg, _facts(setup_door=True), LOGIN, setup) is None
-
-
-def test_a_watchdog_turned_on_needs_the_turn_state_hook(reg) -> None:
-    on = _line("watchdogs.vacuum.enabled", False, True)
-    off = _line("watchdogs.beam.enabled", True, False)
-    assert _fault(judge_change(reg, _facts(turn_state_hook=False), LOGIN, on)) == "watchdog_on"
-    assert judge_change(reg, _facts(turn_state_hook=True), LOGIN, on) is None
-    assert judge_change(reg, _facts(turn_state_hook=False), LOGIN, off) is None
-    unknown = _line("watchdogs.ghost.enabled", False, True)
-    assert _fault(judge_change(reg, _facts(), LOGIN, unknown)) == "not_proposable"
-
-
-def test_a_limits_entry_is_judged_on_its_own(reg) -> None:
-    line = _raw_line("limits:SR:RF:01", {"writable": True}, {"writable": False}, FileKind.LIMITS)
-    assert judge_change(reg, _facts(shared_login=True), LOGIN, line) is None
+@pytest.mark.parametrize(
+    ("facts", "login", "handle", "old", "new", "fault"),
+    [
+        # Rows for every login stay open to a shared login.
+        (_facts(shared_login=True), LOGIN, "code_review.level", "block", "flag", None),
+        # A limits entry is judged on its own.
+        (
+            _facts(shared_login=True),
+            LOGIN,
+            "limits:SR:RF:01",
+            {"writable": True},
+            {"writable": False},
+            None,
+        ),
+        # A skill for every login is the admins' to propose.
+        (_facts(), LOGIN, "skills:diagnose", True, False, "not_proposable"),
+        (_facts(), ADMIN, "skills:diagnose", True, False, None),
+        # A person takes back only a skill of their own, and turns on only what is shipped.
+        (OWN_SKILL, LOGIN, "person-skill:session-report", True, False, None),
+        (OWN_SKILL, LOGIN, "person-skill:diagnose", True, False, "skill_turned_off_per_login"),
+        (OWN_SKILL, LOGIN, "person-skill:no-such-skill", False, True, "skill_not_shipped"),
+        # The settings-editing skill needs the setup door.
+        (
+            _facts(setup_door=False),
+            LOGIN,
+            "person-skill:setup-mode",
+            False,
+            True,
+            "skill_no_setup_door",
+        ),
+        (_facts(setup_door=True), LOGIN, "person-skill:setup-mode", False, True, None),
+        # A watchdog turned on needs the turn-state hook; turned off it does not.
+        (
+            _facts(turn_state_hook=False),
+            LOGIN,
+            "watchdogs.vacuum.enabled",
+            False,
+            True,
+            "watchdog_on",
+        ),
+        (_facts(turn_state_hook=True), LOGIN, "watchdogs.vacuum.enabled", False, True, None),
+        (_facts(turn_state_hook=False), LOGIN, "watchdogs.beam.enabled", True, False, None),
+        (_facts(), LOGIN, "watchdogs.ghost.enabled", False, True, "not_proposable"),
+        # A per-login line is never shadowed by its access level.
+        (TIER_CHOICE, LOGIN, "approval.tools.channel_read", "always", "skip", None),
+    ],
+    ids=[
+        "shared-login-row-for-every-login",
+        "shared-login-limits-entry",
+        "skill-for-every-login-by-a-login",
+        "skill-for-every-login-by-an-admin",
+        "own-skill-off",
+        "access-level-skill-off",
+        "unshipped-skill-on",
+        "setup-skill-without-the-setup-door",
+        "setup-skill-with-the-setup-door",
+        "watchdog-on-without-the-turn-state-hook",
+        "watchdog-on-with-the-turn-state-hook",
+        "watchdog-off-without-the-turn-state-hook",
+        "unknown-watchdog",
+        "per-login-choice-under-an-access-level-row",
+    ],
+)
+def test_a_line_is_judged_against_the_logins_render(
+    reg, facts: ChangeFacts, login: str, handle: str, old: Any, new: Any, fault: str | None
+) -> None:
+    assert _fault(judge_change(reg, facts, login, _line(handle, old, new))) == fault
 
 
 # --- the tier row and the limits mode ----------------------------------------
@@ -396,12 +419,6 @@ def test_the_limits_mode_row(reg, sources, connector_keys, fault) -> None:
     line = _line(LIMITS_MODE, "exclusive", "optional")
     assert _fault(judge_change(reg, facts, LOGIN, line)) == fault
     assert _fault(row_refusal(reg, facts, LOGIN, LIMITS_MODE)) == fault
-
-
-def test_a_per_login_line_is_never_shadowed_by_its_access_level(reg) -> None:
-    facts = _facts(sources=MappingProxyType({"approval.tools.channel_read": ("tiers/x.yml:2",)}))
-    line = _line("approval.tools.channel_read", "always", "skip")
-    assert judge_change(reg, facts, LOGIN, line) is None
 
 
 # --- at accept -----------------------------------------------------------------
@@ -445,16 +462,31 @@ def test_accept_checks_the_tier_row_of_the_recorded_source_fact(reg) -> None:
     assert judge_at_accept(reg, _sent(line, None, ("profile.yml:9",))) is None
 
 
-def test_a_strict_loosening_needs_the_name_typed_at_accept(reg) -> None:
-    loosen = _line("code_review.enabled", True, False, marks=frozenset({"loosens"}))
-    tighten = _line("code_review.enabled", False, True, marks=frozenset({"tightens"}))
-    assert needs_typed_name(reg, loosen)
-    assert not needs_typed_name(reg, tighten)
-    assert not needs_typed_name(reg, _line("code_review.level", "block", "flag"))
-    removed = _raw_line("limits:SR:RF:01", {"writable": True}, None, FileKind.LIMITS)
-    changed = _raw_line("limits:SR:RF:01", {"writable": True}, {"writable": False}, FileKind.LIMITS)
-    assert needs_typed_name(reg, removed)
-    assert not needs_typed_name(reg, changed)
+@pytest.mark.parametrize(
+    ("line", "typed"),
+    [
+        (_line("code_review.enabled", True, False, marks=frozenset({"loosens"})), True),
+        (_line("code_review.enabled", False, True, marks=frozenset({"tightens"})), False),
+        (_line("code_review.level", "block", "flag"), False),
+        (_raw_line("limits:SR:RF:01", {"writable": True}, None, FileKind.LIMITS), True),
+        (
+            _raw_line("limits:SR:RF:01", {"writable": True}, {"writable": False}, FileKind.LIMITS),
+            False,
+        ),
+        # Of the instruction pieces, only a safety piece.
+        (_line("text:safety", "Old words.", "New words."), True),
+        (_line("text:control-system-safety", "Old words.", "New words."), True),
+        (_line("text:opcua-safety", "Old words.", "New words."), True),
+        (_line("text:task-habits", "Old words.", "New words."), False),
+        (_line("text:beamline-notes", "Old words.", "New words."), False),
+        (_line("person-text:alice", "Old words.", "New words."), False),
+    ],
+    ids=_line_id,
+)
+def test_a_strict_loosening_or_a_safety_piece_needs_the_name_typed_at_accept(
+    reg, line: Line, typed: bool
+) -> None:
+    assert needs_typed_name(reg, line) is typed
 
 
 # --- instruction text -----------------------------------------------------------
@@ -463,16 +495,17 @@ def test_a_strict_loosening_needs_the_name_typed_at_accept(reg) -> None:
 TEXT_LIMIT = 256 * 1024
 
 
-def _pieces(**rows: PieceFact) -> MappingProxyType:
-    base = {
-        "safety": PieceFact(kind="authored", owner="osprey", safety=True),
-        "task-habits": PieceFact(kind="authored", owner="osprey"),
-        "beamline-notes": PieceFact(kind="authored", owner="deployment"),
-        "timezone": PieceFact(kind="generated", owner="osprey", settings=("timezone",)),
-        "person-alice": PieceFact(kind="authored", owner="person:alice"),
-    }
-    base.update(rows)
-    return MappingProxyType(base)
+def _pieces() -> MappingProxyType:
+    return MappingProxyType(
+        {
+            "safety": PieceFact(kind="authored", owner="osprey", safety=True),
+            "task-habits": PieceFact(kind="authored", owner="osprey"),
+            "beamline-notes": PieceFact(kind="authored", owner="deployment"),
+            "timezone": PieceFact(kind="generated", owner="osprey", settings=("timezone",)),
+            "person-alice": PieceFact(kind="authored", owner="person:alice"),
+            "own-notes": PieceFact(kind="authored", owner="person"),
+        }
+    )
 
 
 @pytest.mark.parametrize(
@@ -491,6 +524,7 @@ def test_a_whole_authored_body_passes_the_registry(reg, line: Line) -> None:
     assert judge_line_registry(reg, line) is None
 
 
+@pytest.mark.parametrize("handle", ["text:safety", "person-text:alice"])
 @pytest.mark.parametrize(
     ("new", "fault"),
     [
@@ -523,45 +557,23 @@ def test_a_whole_authored_body_passes_the_registry(reg, line: Line) -> None:
         "frontmatter",
     ],
 )
-def test_a_text_value_outside_its_domain_is_refused(reg, new: Any, fault: str) -> None:
-    for handle in ("text:safety", "person-text:alice"):
-        assert _fault(judge_line_registry(reg, _line(handle, "Old words.", new))) == fault
-
-
-def test_a_text_line_whose_old_side_is_not_text_is_refused(reg) -> None:
-    line = _line("text:safety", {"a": 1}, "New words.")
-    assert _fault(judge_line_registry(reg, line)) == "not_in_domain"
-
-
-def test_a_text_line_that_changes_nothing_is_refused(reg) -> None:
-    line = _line("text:safety", "Same words.", "Same words.")
-    assert _fault(judge_line_registry(reg, line)) == "value_unchanged"
-
-
-@pytest.mark.parametrize(
-    ("handle", "file_kind", "fault"),
-    [
-        ("text:safety", FileKind.PROFILE, "not_proposable"),
-        ("text:safety", FileKind.PERSON, "not_per_login"),
-        ("person-text:alice", FileKind.PERSON, "not_per_login"),
-    ],
-)
-def test_a_text_line_in_another_file_is_refused(reg, handle, file_kind, fault) -> None:
-    line = _raw_line(handle, "Old words.", "New words.", file_kind)
-    assert _fault(judge_line_registry(reg, line)) == fault
+def test_a_text_value_outside_its_domain_is_refused(reg, handle: str, new: Any, fault: str) -> None:
+    assert _fault(judge_line_registry(reg, _line(handle, "Old words.", new))) == fault
 
 
 @pytest.mark.parametrize(
     "handle",
-    ["text:../secrets", "text:Safety", "text:safety/frontmatter", "text:safety.based_on"],
+    [
+        "text:../secrets",
+        "text:Safety",
+        "text:safety/frontmatter",
+        "text:safety.based_on",
+        "person-text:../alice",
+        "person-text:a/b",
+        "person-text:.",
+    ],
 )
-def test_a_text_target_that_names_no_piece_is_refused(reg, handle: str) -> None:
-    line = _line(handle, "Old words.", "New words.")
-    assert _fault(judge_line_registry(reg, line)) == "not_proposable"
-
-
-@pytest.mark.parametrize("handle", ["person-text:../alice", "person-text:a/b", "person-text:."])
-def test_a_person_text_target_that_names_no_login_is_refused(reg, handle: str) -> None:
+def test_a_text_target_that_names_no_piece_or_login_is_refused(reg, handle: str) -> None:
     line = _line(handle, "Old words.", "New words.")
     assert _fault(judge_line_registry(reg, line)) == "not_proposable"
 
@@ -572,11 +584,6 @@ def test_a_generated_piece_is_refused_naming_its_settings(reg) -> None:
     assert refusal.params["settings"] == ["writes_tier", "target_switch_enabled"]
 
 
-def test_a_person_piece_is_never_a_text_target(reg) -> None:
-    refusal = judge_line_registry(reg, _line("text:person-alice", "x", "y"))
-    assert _fault(refusal) == "text_person_owned"
-
-
 @pytest.mark.parametrize(
     ("target", "fault"),
     [
@@ -585,6 +592,8 @@ def test_a_person_piece_is_never_a_text_target(reg) -> None:
         ("text:beamline-notes", None),
         ("text:timezone", "text_generated"),
         ("text:person-alice", "text_person_owned"),
+        # Its name does not say it is a person's own; its owner does.
+        ("text:own-notes", "text_person_owned"),
         ("text:not-in-this-render", "not_proposable"),
         ("person-text:alice", None),
         ("person-text:bob", "text_person_owned"),
@@ -594,11 +603,6 @@ def test_text_rows_for_a_login(reg, target: str, fault: str | None) -> None:
     # Not an admin: every login may ask for a text change.
     facts = _facts(pieces=_pieces())
     assert _fault(row_refusal(reg, facts, LOGIN, target)) == fault
-
-
-def test_a_person_owned_piece_is_refused_by_its_owner_as_well(reg) -> None:
-    facts = _facts(pieces=_pieces(**{"own-notes": PieceFact(kind="authored", owner="person")}))
-    assert _fault(row_refusal(reg, facts, LOGIN, "text:own-notes")) == "text_person_owned"
 
 
 def test_a_login_without_a_person_file_has_no_text_of_its_own(reg) -> None:
@@ -620,31 +624,37 @@ def test_a_text_line_is_judged_end_to_end_with_no_reason(reg) -> None:
     assert _fault(judge_change(reg, facts, LOGIN, generated)) == "text_generated"
 
 
+# ``marks`` replaces the line's own marks; ``None`` keeps them.
 @pytest.mark.parametrize(
-    ("handle", "typed"),
+    ("line", "marks", "left"),
     [
-        ("text:safety", True),
-        ("text:control-system-safety", True),
-        ("text:opcua-safety", True),
-        ("text:task-habits", False),
-        ("text:beamline-notes", False),
-        ("person-text:alice", False),
+        pytest.param(_line("text:task-habits", "Old.", "New."), None, True, id="text"),
+        pytest.param(_line("person-text:alice", "Old.", "New."), None, True, id="person-text"),
+        pytest.param(_line("code_review.level", "block", "flag"), None, False, id="unmarked"),
+        pytest.param(
+            _line("code_review.level", "block", "flag"),
+            frozenset({"loosens"}),
+            True,
+            id="unmarked-recomputed-as-loosening",
+        ),
+        pytest.param(
+            _line("code_review.enabled", True, False, marks=frozenset({"loosens"})),
+            None,
+            True,
+            id="loosening",
+        ),
+        pytest.param(
+            _line("code_review.enabled", True, False, marks=frozenset({"loosens"})),
+            frozenset(),
+            False,
+            id="loosening-recomputed-as-unmarked",
+        ),
     ],
 )
-def test_a_safety_piece_needs_its_name_typed_at_accept(reg, handle: str, typed: bool) -> None:
-    line = _line(handle, "Old words.", "New words.")
-    assert needs_typed_name(reg, line) is typed
-
-
-def test_accept_all_leaves_every_text_line_whatever_its_marks(reg) -> None:
-    assert left_by_accept_all(reg, _line("text:task-habits", "Old.", "New."))
-    assert left_by_accept_all(reg, _line("person-text:alice", "Old.", "New."))
-    unmarked = _line("code_review.level", "block", "flag")
-    assert not left_by_accept_all(reg, unmarked)
-    assert left_by_accept_all(reg, unmarked, frozenset({"loosens"}))
-    loosening = _line("code_review.enabled", True, False, marks=frozenset({"loosens"}))
-    assert left_by_accept_all(reg, loosening)
-    assert not left_by_accept_all(reg, loosening, frozenset())
+def test_accept_all_leaves_loosening_lines_and_every_text_line(
+    reg, line: Line, marks: frozenset[str] | None, left: bool
+) -> None:
+    assert left_by_accept_all(reg, line, marks) is left
 
 
 def test_text_lines_conflict_per_piece() -> None:

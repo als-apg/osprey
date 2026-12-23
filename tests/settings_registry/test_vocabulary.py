@@ -20,7 +20,6 @@ from collections.abc import Iterator, Mapping
 
 import pytest
 
-from osprey import settings_registry
 from osprey.cli.templates.claude_code import CLAUDE_CODE_HOOK_EVENTS
 from osprey.registry.mcp import FRAMEWORK_AGENTS, FRAMEWORK_SERVERS
 from osprey.settings_registry import SettingsRegistry
@@ -81,15 +80,6 @@ def _offences(text: str, names: set[str]) -> list[str]:
     return found
 
 
-@pytest.fixture(scope="module")
-def packaged() -> Iterator[SettingsRegistry]:
-    settings_registry.registry.cache_clear()
-    try:
-        yield settings_registry.registry()
-    finally:
-        settings_registry.registry.cache_clear()
-
-
 def _copy_leaves(where: str, value: object) -> Iterator[tuple[str, str]]:
     """Every text leaf of a section's copy; the names are lookup keys, never printed."""
     if isinstance(value, str):
@@ -136,27 +126,31 @@ def test_no_page_copy_uses_forbidden_vocabulary(packaged: SettingsRegistry) -> N
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("text", "offence"),
     [
-        "Which tools Claude Code may use",
-        "The CLAUDE.md instructions",
-        "MCP servers the agent reaches",
-        "The hooks that run first",
-        "Which subagents it may call",
-        "The output style it answers in",
-        "Rules written to settings.json",
-        "Policy for channel_read",
-        "The permissionMode it starts in",
-        "Stated at approval.default_policy",
-        "Kept under .claude/rules",
-        "The reviewer.md prompt",
-        "The `writes` switch",
-        "Runs on PreToolUse",
-        "The logbook-search helper",
+        ("Which tools Claude Code may use", r"\bclaude\b"),
+        ("The CLAUDE.md instructions", r"\bclaude\b"),
+        ("The AGENTS.md instructions", r"\bagents\.md\b"),
+        ("MCP servers the agent reaches", r"\bmcp\b"),
+        ("The hooks that run first", r"\bhooks?\b"),
+        ("Which subagents it may call", r"\bsub-?agents?\b"),
+        ("The output style it answers in", r"\boutput styles?\b"),
+        ("The slash commands it offers", r"\bslash commands?\b"),
+        ("Rules written to settings.json", r"\bsettings(\.local)?\.json\b"),
+        ("Policy for channel_read", "snake_case identifier"),
+        ("The permissionMode it starts in", "camelCase setting name"),
+        ("Stated at approval.default_policy", "dotted config key"),
+        ("Kept under .claude/rules", "file path"),
+        ("The reviewer.md prompt", "file name"),
+        ("The `writes` switch", "backtick"),
+        ("Runs on PreToolUse", "PreToolUse"),
+        ("The logbook-search helper", "logbook-search"),
     ],
 )
-def test_the_check_catches_harness_vocabulary(packaged: SettingsRegistry, text: str) -> None:
-    assert _offences(text, _forbidden_names(packaged)), text
+def test_the_check_catches_harness_vocabulary(
+    packaged: SettingsRegistry, text: str, offence: str
+) -> None:
+    assert offence in _offences(text, _forbidden_names(packaged))
 
 
 @pytest.mark.parametrize(

@@ -134,26 +134,38 @@ def test_drafted_by_assistant_is_sticky_across_operator_edits():
 @pytest.mark.parametrize("name", ["id", "handle", "drafted_by"])
 def test_an_edit_cannot_change_the_target_or_clear_the_tag(name):
     line = Line.draft(TOOL, "always", "skip", by=DraftedBy.ASSISTANT)
-    with pytest.raises(ChangeModelError):
+    with pytest.raises(ChangeModelError, match=f"cannot change a line's {name}"):
         line.edited(by=DraftedBy.PERSON, **{name: "person"})
 
 
 # -- line hash ---------------------------------------------------------------
 
 
-def test_line_hash_covers_requester_content_only():
-    line = _sent()
-    assert line_hash(line) == line_hash(dataclasses.replace(line, state=RequesterState.WITHDRAWN))
-    assert line_hash(line) == line_hash(dataclasses.replace(line, marks=frozenset({"tightens"})))
-    for change in (
+@pytest.mark.parametrize(
+    "change",
+    [
         {"old": "selective"},
         {"new": "selective"},
         {"reason": "another"},
         {"drafted_by": DraftedBy.ASSISTANT},
         {"source_fact": {"value": "skip"}},
         {"send_verdict": {"ok": True}},
-    ):
-        assert line_hash(line) != line_hash(dataclasses.replace(line, **change)), change
+    ],
+    ids=lambda change: next(iter(change)),
+)
+def test_line_hash_covers_requester_content(change):
+    line = _sent()
+    assert line_hash(line) != line_hash(dataclasses.replace(line, **change))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"state": RequesterState.WITHDRAWN}, {"marks": frozenset({"tightens"})}],
+    ids=lambda change: next(iter(change)),
+)
+def test_line_hash_ignores_what_is_not_requester_content(change):
+    line = _sent()
+    assert line_hash(line) == line_hash(dataclasses.replace(line, **change))
 
 
 def test_line_hash_is_independent_of_key_order_and_list_spelling():
@@ -379,10 +391,14 @@ def test_a_decisions_document_of_another_schema_or_shape_is_refused(mutate):
         load_decisions(doc)
 
 
-def test_non_json_values_are_refused():
-    with pytest.raises(ChangeModelError):
-        Line.draft(LIMIT, None, {"min_value": float("nan")})
-    with pytest.raises(ChangeModelError):
-        Line.draft(LIMIT, None, {1: "x"})
-    with pytest.raises(ChangeModelError):
-        Line.draft(LIMIT, None, object())
+@pytest.mark.parametrize(
+    ("value", "match"),
+    [
+        pytest.param({"min_value": float("nan")}, "is not a JSON number", id="nan"),
+        pytest.param({1: "x"}, "key must be text", id="non-text-key"),
+        pytest.param(object(), "is not a JSON value", id="object"),
+    ],
+)
+def test_non_json_values_are_refused(value, match):
+    with pytest.raises(ChangeModelError, match=match):
+        Line.draft(LIMIT, None, value)

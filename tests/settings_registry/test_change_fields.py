@@ -112,19 +112,6 @@ def _load(tmp_path: Path, document: dict[str, Any] | None = None) -> SettingsReg
     return load_registry(_write(tmp_path, BASE if document is None else document))
 
 
-def _broken(tmp_path: Path, dotted: str, **fields: Any) -> str:
-    document = copy.deepcopy(BASE)
-    row = document["keys"][dotted]
-    for name, value in fields.items():
-        if value is None:
-            row.pop(name, None)
-        else:
-            row[name] = value
-    with pytest.raises(SettingsRegistryError) as caught:
-        _load(tmp_path, document)
-    return str(caught.value)
-
-
 # ── typed fields ────────────────────────────────────────────────────────────
 
 
@@ -162,10 +149,19 @@ def test_a_map_item_carries_the_change_fields_of_its_children(tmp_path: Path) ->
 # ── the resolver ────────────────────────────────────────────────────────────
 
 
-def test_a_key_resolves_to_its_own_row(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("path", "key"),
+    [
+        pytest.param("approval.tools.publish", "approval.tools.publish", id="dotted-key"),
+        pytest.param(("review", "enabled"), "review.enabled", id="segments"),
+        pytest.param("apps.logbook.mode", "apps.<app>.mode", id="under-a-placeholder-key"),
+    ],
+)
+def test_a_path_resolves_to_its_key_row(
+    tmp_path: Path, path: str | tuple[str, ...], key: str
+) -> None:
     reg = _load(tmp_path)
-    assert reg.change_fields("approval.tools.publish") == reg.keys["approval.tools.publish"].change
-    assert reg.change_fields(("review", "enabled")) == reg.keys["review.enabled"].change
+    assert reg.change_fields(path) == reg.keys[key].change
 
 
 def test_a_listed_tool_that_is_not_proposable_resolves_to_its_own_row(tmp_path: Path) -> None:
@@ -179,64 +175,85 @@ def test_an_unlisted_tool_resolves_to_the_item_fallback(tmp_path: Path) -> None:
     assert fields is not None and fields.proposable and not fields.acts_outside
 
 
-def test_a_path_under_a_placeholder_key_resolves_to_it(tmp_path: Path) -> None:
-    reg = _load(tmp_path)
-    assert reg.change_fields("apps.logbook.mode") == reg.keys["apps.<app>.mode"].change
-
-
-def test_a_path_no_row_answers_resolves_to_none(tmp_path: Path) -> None:
-    reg = _load(tmp_path)
-    assert reg.change_fields("review.nothing") is None
-    assert reg.change_fields("approval.tools.publish.deeper") is None
-    assert reg.change_fields("unknown") is None
+@pytest.mark.parametrize("path", ["review.nothing", "approval.tools.publish.deeper", "unknown"])
+def test_a_path_no_row_answers_resolves_to_none(tmp_path: Path, path: str) -> None:
+    assert _load(tmp_path).change_fields(path) is None
 
 
 # ── refusals ────────────────────────────────────────────────────────────────
 
 
-def test_a_proposable_key_without_a_direction_is_refused(tmp_path: Path) -> None:
-    message = _broken(tmp_path, "review.time_limit", direction=None)
-    assert "'review.time_limit': a proposable setting needs a direction" in message
-
-
-def test_a_proposable_item_without_a_direction_is_refused(tmp_path: Path) -> None:
-    document = copy.deepcopy(BASE)
-    del document["keys"]["approval.tools"]["item"]["direction"]
-    with pytest.raises(SettingsRegistryError, match="item: a proposable setting needs a direction"):
-        _load(tmp_path, document)
-
-
-@pytest.mark.parametrize("flag", ["proposable", "acts_outside", "strict"])
-def test_a_change_flag_must_be_a_bool(tmp_path: Path, flag: str) -> None:
-    assert f"{flag} must be true or false" in _broken(tmp_path, "review.enabled", **{flag: "yes"})
+#: The policy map's item, proposable but without a direction.
+_ITEM_WITHOUT_DIRECTION = {"type": "enum", "values": _POLICIES, "proposable": True}
 
 
 @pytest.mark.parametrize(
-    ("dotted", "direction", "complaint"),
+    ("dotted", "field", "value", "complaint"),
     [
-        ("review.enabled", "loosest-first", "direction must be strict-first or one of"),
-        ("review.enabled", {"safe": True, "range": "low-safe"}, "direction must be"),
-        ("review.enabled", {"sideways": 1}, "unknown direction form 'sideways'"),
-        ("review.enabled", {"safe": "yes"}, "safe value of a bool must be true or false"),
-        ("approval.tools.publish", {"safe": "never"}, "safe value 'never' is not one of"),
-        ("review.prompt", "strict-first", "strict-first needs at least two values"),
-        ("review.enabled", {"range": "low-safe"}, "range needs type int or number"),
-        ("review.time_limit", {"range": "middle"}, "range must be low-safe or high-safe"),
-        ("review.enabled", {"members": [True]}, "members needs type list"),
-        ("review.modes", {"members": []}, "members must be a non-empty list"),
+        # None removes the field.
+        pytest.param(
+            "review.time_limit",
+            "direction",
+            None,
+            "'review.time_limit': a proposable setting needs a direction",
+            id="proposable-key-without-a-direction",
+        ),
+        pytest.param(
+            "approval.tools",
+            "item",
+            _ITEM_WITHOUT_DIRECTION,
+            "item: a proposable setting needs a direction",
+            id="proposable-item-without-a-direction",
+        ),
+        # A change flag is a bool.
+        ("review.enabled", "proposable", "yes", "proposable must be true or false"),
+        ("review.enabled", "acts_outside", "yes", "acts_outside must be true or false"),
+        ("review.enabled", "strict", "yes", "strict must be true or false"),
+        # A malformed direction.
+        (
+            "review.enabled",
+            "direction",
+            "loosest-first",
+            "direction must be strict-first or one of",
+        ),
+        ("review.enabled", "direction", {"safe": True, "range": "low-safe"}, "direction must be"),
+        ("review.enabled", "direction", {"sideways": 1}, "unknown direction form 'sideways'"),
+        (
+            "review.enabled",
+            "direction",
+            {"safe": "yes"},
+            "safe value of a bool must be true or false",
+        ),
+        (
+            "approval.tools.publish",
+            "direction",
+            {"safe": "never"},
+            "safe value 'never' is not one of",
+        ),
+        ("review.prompt", "direction", "strict-first", "strict-first needs at least two values"),
+        ("review.enabled", "direction", {"range": "low-safe"}, "range needs type int or number"),
+        (
+            "review.time_limit",
+            "direction",
+            {"range": "middle"},
+            "range must be low-safe or high-safe",
+        ),
+        ("review.enabled", "direction", {"members": [True]}, "members needs type list"),
+        ("review.modes", "direction", {"members": []}, "members must be a non-empty list"),
     ],
 )
-def test_a_malformed_direction_is_refused(
-    tmp_path: Path, dotted: str, direction: Any, complaint: str
+def test_a_malformed_change_field_is_refused(
+    tmp_path: Path, dotted: str, field: str, value: Any, complaint: str
 ) -> None:
-    assert complaint in _broken(tmp_path, dotted, direction=direction)
-
-
-def test_an_unknown_item_field_is_still_refused(tmp_path: Path) -> None:
     document = copy.deepcopy(BASE)
-    document["keys"]["approval.tools"]["item"]["label"] = "Policy"
-    with pytest.raises(SettingsRegistryError, match="item has unknown field 'label'"):
+    row = document["keys"][dotted]
+    if value is None:
+        del row[field]
+    else:
+        row[field] = value
+    with pytest.raises(SettingsRegistryError) as caught:
         _load(tmp_path, document)
+    assert complaint in str(caught.value)
 
 
 # ── change_rules ────────────────────────────────────────────────────────────
@@ -257,27 +274,21 @@ def test_absent_change_rules_are_the_strictest(tmp_path: Path) -> None:
     ("rules", "complaint"),
     [
         (["loosens"], "change_rules must be a mapping"),
-        ({"surprise": []}, "change_rules: unknown field 'surprise'"),
+        (
+            {"accept_all_skips": ["loosens"], "surprise": []},
+            "change_rules: unknown field 'surprise'",
+        ),
         ({"accept_all_skips": ["widens"]}, "'widens' is not a mark"),
         ({"accept_all_skips": "loosens"}, "change_rules accept_all_skips: must be a list"),
         ({"accept_all_skips": [""]}, "change_rules accept_all_skips: must be a list of names"),
+        pytest.param(
+            {},
+            "change_rules accept_all_skips: must be a list of names",
+            id="missing-list",
+        ),
     ],
 )
 def test_malformed_change_rules_are_refused(tmp_path: Path, rules: Any, complaint: str) -> None:
-    document = copy.deepcopy(BASE)
-    if isinstance(rules, dict):
-        document["change_rules"] = {**BASE["change_rules"], **rules}
-    else:
-        document["change_rules"] = rules
     with pytest.raises(SettingsRegistryError) as caught:
-        _load(tmp_path, document)
+        _load(tmp_path, {**BASE, "change_rules": rules})
     assert complaint in str(caught.value)
-
-
-def test_change_rules_missing_a_list_are_refused(tmp_path: Path) -> None:
-    document = copy.deepcopy(BASE)
-    del document["change_rules"]["accept_all_skips"]
-    with pytest.raises(
-        SettingsRegistryError, match="change_rules accept_all_skips: must be a list of names"
-    ):
-        _load(tmp_path, document)

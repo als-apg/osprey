@@ -457,9 +457,11 @@ class TestSendAndAccept:
         assert caught.value.code == "conflict"
         assert admin.mine("carol") == ()
 
-    def test_only_the_admins_own_tray(self, admin):
-        with pytest.raises(StoreRefused):
+    def test_only_the_admins_own_tray(self, alice, admin):
+        alice.put_line("alice", _line(), by=DraftedBy.PERSON)
+        with pytest.raises(StoreRefused) as caught:
             admin.send_and_accept("alice", TOOL, "carol")
+        assert caught.value.code == "not_yours"
 
 
 # ---------------------------------------------------------------------------
@@ -467,13 +469,19 @@ class TestSendAndAccept:
 
 
 class TestEnvironment:
-    def test_tray_available(self, tmp_path):
-        env = {STORE_ROOT_ENV: str(tmp_path)}
-        assert tray_available(env, "alice") is True
-        assert tray_available(env, "") is False
-        assert tray_available(env, None) is False
-        assert tray_available({}, "alice") is False
-        assert tray_available({STORE_ROOT_ENV: str(tmp_path / "missing")}, "alice") is False
+    @pytest.mark.parametrize(
+        ("root", "login", "available"),
+        [
+            pytest.param(".", "alice", True, id="login-and-root"),
+            pytest.param(".", "", False, id="empty-login"),
+            pytest.param(".", None, False, id="no-login"),
+            pytest.param(None, "alice", False, id="no-root-variable"),
+            pytest.param("missing", "alice", False, id="root-not-on-disk"),
+        ],
+    )
+    def test_tray_available(self, tmp_path, root, login, available):
+        env = {} if root is None else {STORE_ROOT_ENV: str(tmp_path / root)}
+        assert tray_available(env, login) is available
 
     @pytest.mark.parametrize(
         ("raw", "admins"),
@@ -621,6 +629,7 @@ class TestProvisioning:
         store.put_line("alice", _line(), by=DraftedBy.PERSON)
         sent = store.send("alice")
         mounts = _store_binds(_render(["alice"], set())["alice"])
+        assert mounts
 
         _ensure_agent_data_structure({"project_root": str(tmp_path)})
         ensure_settings_changes_dirs(tmp_path, ["alice"])
