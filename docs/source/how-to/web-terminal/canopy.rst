@@ -442,12 +442,12 @@ screen was added.
 For each screen the entry holds:
 
 - the picture;
-- the data: every channel on the screen with its value (for a waveform or an
-  image, only its size), units, alarm severity and limits;
+- the data: the value (for a waveform or an image, only its size), units, alarm
+  severity and limits of every channel shown, not of those on hidden tab pages;
 - the writes sent from the screen since it was opened, refused ones included.
 
 The entry lists the control target, the capture time and the writes under its
-text. A logbook search for a channel's name also finds the entries whose
+text. A logbook search for a channel's full name also finds the entries whose
 logged screens show that channel.
 
 A facility logbook that takes only text receives only the text. The Logbook

@@ -104,7 +104,7 @@ Screen records
 --------------
 
 A screen record says what one control screen showed when it was captured: every
-widget with its channels and values, and the writes sent from it. A file attached
+widget shown, with its channels and values, and the writes sent from it. A file attached
 to an entry is taken as a record by its content. An entry holds up to 8 records,
 numbered from 1 and stored in one attachment, ``screen-records.json``.
 
