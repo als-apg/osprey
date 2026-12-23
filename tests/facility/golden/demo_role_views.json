@@ -1990,6 +1990,7 @@
     },
     "models": [
       {
+        "deck_format": "pyat",
         "engine": "pyat",
         "name": "BR",
         "periodic": true,
@@ -1997,6 +1998,7 @@
         "solve": "periodic"
       },
       {
+        "deck_format": "pyat",
         "engine": "pyat",
         "name": "BTS",
         "periodic": false,
@@ -2004,6 +2006,7 @@
         "solve": "single_pass"
       },
       {
+        "deck_format": "pyat",
         "engine": "pyat",
         "name": "LTB",
         "periodic": false,
@@ -2011,6 +2014,7 @@
         "solve": "single_pass"
       },
       {
+        "deck_format": "pyat",
         "engine": "pyat",
         "name": "SR",
         "periodic": true,
@@ -2018,6 +2022,7 @@
         "solve": "periodic"
       },
       {
+        "deck_format": null,
         "engine": "texture",
         "name": "texture",
         "periodic": null,
@@ -2455,7 +2460,7 @@
         "names": []
       }
     ],
-    "schema": "osprey.facility.facility_facts/4",
+    "schema": "osprey.facility.facility_facts/5",
     "served_quantities": {
       "BTS": [
         {

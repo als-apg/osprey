@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Any
 
 from osprey.health.models import CheckResult, Status
 from osprey.health.offload import run_sync
-from osprey.models.provider_registry import get_provider_registry
+from osprey.models.provider_registry import get_provider_registry, retired_provider_notice
 from osprey_connectors.config import (
     get_config_value,
     is_unresolved_placeholder,
@@ -152,6 +152,13 @@ async def run(
     category = str(spec.get("category", "providers"))
     timeout_s = float(spec.get("timeout_s", 5.0))
     model_id = spec.get("model_id")
+
+    # A retired name gets its migration steps, ahead of the config-block check:
+    # a config.yml built before the retirement still carries an api.providers
+    # entry for it, which would otherwise read as a config-only provider.
+    notice = retired_provider_notice(provider_name)
+    if notice:
+        return CheckResult(result_name, category, Status.WARNING, notice)
 
     reg = registry if registry is not None else get_provider_registry()
     provider_class = reg.get_provider(provider_name)

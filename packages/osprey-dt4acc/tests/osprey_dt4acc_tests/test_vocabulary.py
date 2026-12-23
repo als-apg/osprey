@@ -242,9 +242,9 @@ def test_check_record_accepts_main_strength_on_an_octupole(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     ("prop", "element", "type_name"),
     [
-        ("main_strength", DIPOLE, "Dipole"),
         ("main_strength", HORIZONTAL_CORRECTORS[0], "Corrector"),
-        ("x_kick", QUADRUPOLES[0], "Quadrupole"),
+        ("A2", HORIZONTAL_CORRECTORS[0], "Corrector"),
+        ("x_kick", RF_CAVITY, "RFCavity"),
         ("y_kick", MONITORS[0], "Monitor"),
         ("frequency", QUADRUPOLES[0], "Quadrupole"),
         ("voltage", DIPOLE, "Dipole"),

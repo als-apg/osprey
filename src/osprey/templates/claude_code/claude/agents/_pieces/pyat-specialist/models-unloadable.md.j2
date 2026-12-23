@@ -1,4 +1,4 @@
-{% set unloadable = ((facility_facts | default({}, true)).models | default([])) | selectattr("simulated") | rejectattr("engine", "in", ["pyat", "texture"]) | map(attribute="name") | list -%}
+{% set unloadable = ((facility_facts | default({}, true)).models | default([])) | selectattr("simulated") | rejectattr("engine", "equalto", "texture") | rejectattr("deck_format", "equalto", "pyat") | map(attribute="name") | list -%}
 {% for name in unloadable %}`{{ name }}` is served too, by an engine pyAT cannot load: it has no deck here, so never
 compute on it. Its served channels are listed on `data/facility_facts.md`; answer a
 question about it from there, not from a pyAT lattice.

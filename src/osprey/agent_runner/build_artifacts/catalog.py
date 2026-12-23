@@ -18,6 +18,8 @@ from functools import cache
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from osprey_facility import PYAT_DECK, TEXTURE
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -1188,11 +1190,14 @@ def _listed(names: Any) -> str:
 
 
 def _unloadable_models(ctx: Mapping[str, Any]) -> list[Any]:
-    """The names of the served models whose engine pyAT cannot load."""
+    """The names of the served models pyAT cannot load: their engine states no pyAT deck.
+
+    The built-in ``texture`` model is no simulated model and is not counted.
+    """
     return [
         _value(model, "name")
         for model in _served_models(ctx)
-        if _value(model, "engine") not in ("pyat", "texture")
+        if _value(model, "engine") != TEXTURE and _value(model, "deck_format") != PYAT_DECK
     ]
 
 
