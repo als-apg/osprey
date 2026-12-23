@@ -1006,7 +1006,7 @@ def assert_corrector_spans_within(
 
     Checks only the width of each sweep, not that it is centred on the
     pre-run setting: that half needs the setpoints from before the run. A
-    relative tolerance absorbs float rounding in the grid steps.
+    2 % band absorbs the jitter of the recorded values.
 
     Args:
         data: The bridge's ``GET /runs/{id}/data`` body.
@@ -1014,7 +1014,9 @@ def assert_corrector_spans_within(
         max_span: The largest allowed max-minus-min of any corrector column.
     """
     wired = set(correctors)
-    tolerance = 1e-6 * max(1.0, max_span)
+    # A noise band, not an exact bound: the recorded setpoint column carries the
+    # simulator's own jitter on top of the grid steps.
+    tolerance = 0.02 * max_span
     too_wide = {}
     for column in _column_names(data):
         if column not in wired:

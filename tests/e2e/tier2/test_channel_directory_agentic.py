@@ -432,6 +432,12 @@ def _reported_state(trace: Any, server: str) -> str | None:
         body = json.loads(trace.result or "")
     except (TypeError, ValueError):
         return None
+    # A tool result arrives wrapped: {"result": "<the tool's JSON as text>"}.
+    if isinstance(body, dict) and isinstance(body.get("result"), str):
+        try:
+            body = json.loads(body["result"])
+        except ValueError:
+            return None
     if not isinstance(body, dict):
         return None
     if trace.name == SERVER_RECORD:

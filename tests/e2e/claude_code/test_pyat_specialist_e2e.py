@@ -281,7 +281,9 @@ def _filed_answer(sdk_result: SDKWorkflowResult) -> str:
 
     The main agent may delegate to other subagents beside pyat-specialist, each
     filing its own answer, so only a filing whose parent is a pyat-specialist
-    delegation counts; of several, the last.
+    delegation counts. Several filings are read together: a follow-up
+    delegation that only restates method and caveats must not hide the numbers
+    an earlier one filed.
     """
     delegations, calls = subagent_tool_calls(sdk_result, _SPECIALIST, _SUBMIT_RESPONSE)
     assert delegations, (
@@ -294,7 +296,7 @@ def _filed_answer(sdk_result: SDKWorkflowResult) -> str:
         f"{[t.parent_tool_use_id for t in sdk_result.tool_traces if t.name == _SUBMIT_RESPONSE]}; "
         f"{_SPECIALIST} delegations: {sorted(delegations)}. Tools called: {sdk_result.tool_names}"
     )
-    return filed[-1]
+    return "\n\n".join(f for f in filed if f.strip())
 
 
 def _to_workflow_result(query: str, sdk_result: SDKWorkflowResult) -> WorkflowResult:
