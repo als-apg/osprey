@@ -24,6 +24,8 @@ dependencies = [
     # The V2 records (`osprey_connectors.v2.record`) are pydantic models. 2.11.0
     # and 2.11.1 leave a mapping nested in a `FrozenDict` mutable.
     "pydantic>=2.11.2,<3",
+    # The HTTP client of the V2 readers (`osprey_connectors.v2.http`).
+    "httpx>=0.28.1",
     # Channel Access client for the EPICS connector. Pure Python on top of
     # epicscorelibs, which ships a libca per architecture.
     "aioca>=2.1",

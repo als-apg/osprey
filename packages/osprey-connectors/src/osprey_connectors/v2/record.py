@@ -17,6 +17,9 @@ the moment it is built:
 * **by name:** a field with an alias is also accepted under its own name, except in
   a :class:`ForeignRecord`, where our name for a field may be another key of theirs.
 
+An error names the field at fault and does not repeat the value given, which may be
+a secret written where it does not belong.
+
 The rules hold by construction. A subclass that changes one, or declares a field
 of a mutable collection, raises :class:`TypeError` when pydantic builds it (at
 the class statement, unless an annotation names a class not defined yet); a copy
@@ -164,7 +167,14 @@ Instant: TypeAlias = Annotated[
 
 
 #: The settings that make a record what it is. One a base sets, no subclass changes.
-_RULES = ("strict", "extra", "frozen", "validate_default", "validate_by_name")
+_RULES = (
+    "strict",
+    "extra",
+    "frozen",
+    "validate_default",
+    "validate_by_name",
+    "hide_input_in_errors",
+)
 
 
 def _mutable_collection(annotation: object, metadata: Sequence[object] = ()) -> object | None:
@@ -185,7 +195,9 @@ def _mutable_collection(annotation: object, metadata: Sequence[object] = ()) -> 
 class _Sealed(BaseModel):
     """What :class:`Record` and :class:`ForeignRecord` share, and the checks that keep it so."""
 
-    model_config = ConfigDict(strict=True, frozen=True, validate_default=True)
+    model_config = ConfigDict(
+        strict=True, frozen=True, validate_default=True, hide_input_in_errors=True
+    )
 
     @classmethod
     @override

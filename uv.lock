@@ -5482,6 +5482,7 @@ name = "osprey-connectors"
 source = { editable = "packages/osprey-connectors" }
 dependencies = [
     { name = "aioca" },
+    { name = "httpx" },
     { name = "lume-base" },
     { name = "numpy" },
     { name = "p4p" },
@@ -5514,6 +5515,7 @@ dev = [
 requires-dist = [
     { name = "aioca", specifier = ">=2.1" },
     { name = "aiokafka", marker = "extra == 'alarm-state'", specifier = ">=0.12" },
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "lume-base", specifier = "==0.5.0" },
     { name = "numpy", specifier = ">=2.2.6" },
     { name = "p4p", specifier = ">=4.3" },

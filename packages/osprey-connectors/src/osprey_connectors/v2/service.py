@@ -1,13 +1,10 @@
-"""What every read-only service backend shares: how it is reached, and how it says it was not."""
+"""How a read-only service says it gave no answer."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Protocol
-
 from osprey_connectors.v2.record import Record
 
-__all__ = ["Transport", "Unavailable"]
+__all__ = ["Unavailable"]
 
 
 class Unavailable(Record):
@@ -18,12 +15,3 @@ class Unavailable(Record):
     """
 
     reason: str
-
-
-class Transport(Protocol):
-    """What a backend sends its requests through; it never raises for a service that is down."""
-
-    async def request(
-        self, method: str, path: str, *, json_body: Mapping[str, object], deadline: float
-    ) -> object:
-        """The parsed JSON of the reply, or :class:`Unavailable`, within *deadline* seconds."""

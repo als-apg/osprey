@@ -24,12 +24,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Generic, TypeVar
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 from typing_extensions import override
 
+from osprey_connectors.v2.http import HttpReader, HttpService
 from osprey_connectors.v2.put_log import PutLog, PutPage, PutRow
 from osprey_connectors.v2.record import ForeignRecord, FrozenTuple, Instant
-from osprey_connectors.v2.service import Transport, Unavailable
+from osprey_connectors.v2.service import Unavailable
 
 __all__ = ["CaPutLog"]
 
@@ -67,8 +68,8 @@ class _Reply(ForeignRecord):
 class CaPutLog(PutLog):
     """Read one PV's logged writes, its field puts included."""
 
-    def __init__(self, transport: Transport) -> None:
-        self._transport = transport
+    def __init__(self, service: HttpService) -> None:
+        self._http = HttpReader(service)
 
     @override
     async def history(
@@ -105,16 +106,8 @@ class CaPutLog(PutLog):
         return reply if isinstance(reply, Unavailable) else "search answered"
 
     async def _search(self, term: str, rows: int, deadline: float) -> _Reply | Unavailable:
-        body = {
+        query = {
             "state": {"searchTerm": term, "current": 1, "resultsPerPage": rows},
             "queryConfig": {"search_fields": {"pv": {}}},
         }
-        answer = await self._transport.request("POST", "/search", json_body=body, deadline=deadline)
-        if isinstance(answer, Unavailable):
-            return answer
-        try:
-            return _Reply.model_validate(answer)
-        except ValidationError as e:
-            first = e.errors()[0]
-            where = ".".join(map(str, first["loc"])) or "the reply"
-            return Unavailable(reason=f"malformed response: {where}: {first['msg']}")
+        return await self._http.search(query, reply=_Reply, deadline=deadline)
