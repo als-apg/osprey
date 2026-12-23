@@ -11,8 +11,11 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import subprocess
+import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -50,6 +53,17 @@ _FACTORIES = sorted(
         if shot.app_factory and shot.app_factory.startswith(_FACTORY_PREFIX)
     }
 )
+
+
+def test_recipes_import_without_the_optimizer_package() -> None:
+    """The docs build reads the recipes in an environment without the package."""
+    code = (
+        "import sys; sys.modules['osprey_optimizer'] = None; "
+        "from docs.screenshots.recipes import caption_substitutions; caption_substitutions({})"
+    )
+    root = Path(__file__).resolve().parents[3]
+    done = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
 
 
 @pytest.fixture

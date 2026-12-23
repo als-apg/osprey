@@ -849,18 +849,27 @@ def _completed(run: Run) -> Scenario:
     )
 
 
-#: Every scenario the factories serve, by the name in its path.
-SCENARIOS: Mapping[str, Scenario] = {
-    "nothing-yet": Scenario(),
-    "tutorial-draft": _draft(TUTORIAL_RUN),
-    "tutorial-waiting": _waiting(TUTORIAL_RUN),
-    "tutorial-running": _running(TUTORIAL_RUN, done=8),
-    "tutorial-completed": _completed(TUTORIAL_RUN),
-    "draft": _draft(VERTICAL_RUN),
-    "waiting": _waiting(VERTICAL_RUN),
-    "running": _running(VERTICAL_RUN, done=21),
-    "completed": _completed(VERTICAL_RUN),
+#: How to build every scenario the factories serve, by the name in its path. Built
+#: on first use: the docs build imports this module through the recipes, in an
+#: environment without the optimizer package that a finished run needs.
+SCENARIOS: Mapping[str, Callable[[], Scenario]] = {
+    "nothing-yet": Scenario,
+    "tutorial-draft": lambda: _draft(TUTORIAL_RUN),
+    "tutorial-waiting": lambda: _waiting(TUTORIAL_RUN),
+    "tutorial-running": lambda: _running(TUTORIAL_RUN, done=8),
+    "tutorial-completed": lambda: _completed(TUTORIAL_RUN),
+    "draft": lambda: _draft(VERTICAL_RUN),
+    "waiting": lambda: _waiting(VERTICAL_RUN),
+    "running": lambda: _running(VERTICAL_RUN, done=21),
+    "completed": lambda: _completed(VERTICAL_RUN),
 }
+
+
+@cache
+def scenario_of(name: str) -> Scenario:
+    """The scenario of that name, built once."""
+    return SCENARIOS[name]()
+
 
 #: When each scenario's app was built: its times are relative to this moment.
 _EPOCHS: dict[str, float] = {}
@@ -886,7 +895,7 @@ def stub_app() -> FastAPI:
     def scenario(name: str) -> tuple[Scenario, float]:
         if name not in SCENARIOS:
             raise HTTPException(status_code=404, detail=f"no scenario {name!r}")
-        return SCENARIOS[name], epoch_of(name)
+        return scenario_of(name), epoch_of(name)
 
     def known_environment(name: str) -> None:
         if name not in environment_names():
