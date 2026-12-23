@@ -958,13 +958,13 @@ def _has_anthropic_api_key() -> bool:
 def _has_any_provider_api_key() -> bool:
     """True if any supported LLM provider key is set.
 
-    Checks ALS_APG_API_KEY, CBORG_API_KEY, AMSC_I2_API_KEY and ANTHROPIC_API_KEY.
+    Checks ALS_APG_API_KEY, CBORG_API_KEY, AMSC_MAG_API_KEY and ANTHROPIC_API_KEY.
     """
     import os as _os
 
     return any(
         _os.environ.get(k)
-        for k in ("ALS_APG_API_KEY", "CBORG_API_KEY", "AMSC_I2_API_KEY", "ANTHROPIC_API_KEY")
+        for k in ("ALS_APG_API_KEY", "CBORG_API_KEY", "AMSC_MAG_API_KEY", "ANTHROPIC_API_KEY")
     )
 
 
@@ -1104,7 +1104,7 @@ _RESOURCE_CHECKS: dict[str, tuple[Callable[[], bool], str | Callable[[], str]]] 
     "requires_api": (
         _has_any_provider_api_key,
         "No LLM provider API key set (ALS_APG_API_KEY / CBORG_API_KEY / "
-        "AMSC_I2_API_KEY / ANTHROPIC_API_KEY)",
+        "AMSC_MAG_API_KEY / ANTHROPIC_API_KEY)",
     ),
     "requires_ollama": (_is_ollama_available, "Ollama not reachable at localhost:11434"),
     "requires_matlab": (

@@ -5,7 +5,7 @@ provider × model matrix. Within the matrix, tests are conditionally run based
 on available API keys.
 
 Test Matrix:
-- Providers: anthropic, openai, google, ollama, cborg, amsc-i2, als-apg
+- Providers: anthropic, openai, google, ollama, cborg, amsc-mag, als-apg
 - Models: Multiple tiers per provider (haiku/sonnet, mini/4o, mistral/gptoss)
 - Tasks: completion, structured output, ReAct agent with tools
 
@@ -61,9 +61,10 @@ MODEL_MATRIX: dict[str, list[tuple[str, str]]] = {
         ("anthropic/claude-haiku", "haiku"),
         ("anthropic/claude-sonnet", "sonnet"),
     ],
-    "amsc-i2": [
-        ("claude-haiku", "haiku"),
-        ("claude-sonnet", "sonnet"),
+    "amsc-mag": [
+        ("claude-haiku-5-5", "haiku"),
+        ("claude-sonnet-5-5", "sonnet"),
+        ("gpt-6-luna", "luna"),
     ],
     "als-apg": [
         ("claude-haiku-4-5-20251001", "haiku"),
@@ -87,7 +88,7 @@ STRUCTURED_OUTPUT_PROVIDERS = [
     "openai",
     "google",
     "cborg",
-    "amsc-i2",
+    "amsc-mag",
     "als-apg",
     "vllm",
     "ollama",
@@ -177,10 +178,10 @@ def get_available_providers_raw() -> dict[str, dict[str, Any]]:
             "anthropic/claude-haiku",
         ),
         (
-            "amsc-i2",
-            ["AMSC_I2_API_KEY"],
-            gateway_base_url("amsc-i2", "AMSC_I2_BASE_URL"),
-            "claude-haiku",
+            "amsc-mag",
+            ["AMSC_MAG_API_KEY"],
+            gateway_base_url("amsc-mag", "AMSC_MAG_BASE_URL"),
+            "claude-haiku-5-5",
         ),
     ]
 

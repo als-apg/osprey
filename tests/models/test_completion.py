@@ -139,6 +139,7 @@ class TestConvertTypedDictToPydantic:
 # silently inheriting whichever behavior its class attributes happen to give it.
 PROVIDERS_DECLARING_A_DEFAULT_ENDPOINT = [
     ("als-apg", "https://llm.als.lbl.gov/v1"),
+    ("amsc-mag", "https://mag.genesis.americansciencecloud.org/v1"),
     ("argo", "https://apps.inside.anl.gov/argoapi/v1"),
     ("ds4", "http://127.0.0.1:8000/v1"),
     ("ollama", "http://localhost:11434"),
@@ -156,7 +157,7 @@ EMBEDDING_ONLY_PROVIDERS_DECLARING_A_DEFAULT_ENDPOINT = [
 # Providers that require a base_url and declare no default: nothing but config
 # (or an env override) can supply their endpoint, so the gate must keep
 # rejecting them.
-PROVIDERS_WITH_NO_ENDPOINT_SOURCE = ["amsc-i2", "asksage", "cborg"]
+PROVIDERS_WITH_NO_ENDPOINT_SOURCE = ["asksage", "cborg"]
 
 
 def _clear_base_url_overrides(monkeypatch):
@@ -377,12 +378,12 @@ class TestGetChatCompletionAcceptsAProviderDefault:
                 "extra_body": {"api_key": "upstream-amsc-key"},
             },
         )
-        provider_class = get_provider_registry().get_provider("amsc-i2")
+        provider_class = get_provider_registry().get_provider("amsc-mag")
         monkeypatch.setattr(provider_class, "execute_completion", fake_execute)
 
         result = completion_module.get_chat_completion(
             message="ping",
-            provider="amsc-i2",
+            provider="amsc-mag",
             max_tokens=4,
         )
 
