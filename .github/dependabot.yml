@@ -19,6 +19,10 @@ updates:
   # Python dependencies — uv.lock bumps only, one grouped PR per week.
   - package-ecosystem: "uv"
     directory: "/"
+    # Without this Dependabot rewrites pyproject.toml: it lifts caps and moves
+    # exact pins, and lifting `openai<3` made the lock fall back to an older
+    # litellm. With it, a release the manifests do not allow is not proposed.
+    versioning-strategy: "lockfile-only"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -40,6 +44,14 @@ updates:
       default-days: 7
       include:
         - "*"
+    # A major release needs code changes, and in the weekly group it blocks
+    # every other bump. Majors move by hand, one PR each.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # The committed dt4acc deck records the version that wrote it, so a bump
+      # here alone goes red. It moves by hand, with the deck.
+      - dependency-name: "accelerator-toolbox"
     # One PR, one CI run, one review per week — ten parallel single-package
     # PRs each dragging the full e2e matrix is what this replaces.
     #
