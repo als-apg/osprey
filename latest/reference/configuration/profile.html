@@ -984,17 +984,17 @@ same for every login.</p>
 for a login, and under <code class="docutils literal notranslate"><span class="pre">config:</span></code> any key of scope <code class="docutils literal notranslate"><span class="pre">tier</span></code> or <code class="docutils literal notranslate"><span class="pre">login</span></code>.
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse a key of scope <code class="docutils literal notranslate"><span class="pre">deployment</span></code>,
 naming its line and <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> as its home.</p>
-<p><strong>A person file</strong> holds one person’s own approval choices and extra skills,
-so they need no access level of their own. It carries two top-level keys and
-nothing else:</p>
+<p><strong>A person file</strong> carries two top-level keys and nothing else:</p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">config:</span></code> — keys of scope <code class="docutils literal notranslate"><span class="pre">login</span></code> only, each set to <code class="docutils literal notranslate"><span class="pre">always</span></code> (ask
-first) or <code class="docutils literal notranslate"><span class="pre">skip</span></code> (run without asking), for an action the person’s access
-level serves.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">config:</span></code> — keys of scope <code class="docutils literal notranslate"><span class="pre">login</span></code> only, each <code class="docutils literal notranslate"><span class="pre">always</span></code> (ask first),
+<code class="docutils literal notranslate"><span class="pre">skip</span></code> (run without asking) or <code class="docutils literal notranslate"><span class="pre">refuse</span></code> (never run), for an action the
+person’s tier serves. <code class="docutils literal notranslate"><span class="pre">approval.tools.setup_patch</span></code> and the tools the write
+switch decides are refused.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">skills:</span></code> — skills to turn <strong>on</strong>: a library skill by its bare name, or
 one of the deployment’s own as <code class="docutils literal notranslate"><span class="pre">skills/&lt;name&gt;</span></code>, kept at
-<code class="docutils literal notranslate"><span class="pre">agent/skills/&lt;name&gt;/SKILL.md</span></code>. A skill is turned off only for every login
-of an access level, in its file under <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">agent/skills/&lt;name&gt;/SKILL.md</span></code>. A skill that grants tools of its own, or
+edits the deployment’s settings on a tier without the setup tool, is
+refused. Turning a skill off is done in the tier file.</p></li>
 </ul>
 <p>Anything else is refused, naming the line. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span>
 <span class="pre">users/&lt;name&gt;.yml</span></code> checks one person file.</p>
@@ -1462,6 +1462,13 @@ failure, not a silent widening. (The shipped presets gate <code class="docutils 
 <a class="reference internal" href="#profile-memory-guard"><span class="std std-ref">The memory guard</span></a>.) <code class="docutils literal notranslate"><span class="pre">Edit</span></code> is the exception: lifting it needs no
 hook of yours, because the build wires its own (see
 <a class="reference internal" href="#profile-edit-guard"><span class="std std-ref">Lifting Edit</span></a>).</p>
+<p>The build checks that a covering rule <em>exists</em>, not that the hook behind it
+refuses anything: a <code class="docutils literal notranslate"><span class="pre">PreToolUse</span></code> hook that exits 0 without a
+<code class="docutils literal notranslate"><span class="pre">permissionDecision</span></code> allows the call. A tool whose only cover is a matcher
+your own profile declares therefore builds with a warning — check that hook
+really denies. Matchers are read the way the agent runtime reads them: the
+bare tool name, a <code class="docutils literal notranslate"><span class="pre">|</span></code> alternation, any regex that matches the name
+(unanchored), or <code class="docutils literal notranslate"><span class="pre">*</span></code>/<code class="docutils literal notranslate"><span class="pre">.*</span></code>/empty for every tool.</p>
 </div>
 <section id="the-memory-guard">
 <span id="profile-memory-guard"></span><h3>The memory guard<a class="headerlink" href="#the-memory-guard" title="Link to this heading">#</a></h3>
@@ -1498,13 +1505,6 @@ projects tree, notebook included, even inside the agent-data root. That
 refusal is defence in depth, not a boundary: code built to evade the
 executor’s guard can still write there.</p></li>
 </ul>
-<p>The build checks that a covering rule <em>exists</em>, not that the hook behind it
-refuses anything: a <code class="docutils literal notranslate"><span class="pre">PreToolUse</span></code> hook that exits 0 without a
-<code class="docutils literal notranslate"><span class="pre">permissionDecision</span></code> allows the call. A tool whose only cover is a matcher
-your own profile declares therefore builds with a warning — check that hook
-really denies. Matchers are read the way the agent runtime reads them: the
-bare tool name, a <code class="docutils literal notranslate"><span class="pre">|</span></code> alternation, any regex that matches the name
-(unanchored), or <code class="docutils literal notranslate"><span class="pre">*</span></code>/<code class="docutils literal notranslate"><span class="pre">.*</span></code>/empty for every tool.</p>
 </div>
 </section>
 <section id="lifting-edit">
@@ -2766,13 +2766,12 @@ the host’s loopback address only.</p></td>
 </table>
 </div>
 <p>Without the block, people can still propose, send, accept and decline
-changes; only previewing and preparing the pull request are refused, with a sentence saying
-that pull requests are not set up.</p>
-<p>The service runs in a container of its own, and it is the one place the
-deployment’s forge token for settings changes lives: no web terminal and no
-agent container is handed it. Only the admin access levels get its panel, so
-only an admin’s terminal can reach it. It reads the deployment’s change
-requests read-only and never writes them.</p>
+changes; only previewing and preparing the pull request are refused, with a
+sentence saying that pull requests are not set up.</p>
+<p>The service runs in a container of its own and is the one place the forge
+token for settings changes lives: no web terminal and no agent container is
+handed it. Only an admin’s terminal can reach it, and it reads the change
+requests without writing them.</p>
 <p>Name the forge in the deployment’s <code class="docutils literal notranslate"><span class="pre">.env</span></code>. The token is a secret and must
 not go into a committed file. These variables reach this service’s container
 only, with no list to keep in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>. Run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> again after
@@ -2820,20 +2819,14 @@ the repository’s root.</p></td>
 </table>
 </div>
 <p>With the block present and the forge left unset, the service still starts,
-and preparing a pull request is refused with the same sentence. When a pull
-request fails to open, the service deletes the branch it made and the changes
-go back to accepted; when the service does not answer in time, the changes
-stay being prepared until the next prepare settles them.</p>
-<p>Before it opens a pull request, the service checks each change against the
-repository as it is on the base branch and runs the build’s checks on the
-files it would write. The admin’s preview flags a change the deployment would
-refuse, with a sentence saying why. When the build’s checks refuse the files,
-nothing is opened, the admin is told the pull request could not be prepared,
-and the changes are accepted again. Where the deployment’s channel limits live
-in its machine repository, a limits change is made there: a preparation that
-holds one is refused, and no pull request is opened. The
-image is built locally on the first <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>; set
-<code class="docutils literal notranslate"><span class="pre">OSPREY_CHANGE_PROPOSALS_IMAGE</span></code> to run a published one.</p>
+and preparing a pull request is refused with the same sentence. Before it opens
+a pull request, the service checks each change against the base branch and runs
+the build’s checks on the files it would write; a refusal opens nothing and
+returns the changes to accepted, as does a pull request that fails to open
+(the branch it made is deleted). A preparation holding a limits change for
+limits kept in a separate machine repository is refused. The image is built
+locally on the first <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>; set <code class="docutils literal notranslate"><span class="pre">OSPREY_CHANGE_PROPOSALS_IMAGE</span></code> to
+run a published one.</p>
 </section>
 <section id="live-switches">
 <span id="profile-live-switches"></span><h2>live-switches<a class="headerlink" href="#live-switches" title="Link to this heading">#</a></h2>
@@ -2847,15 +2840,13 @@ deployment whose roster has an access level with the admin flag
 (<code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>), and never to a single-user deployment. A
 single-user terminal keeps its switches in its own process, so a switch-off
 there ends when the terminal restarts.</p>
-<p>It is the one container that binds the switch store read-write. An admin’s
-terminal binds only its own login’s directory, read-only, and moves a switch
-by relaying the move to the service; no other container binds the store at
-all. Only the admin access levels get its panel, so only an admin’s terminal
-can reach it, and the service writes only the directory of the admin login the
-request was admitted for. A move made on the agent’s panel credential is
-refused before it reaches the service. Every move and every expiry is recorded
-in <a class="reference internal" href="../contracts/audit-trail.html"><span class="doc">the agent record</span></a> under the
-service’s own name.</p>
+<p>It is the one container that writes the switch store, and only an admin’s
+terminal can reach it. An admin’s terminal
+reads only its own login’s directory and moves a switch by relaying the move to
+the service, which writes only that admin’s directory; no other container sees
+the store. A move made on the agent’s panel credential is refused before it
+reaches the service. Every move and every expiry is recorded in <a class="reference internal" href="../contracts/audit-trail.html"><span class="doc">the agent
+record</span></a> under the service’s own name.</p>
 <p>Its port is the port layout’s <code class="docutils literal notranslate"><span class="pre">live_switches</span></code> slot, <code class="docutils literal notranslate"><span class="pre">10087</span></code> at the default
 base (<a class="reference internal" href="../ports.html#reference-ports"><span class="std std-ref">Ports</span></a>), published on the host’s loopback address only.
 The build writes it to <code class="docutils literal notranslate"><span class="pre">services.live_switches.port</span></code> in the rendered

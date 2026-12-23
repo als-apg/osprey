@@ -1200,10 +1200,9 @@ rules above.</p>
 </section>
 <section id="logins">
 <span id="how-to-apps-logins"></span><h2>Logins<a class="headerlink" href="#logins" title="Link to this heading">#</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> says which apps the deployment runs, and each app’s entry there
-says who sees it. Each login’s tier says whether it may write with the apps it
-shows.</p>
-<p><code class="docutils literal notranslate"><span class="pre">apps.&lt;name&gt;.shown</span></code> lists who the app is shown to:</p>
+<p><code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> says which apps the deployment runs and, in each app’s
+<code class="docutils literal notranslate"><span class="pre">shown</span></code> line, who sees it. Each login’s tier says whether it may write with
+the apps it shows.</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># profile.yml</span>
 <span class="nt">apps</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">corrector-trim</span><span class="p">:</span>
@@ -1245,12 +1244,10 @@ selected only by its name.</p></td>
 </table>
 </div>
 <p>With no <code class="docutils literal notranslate"><span class="pre">shown</span></code> line the app is shown on the host and on every login whose
-file says <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">add</span></code> (the default), and hidden under <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code>
-(<a class="reference internal" href="../build-profiles.html"><span class="doc">Build Profiles</span></a>). A written line is the whole list: without
-<code class="docutils literal notranslate"><span class="pre">host</span></code> the app is off the host render, and <code class="docutils literal notranslate"><span class="pre">shown:</span> <span class="pre">[]</span></code> shows it to nobody.
-With web terminals off, card names and <code class="docutils literal notranslate"><span class="pre">user:</span></code> members select nothing, and
-lint lists them. A login file carries no <code class="docutils literal notranslate"><span class="pre">apps:</span></code>; <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span>
-<span class="pre">--revalidate</span></code> moves an older one onto the app’s line.</p>
+file says <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">add</span></code> (the default), and hidden under <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code>. A
+written line is the whole list: without <code class="docutils literal notranslate"><span class="pre">host</span></code> the app is off the host
+render, and <code class="docutils literal notranslate"><span class="pre">shown:</span> <span class="pre">[]</span></code> shows it to nobody. A login file carries no
+<code class="docutils literal notranslate"><span class="pre">apps:</span></code>; <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> moves an older one onto the app’s line.</p>
 <p>A card whose apps differ from the rest of its tier gets a render and an image
 of its own, named after the tier and the app: if alice runs <code class="docutils literal notranslate"><span class="pre">readonly</span></code>, hers
 is <code class="docutils literal notranslate"><span class="pre">readonly-corrector-trim</span></code>. The tier’s other cards keep its render and its
@@ -1283,8 +1280,9 @@ answered as for an unpublished one, and the build refuses a set no browser
 user can match. The agent is judged by the login alone, so the login keeps
 the app’s tools and skill. The key never decides a write.</p></li>
 </ul>
-<p>Where several members select one card, the most specific wins: a card name or
-<code class="docutils literal notranslate"><span class="pre">user:</span></code>, then <code class="docutils literal notranslate"><span class="pre">tier:</span></code>, then <code class="docutils literal notranslate"><span class="pre">roster</span></code>; two of the same rank must agree.
+<p>For <code class="docutils literal notranslate"><span class="pre">panel_hidden</span></code> and <code class="docutils literal notranslate"><span class="pre">access</span></code>, where several members select one card,
+the most specific wins: a card name or <code class="docutils literal notranslate"><span class="pre">user:</span></code>, then <code class="docutils literal notranslate"><span class="pre">tier:</span></code>, then
+<code class="docutils literal notranslate"><span class="pre">roster</span></code>; two of the same rank must agree.
 An <code class="docutils literal notranslate"><span class="pre">extends:</span></code> base or a variant overlay replaces the <code class="docutils literal notranslate"><span class="pre">shown</span></code> line below it
 rather than adding to it, and merges <code class="docutils literal notranslate"><span class="pre">panel_hidden</span></code> and <code class="docutils literal notranslate"><span class="pre">access</span></code> member by
 member.</p>

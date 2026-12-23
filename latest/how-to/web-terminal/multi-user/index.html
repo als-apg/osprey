@@ -857,11 +857,8 @@ reconcile reality against it.</p>
 entry under <code class="docutils literal notranslate"><span class="pre">config:</span></code> in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> — and rebuild. A roster change
 made directly in the built <code class="docutils literal notranslate"><span class="pre">build/config.yml</span></code> deploys, but the next
 build overwrites it. An operator’s own text goes in
-<code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;/extra.md</span></code>, and only that person’s sessions
-read it. Other sessions can still open the file, so put nothing
-private in it. A shared login cannot have such a text; the build says
-to put it in the shared baseline instead. A change to it takes effect
-at the next rebuild.</p>
+<code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;/extra.md</span></code> (<a class="reference internal" href="../../build-profiles.html#profile-context-baseline"><span class="std std-ref">The shared web-terminal baseline</span></a>);
+a shared login cannot have one.</p>
 <p class="sd-card-text">Beside those directories sits <code class="docutils literal notranslate"><span class="pre">agent/context/base.md</span></code> — the shared
 baseline every terminal’s text starts from. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>
 materializes it from the preset so the text is visible and editable in
@@ -1097,8 +1094,7 @@ Setting <code class="docutils literal notranslate"><span class="pre">registry.ur
 (<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">set</span> <span class="pre">config.registry.url=&lt;path&gt;</span></code>) points the terminal images somewhere
 else, and that value wins.</p>
 <p>The scaffolded pipeline builds only the facility’s own service images, not
-these, so the facility’s pipeline must push them — one more for each person
-file.
+these, so the facility’s pipeline must push them.
 Put that job in <code class="docutils literal notranslate"><span class="pre">ops/ci-extra.yml</span></code> (see <a class="reference internal" href="../../deploy-a-facility.html"><span class="doc">Build a Deployment</span></a>).
 Build the deployment’s image first, from <code class="docutils literal notranslate"><span class="pre">build/.image/&lt;project_name&gt;</span></code>, then
 each login’s image from its own context, <code class="docutils literal notranslate"><span class="pre">build/.image/&lt;project_name&gt;-&lt;render&gt;</span></code>,
@@ -1125,13 +1121,11 @@ jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">&#39;.[] | 
 <span class="w">  </span><span class="k">done</span>
 </pre></div>
 </div>
-<p>The list follows the roster and the <code class="docutils literal notranslate"><span class="pre">shown</span></code> lines, so a render added for a
-named card is built and pushed without a pipeline edit.</p>
+<p>The list follows the roster, the person files and the <code class="docutils literal notranslate"><span class="pre">shown</span></code> lines, so a
+render added for a card or a person is built and pushed without a pipeline
+edit.</p>
 <p>A login’s image holds only its own render on top of the deployment’s, so the
-registry stores the shared layers once per build rather than once per login.
-A person’s image is built the same way as a login’s, from
-<code class="docutils literal notranslate"><span class="pre">build/.image/&lt;project_name&gt;-&lt;name&gt;</span></code>, and one missing at start time is
-refused the same way.</p>
+registry stores the shared layers once per build rather than once per login.</p>
 <p>The pipeline pushes the auth sidecar under its name too, unless
 <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.auth.image</span></code> pins a published one; see <a class="reference internal" href="login.html"><span class="doc">Require a Login</span></a>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">web-terminals</span> <span class="pre">lint</span></code>, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">validate</span></code> and

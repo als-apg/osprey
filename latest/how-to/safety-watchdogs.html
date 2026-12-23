@@ -926,21 +926,13 @@ watchdog needs a built project to replay against:</p>
 watchdog leaves no trace in the render. With none enabled, sessions behave as
 if the feature were not there.</p>
 <p>From a web terminal, any login can ask for that change instead of editing the
-file: under <strong>Settings</strong> › <strong>Checks</strong> › <strong>Watchdogs</strong>, each watchdog has a
-switch, including the ones the deployment ships switched off. Moving it
-proposes the change to <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, which goes to the admin as a change
-request and takes effect once the admin’s pull request is merged and the
-deployment rebuilt (see <a class="reference internal" href="web-terminal/operate.html#web-terminal-propose-change"><span class="std std-ref">Propose a change</span></a>).</p>
-<p>To pause the watchdogs of your own login without a rebuild:</p>
-<ol class="arabic simple">
-<li><p>On the admin login, the one with <code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>, open
-<strong>Settings</strong> › <strong>Checks</strong>. Other logins have no switch.</p></li>
-<li><p>Under <strong>Watchdogs</strong>, on the line <em>Off for my login</em>, choose <strong>Turn off</strong>.
-The switch goes by the watchdog’s own name, or <em>Watchdogs</em> when several
-run; it pauses them all. From then on, prompts in that terminal are not
-judged and no new hold opens (<a class="reference internal" href="web-terminal/operate.html#web-terminal-live-switches"><span class="std std-ref">Turn a check off for your login</span></a>). A
-watchdog that is off in this build has no switch.</p></li>
-</ol>
+file, under <strong>Settings</strong> › <strong>Checks</strong> › <strong>Watchdogs</strong>; it takes effect once the
+admin’s pull request is merged and the deployment rebuilt
+(<a class="reference internal" href="web-terminal/operate.html#web-terminal-propose-change"><span class="std std-ref">Propose a change</span></a>).</p>
+<p>To pause the watchdogs of your own login without a rebuild, use the admin
+login’s switch on the line <em>Off for my login</em> under <strong>Settings</strong> › <strong>Checks</strong> ›
+<strong>Watchdogs</strong> (<a class="reference internal" href="web-terminal/operate.html#web-terminal-live-switches"><span class="std std-ref">Turn a check off for your login</span></a>). From then on, prompts in
+that terminal are not judged and no new hold opens.</p>
 <p>The switch has these limits:</p>
 <ul class="simple">
 <li><p>It reaches the sessions of that terminal only. In a multi-user deployment

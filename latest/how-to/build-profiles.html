@@ -888,12 +888,10 @@ refused, each with its fix.</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>1 instruction piece copy is based on an older OSPREY text: agent/rules/safety.md — compare with the installed text, then update based_on
 </pre></div>
 </div>
-<p>Your copy keeps rendering as it is; the line is how you learn that OSPREY’s
-wording moved under it.</p>
-<p><code class="docutils literal notranslate"><span class="pre">rules:</span></code>, <code class="docutils literal notranslate"><span class="pre">claude_md_template:</span></code> and an <code class="docutils literal notranslate"><span class="pre">exclude:</span></code> entry <code class="docutils literal notranslate"><span class="pre">rules:</span></code> no
-longer exist. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse each, in
-<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and in a login file; <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> deletes them.
-To take out a text of your own, delete its file.</p>
+<p>Your copy keeps rendering as it is. To take out a text of your own, delete its
+file. A <code class="docutils literal notranslate"><span class="pre">rules:</span></code> or <code class="docutils literal notranslate"><span class="pre">claude_md_template:</span></code> key, or an <code class="docutils literal notranslate"><span class="pre">exclude:</span></code> entry
+<code class="docutils literal notranslate"><span class="pre">rules:</span></code>, is refused in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and in a login file;
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> deletes them.</p>
 </section>
 <section id="paths-the-profile-may-not-write">
 <span id="profile-reserved-paths"></span><h3>Paths the profile may not write<a class="headerlink" href="#paths-the-profile-may-not-write" title="Link to this heading">#</a></h3>
@@ -1148,10 +1146,8 @@ instead: it is in exactly the renders that lift <code class="docutils literal no
 out or by a <code class="docutils literal notranslate"><span class="pre">--set</span></code> edit. A declaration on any other event reaches a <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">add</span></code> login with
 <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>’s config, and a <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code> login only when its own
 <code class="docutils literal notranslate"><span class="pre">config:</span></code> declares it.</p>
-<p>That floor is what holds the assistant’s notes to the person’s approval: the
-<code class="docutils literal notranslate"><span class="pre">memory-guard</span></code> asks before every note the assistant saves, in every login’s
-render. It checks two tools and is not a sandbox; a render with a reachable
-shell writes notes without asking (<a class="reference internal" href="../reference/configuration/profile.html#profile-memory-guard"><span class="std std-ref">The memory guard</span></a>).</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">memory-guard</span></code>, which asks before every note the assistant saves, is one
+of these guards, so every login has it (<a class="reference internal" href="../reference/configuration/profile.html#profile-memory-guard"><span class="std std-ref">The memory guard</span></a>).</p>
 <p>Declared wiring is <strong>added</strong> to the framework’s, never put in its place. Your
 declaration cannot remove, alter, or displace anything the generated settings
 already wire — the write-safety gate and the rest render unchanged. Every hook
@@ -1256,18 +1252,10 @@ roster can use, and a shared card never writes: the build seals that render
 the <code class="docutils literal notranslate"><span class="pre">writes-check</span></code> hook, whatever its file says; no <code class="docutils literal notranslate"><span class="pre">--set</span></code> edit unseals
 it.</p>
 <p>A login starts on the deployment’s default target unless its file names its
-own start, <code class="docutils literal notranslate"><span class="pre">control_system.target_switch.start</span></code>, such as <code class="docutils literal notranslate"><span class="pre">live</span></code> for an
-write-capable login on a deployment that defaults to the simulator. It is
-reached by an ordinary switch, with the switch’s gates, the first time the
-login opens (<a class="reference internal" href="control-systems/switch-control-target.html#switch-login-start"><span class="std std-ref">A login’s own start</span></a>). The rest of the <code class="docutils literal notranslate"><span class="pre">target_switch</span></code>
-block stays the deployment’s.</p>
-<p>A login file carries no <code class="docutils literal notranslate"><span class="pre">apps:</span></code>. Which logins show an application is the
-application’s own <code class="docutils literal notranslate"><span class="pre">shown</span></code> line in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>
-(<a class="reference internal" href="apps/build-your-own-app.html#how-to-apps-logins"><span class="std std-ref">Logins</span></a>); with no line, it is shown under
-<code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">add</span></code> and hidden under <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code>. A shown application
-writes only where the login’s tier arms it — <code class="docutils literal notranslate"><span class="pre">asked</span></code> or <code class="docutils literal notranslate"><span class="pre">allowed</span></code>, never
-<code class="docutils literal notranslate"><span class="pre">never</span></code> — and then only on a machine whose switch the operator has turned
-on; whether a write still asks for approval is decided per write at run time.</p>
+own start in <code class="docutils literal notranslate"><span class="pre">control_system.target_switch.start</span></code>
+(<a class="reference internal" href="control-systems/switch-control-target.html#switch-login-start"><span class="std std-ref">A login’s own start</span></a>).</p>
+<p>A login file carries no <code class="docutils literal notranslate"><span class="pre">apps:</span></code>: which logins show an application is the
+application’s <code class="docutils literal notranslate"><span class="pre">shown</span></code> line in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> (<a class="reference internal" href="apps/build-your-own-app.html#how-to-apps-logins"><span class="std std-ref">Logins</span></a>).</p>
 <p>A login runs the deployment’s model unless its file names its own with a
 top-level <code class="docutils literal notranslate"><span class="pre">model:</span></code>, such as a cheaper model for a research card:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># tiers/logbook.yml</span>
@@ -1294,20 +1282,11 @@ you edited alone. A repository that still keeps a login in <code class="docutils
 with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> (<a class="reference internal" href="../reference/cli.html"><span class="doc">CLI Reference</span></a>).</p>
 <section id="one-person-s-own-file">
 <span id="profile-person-files"></span><h3>One person’s own file<a class="headerlink" href="#one-person-s-own-file" title="Link to this heading">#</a></h3>
-<p>A person file lets one person be asked about an action differently from
-the rest of their tier, or carry a skill the tier does not, without a tier of
-their own. It is <code class="docutils literal notranslate"><span class="pre">users/&lt;name&gt;.yml</span></code>, named after their roster entry, and
-holds only per-action approval choices and skills to turn on:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># users/alice.yml</span>
-<span class="nt">config</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">approval.tools.entry_create</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always</span>
-<span class="nt">skills</span><span class="p">:</span>
-<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">logbook-deep-research</span>
-</pre></div>
-</div>
-<p>The build lays it over their tier file and renders that person into their own
-project, <code class="docutils literal notranslate"><span class="pre">build/&lt;project_name&gt;-&lt;name&gt;</span></code>. The write ceiling stays the tier’s.
-<a class="reference internal" href="web-terminal/multi-user/tiers.html#multi-user-person-file"><span class="std std-ref">One person’s own settings: users/</span></a> says what the file may set.</p>
+<p>A person file, <code class="docutils literal notranslate"><span class="pre">users/&lt;name&gt;.yml</span></code>, gives one person their own approval
+choices and extra skills on top of their tier, without a tier of their own. The
+build renders that person into <code class="docutils literal notranslate"><span class="pre">build/&lt;project_name&gt;-&lt;name&gt;</span></code>; the write
+ceiling stays the tier’s. <a class="reference internal" href="web-terminal/multi-user/tiers.html#multi-user-person-file"><span class="std std-ref">One person’s own settings: users/</span></a> shows one and says what
+it may set.</p>
 </section>
 <section id="removing-something-a-profile-brings">
 <span id="profile-exclude"></span><h3>Removing something a profile brings<a class="headerlink" href="#removing-something-a-profile-brings" title="Link to this heading">#</a></h3>
@@ -1775,7 +1754,11 @@ entry is at its current one:</p>
 <p><code class="docutils literal notranslate"><span class="pre">data/</span></code> itself is gone, and so is the profile’s <code class="docutils literal notranslate"><span class="pre">data:</span></code> key: the render
 assembles <code class="docutils literal notranslate"><span class="pre">build/data/</span></code> from <code class="docutils literal notranslate"><span class="pre">facility/</span></code> and <code class="docutils literal notranslate"><span class="pre">web/</span></code> alone. A <code class="docutils literal notranslate"><span class="pre">deck:</span></code>
 value that begins <code class="docutils literal notranslate"><span class="pre">decks/</span></code> is rewritten to begin <code class="docutils literal notranslate"><span class="pre">simulation/decks/</span></code>, and a
-behaviour’s <code class="docutils literal notranslate"><span class="pre">nominal</span></code> and <code class="docutils literal notranslate"><span class="pre">nominal_file</span></code> become <code class="docutils literal notranslate"><span class="pre">start</span></code> and <code class="docutils literal notranslate"><span class="pre">start_file</span></code>.</p>
+behaviour’s <code class="docutils literal notranslate"><span class="pre">nominal</span></code> and <code class="docutils literal notranslate"><span class="pre">nominal_file</span></code> become <code class="docutils literal notranslate"><span class="pre">start</span></code> and <code class="docutils literal notranslate"><span class="pre">start_file</span></code>,
+in the behaviours file and in the channel records of <code class="docutils literal notranslate"><span class="pre">records/</span></code> and of every
+imported layer. A scenario’s <code class="docutils literal notranslate"><span class="pre">faults</span></code>, <code class="docutils literal notranslate"><span class="pre">stopped_servers</span></code>, <code class="docutils literal notranslate"><span class="pre">start</span></code> and
+<code class="docutils literal notranslate"><span class="pre">start_on</span></code> take another shape and are not rewritten: each is listed, with its
+file, as a step to do by hand.</p>
 <p>Every command that reads the sources, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> and
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> among them, stops before it reads or writes anything and
 prints the commands that move the repository. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">down</span></code>,

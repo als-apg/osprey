@@ -902,12 +902,9 @@ another version is refused by <code class="docutils literal notranslate"><span c
 is a build step, never a runtime lookup: the web server never asks <em>who is
 this user and what tier are they?</em> Identity lives in the roster and the login
 wall; capability lives in the render.</p>
-<p>A tier usually has one render, shared by every card that runs it. When an
-application’s <code class="docutils literal notranslate"><span class="pre">shown</span></code> line in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> names single cards, the cards
-whose applications differ from the rest of their tier get a render of their
-own, named after the tier and the application (<code class="docutils literal notranslate"><span class="pre">readonly-corrector-trim</span></code>);
-the other cards keep the tier’s render and its name. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">renders</span></code>
-lists every render a build makes.</p>
+<p>A tier usually has one render, shared by every card that runs it; a card
+whose applications differ from the rest of its tier gets one of its own
+(<a class="reference internal" href="../../apps/build-your-own-app.html#how-to-apps-logins"><span class="std std-ref">Logins</span></a>).</p>
 <p>Any number of roster entries can share a tier, so ten operators who need the
 same setup point at one file. OSPREY enforces the two switches with some care;
 the names <code class="docutils literal notranslate"><span class="pre">readonly</span></code>, <code class="docutils literal notranslate"><span class="pre">readwrite</span></code> and <code class="docutils literal notranslate"><span class="pre">admin</span></code>, and the fact that there
@@ -949,7 +946,9 @@ rather than a matter of trust: one person wants to be asked before an action
 the rest of their tier runs without asking, or the other way round, or wants a
 skill the tier does not carry. A <strong>person file</strong> carries those choices for one
 login. It is <code class="docutils literal notranslate"><span class="pre">users/&lt;name&gt;.yml</span></code> beside <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>, named after the person’s
-roster entry. It is optional; most people have none.</p>
+roster entry. It is optional; most people have none. A per-login change
+accepted on <a class="reference internal" href="../operate.html#web-terminal-propose-change"><span class="std std-ref">the settings page</span></a> is written
+there.</p>
 <div class="osprey-diagram">
 <svg viewBox="0 0 960 288" role="img" aria-labelledby="person-layer-title person-layer-desc">
   <title id="person-layer-title">The merge order: deployment, then access level, then person</title>
@@ -1019,18 +1018,15 @@ person with a file runs in a render and an image of their own,
 <li><p><code class="docutils literal notranslate"><span class="pre">config:</span></code> sets per-action approval choices,
 <code class="docutils literal notranslate"><span class="pre">approval.tools.&lt;tool&gt;:</span> <span class="pre">always</span></code> (ask first), <code class="docutils literal notranslate"><span class="pre">skip</span></code> (run without
 asking) or <code class="docutils literal notranslate"><span class="pre">refuse</span></code> (never run), for an action the person’s tier serves.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">skills:</span></code> turns on a skill the tier lacks — one from OSPREY’s library,
-named bare, or one of the deployment’s own, listed as <code class="docutils literal notranslate"><span class="pre">skills/&lt;name&gt;</span></code> and
-kept at <code class="docutils literal notranslate"><span class="pre">agent/skills/&lt;name&gt;/SKILL.md</span></code> in the deployment’s repository. It
-does not turn one off; that is done for the whole tier, in its file under
-<code class="docutils literal notranslate"><span class="pre">tiers/</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">skills:</span></code> turns on a skill the tier lacks: one from OSPREY’s library,
+named bare, or one of the deployment’s own as <code class="docutils literal notranslate"><span class="pre">skills/&lt;name&gt;</span></code>. Turning a
+skill off is done for the whole tier, in its file.</p></li>
 </ul>
+<p><a class="reference internal" href="../../../reference/configuration/profile.html#profile-layer-scope"><span class="std std-ref">What a tier file and a person file may set</span></a> is the full list of what a person file may set.</p>
 <p>A person’s own text for the assistant, <code class="docutils literal notranslate"><span class="pre">agent/context/&lt;name&gt;/extra.md</span></code>
-(<a class="reference internal" href="../../build-profiles.html#profile-context-baseline"><span class="std std-ref">The shared web-terminal baseline</span></a>), needs no person file. Other sessions can
-still open the file, so put nothing private in it. Saying who is signed in
-needs neither: each session in a person’s terminal is told at start, from the
-roster’s <code class="docutils literal notranslate"><span class="pre">display_name</span></code> and name, and a session in a shared card is told of
-no user.</p>
+(<a class="reference internal" href="../../build-profiles.html#profile-context-baseline"><span class="std std-ref">The shared web-terminal baseline</span></a>), needs no person file, and neither does
+saying who is signed in: each session in a person’s terminal is told at start,
+from the roster’s <code class="docutils literal notranslate"><span class="pre">display_name</span></code> and name.</p>
 <p>A person keeps their tier’s write ceiling (<code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code>) and
 deployment-editing doors: neither is a setting a person file can reach.
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse anything else in the file,
@@ -1169,12 +1165,9 @@ moment. Everything else — the terminal server, the tool servers, the agent’s
 rendered artifacts — reads its configuration once and caches it for the life
 of the process, and nothing watches the file. So an edit outside those
 hook-read keys takes effect on the next build and restart: <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code>
-prepares a change; it is not a live control. Inside a container there is
-nothing to prepare, because <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> refuses there. A change made from a
-container goes through <a class="reference internal" href="../operate.html#web-terminal-propose-change"><span class="std std-ref">the settings page</span></a>
-instead: any login proposes it (its assistant can draft it with
-<code class="docutils literal notranslate"><span class="pre">draft_setting_change</span></code>), the admin accepts it and prepares a pull request
-against the deployment’s files, and it takes effect once that is merged and
+prepares a change; it is not a live control. Inside a container
+<code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> refuses, and a change goes through <a class="reference internal" href="../operate.html#web-terminal-propose-change"><span class="std std-ref">the settings page</span></a> instead: any login proposes it, the admin
+accepts it into a pull request, and it takes effect once that is merged and
 the deployment is rebuilt.</p>
 <p><strong>A run-time edit is invisible to the drift check.</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> compares
 <code class="docutils literal notranslate"><span class="pre">build/</span></code> against <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and the files that profile names — it never
@@ -1190,14 +1183,10 @@ next build renders it away.</p>
 (<code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>), and returns the newest safety records from
 <em>that container’s own</em> subdirectory — never another user’s, which no container can reach. A view across the whole
 deployment is the deploy host’s shell, not a tier.</p>
-<p><strong>It is the tier that can move a live switch.</strong> Under <strong>Settings</strong> ›
-<strong>Checks</strong> the admin can turn code review or the watchdogs off for their own
-login, and for no other, while that check runs in this build
-(<a class="reference internal" href="../operate.html#web-terminal-live-switches"><span class="std std-ref">Turn a check off for your login</span></a>). The channel limits check has
-no switch. The move is admitted only from the admin’s own browser: a request
-made on the agent’s panel credential is refused, and the <code class="docutils literal notranslate"><span class="pre">live-switches</span></code>
-service keeps the switches outside every terminal
-(<a class="reference internal" href="../../../reference/configuration/profile.html#profile-live-switches"><span class="std std-ref">live-switches</span></a>).</p>
+<p><strong>It is the tier that can move a live switch</strong>: code review or the
+watchdogs, off for its own login only (<a class="reference internal" href="../operate.html#web-terminal-live-switches"><span class="std std-ref">Turn a check off for your login</span></a>). The
+move is admitted only from the admin’s own browser, never on the agent’s panel
+credential.</p>
 <p>So the admin tier’s real distinction is not a wider set of live knobs. It is
 having the deployment-editing surfaces at all — <code class="docutils literal notranslate"><span class="pre">setup-mode</span></code>, <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code>
 on a host and the raw terminal — turning a check off for its own login,

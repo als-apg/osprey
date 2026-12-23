@@ -1169,7 +1169,6 @@ record, in UTC, so a dash there means the record holds none, not that the person
 never signed in. The grid appears only under
 <code class="docutils literal notranslate"><span class="pre">password</span></code> and <code class="docutils literal notranslate"><span class="pre">oidc</span></code>, the two methods that enforce <code class="docutils literal notranslate"><span class="pre">access</span></code>; under
 <code class="docutils literal notranslate"><span class="pre">none</span></code> and <code class="docutils literal notranslate"><span class="pre">token</span></code> the command says what opens a card instead.</p>
-<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">remove</span></code> also deletes the person’s file <code class="docutils literal notranslate"><span class="pre">users/&lt;name&gt;.yml</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">login-url</span></code> builds the URL from that user’s operator secret in
 the repository’s <code class="docutils literal notranslate"><span class="pre">.env</span></code>, which <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> mints for every roster user in
 every auth mode. Opening it once trades the token for a session cookie. It is
