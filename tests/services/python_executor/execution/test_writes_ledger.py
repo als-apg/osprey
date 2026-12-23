@@ -185,3 +185,77 @@ async def test_writes_ledger_survives_a_timeout(tmp_path):
 
     assert result.failure_kind == FAILURE_KIND_TIMEOUT
     assert result.written_channels == ["SR:MAG:1", "SR:MAG:2"]
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.usefixtures("deployment")
+async def test_a_run_at_its_timeout_is_interrupted_and_ends_on_its_own(tmp_path):
+    """The timeout sends the interrupt a cancel sends: the script's own handler runs."""
+    folder = _folder(tmp_path)
+    code = "import time\ntry:\n    time.sleep(60)\nfinally:\n    print('PUT BACK', flush=True)\n"
+
+    result = await _execute_via_local(
+        code=code,
+        execution_mode="readonly",
+        config={"timeout": 5, "python_env_path": None},
+        execution_folder=folder,
+    )
+
+    assert result.failure_kind == FAILURE_KIND_TIMEOUT
+    assert result.success is False
+    assert "PUT BACK" in result.stdout
+    assert result.error_message == "Execution timed out after 5 seconds"
+    assert "the script was interrupted and ended on its own" in result.stderr
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.usefixtures("deployment")
+async def test_a_run_that_ignores_the_interrupt_is_killed_at_the_grace(tmp_path, monkeypatch):
+    from osprey.mcp_server.python_executor import executor
+
+    monkeypatch.setattr(executor, "TIMEOUT_INTERRUPT_GRACE_S", 2.0)
+    folder = _folder(tmp_path)
+    code = (
+        "import signal, time\n"
+        "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+        "end = time.monotonic() + 60\n"
+        "while time.monotonic() < end:\n"
+        "    time.sleep(0.1)\n"
+    )
+
+    result = await _execute_via_local(
+        code=code,
+        execution_mode="readonly",
+        config={"timeout": 5, "python_env_path": None},
+        execution_folder=folder,
+    )
+
+    assert result.failure_kind == FAILURE_KIND_TIMEOUT
+    assert result.stderr == "Execution timed out after 5 seconds"
+    assert result.execution_time_seconds < 20
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.usefixtures("deployment")
+async def test_a_script_that_handles_the_timeout_interrupt_is_still_a_timeout(tmp_path):
+    """A script that catches the interrupt and reports ends as a timeout with its output."""
+    folder = _folder(tmp_path)
+    code = (
+        "import time\n"
+        "try:\n"
+        "    time.sleep(60)\n"
+        "except KeyboardInterrupt:\n"
+        "    print('STOPPED AND REPORTED', flush=True)\n"
+    )
+
+    result = await _execute_via_local(
+        code=code,
+        execution_mode="readonly",
+        config={"timeout": 5, "python_env_path": None},
+        execution_folder=folder,
+    )
+
+    assert result.failure_kind == FAILURE_KIND_TIMEOUT
+    assert result.success is False
+    assert "STOPPED AND REPORTED" in result.stdout
+    assert "killed" not in result.stderr

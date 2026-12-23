@@ -200,8 +200,9 @@ Ten safety layers are applied in sequence:
    inside the MCP server process.
 
 10. **Execution timeout**---configurable via
-    ``python_executor.execution_timeout_seconds`` (default 600 s). The
-    process is killed if it exceeds the limit.
+    ``python_executor.execution_timeout_seconds`` (default 600 s). A
+    process that exceeds the limit is interrupted, and killed if it has not
+    ended 30 seconds later.
 
 .. code-block:: yaml
 
