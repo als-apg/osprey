@@ -83,8 +83,8 @@ async def _history(log: PhoebusAlarmLog, *, since: datetime | None = None, limit
     return await log.history(PV, since=since, limit=limit, deadline=5.0)
 
 
-async def _config_for(log: PhoebusAlarmLog):
-    return await log.config_for(PV, deadline=5.0)
+async def _configs(log: PhoebusAlarmLog):
+    return await log.configs(PV, deadline=5.0)
 
 
 def _asked(web) -> list[tuple[str, dict[str, list[str]]]]:
@@ -165,7 +165,7 @@ async def test_a_question_with_no_answer_is_refused(log, asked):
 # --- nothing found, and no answer ---------------------------------------------------
 
 
-@pytest.mark.parametrize(("ask", "nothing"), [(_history, AlarmPage()), (_config_for, None)])
+@pytest.mark.parametrize(("ask", "nothing"), [(_history, AlarmPage()), (_configs, ())])
 async def test_nothing_found_counts_only_while_the_database_is_connected(web, log, ask, nothing):
     assert await ask(log()) == nothing
     assert [path for path, _ in _asked(web)] == ["/search/alarm", "/"]
@@ -176,7 +176,7 @@ async def test_nothing_found_counts_only_while_the_database_is_connected(web, lo
     )
 
 
-@pytest.mark.parametrize("ask", [_history, _config_for])
+@pytest.mark.parametrize("ask", [_history, _configs])
 async def test_a_service_that_fails_is_no_answer(web, log, ask):
     web.status = 503
     assert await ask(log()) == Unavailable(reason="answered HTTP 503")
@@ -189,9 +189,9 @@ async def test_a_service_that_fails_is_no_answer(web, log, ask):
         (_history, _state(message_time="2026-10-29T00:00:00"), "0.message_time: "),
         (_history, _state(severity=None), "0.severity: "),
         (_history, {"severity": "OK", "message_time": "2026-10-29T00:00:00Z"}, "0.config: "),
-        (_config_for, _config() | {"config_msg": "{not json"}, "0.config_msg: "),
-        (_config_for, _config(description="d", enabled="yes"), "0.config_msg.enabled: "),
-        (_config_for, _config(description="d", guidance=[{}]), "0.config_msg.guidance.0.title: "),
+        (_configs, _config() | {"config_msg": "{not json"}, "0.config_msg: "),
+        (_configs, _config(description="d", enabled="yes"), "0.config_msg.enabled: "),
+        (_configs, _config(description="d", guidance=[{}]), "0.config_msg.guidance.0.title: "),
     ],
 )
 async def test_a_row_that_does_not_fit_is_no_answer_and_says_where(log, ask, row, where):
@@ -213,7 +213,8 @@ async def test_the_configuration_is_the_last_one_logged(web, log):
         displays=[{"title": "Cavity", "details": "/opi/cavity.bob", "delay": 0}],
         actions=[{"title": "Mail", "details": "mailto:someone@demo.lab", "delay": 0}],
     )
-    assert await _config_for(log(newest, _config(1, description="before"))) == AlarmConfig(
+    (config,) = await _configs(log(newest, _config(1, description="before")))
+    assert config == AlarmConfig(
         at=datetime(2026, 10, 29, 0, 5, tzinfo=UTC),
         user="opsuser",
         path=PATH,
@@ -230,25 +231,28 @@ OLD = f"/Demo/Old/{PV}"
 
 
 @pytest.mark.parametrize(
-    ("rows", "path"),
+    ("rows", "paths"),
     [
-        ([_config(2), _config(1, description="d")], None),
-        ([_config(3, description="d"), _config(2), _config(1, description="d")], PATH),
-        ([_config(3, OLD), _config(2, description="d"), _config(1, OLD, description="d")], PATH),
-        ([_config(2, f"{PATH}2", description="d"), _config(1, description="d")], PATH),
-        ([_config(2, f"{PATH}2", description="d")], None),
+        ([_config(2), _config(1, description="d")], []),
+        ([_config(3, description="d"), _config(2), _config(1, description="d")], [PATH]),
+        ([_config(3, OLD), _config(2, description="d"), _config(1, OLD, description="d")], [PATH]),
+        (
+            [_config(m, at, description="d") for m, at in ((3, OLD), (2, PATH), (1, OLD))],
+            [OLD, PATH],
+        ),
+        ([_config(2, f"{PATH}2", description="d"), _config(1, description="d")], [PATH]),
     ],
-    ids=["deleted", "deleted and back", "moved", "another PV's newer", "only another PV's"],
+    ids=["deleted", "deleted and back", "moved", "at two places", "another PV's newer"],
 )
-async def test_the_configuration_in_force_is_the_last_not_deleted(log, rows, path):
-    config = await _config_for(log(*rows))
-    assert (config and config.path) == path
+async def test_the_configurations_in_force_are_the_last_of_each_path_not_deleted(log, rows, paths):
+    assert [config.path for config in await _configs(log(*rows))] == paths
 
 
-async def test_a_full_answer_without_it_does_not_say_there_is_none(log):
-    rows = [_config(path=f"{PATH}2", description="d")] * 1000
-    refused = await _config_for(log(*rows))
-    assert refused == Unavailable(reason="not among the newest 1000 configurations like it")
+async def test_an_answer_the_service_may_have_cut_is_no_list(log):
+    rows = [_config(description="d")] * 1000
+    refused = await _configs(log(*rows))
+    assert refused == Unavailable(reason="the log holds 1000 or more rows for such a name")
+    assert len(await _configs(log(*rows[1:]))) == 1
 
 
 # --- probe --------------------------------------------------------------------------
