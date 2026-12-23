@@ -644,7 +644,9 @@ def validate_field_value(model: type[BaseModel], key: str, value: Any) -> Any:
     field = model.model_fields.get(key)
     if field is None:
         raise KeyError(key)
-    adapter: TypeAdapter[Any] = TypeAdapter(Annotated[field.annotation, field])
+    # `Any`: a type checker cannot read an annotation put together at runtime.
+    declared: Any = Annotated[field.annotation, field]
+    adapter: TypeAdapter[Any] = TypeAdapter(declared)
     return adapter.dump_python(adapter.validate_python(value), mode="json")
 
 

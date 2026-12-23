@@ -26,6 +26,7 @@ import {
   postAnswer,
   sentenceOf,
   subscribeDraft,
+  unanswered,
   valueWord,
   loadRowLabels,
 } from './draft.js';
@@ -200,7 +201,7 @@ function renderMyRequests(body, { overview }) {
   /**
    * Run one write, then read the requests again; a refusal lands under the
    * line it was about, or under the list.
-   * @param {() => Promise<{ ok: boolean, body: any }>} write
+   * @param {() => Promise<{ ok: boolean, status: number, body: any }>} write
    * @param {string} [lineId]
    */
   async function act(write, lineId) {
@@ -208,17 +209,12 @@ function renderMyRequests(body, { overview }) {
     busy = true;
     refusals.clear();
     error = null;
-    try {
-      const answer = await write();
-      if (!answer.ok) {
-        const sentence = sentenceOf(answer.body, null);
-        if (sentence && lineId) refusals.set(lineId, sentence);
-        else error = sentence;
-      }
-    } catch {
-      /* the read below draws what the server holds */
-    } finally {
-      busy = false;
+    const answer = await write().catch(unanswered);
+    busy = false;
+    if (!answer.ok) {
+      const sentence = sentenceOf(answer.body, String(answer.status));
+      if (lineId) refusals.set(lineId, sentence);
+      else error = sentence;
     }
     await reload();
   }

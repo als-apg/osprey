@@ -66,7 +66,7 @@ safety-limits enforcement on all write operations.
   login moves too (requires human approval).
 
 An application's write tools take the same path: they enter the gate as their server's
-``writes:`` list, the switch's position decides each call, and no per-tool approval policy exists
+``writes:`` list, the write switch's position decides each call, and no per-tool approval policy exists
 for them. See :doc:`/how-to/apps/index`.
 
 
@@ -567,7 +567,7 @@ decides whether the operator is asked. See :doc:`/how-to/bluesky/queue`.
 - ``list_runs`` -- List the runs OSPREY queued, newest first.
 - ``get_run`` -- Read one run's lifecycle status.
 - ``get_run_data`` -- Read a bounded window of a run's data.
-- ``get_run_figure`` -- Read a run's figure, bounded to a fixed point budget.
+- ``get_run_figure`` -- Read a run's figure, bounded in points and in size.
 - ``stop_run`` -- Abort the running plan now. Data collected so far is kept. A device
   with a stop command is sent it; one without keeps moving to its target
   (requires human approval).

@@ -37,6 +37,7 @@ TOOLS = frozenset(
         "search_pvs",
         "screenshot",
         "get_screen",
+        "get_screen_record",
         "list_drafts",
         "list_widgets",
         "get_widget",

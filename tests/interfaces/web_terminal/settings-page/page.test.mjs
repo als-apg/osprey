@@ -7,6 +7,14 @@
 
 import { test, expect, describe, beforeEach, vi } from 'vitest';
 
+vi.mock(
+  '../../../../src/osprey/interfaces/web_terminal/static/js/api.js',
+  async (importOriginal) => ({
+    .../** @type {object} */ (await importOriginal()),
+    createEventSource: () => ({ stop: () => {} }),
+  })
+);
+
 import {
   createSettingsPage,
   helpTitle,
@@ -194,7 +202,31 @@ describe('first screen', () => {
     await page.show();
     expect(load).toHaveBeenCalledTimes(2);
   });
+
+  test('a reopened page reads the proposed lines again', async () => {
+    const staging = () => ({ ...overview(), changes: draftChanges() });
+    const page = createSettingsPage(mount, { load: () => Promise.resolve(staging()) });
+    const draftReads = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) => String(url).endsWith('/api/settings-changes/draft')).length;
+    await page.show();
+    await vi.waitFor(() => expect(draftReads()).toBe(1));
+    page.reset();
+    await page.show();
+    await vi.waitFor(() => expect(draftReads()).toBe(2));
+  });
 });
+
+/** A login that can stage. @returns {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').ChangesOverview} */
+function draftChanges() {
+  return {
+    admin: false,
+    can_stage: true,
+    no_tray: null,
+    copy: { tray: { proposed: 'proposed', add: 'Add' }, marks: {} },
+  };
+}
 
 describe('served words', () => {
   test('the overview title and the back button write the served label', async () => {

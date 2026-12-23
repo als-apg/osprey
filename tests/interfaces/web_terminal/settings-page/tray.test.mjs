@@ -183,6 +183,8 @@ function overview(over = {}) {
 
 /** @type {HTMLElement} */
 let drawer;
+/** How many times the page read GET /api/settings. */
+let overviewReads = 0;
 /** @type {HTMLElement} */
 let mount;
 
@@ -193,7 +195,12 @@ async function openPage(over = {}) {
   drawer = /** @type {HTMLElement} */ (document.getElementById('settings-drawer'));
   mount = /** @type {HTMLElement} */ (document.getElementById('settings-page'));
   const data = overview(over);
-  const page = createSettingsPage(mount, { load: async () => /** @type {any} */ (data) });
+  overviewReads = 0;
+  const load = async () => {
+    overviewReads += 1;
+    return /** @type {any} */ (data);
+  };
+  const page = createSettingsPage(mount, { load });
   await page.show();
   await settle();
   return page;
@@ -544,6 +551,18 @@ describe('tray view', () => {
     expect(footer().hidden).toBe(true);
   });
 
+  test('a sent request makes the first screen read the overview again', async () => {
+    const body = await openTray();
+    expect(overviewReads).toBe(1);
+    button('Send to carol', body).click();
+    button(
+      'Send change request',
+      /** @type {HTMLElement} */ (document.querySelector('.settings-review-dialog'))
+    ).click();
+    await settle();
+    expect(overviewReads).toBe(2);
+  });
+
   test('the review dialog opens over the settings panel, not over the window', async () => {
     const body = await openTray();
     button('Send to carol', body).click();
@@ -597,6 +616,20 @@ describe("the admin's own tray", () => {
     await settle();
     return /** @type {HTMLElement} */ (mount.querySelector('.settings-detail'));
   }
+
+  test('accepted lines make the next show read the overview again', async () => {
+    const page = await openPage({ admin: true, admins: ['carol'], login: 'carol' });
+    await page.show({ section: TRAY_VIEW });
+    await settle();
+    button(
+      'Add to pull request',
+      /** @type {HTMLElement} */ (mount.querySelector('.settings-detail'))
+    ).click();
+    await settle();
+    expect(overviewReads).toBe(1);
+    await page.show();
+    expect(overviewReads).toBe(2);
+  });
 
   test('Add to pull request accepts each line at once', async () => {
     const body = await openAdminTray();

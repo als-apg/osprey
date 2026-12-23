@@ -182,7 +182,7 @@ def test_no_archive_block_gets_no_health_check() -> None:
 def test_a_device_assigned_channel_of_an_unserved_model_is_out_of_scope() -> None:
     document = {
         "models": [
-            {"name": "ON", "wiring": [{"address": "Z:RB"}]},
+            {"name": "ON", "wiring": [{"reads": [{"address": "Z:RB"}]}]},
             {"name": "OFF", "wiring": []},
         ],
         "devices": [{"id": "OFF/D", "model": "OFF"}],
@@ -194,7 +194,7 @@ def test_a_device_assigned_channel_of_an_unserved_model_is_out_of_scope() -> Non
 
 def test_a_channel_in_no_model_is_served_by_the_texture() -> None:
     document = {
-        "models": [{"name": "ON", "wiring": [{"address": "Z:RB"}]}],
+        "models": [{"name": "ON", "wiring": [{"reads": [{"address": "Z:RB"}]}]}],
         "channels": [_channel("Z:RB"), _channel("A:RB")],
     }
     assert _fill(document, {"simulation.models": ["ON"]})[VA_PROBE_KEY] == "A:RB"
@@ -202,7 +202,7 @@ def test_a_channel_in_no_model_is_served_by_the_texture() -> None:
 
 def test_with_no_physics_served_every_channel_is_in_scope() -> None:
     document = {
-        "models": [{"name": "OFF", "wiring": [{"address": "A:RB"}]}],
+        "models": [{"name": "OFF", "wiring": [{"reads": [{"address": "A:RB"}]}]}],
         "channels": [_channel("A:RB"), _channel("B:RB")],
     }
     assert _fill(document, {"simulation.models": []})[VA_PROBE_KEY] == "A:RB"
@@ -211,8 +211,8 @@ def test_with_no_physics_served_every_channel_is_in_scope() -> None:
 def test_the_profile_states_the_served_models_over_the_render() -> None:
     document = {
         "models": [
-            {"name": "ON", "wiring": [{"address": "Z:RB"}]},
-            {"name": "OFF", "wiring": [{"address": "A:RB"}]},
+            {"name": "ON", "wiring": [{"reads": [{"address": "Z:RB"}]}]},
+            {"name": "OFF", "wiring": [{"reads": [{"address": "A:RB"}]}]},
         ],
         "channels": [_channel("A:RB"), _channel("Z:RB")],
     }

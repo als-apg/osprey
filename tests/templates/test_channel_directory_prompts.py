@@ -15,9 +15,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests._helper_text import helper_text
 from tests._vocabulary import PROTOCOL_WORDS
 
-from osprey.cli.templates.claude_code import bundled_helper_text, config_derived_context
+from osprey.cli.templates.claude_code import config_derived_context
 from osprey.cli.templates.manager import TemplateManager
 
 _DIRECTORY = {"type": "channelfinder", "settings": {"url": "http://directory.invalid"}}
@@ -81,7 +82,7 @@ def _render(template: str, ctx: dict[str, Any]) -> str:
         template, ctx = _MAIN, _without_controls(ctx)
     env = TemplateManager().jinja_env
     if template == _SUBAGENT:
-        return bundled_helper_text(env, "channel-finder", ctx)
+        return helper_text(env, "channel-finder", ctx)
     if template == _MAIN:
         return _rule_text("control-system-directory", ctx)
     text = env.get_template(template).render(**ctx)

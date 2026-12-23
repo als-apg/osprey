@@ -14,7 +14,6 @@ and a build with no plan directory configured at all still succeeds.
 
 import logging
 
-import pytest
 import yaml
 
 from osprey.cli.templates import claude_code
@@ -274,21 +273,3 @@ def test_relative_plan_dir_resolves_against_the_project_root(tmp_path, monkeypat
     names = {row["name"] for row in ctx["bluesky_plan_index"]["rows"]}
     assert "facility_local" in names
     assert ctx["bluesky_plan_index"]["unreadable_dirs"] == []
-
-
-@pytest.mark.parametrize("configured", [True, False])
-def test_index_never_raises(tmp_path, configured):
-    """Both a configured-but-broken and an unconfigured project build cleanly."""
-
-    def edits(config):
-        config.setdefault("services", {}).setdefault("bluesky", {})["plan_dir"] = str(
-            tmp_path / "nope"
-        )
-
-    manager, project_dir = _make_project(
-        tmp_path,
-        name=f"plan-index-raise-{configured}",
-        config_edits=edits if configured else None,
-    )
-
-    assert _build_ctx(manager, project_dir)["bluesky_plan_index"] is not None

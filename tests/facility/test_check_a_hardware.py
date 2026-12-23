@@ -50,6 +50,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from tests.facility import test_check_a as check_a
 from tests.facility._mml_built import FIXTURES, BuiltModel
 from tests.facility._model_reference import (
@@ -151,7 +152,7 @@ class Calibrations:
         assert len(owners) == 1, f"{self.built.name} {family} lists {len(owners)} devices {row}"
         (owner,) = owners
         found: list[tuple[dict[str, Any], float, Any]] = []
-        for entry in self.built.wiring:
+        for entry in wired_channels(self.built.wiring):
             if entry.get("direction") != direction or dict(entry.get("engine") or {}) != words:
                 continue
             own = self.wiring.on_device.get(str(entry["address"]))
@@ -185,7 +186,12 @@ class Calibrations:
         from osprey.simulation.engines import pyat as engine
 
         entry = self.entry(family, "write", device)
-        values = engine.start_values(self.built.deck, [entry], self.built.settings)
+        records = [
+            record
+            for record in self.built.wiring
+            if entry["address"] in [str(written["address"]) for written in record.get("inputs", ())]
+        ]
+        values = engine.start_values(self.built.deck, records, self.built.settings)
         value = values[str(entry["address"])]
         assert isinstance(value, float), f"{entry['address']} starts at {value!r}"
         return value
@@ -727,11 +733,13 @@ def test_energy_knob_starts_at_the_nominal_currents_the_export_states(
         entries = [
             entry
             for entry in built.wiring
-            if entry.get("direction") == "write" and dict(entry.get("engine") or {}) == words
+            if entry.get("inputs") and dict(entry.get("engine") or {}) == words
         ]
         assert len(entries) == 1, f"{built.name} wires {len(entries)} {family} energy knobs"
         (entry,) = entries
-        start = engine.start_values(built.deck, [entry], built.settings)[str(entry["address"])]
+        start = engine.start_values(built.deck, [entry], built.settings)[
+            str(entry["inputs"][0]["address"])
+        ]
         nominals = np.asarray(va["families"][family]["nominals"]["Setpoint"]["values"], dtype=float)
         assert nominals.size, f"the export states no {family} Setpoint nominal"
         np.testing.assert_allclose(
@@ -739,7 +747,7 @@ def test_energy_knob_starts_at_the_nominal_currents_the_export_states(
             nominals,
             rtol=ENERGY_NOMINAL_RTOL,
             atol=0,
-            err_msg=f"{family} ({entry['address']}): the build's start value vs the nominals",
+            err_msg=f"{family} ({entry['inputs'][0]['address']}): the build's start value vs the nominals",
         )
 
 
@@ -765,7 +773,9 @@ def test_a_device_of_a_string_binds_through_its_slice_of_the_supply(mml_built: B
     }
     assert len(supplies) == 1, supplies
     ((address, weight),) = supplies
-    (entry,) = [item for item in calibrations.built.wiring if item["address"] == address]
+    (entry,) = [
+        item for item in wired_channels(calibrations.built.wiring) if item["address"] == address
+    ]
     assert len(entry["slices"]) > 1, f"{address} drives no string"
     assert weight == 1.0
 

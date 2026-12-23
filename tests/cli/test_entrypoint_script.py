@@ -369,7 +369,8 @@ class TestBehaviour:
         result, order, _ = _run(script, tmp_path, bindir, *self._cmd(tmp_path))
 
         assert result.returncode != 0
-        assert "osprey" in result.stderr
+        # Every log line opens with "[osprey-entrypoint]", so the bare name proves nothing.
+        assert "no 'osprey' user" in result.stderr
         assert order == [], "maintenance ran for a container that cannot start"
 
     def test_already_unprivileged_skips_maintenance(self, script: Path, tmp_path: Path):

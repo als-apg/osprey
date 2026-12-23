@@ -2457,7 +2457,7 @@ def _unresolved_lane_lines(situation: _LaneSituation, action: str) -> list[str]:
             f"({_lane_roster_text(situation)})."
         ]
     return [
-        f"⚠️  NO ACTIVE BLUESKY PLAN LANE — the deployment is on the "
+        f"⚠️  NO ACTIVE BLUESKY PLAN LANE — this login is on the "
         f"{_sanitize_label(situation['control_target'])} target, which no single rendered lane "
         f"serves (rendered lanes: {_lane_roster_text(situation)}). {action} will be "
         f"REFUSED."
@@ -2557,7 +2557,7 @@ def _describe_queue_add(
         lines.append(
             f"Bluesky PLAN lane: {lane_key} "
             f"(target: {_lane_target_phrase(situation, _lane_target_of(situation, lane_key))}) "
-            f"— the lane serving the deployment's target, which is where this plan binds."
+            f"— the lane serving this login's target, which is where this plan binds."
         )
 
     base_url = _lane_bridge_url(lane_key, config)
@@ -2636,7 +2636,7 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
         ]
         if active:
             lines.append(
-                f"The lane serving the deployment's target is {active!r} "
+                f"The lane serving this login's target is {active!r} "
                 f"(target: {_lane_target_phrase(situation, _lane_target_of(situation, active))})."
             )
         return lines, None
@@ -2652,31 +2652,31 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
     bound_line = f"Bluesky PLAN lane: {shown} (target: {bound_phrase})"
 
     if active == requested:
-        return [f"{bound_line} — the lane the deployment's target is on."], requested
+        return [f"{bound_line} — the lane serving this login's target."], requested
 
     if situation["control_target"] is None:
         # The lane is real and the queue below is genuinely its own; what cannot
-        # be said is whether it is the lane the deployment is on. Saying "mismatch"
+        # be said is whether it is the lane this login is on. Saying "mismatch"
         # here would be a claim the record never made.
         return [
             bound_line,
             "The control target could not be read, so this prompt cannot say "
-            "whether that is the lane the deployment is on. Approval is not blocked; a "
+            "whether that is the lane this login is on. Approval is not blocked; a "
             "start on a lane the deployment has left is refused by the deployment.",
         ], requested
 
     lines = [
-        f"⚠️  LANE MISMATCH — the {shown!r} lane serves {bound_phrase}; the deployment "
+        f"⚠️  LANE MISMATCH — the {shown!r} lane serves {bound_phrase}; this login "
         f"is on the {_control_target_phrase(situation)} target. Starting will be REFUSED."
     ]
     if active:
         lines.append(
-            f"The lane serving the deployment's target is {active!r} — start that one "
+            f"The lane serving this login's target is {active!r} — start that one "
             f"instead, but only if its queue is what should run."
         )
     else:
         lines.append(
-            f"No single rendered lane serves the deployment's target "
+            f"No single rendered lane serves this login's target "
             f"(rendered lanes: {_lane_roster_text(situation)})."
         )
     # Last, directly above the listing it owns: the warning leads, and the label

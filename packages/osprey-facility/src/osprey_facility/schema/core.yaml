@@ -619,7 +619,10 @@ classes:
         inlined: true
 
   Behaviour:
-    description: How an unwired channel behaves when simulated.
+    description: >-
+      What the facility states about how one channel is simulated apart from
+      any model: motion (noise, drift), clamp, responses to other channels,
+      and, on a channel no model wires, its start value.
     attributes:
       start:
         range: Any
@@ -1143,21 +1146,24 @@ classes:
 
   Wiring:
     description: >-
-      One model variable: a channel's address driven by or read from `element`
-      or `slices`, never both.
+      One model quantity of a node: what `element` or `slices` (never both)
+      take from the written channels under `inputs` and give to the channels
+      under `reads`. A record states at least one of `inputs` and `reads`; a
+      model wires one quantity of one node once.
     attributes:
       id:
         identifier: true
         required: true
-        description: "`<model>/<address>`, split at the first `/`."
-      address:
-        required: true
-      also:
-        multivalued: true
-        list_elements_ordered: true
         description: >-
-          Further channel addresses of the same variable. Each serves what
-          `address` serves, and a write to a settable one writes the variable.
+          Computed: `<model>/<node>/<quantity>`, the node's id and the
+          quantity as `<element>.<attribute>[<index>]`, `.<axis>` or the
+          engine's other words. Fixes and refusals name a record by it.
+      "on":
+        range: OnTarget
+        inlined: true
+        description: >-
+          The device or place whose quantity this is. Absent in a source means
+          the node every channel of the record is on.
       element:
       slices:
         range: Slice
@@ -1165,35 +1171,38 @@ classes:
         inlined_as_list: true
         list_elements_ordered: true
         description: The first slice is the element read from.
-      sum:
-        range: SumInput
+      engine:
+        range: Any
+        description: The engine's own words for the quantity.
+      inputs:
+        range: WiringInput
         multivalued: true
         inlined_as_list: true
         list_elements_ordered: true
         description: >-
-          A sum input: the record's elements take its own written value plus
-          each listed address's written value times its weight. The record
-          serves what is written to it; the readback paired with it reads the
-          sum. Each address is a written record of the same model, other than
-          this one, that states no sum of its own.
-      engine:
-        range: Any
-        description: The engine's own words for the variable.
+          The written channels the quantity is set from: its value is the sum
+          of each input's written value times its weight. Every input is a
+          served, written channel of the model, in one unit. An input may feed
+          several records of one model.
+      reads:
+        range: WiringRead
+        multivalued: true
+        inlined_as_list: true
+        list_elements_ordered: true
+        description: The channels the quantity is read back on.
       calibration:
         range: Calibration
         inlined: true
       direction:
-        description: Computed from the channel's role.
-      unit:
-        description: Computed from the channel.
-      default:
-        range: Any
-        description: Computed; the operating point from the deck.
+        description: "Computed: `write` for a record with inputs, else `read`."
       value_range:
         range: float
         multivalued: true
         list_elements_ordered: true
-        description: Computed from the channel's limits record.
+        description: >-
+          Computed from the limits record of the one input of weight 1; absent
+          on a record with several inputs or a weighted one, where each input
+          carries its own.
       engine_role:
         range: engine_role_enum
         description: Computed; what the model's engine says the record is.
@@ -1211,6 +1220,57 @@ classes:
         range: Provenance
         inlined: true
 
+  WiringInput:
+    description: One written channel of a wiring record and its weight.
+    attributes:
+      address:
+        required: true
+        description: A channel of the facility, in the unit of the record's other inputs.
+      weight:
+        range: Any
+        description: >-
+          A finite number other than 0, or the address of a written channel
+          whose value is the weight; absent means 1.
+      also:
+        multivalued: true
+        list_elements_ordered: true
+        description: >-
+          Further addresses of this channel. Each serves what `address`
+          serves, and a write to a settable one writes the input.
+      value_range:
+        range: float
+        multivalued: true
+        list_elements_ordered: true
+        description: >-
+          Computed from the channel's limits record, on a record with several
+          inputs or a weighted one: the range a write to this channel is held to.
+      unit:
+        description: Computed from the channel.
+      default:
+        range: Any
+        description: Computed; the value the channel starts at.
+
+  WiringRead:
+    description: One channel a wiring record is read back on.
+    attributes:
+      address:
+        required: true
+      calibration:
+        range: Calibration
+        inlined: true
+        description: >-
+          This channel's own conversion; absent means the record's
+          `calibration`.
+      also:
+        multivalued: true
+        list_elements_ordered: true
+        description: Further addresses of this channel. Each serves what `address` serves.
+      unit:
+        description: Computed from the channel.
+      default:
+        range: Any
+        description: Computed; the value the channel starts at.
+
   Slice:
     attributes:
       element:
@@ -1224,25 +1284,13 @@ classes:
           What this element gives of its design at the same setpoint, a
           number above 0; absent means 1. It is no part of the start value.
       device:
-        description: Absent means the channel's device.
+        description: Absent means the record's node, when that is a device.
       curve:
         range: Curve
         inlined: true
         description: >-
           This slice's own hardware-to-physics conversion; absent means the
           record's `calibration.curve`. The first slice states none.
-
-  SumInput:
-    description: One further input of a sum input and its weight.
-    attributes:
-      address:
-        required: true
-        description: A written record of the same model, in the record's unit.
-      weight:
-        range: Any
-        description: >-
-          A finite number, or the address of a written record of the same
-          model whose value is the weight; absent means 1.
 
   Calibration:
     attributes:

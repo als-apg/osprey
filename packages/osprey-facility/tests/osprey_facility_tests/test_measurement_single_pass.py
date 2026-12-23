@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey_connectors.simulation.engines import ENGINE_GROUP
+from osprey_connectors.simulation.engines import ENGINE_GROUP, wired_channels
 from osprey_facility import source_tree
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility_tests._harness import build
@@ -55,7 +55,7 @@ def _engine(solve: str) -> types.ModuleType:
         return {"engine_role": role, "plane": plane, "refresh": "pass"}
 
     def start_values(_deck: Any, wiring: Any, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
-        return {str(entry["address"]): 0.0 for entry in wiring}
+        return {str(entry["address"]): 0.0 for entry in wired_channels(wiring)}
 
     def build_model(*args: Any, **kwargs: Any) -> None:
         return None
@@ -143,15 +143,27 @@ def _tree(kinds: list[str], settings: dict[str, Any] | None = None) -> dict[str,
         "engine": "fake",
         "deck": _DECK,
         "wiring": [
-            {"address": "LQ:SP", "element": "Q1", "engine": {"attribute": "k1"}},
-            {"address": "LSX:SP", "element": "SX1", "engine": {"attribute": "k2"}},
-            {"address": "LCOR:H:SP", "element": "COR1", "engine": {"attribute": "kick_x"}},
-            {"address": "LCOR:V:SP", "element": "COR1", "engine": {"attribute": "kick_y"}},
-            {"address": "RF:SP", "element": "CAV", "engine": {"attribute": "frequency"}},
-            {"address": "LBPM:X", "element": "BPM1", "engine": {"axis": "x"}},
-            {"address": "LBPM:Y", "element": "BPM1", "engine": {"axis": "y"}},
-            {"address": "LINE:TUNE:X", "engine": {"attribute": "tune", "axis": "x"}},
-            {"address": "LINE:TUNE:Y", "engine": {"attribute": "tune", "axis": "y"}},
+            {"inputs": [{"address": "LQ:SP"}], "element": "Q1", "engine": {"attribute": "k1"}},
+            {"inputs": [{"address": "LSX:SP"}], "element": "SX1", "engine": {"attribute": "k2"}},
+            {
+                "inputs": [{"address": "LCOR:H:SP"}],
+                "element": "COR1",
+                "engine": {"attribute": "kick_x"},
+            },
+            {
+                "inputs": [{"address": "LCOR:V:SP"}],
+                "element": "COR1",
+                "engine": {"attribute": "kick_y"},
+            },
+            {
+                "inputs": [{"address": "RF:SP"}],
+                "element": "CAV",
+                "engine": {"attribute": "frequency"},
+            },
+            {"reads": [{"address": "LBPM:X"}], "element": "BPM1", "engine": {"axis": "x"}},
+            {"reads": [{"address": "LBPM:Y"}], "element": "BPM1", "engine": {"axis": "y"}},
+            {"reads": [{"address": "LINE:TUNE:X"}], "engine": {"attribute": "tune", "axis": "x"}},
+            {"reads": [{"address": "LINE:TUNE:Y"}], "engine": {"attribute": "tune", "axis": "y"}},
         ],
     }
     if settings is not None:

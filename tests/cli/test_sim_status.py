@@ -615,3 +615,31 @@ def test_list_names_under_an_active_scenario_what_it_states_without_effect(
         f"    {_NO_EFFECT_LINES[1]}",
     ]
     assert len(_no_effect_lines(result.output)) == 2
+
+
+@pytest.mark.parametrize(
+    ("target", "marked", "no_effect"),
+    [("va", "line-gone", _NO_EFFECT_LINES), ("standin", "sr-broken", [])],
+)
+def test_list_marks_and_reports_the_set_of_the_instance_it_names(
+    lifecycle_repo: Path, target: str, marked: str, no_effect: list[str]
+) -> None:
+    """Two instances holding different sets: ``--target`` picks whose set is marked and read."""
+    from osprey.simulation.apply import apply_scenarios
+
+    config = _STANDIN_BASELINE + "deployed_services:\n  - virtual_accelerator\n  - standin\n"
+    write_simulator_view(
+        stub_build(lifecycle_repo, config=config), scenarios=(NOMINAL, SR_BROKEN, _LINE_GONE)
+    )
+    apply_scenarios(lifecycle_repo, ["line-gone"], target="va", seed_logbook=False)
+    apply_scenarios(lifecycle_repo, ["sr-broken"], target="standin", seed_logbook=False)
+
+    result = CliRunner().invoke(
+        sim_group, ["list", "--repo", str(lifecycle_repo), "--target", target]
+    )
+
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert lines[0] == f"active set of {target}:"
+    assert {line.split()[1] for line in lines if line.startswith("* ")} == {"nominal", marked}
+    assert _no_effect_lines(result.output) == no_effect

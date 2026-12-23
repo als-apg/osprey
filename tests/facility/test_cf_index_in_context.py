@@ -27,7 +27,7 @@ from osprey.facility.views.channel_finder import (
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
-from tests._facility_file import FACILITY_V5
+from tests._facility_file import FACILITY_V6
 from tests.facility.test_cf_view_parity import IN_CONTEXT_ADDITIONS, load_golden
 
 if TYPE_CHECKING:
@@ -175,7 +175,7 @@ def test_a_render_that_selects_another_index_names_none(
 
     written = render_facility_outputs(
         tmp_path,
-        {"schema": FACILITY_V5, "channels": []},
+        {"schema": FACILITY_V6, "channels": []},
         {"channel_finder": {"pipeline_mode": "graph"}},
         tmp_path,
     )

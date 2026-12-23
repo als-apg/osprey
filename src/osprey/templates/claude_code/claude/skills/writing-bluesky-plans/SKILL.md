@@ -675,7 +675,7 @@ failure downgrades the figure instead of losing it.
    `queue_start()` begins draining it. Both consult the validation record:
    the plan's content hash is re-checked at enqueue **and** again at queue
    start, `queue_start` requires `control_system.writes: allowed`, the
-   owner's switch and the launch token, and a human sees an approval prompt. A refusal whose
+   owner's write switch and the launch token, and a human sees an approval prompt. A refusal whose
    `detail.code` starts with `session_plan_` (`session_plan_unvalidated`,
    `session_plan_not_in_namespace`) means exactly one thing: re-validate the
    plan and try again. Use `get_run(run_id)` / `get_run_data(run_id, ...)` to

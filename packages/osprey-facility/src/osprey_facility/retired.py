@@ -3,8 +3,10 @@
 :func:`find_retired` looks at the filesystem only: it reports each retired path
 that still holds a source (:class:`Move`), each same-named file at a retired
 path and its successor (:class:`Clash`), each authored ``deck:`` value that
-still names the retired decks directory (:class:`LineEdit`), and each file that
-still writes a behaviour key under its retired name (:class:`KeyRename`). The retired paths
+still names the retired decks directory (:class:`LineEdit`), each file that
+still writes a behaviour key under its retired name (:class:`KeyRename`), and
+each scenario that still states a key whose successor has another shape
+(:class:`KeyReshape`), which no command rewrites. The retired paths
 come from :func:`osprey_facility.source_tree.retired_moves`; nothing here names
 a path of its own. It neither runs git nor prints, so a refusal and a migration
 can both act on one result.
@@ -36,19 +38,20 @@ import os
 import re
 import shlex
 import subprocess
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
 from osprey_facility import source_tree
-from osprey_facility.errors import RetiredLayoutRefused
+from osprey_facility.errors import RetiredLayoutRefused, RetiredWiringRefused
 
 __all__ = [
     "Clash",
     "LineDelete",
     "KeyRename",
+    "KeyReshape",
     "LineEdit",
     "Move",
     "RetiredLayout",
@@ -58,6 +61,7 @@ __all__ = [
     "move_script",
     "place_moves",
     "refuse_retired",
+    "refuse_retired_wiring",
     "render_script",
     "repository_root",
 ]
@@ -142,6 +146,23 @@ class KeyRename:
 
 
 @dataclass(frozen=True)
+class KeyReshape:
+    """One retired key a file still states, whose successor takes another shape.
+
+    No command rewrites it; it is left to do by hand.
+
+    Attributes:
+        file: The file, at the path where it lies once the moves are done.
+        key: The retired key.
+        remedy: What to write in its place.
+    """
+
+    file: Path
+    key: str
+    remedy: str
+
+
+@dataclass(frozen=True)
 class LineDelete:
     """One whole line to remove from a file.
 
@@ -185,19 +206,24 @@ class RetiredLayout:
             under the successor decks directory, and *file* the authored
             models file at its successor path.
         clashes: What blocks a move.
-        key_edits: Each behaviour key an authored file still writes under its
-            retired name, once per file and key; *file* names the file at its
-            successor path.
+        key_edits: Each behaviour key an authored or imported file still
+            writes under its retired name, once per file and key; *file*
+            names the file at its successor path.
+        reshapes: Each retired key a scenario still states, once per file and
+            key; *file* names the scenario at its successor path. The reader
+            refuses each with its own remedy, so these do not count in
+            :attr:`empty`.
     """
 
     moves: tuple[Move, ...]
     deck_edits: tuple[LineEdit, ...]
     clashes: tuple[Clash, ...]
     key_edits: tuple[KeyRename, ...] = ()
+    reshapes: tuple[KeyReshape, ...] = ()
 
     @property
     def empty(self) -> bool:
-        """True when the tree holds nothing at a retired path or under a retired key."""
+        """True when the tree holds nothing at a retired path or under a retired behaviour key."""
         return not (self.moves or self.deck_edits or self.clashes or self.key_edits)
 
 
@@ -221,6 +247,7 @@ def find_retired(machine_dir: Path, content_dir: Path | None = None) -> RetiredL
         deck_edits=_deck_edits(machine_dir),
         clashes=tuple(clashes),
         key_edits=_key_edits(machine_dir),
+        reshapes=_reshapes(machine_dir),
     )
 
 
@@ -492,15 +519,15 @@ def _compose(path: Path) -> yaml.Node | None:
 
 
 def _key_edits(machine_dir: Path) -> tuple[KeyRename, ...]:
-    """Each retired behaviour key the authored files still write, once per file and key.
+    """Each retired behaviour key the authored and imported files still write, once per file and key.
 
     The behaviours file is read at its successor path when that exists, else
-    at a retired path; the channel records file where it is authored, each
-    record's ``simulation`` mapping. Each rename names the file's successor
-    path. No other class of either file has a slot by a retired key's name, so
-    renaming the key throughout the file renames these and nothing else. A
-    file that does not parse yields nothing here; reading it reports what is
-    wrong.
+    at a retired path; the authored channel records file and each imported
+    layer's, each record's ``simulation`` mapping. Each rename names the
+    file's successor path. No other class of these files has a slot by a
+    retired key's name, so renaming the key throughout the file renames these
+    and nothing else. A file that does not parse yields nothing here; reading
+    it reports what is wrong.
     """
     found: dict[tuple[Path, str], None] = {}
 
@@ -515,17 +542,62 @@ def _key_edits(machine_dir: Path) -> tuple[KeyRename, ...]:
     if isinstance(document, yaml.MappingNode):
         for _address, value in document.value:
             behaviour(new_file, value)
-    records = machine_dir / source_tree.path("channels")
-    document = _compose(records) if records.is_file() else None
-    if isinstance(document, yaml.SequenceNode):
-        for row in document.value:
-            if isinstance(row, yaml.MappingNode):
-                for key, value in row.value:
-                    if isinstance(key, yaml.ScalarNode) and key.value == "simulation":
-                        behaviour(records, value)
+    records = [machine_dir / source_tree.path("channels")]
+    imported = machine_dir / source_tree.layer_root()
+    if imported.is_dir():
+        records += [
+            machine_dir / source_tree.layer_entry(layer.name, "channels")
+            for layer in sorted(imported.iterdir())
+            if layer.is_dir()
+        ]
+    for file in records:
+        document = _compose(file) if file.is_file() else None
+        if isinstance(document, yaml.SequenceNode):
+            for row in document.value:
+                if isinstance(row, yaml.MappingNode):
+                    for key, value in row.value:
+                        if isinstance(key, yaml.ScalarNode) and key.value == "simulation":
+                            behaviour(file, value)
     return tuple(
         KeyRename(file=file, old=old, new=_RETIRED_BEHAVIOUR_KEYS[old])
         for (file, old) in sorted(found, key=lambda pair: (str(pair[0]), pair[1]))
+    )
+
+
+#: Scenario keys whose successor takes another shape, each with what to write
+#: in its place.
+_RESHAPED_SCENARIO_KEYS = {
+    "faults": "state its errors under `errors`, by where each sits",
+    "stopped_servers": "list the channels that give no answer under `channel_faults.unreachable`",
+    "start": "remove it and list the scenario under `simulation.default_scenarios` "
+    "in the deployment's profile",
+    "start_on": "remove it and list the scenario under each target's "
+    "`simulation.default_scenarios` list in the deployment's profile",
+}
+
+
+def _reshapes(machine_dir: Path) -> tuple[KeyReshape, ...]:
+    """Each retired key a scenario still states, once per file and key.
+
+    A scenario is read at its successor directory and at each retired one,
+    and named at its successor path. A file that does not parse yields
+    nothing here; reading it reports what is wrong.
+    """
+    slot = source_tree.slot("scenarios")
+    pattern = Path(source_tree.keyed_file("scenarios", "*")).name
+    found: dict[tuple[Path, str], None] = {}
+    for directory in (source_tree.path("scenarios"), *slot.retired):
+        for path in sorted((machine_dir / directory).glob(pattern)):
+            document = _compose(path) if path.is_file() else None
+            if not isinstance(document, yaml.MappingNode):
+                continue
+            file = machine_dir / source_tree.keyed_file("scenarios", path.stem)
+            for key, _value in document.value:
+                if isinstance(key, yaml.ScalarNode) and key.value in _RESHAPED_SCENARIO_KEYS:
+                    found[(file, key.value)] = None
+    return tuple(
+        KeyReshape(file=file, key=key, remedy=_RESHAPED_SCENARIO_KEYS[key])
+        for (file, key) in sorted(found, key=lambda pair: (str(pair[0]), pair[1]))
     )
 
 
@@ -556,6 +628,30 @@ def refuse_retired(
         move_script(layout),
         (repo if repo is not None else _deployment_of(content or machine_dir)).resolve(),
     )
+
+
+def refuse_retired_wiring(
+    facility_dir: Path, files: Sequence[str], *, repo: Path | None = None
+) -> None:
+    """Stop when a facility directory still states wiring one record per address.
+
+    Args:
+        facility_dir: The ``facility`` directory.
+        files: The files the reader found the retired form in, relative to
+            the directory: a models file with a wiring record keyed by
+            ``address``, the fixes file with such a wiring fix.
+        repo: The deployment repo the refusal's closing command migrates;
+            ``None`` means the one :func:`_deployment_of` finds.
+
+    Raises:
+        RetiredWiringRefused: ``files`` names a file.
+    """
+    if files:
+        raise RetiredWiringRefused(
+            facility_dir.resolve(),
+            files,
+            (repo if repo is not None else _deployment_of(facility_dir)).resolve(),
+        )
 
 
 def _deployment_of(content_dir: Path) -> Path:
@@ -622,12 +718,16 @@ def deck_line_edits(layout: RetiredLayout) -> list[tuple[Path, LineEdit]]:
 def key_renames(layout: RetiredLayout) -> list[tuple[Path, KeyRename]]:
     """*layout*'s key renames as :func:`render_script` takes them, each with its facility root."""
     depth = {
-        source_tree.path(slot): len(Path(source_tree.path(slot)).parts)
-        for slot in ("behaviours", "channels")
+        rel: len(Path(rel).parts)
+        for rel in (
+            source_tree.path("behaviours"),
+            source_tree.path("channels"),
+            source_tree.layer_entry("*", "channels"),
+        )
     }
     paired: list[tuple[Path, KeyRename]] = []
     for rename in layout.key_edits:
-        parts = next(n for rel, n in depth.items() if rename.file.as_posix().endswith(rel))
+        parts = next(n for rel, n in depth.items() if rename.file.match(rel))
         paired.append((rename.file.parents[parts - 1], rename))
     return paired
 

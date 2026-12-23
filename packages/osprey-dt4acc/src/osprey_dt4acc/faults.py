@@ -30,6 +30,7 @@ from typing import Any
 
 from osprey_dt4acc.model import RequestRefused
 from osprey_dt4acc.vocabulary import parse
+from osprey_facility.wiring_records import one_input_channels
 
 __all__ = [
     "FIELDS",
@@ -100,7 +101,7 @@ def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Er
     """
     del settings
     elements: set[str] = set()
-    for wiring_record in wiring or ():
+    for wiring_record in one_input_channels(wiring, engine="dt4acc"):
         try:
             entry = parse(wiring_record)
         except ValueError:

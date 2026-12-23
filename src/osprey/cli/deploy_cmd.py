@@ -116,6 +116,20 @@ def _abort(
     raise click.Abort()
 
 
+def _load_repo_env(repo_root: Path) -> None:
+    """Load the deployment's own env chain into this process, as the verb enters it.
+
+    The verb is the entry point for this repository. The root group loaded the
+    chain of the directory the command was started in, which is a different
+    directory when the verb runs from a subdirectory or with ``--repo``, and
+    reading the rendered config never loads one. Loaded before anything below
+    expands a ``${VAR}`` or mints a token into ``.env``.
+    """
+    from osprey_connectors.config import load_project_dotenv
+
+    load_project_dotenv(repo_root)
+
+
 def _failure_cause(exc: BaseException, repo_root: Path) -> str:
     """The exception's own line, plus what it points at and does not carry.
 
@@ -710,6 +724,7 @@ def up_verb(
         # on the detached path; the attached one os.execvpe-replaces this process.
         previous = Path.cwd()
         os.chdir(repo_root)
+        _load_repo_env(repo_root)
         failed_step: DeployStepFailedError | None = None
         try:
             # Attached starts never close this phase: `up_as_built` hands the
@@ -824,6 +839,7 @@ def down_verb(repo: Path | None) -> None:
     # os.execvpe-replaces this process before it can.
     previous = Path.cwd()
     os.chdir(repo_root)
+    _load_repo_env(repo_root)
     try:
         with lifecycle_reporter() as reporter:
             # The card is the verb's, not the library's: `down_deployment` is
@@ -956,6 +972,7 @@ def restart_verb(
 
         previous = Path.cwd()
         os.chdir(repo_root)
+        _load_repo_env(repo_root)
         failed_step: DeployStepFailedError | None = None
         try:
             # One phase for the stop and the start together, because that is what

@@ -34,12 +34,12 @@ A waveform channel whose seed states ``pulse: {driver, enable}`` reads
 the driver's held value and switched by the enable channel's held label, so
 it moves on every read. Every other waveform channel reads its held array.
 
-A float channel whose seed states ``topoff: {ceiling, lifetime_h, period_s}``
-holds the level ``ceiling * m`` of :mod:`~osprey_connectors.simulation.topoff`
-and carries the tooth ``level * (s(t) / m - 1)`` as motion on that level, so
-it reads ``ceiling * s(t)`` at the held level and a stilled one serves the
-level. A channel whose seed states ``topoff_lifetime: {of}`` holds the named
-``topoff`` seed's ``lifetime_h``.
+A float channel whose behaviour states ``topoff: {ceiling, lifetime_h, period_s}``
+has the steady value ``ceiling * m`` of :mod:`~osprey_connectors.simulation.topoff`
+and carries the tooth ``steady * (s(t) / m - 1)`` as motion on that steady
+value, so it reads ``ceiling * s(t)`` and a stilled one serves the steady
+value. A channel whose behaviour states ``topoff_lifetime: {of}`` holds the
+named ``topoff`` behaviour's ``lifetime_h``.
 
 A channel whose seed states ``gate: {inputs, gated}`` holds its gated value
 while any input holds its blocking label, and its value by the rules above
@@ -448,9 +448,12 @@ class TextureModel(LUMEModel):
             if model.get("simulated"):
                 continue
             for record in model.get("wiring") or []:
-                if "default" in record:
-                    for address in (record["address"], *(record.get("also") or ())):
-                        defaults.setdefault(str(address), record["default"])
+                for side in ("inputs", "reads"):
+                    for entry in cast("list[dict[str, object]]", record.get(side) or []):
+                        if "default" in entry:
+                            also = cast("list[str]", entry.get("also") or [])
+                            for address in (entry["address"], *also):
+                                defaults.setdefault(str(address), entry["default"])
         return defaults
 
     def _echoed(

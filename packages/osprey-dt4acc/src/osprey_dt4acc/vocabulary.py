@@ -28,6 +28,7 @@ from typing import Any
 
 from osprey_connectors.simulation.engines import field
 from osprey_dt4acc.deck import LoadedDeck, invalid, is_6d
+from osprey_facility.wiring_records import described_channel
 
 __all__ = [
     "AXES",
@@ -113,7 +114,7 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
         ValueError: naming the record's address, for a record outside the
             vocabulary; the message lists the words allowed where one is unknown.
     """
-    entry = parse(wiring_record)
+    entry = parse(described_channel(wiring_record))
     return {
         "engine_role": entry.engine_role,
         "plane": entry.plane,
@@ -123,7 +124,12 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
 
 
 def parse(wiring_record: Any) -> WiredRecord:
-    """Read a wiring record's ``engine`` block against the vocabulary.
+    """Read the ``engine`` block of one channel of a wiring record against the vocabulary.
+
+    Args:
+        wiring_record: One entry of
+            :func:`~osprey_facility.wiring_records.one_input_channels`: a
+            channel with the element and engine block of its record.
 
     Raises:
         ValueError: as :func:`describe`.
@@ -136,10 +142,15 @@ def parse(wiring_record: Any) -> WiredRecord:
     def refuse(reason: str) -> ValueError:
         return ValueError(f"{address}: {reason}")
 
-    if field(wiring_record, "sum"):
+    if (
+        field(wiring_record, "held")
+        or field(wiring_record, "mixed")
+        or len(field(wiring_record, "inputs") or ()) > 1
+    ):
         raise refuse(
-            "states `sum`; the dt4acc engine sets an element from one record and sums"
-            " no inputs: remove `sum`, or serve the model on an engine that does"
+            "states several inputs; the dt4acc engine sets an element from one channel"
+            " and sums no inputs: give the record one input of weight 1, or serve the"
+            " model on an engine that does"
         )
     block = field(wiring_record, "engine")
     if not isinstance(block, Mapping):

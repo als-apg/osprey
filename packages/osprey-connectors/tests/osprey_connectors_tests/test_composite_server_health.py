@@ -61,6 +61,11 @@ def _view(path: Path, health: tuple[str, ...] | None = (HEARTBEAT, UPTIME, ENGIN
                     "role": "setpoint",
                     "value_type": "float",
                     "writable": True,
+                    "pair": None,
+                    "unit": None,
+                    "description": None,
+                    "value_range": None,
+                    "on": None,
                 }
             ],
         },

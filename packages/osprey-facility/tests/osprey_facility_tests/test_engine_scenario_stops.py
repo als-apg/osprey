@@ -61,7 +61,7 @@ def register(monkeypatch: pytest.MonkeyPatch):
     return _register
 
 
-WIRING = [{"id": "w1", "address": "M:CMD", "element": "E"}]
+WIRING = [{"id": "w1", "inputs": [{"address": "M:CMD"}], "element": "E"}]
 
 
 def _document(engine: str = "fake") -> dict[str, Any]:

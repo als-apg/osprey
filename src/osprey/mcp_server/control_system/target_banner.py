@@ -18,7 +18,7 @@ facts so a refusal and a label can never disagree:
 * :func:`baseline_refusal` — the message + suggestions an *action* tool refuses
   with, so a write is never quietly applied to the target the deployment left.
 
-Both render nothing (``None``) while the deployment is on the baseline, which is
+Both render nothing (``None``) while this login is on the baseline, which is
 what keeps unswitched output byte-identical to what it was before this module
 existed.
 
@@ -171,7 +171,7 @@ def resolve_target_situation() -> TargetSituation:
     try:
         control_target: str | None = resolve_control_target(baseline)
     except Exception:
-        logger.debug("Could not resolve the deployment's target; assuming baseline", exc_info=True)
+        logger.debug("Could not resolve this login's target; assuming baseline", exc_info=True)
         control_target = baseline
 
     return TargetSituation(
@@ -256,7 +256,7 @@ def raise_no_control_target(no_target: NoControlTarget, *, subject: str) -> None
 def baseline_pinned_line(subject: str, situation: TargetSituation | None = None) -> str | None:
     """The informational line a baseline-pinned read tool prepends, or ``None``.
 
-    ``None`` — not an empty string — while the deployment is on the baseline, so a
+    ``None`` — not an empty string — while this login is on the baseline, so a
     caller cannot accidentally prepend a blank line to unswitched output.
 
     Args:
@@ -270,7 +270,7 @@ def baseline_pinned_line(subject: str, situation: TargetSituation | None = None)
         return f"{subject} is not available to this login. {situation.no_target.sentence}"
     return (
         f"{subject} is pinned to the deployment baseline "
-        f"({situation.default_target}); the deployment is on the "
+        f"({situation.default_target}); this login is on the "
         f"{situation.control_target} target"
     )
 
@@ -312,10 +312,10 @@ def baseline_refusal(
         f"not the '{situation.control_target}' one."
     )
     suggestions = [
-        f"Switch the deployment back to its default target: "
+        f"Switch back to the deployment's default target: "
         f"control_target_set(target='{situation.default_target}').",
         f"Or act on the '{situation.control_target}' target through the control-system "
-        f"tools, which follow the deployment's target.",
+        f"tools, which follow this login's target.",
     ]
     return message, suggestions
 

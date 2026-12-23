@@ -13,6 +13,7 @@ import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.kinds import SHIPPED_SORTS
 from osprey_facility.records import FacilityRecords
 from osprey_facility.sources import group_families
@@ -61,20 +62,23 @@ def _device_order(records: FacilityRecords, members: Iterable[str]) -> list[str]
 
 
 def wiring(records: FacilityRecords, model: str) -> dict[str, Mapping[str, Any]]:
-    """The wiring records a model states, by address.
+    """What a model's wiring says of each channel it names, by address.
 
     Args:
         records: The facility file's records.
         model: The model's name.
 
     Returns:
-        Address to the model's wiring entry for it.
+        Address to the channel's entry of
+        :func:`~osprey_connectors.simulation.engines.wired_channels`: the
+        fields of the record that names it under ``inputs`` or ``reads`` and
+        those of its own entry there.
 
     Raises:
         KeyError: The facility file has no model ``model``.
     """
-    entries = records.require("model", model).get("wiring", ())
-    return {str(entry["address"]): entry for entry in entries}
+    entries = wired_channels(records.require("model", model).get("wiring", ()))
+    return {str(entry["address"]): entry for entry in entries if not entry.get("mixed")}
 
 
 def measurement_groups(
@@ -88,7 +92,9 @@ def measurement_groups(
     ``element`` or by ``slices``; ``hcor`` of them those whose plane the engine
     describes as ``x``, ``vcor`` those it describes as ``y``. A written input
     that names no element, such as an input a supply sums into its setpoint, is
-    in none of the four, whatever device it is on. A role a registered kind
+    in none of the four, whatever device it is on, unless its channel names the
+    member device as an endpoint: a supply that feeds several magnets beside
+    their own states ``endpoint_of`` them, and is in their role. A role a registered kind
     declares is the monitors or the setpoints the model wires, in every plane,
     as the kind sorts it, with or without an element.
     Each is taken over the member devices of every
@@ -139,7 +145,9 @@ def measurement_groups(
                 if plane is not None and entry.get("plane") != plane:
                     continue
                 if sets_a_magnet and entry.get("element") is None and not entry.get("slices"):
-                    continue
+                    channel = records.record("channel", address) or {}
+                    if not entry.get("held") or device not in (channel.get("endpoint_of") or ()):
+                        continue
                 addresses.setdefault(address, None)
         found[role] = list(addresses)
     return found
@@ -165,7 +173,7 @@ def tune_references(records: FacilityRecords, model: str, address: str) -> tuple
     Raises:
         KeyError: The facility file has no model ``model``.
     """
-    entries = records.require("model", model).get("wiring", ())
+    entries = list(wiring(records, model).values())
     entry = next((entry for entry in entries if str(entry["address"]) == address), None)
     if entry is None:
         return None

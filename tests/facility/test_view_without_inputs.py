@@ -75,6 +75,10 @@ Each ``served_models.json`` digest was retaken as ``simulated_models.json``
 when the file and its schema took the simulated name, and each
 ``variables.json`` digest when a model's ``served`` key became ``simulated``;
 with the old spellings put back each file has the previous digest.
+Every ``variables.json`` was retaken when the view came to write one record per
+wired quantity, its setpoints under ``inputs`` and its readbacks under
+``reads``, where it wrote one entry per channel; the other files kept their
+digests.
 """
 
 from __future__ import annotations

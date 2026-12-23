@@ -58,6 +58,8 @@ SERVED_ADDRESSES = "data/simulator/addresses.json"
 #: simulator states the venue.
 _SERVING = "control_system.connector.virtual_accelerator.serving"
 
+_VA = "virtual_accelerator"
+
 
 def _write_profile(tmp_path: Path, va_archiver: Any, **profile_keys: Any) -> Path:
     body: dict[str, Any] = {"name": "Facility", "extends": "hello-world"}
@@ -131,27 +133,44 @@ def test_declared_knobs_reach_the_parsed_block(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_a_non_mapping_block_is_refused() -> None:
-    assert "must be a mapping" in _parse_refusal(["retention_days"])
+@pytest.mark.parametrize(
+    ("block", "fragments"),
+    [
+        pytest.param(["retention_days"], ("must be a mapping",), id="non-mapping"),
+        # Silently ignoring it would ship a store the facility did not ask for.
+        pytest.param(
+            {"retention_day": 7},
+            ("unknown key 'retention_day'", "did you mean 'retention_days'"),
+            id="unknown-key-with-the-closest-spelling",
+        ),
+        pytest.param(
+            {"retention_days": "30"},
+            ("'retention_days' must be an integer",),
+            id="mistyped-integer",
+        ),
+        pytest.param({"database": 7}, ("'database' must be a string",), id="mistyped-string"),
+        # YAML's `retention_days: yes` is a bool, and Python would take it as 1 --
+        # a month of history quietly becoming a day.
+        pytest.param(
+            {"retention_days": True},
+            ("'retention_days' must be an integer",),
+            id="boolean-is-no-integer",
+        ),
+        pytest.param(
+            {"waveform_max_elements": "many", "waveform_oversize": 3},
+            (
+                "'waveform_max_elements' must be an integer",
+                "'waveform_oversize' must be a string",
+            ),
+            id="waveform-rule-keys",
+        ),
+    ],
+)
+def test_a_block_of_the_wrong_shape_is_refused(block: Any, fragments: tuple[str, ...]) -> None:
+    report = _parse_refusal(block)
 
-
-def test_an_unknown_key_is_refused_with_the_closest_spelling() -> None:
-    """Silently ignoring it would ship a store the facility did not ask for."""
-    message = _parse_refusal({"retention_day": 7})
-
-    assert "unknown key 'retention_day'" in message
-    assert "did you mean 'retention_days'" in message
-
-
-def test_a_mistyped_knob_is_refused() -> None:
-    assert "'retention_days' must be an integer" in _parse_refusal({"retention_days": "30"})
-    assert "'database' must be a string" in _parse_refusal({"database": 7})
-
-
-def test_a_boolean_is_not_an_integer_knob() -> None:
-    """YAML's `retention_days: yes` is a bool, and Python would take it as 1 —
-    a month of history quietly becoming a day."""
-    assert "'retention_days' must be an integer" in _parse_refusal({"retention_days": True})
+    for fragment in fragments:
+        assert fragment in report
 
 
 def test_every_structural_problem_is_reported_at_once() -> None:
@@ -185,42 +204,118 @@ def test_counts_must_be_positive(knob: str) -> None:
     assert any(f"va_archiver.{knob} must be >= 1" in error for error in _errors(**{knob: 0}))
 
 
-def test_port_must_be_a_port() -> None:
-    assert any("port_host must be in 1..65535" in error for error in _errors(port_host=70000))
+@pytest.mark.parametrize(
+    ("knobs", "fragment"),
+    [
+        pytest.param({"port_host": 70000}, "port_host must be in 1..65535", id="port-is-no-port"),
+        # It would describe dense history older than the oldest history there is.
+        pytest.param(
+            {"retention_days": 1, "hot_span_hours": 48},
+            "exceeds retention_days",
+            id="dense-tier-longer-than-retention",
+        ),
+        # The tail is the sparse subset of the hot grid. A cadence that does not divide
+        # it puts the tiers on timestamps that never coincide -- which surfaces as a
+        # seam in the data, not as an error.
+        pytest.param(
+            {"hot_cadence_sec": 10, "tail_cadence_sec": 45},
+            "must be a whole multiple of",
+            id="tail-off-the-dense-grid",
+        ),
+        pytest.param(
+            {"hot_cadence_sec": 60, "tail_cadence_sec": 10},
+            "cannot sample faster than the dense one",
+            id="tail-faster-than-the-dense-tier",
+        ),
+        pytest.param(
+            {"recorder_cadence_sec": 10, "recorder_tail_cadence_sec": 45},
+            "recorder_tail_cadence_sec (45) must be a whole multiple of",
+            id="recorder-tail-off-its-own-grid",
+        ),
+        # mongod would refuse it at container start, hours after the profile that named
+        # it was written.
+        pytest.param(
+            {"compression": "brotli"}, "compression must be one of", id="unknown-compressor"
+        ),
+        pytest.param(
+            {"database": "my/archive"},
+            "forbids in a database name",
+            id="database-name-mongodb-forbids",
+        ),
+        pytest.param({"collection": "  "}, "collection must be a non-empty", id="empty-name"),
+        pytest.param(
+            {"password_env": "MONGO_ROOT_PASSWORD\n"},
+            "must be an environment variable NAME",
+            id="password-env-trailing-newline",
+        ),
+        # The refusal states every rule the name check enforces, so a facility whose
+        # name breaks the leading-digit rule learns which rule it broke.
+        pytest.param(
+            {"password_env": "1MONGO_PASSWORD"},
+            "not starting with a digit",
+            id="password-env-leading-digit",
+        ),
+        # It deploys no store of its own, so loopback points at nothing -- a deploy-time
+        # mystery for a build-time omission.
+        pytest.param(
+            {"deploy_services": False},
+            "va_archiver.host is required when deploy_services is false",
+            id="attached-project-without-a-host",
+        ),
+        pytest.param({"host": "  "}, "host must be a non-empty string", id="blank-host"),
+        # Refused rather than ignored.
+        pytest.param({"freshness_channel": "   "}, "freshness_channel", id="blank-canary"),
+    ],
+)
+def test_a_knob_the_store_cannot_honour_is_refused(knobs: dict[str, Any], fragment: str) -> None:
+    errors = _errors(**knobs)
+
+    assert any(fragment in error for error in errors), errors
 
 
-def test_a_dense_tier_longer_than_retention_is_refused() -> None:
-    """It would describe dense history older than the oldest history there is."""
-    errors = _errors(retention_days=1, hot_span_hours=48)
-
-    assert any("exceeds retention_days" in error for error in errors)
-
-
-def test_the_tail_cadence_must_land_on_the_dense_grid() -> None:
-    """The tail is the sparse subset of the hot grid. A cadence that does not
-    divide it puts the tiers on timestamps that never coincide — which surfaces
-    as a seam in the data, not as an error."""
-    errors = _errors(hot_cadence_sec=10, tail_cadence_sec=45)
-
-    assert any("must be a whole multiple of" in error for error in errors)
-
-
-def test_the_tail_cannot_sample_faster_than_the_dense_tier() -> None:
-    errors = _errors(hot_cadence_sec=60, tail_cadence_sec=10)
-
-    assert any("cannot sample faster than the dense one" in error for error in errors)
-
-
-def test_the_recorder_cadences_answer_the_same_rule() -> None:
-    errors = _errors(recorder_cadence_sec=10, recorder_tail_cadence_sec=45)
-
-    assert any("recorder_tail_cadence_sec" in error for error in errors)
-
-
-def test_matching_cadences_are_fine() -> None:
-    """One tier at both cadences is a legitimate (if dense) configuration —
-    provided the recorder keeps its tail on that same cadence."""
-    assert _errors(hot_cadence_sec=10, tail_cadence_sec=10, recorder_tail_cadence_sec=10) == []
+@pytest.mark.parametrize(
+    "knobs",
+    [
+        # The shipped store must be a legal store; a self-deploying project
+        # (`deploy_services: true`, the default here) needs no host; and declaring the
+        # block selects no archiver type.
+        pytest.param({}, id="defaults"),
+        pytest.param(
+            {"deploy_services": False, "host": "archive.example.org"},
+            id="attached-project-with-a-host",
+        ),
+        # One tier at both cadences is a legitimate (if dense) configuration --
+        # provided the recorder keeps its tail on that same cadence.
+        pytest.param(
+            {"hot_cadence_sec": 10, "tail_cadence_sec": 10, "recorder_tail_cadence_sec": 10},
+            id="one-cadence-for-both-tiers",
+        ),
+        # The mismatch guard compares the two knobs; it does not pin either to 60 s.
+        pytest.param(
+            {"tail_cadence_sec": 120, "recorder_tail_cadence_sec": 120},
+            id="equal-tail-cadences-away-from-the-default",
+        ),
+        *(pytest.param({"compression": name}, id=f"compressor-{name}") for name in COMPRESSORS),
+        # Declaring where the archive lives and selecting it as the deployment's
+        # archiver are separate decisions -- only the first belongs to this block.
+        pytest.param(
+            {"config": {"archiver.type": "mongodb_archiver"}}, id="beside-the-mongodb-archiver"
+        ),
+        pytest.param(
+            {"config": {"archiver.type": "epics_archiver"}}, id="beside-the-epics-archiver"
+        ),
+        # The health refusal is scoped to the one category the block derives.
+        pytest.param(
+            {
+                "config": {"health": {"categories": {"beamline": {"checks": []}}}},
+                "freshness_channel": "X",
+            },
+            id="unrelated-health-category",
+        ),
+    ],
+)
+def test_a_block_that_agrees_with_itself_and_the_profile_validates(knobs: dict[str, Any]) -> None:
+    assert _errors(**knobs) == []
 
 
 # ---------------------------------------------------------------------------
@@ -259,11 +354,6 @@ def test_the_cadence_mismatch_is_reported_whichever_side_is_faster() -> None:
     assert len(_cadence_mismatch_errors(errors)) == 1, errors
 
 
-def test_equal_tail_cadences_away_from_the_default_validate() -> None:
-    """The guard compares the two knobs; it does not pin either to 60 s."""
-    assert _errors(tail_cadence_sec=120, recorder_tail_cadence_sec=120) == []
-
-
 def test_a_non_positive_cadence_is_not_reported_twice() -> None:
     """A cadence below one is already refused on its own; the mismatch rule
     stays silent rather than restating it."""
@@ -284,35 +374,6 @@ def test_the_demo_presets_block_validates() -> None:
     assert va_archiver_errors(profile.va_archiver, profile.config, True) == []
 
 
-def test_an_unknown_compressor_is_refused() -> None:
-    """mongod would refuse it at container start, hours after the profile that
-    named it was written."""
-    errors = _errors(compression="brotli")
-
-    assert any("compression must be one of" in error for error in errors)
-
-
-@pytest.mark.parametrize("compressor", COMPRESSORS)
-def test_every_supported_compressor_validates(compressor: str) -> None:
-    assert _errors(compression=compressor) == []
-
-
-def test_a_database_name_mongodb_forbids_is_refused() -> None:
-    errors = _errors(database="my/archive")
-
-    assert any("forbids in a database name" in error for error in errors)
-
-
-def test_an_empty_name_is_refused() -> None:
-    assert any("collection must be a non-empty" in error for error in _errors(collection="  "))
-
-
-def test_a_password_env_with_a_trailing_newline_is_refused() -> None:
-    errors = _errors(password_env="MONGO_ROOT_PASSWORD\n")
-
-    assert any("must be an environment variable NAME" in error for error in errors)
-
-
 def test_password_env_must_name_a_variable_not_hold_one() -> None:
     errors = _errors(password_env="hunter 2")
 
@@ -320,42 +381,9 @@ def test_password_env_must_name_a_variable_not_hold_one() -> None:
     assert any("never in the profile" in error for error in errors)
 
 
-def test_a_password_env_starting_with_a_digit_is_refused_with_that_rule() -> None:
-    """The refusal states every rule the name check enforces, so a facility
-    whose name breaks the leading-digit rule learns which rule it broke."""
-    errors = _errors(password_env="1MONGO_PASSWORD")
-
-    assert any("not starting with a digit" in error for error in errors)
-
-
-def test_the_defaults_validate() -> None:
-    """The shipped store must be a legal store."""
-    assert _errors() == []
-
-
 # ---------------------------------------------------------------------------
 # Agreement with the rest of the profile
 # ---------------------------------------------------------------------------
-
-
-def test_an_attached_project_must_name_the_host_it_reads() -> None:
-    """It deploys no store of its own, so loopback points at nothing — a
-    deploy-time mystery for a build-time omission."""
-    errors = _errors(deploy_services=False)
-
-    assert any("va_archiver.host is required when deploy_services is false" in e for e in errors)
-
-
-def test_an_attached_project_with_a_host_validates() -> None:
-    assert _errors(deploy_services=False, host="archive.example.org") == []
-
-
-def test_a_self_deploying_project_needs_no_host() -> None:
-    assert _errors(deploy_services=True) == []
-
-
-def test_a_blank_host_is_refused() -> None:
-    assert any("host must be a non-empty string" in error for error in _errors(host="  "))
 
 
 @pytest.mark.parametrize(
@@ -375,12 +403,6 @@ def test_a_connection_key_spelled_in_config_is_refused(config: dict[str, Any]) -
 
     assert any("one fact, two homes" in error for error in errors)
     assert any("The va_archiver block is the home" in error for error in errors)
-
-
-def test_config_may_still_select_the_archiver_type() -> None:
-    """Declaring where the archive lives and selecting it as the deployment's
-    archiver are separate decisions — only the first belongs to this block."""
-    assert _errors(config={"archiver.type": "mongodb_archiver"}) == []
 
 
 def test_a_profile_without_the_block_is_free_to_write_connection_keys(tmp_path: Path) -> None:
@@ -495,45 +517,100 @@ def test_the_archiver_type_is_not_derived() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_validate_accepts_a_profile_carrying_the_block(runner: CliRunner, tmp_path: Path) -> None:
-    path = _write_profile(tmp_path, {"retention_days": 7, "hot_span_hours": 6})
-    result = runner.invoke(profile, ["validate", str(path)])
-
-    assert result.exit_code == 0, result.output
-
-
-def test_validate_exits_nonzero_and_names_the_problem(runner: CliRunner, tmp_path: Path) -> None:
-    path = _write_profile(tmp_path, {"retention_days": 1, "hot_span_hours": 48})
-    result = runner.invoke(profile, ["validate", str(path)])
-
-    assert result.exit_code != 0
-    assert "hot_span_hours" in result.output
-
-
-def test_validate_reports_the_blocks_problems_alongside_the_profiles(
-    runner: CliRunner, tmp_path: Path
+@pytest.mark.parametrize(
+    ("block", "profile_keys"),
+    [
+        pytest.param({"retention_days": 7, "hot_span_hours": 6}, {}, id="carrying-the-block"),
+        pytest.param({"memory": "512m"}, {}, id="memory-512m"),
+        pytest.param({"memory": "1.5gb"}, {}, id="memory-1.5gb"),
+        pytest.param({"memory": 2 * 1024**3}, {}, id="memory-in-bytes"),
+        pytest.param(
+            None,
+            {
+                "config": {
+                    "control_system.type": _VA,
+                    _SERVING: "container",
+                    "archiver.type": "no_archiver",
+                }
+            },
+            id="served-simulator-that-states-no-archive",
+        ),
+        pytest.param(
+            {"retention_days": 2, "hot_span_hours": 2},
+            {
+                "config": {
+                    "control_system.type": _VA,
+                    _SERVING: "container",
+                    "archiver.type": "mongodb_archiver",
+                }
+            },
+            id="honest-pairing",
+        ),
+    ],
+)
+def test_validate_accepts(
+    runner: CliRunner, tmp_path: Path, block: Any, profile_keys: dict[str, Any]
 ) -> None:
-    """Reported from BuildProfile.validate() rather than raised at parse time,
-    so a facility meets every problem its profile has in one pass."""
-    path = _write_profile(
-        tmp_path,
-        {"compression": "brotli"},
-        channel_finder_mode="in-context",
-        default_panel="does-not-exist",
-    )
-    result = runner.invoke(profile, ["validate", str(path)])
-
-    assert result.exit_code != 0
-    assert "compression" in result.output
-    assert "channel_finder_mode" in result.output
-
-
-@pytest.mark.parametrize("memory", ["512m", "1.5gb", 2 * 1024**3])
-def test_validate_accepts_a_memory_size(runner: CliRunner, tmp_path: Path, memory: object) -> None:
-    path = _write_profile(tmp_path, {"memory": memory})
+    path = _write_profile(tmp_path, block, **profile_keys)
     result = runner.invoke(profile, ["validate", str(path)])
 
     assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize(
+    ("block", "profile_keys", "named"),
+    [
+        pytest.param(
+            {"retention_days": 1, "hot_span_hours": 48}, {}, ("hot_span_hours",), id="dense-tier"
+        ),
+        pytest.param(
+            {"waveform_max_elements": 2_000_000},
+            {},
+            ("waveform_max_elements",),
+            id="waveform-rule-the-store-cannot-honour",
+        ),
+        # Reported from BuildProfile.validate() rather than raised at parse time, so a
+        # facility meets every problem its profile has in one pass.
+        pytest.param(
+            {"compression": "brotli"},
+            {"channel_finder_mode": "in-context", "default_panel": "does-not-exist"},
+            ("compression", "channel_finder_mode"),
+            id="block-problems-alongside-the-profiles",
+        ),
+        # The archiver pairing is accumulated into that one report too.
+        pytest.param(
+            None,
+            {
+                "config": {"control_system.type": _VA, _SERVING: "container"},
+                "channel_finder_mode": "in-context",
+            },
+            ("archiver", "channel_finder_mode"),
+            id="pairing-alongside-the-profiles",
+        ),
+        # The block says where an archive lives; `archiver.type` says which archiver the
+        # deployment reads. A profile that declares the store and then leaves the
+        # connector on the mock deploys a store nothing reads.
+        pytest.param(
+            {"retention_days": 2},
+            {"config": {"control_system.type": _VA, _SERVING: "container"}},
+            ("va_archiver",),
+            id="block-alone-does-not-lift-the-pairing-refusal",
+        ),
+    ],
+)
+def test_validate_refuses_naming_the_problem(
+    runner: CliRunner,
+    tmp_path: Path,
+    block: Any,
+    profile_keys: dict[str, Any],
+    named: tuple[str, ...],
+) -> None:
+    path = _write_profile(tmp_path, block, **profile_keys)
+    result = runner.invoke(profile, ["validate", str(path)])
+
+    assert result.exit_code != 0
+    for text in named:
+        assert text in result.output
 
 
 @pytest.mark.parametrize("memory", ["plenty", "0g", True, ["2g"]])
@@ -552,8 +629,6 @@ def test_validate_refuses_a_memory_that_is_not_a_size(
 # ---------------------------------------------------------------------------
 # The honesty rule at build time: a simulated machine may not invent its past
 # ---------------------------------------------------------------------------
-
-_VA = "virtual_accelerator"
 
 
 def _pairing_errors(config: dict[str, Any]) -> list[str]:
@@ -671,25 +746,6 @@ def test_a_store_beside_a_stated_no_archive_is_refused(config: dict[str, Any]) -
     assert "mongodb_archiver" in errors[0]
 
 
-def test_a_store_beside_any_other_archiver_type_is_left_alone() -> None:
-    assert _errors({"archiver.type": "mongodb_archiver"}) == []
-    assert _errors({"archiver.type": "epics_archiver"}) == []
-    assert _errors({}) == []
-
-
-def test_a_served_simulator_that_states_no_archive_validates(
-    runner: CliRunner, tmp_path: Path
-) -> None:
-    path = _write_profile(
-        tmp_path,
-        None,
-        config={"control_system.type": _VA, _SERVING: "container", "archiver.type": "no_archiver"},
-    )
-    result = runner.invoke(profile, ["validate", str(path)])
-
-    assert result.exit_code == 0, result.output
-
-
 # ---------------------------------------------------------------------------
 # The refusal names the machine the profile actually selected
 #
@@ -747,53 +803,6 @@ def test_a_baseline_spelled_two_ways_is_named_by_the_invented_one() -> None:
     assert f"control_system.type to {_STANDIN!r}" in errors[0]
 
 
-def test_the_pairing_is_reported_with_the_profiles_other_problems(
-    runner: CliRunner, tmp_path: Path
-) -> None:
-    """Accumulated into validate()'s one report, like every other profile rule."""
-    path = _write_profile(
-        tmp_path,
-        None,
-        config={"control_system.type": _VA, _SERVING: "container"},
-        channel_finder_mode="in-context",
-    )
-    result = runner.invoke(profile, ["validate", str(path)])
-
-    assert result.exit_code != 0
-    assert "archiver" in result.output
-    assert "channel_finder_mode" in result.output
-
-
-def test_declaring_the_block_alone_does_not_lift_the_refusal(
-    runner: CliRunner, tmp_path: Path
-) -> None:
-    """The block says where an archive lives; `archiver.type` says which archiver
-    the deployment reads. A profile that declares the store and then leaves the
-    connector on the mock deploys a store nothing reads."""
-    path = _write_profile(
-        tmp_path, {"retention_days": 2}, config={"control_system.type": _VA, _SERVING: "container"}
-    )
-    result = runner.invoke(profile, ["validate", str(path)])
-
-    assert result.exit_code != 0
-    assert "va_archiver" in result.output
-
-
-def test_a_profile_that_pairs_honestly_validates(runner: CliRunner, tmp_path: Path) -> None:
-    path = _write_profile(
-        tmp_path,
-        {"retention_days": 2, "hot_span_hours": 2},
-        config={
-            "control_system.type": _VA,
-            _SERVING: "container",
-            "archiver.type": "mongodb_archiver",
-        },
-    )
-    result = runner.invoke(profile, ["validate", str(path)])
-
-    assert result.exit_code == 0, result.output
-
-
 # ---------------------------------------------------------------------------
 # What the REAL renderer does with two spellings, and why that means fail-closed
 # ---------------------------------------------------------------------------
@@ -819,32 +828,33 @@ def _render_overrides(tmp_path: Path, overrides: dict[str, Any]) -> dict[str, An
     return yaml.safe_load((project / "config.yml").read_text(encoding="utf-8"))
 
 
-def test_both_spellings_reach_the_same_rendered_leaf(tmp_path: Path) -> None:
-    """The premise the build-time rule rests on: a profile's dotted key and a
-    nested mapping under `config:` are two ways of writing one rendered field."""
-    dotted = _render_overrides(tmp_path / "a", {"archiver.type": "mongodb_archiver"})
-    nested = _render_overrides(tmp_path / "b", {"archiver": {"type": "mongodb_archiver"}})
-
-    assert dotted["archiver"]["type"] == "mongodb_archiver"
-    assert nested["archiver"]["type"] == "mongodb_archiver"
-
-
-def test_which_spelling_wins_depends_on_the_order_they_were_written_in(tmp_path: Path) -> None:
-    """And the reason a profile spelling it BOTH ways is refused rather than
-    resolved: the winner is whichever key comes later in the profile's `config:`
-    block. Nothing in the profile says which that is, so the build has no
-    honest way to pick — hence fail-closed."""
-    dotted_last = _render_overrides(
-        tmp_path / "c",
-        {"archiver": {"type": "mock_archiver"}, "archiver.type": "mongodb_archiver"},
-    )
-    nested_last = _render_overrides(
-        tmp_path / "d",
-        {"archiver.type": "mongodb_archiver", "archiver": {"type": "mock_archiver"}},
-    )
-
-    assert dotted_last["archiver"]["type"] == "mongodb_archiver"
-    assert nested_last["archiver"]["type"] == "mock_archiver"
+@pytest.mark.parametrize(
+    ("overrides", "rendered"),
+    [
+        # The premise the build-time rule rests on: a profile's dotted key and a nested
+        # mapping under `config:` are two ways of writing one rendered field.
+        pytest.param({"archiver.type": "mongodb_archiver"}, "mongodb_archiver", id="dotted"),
+        pytest.param({"archiver": {"type": "mongodb_archiver"}}, "mongodb_archiver", id="nested"),
+        # And the reason a profile spelling it BOTH ways is refused rather than
+        # resolved: the winner is whichever key comes later in the profile's `config:`
+        # block. Nothing in the profile says which that is, so the build has no honest
+        # way to pick -- hence fail-closed.
+        pytest.param(
+            {"archiver": {"type": "mock_archiver"}, "archiver.type": "mongodb_archiver"},
+            "mongodb_archiver",
+            id="both-dotted-last",
+        ),
+        pytest.param(
+            {"archiver.type": "mongodb_archiver", "archiver": {"type": "mock_archiver"}},
+            "mock_archiver",
+            id="both-nested-last",
+        ),
+    ],
+)
+def test_both_spellings_reach_one_rendered_leaf_and_the_later_wins(
+    tmp_path: Path, overrides: dict[str, Any], rendered: str
+) -> None:
+    assert _render_overrides(tmp_path, overrides)["archiver"]["type"] == rendered
 
 
 def test_a_profile_spelling_the_archiver_both_ways_is_refused() -> None:
@@ -947,12 +957,6 @@ def test_the_derived_category_is_not_a_core_one() -> None:
     assert FRESHNESS_CATEGORY not in CORE_CATEGORY_NAMES
 
 
-def test_a_blank_canary_is_refused_rather_than_ignored() -> None:
-    errors = _errors(freshness_channel="   ")
-
-    assert any("freshness_channel" in error for error in errors)
-
-
 @pytest.mark.parametrize(
     "config",
     [
@@ -978,13 +982,6 @@ def test_the_category_is_yours_again_once_the_block_names_no_canary() -> None:
     config = {"health": {"categories": {"archiver": {"checks": []}}}}
 
     assert _errors(config=config) == []
-
-
-def test_an_unrelated_health_category_is_left_alone() -> None:
-    """The refusal is scoped to the one category the block derives."""
-    config = {"health": {"categories": {"beamline": {"checks": []}}}}
-
-    assert _errors(config=config, freshness_channel="X") == []
 
 
 # ---------------------------------------------------------------------------
@@ -1055,22 +1052,6 @@ def test_an_unknown_mode_is_refused_with_the_two_it_may_be() -> None:
     (error,) = _errors(waveform_oversize="crop")
 
     assert error == "va_archiver.waveform_oversize must be one of omit, downsample (got 'crop')"
-
-
-def test_the_rule_s_keys_are_typed() -> None:
-    report = _parse_refusal({"waveform_max_elements": "many", "waveform_oversize": 3})
-
-    assert "waveform_max_elements" in report
-    assert "waveform_oversize" in report
-
-
-def test_validate_refuses_a_rule_the_store_cannot_honour(runner: CliRunner, tmp_path: Path) -> None:
-    path = _write_profile(tmp_path, {"waveform_max_elements": 2_000_000})
-
-    result = runner.invoke(profile, ["validate", str(path)])
-
-    assert result.exit_code != 0
-    assert "waveform_max_elements" in result.output
 
 
 # ---------------------------------------------------------------------------

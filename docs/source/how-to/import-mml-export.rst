@@ -344,7 +344,7 @@ Before it reads an export, the import looks at ``facility/``:
 
 * Hand-written records of a kind this format writes refuse the import, which
   names each file, changes nothing and exits 1. The mml format writes channel,
-  device, group, model, deck, seed, limit, identity and measurement records; the
+  device, group, model, deck, behaviour, limit, identity and measurement records; the
   list format writes channel and device records. A file is hand-written once its
   first line is neither its bundled-origin line nor the seed header the import
   writes atop the files it creates,

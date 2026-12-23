@@ -39,8 +39,7 @@ class TestEncodeClaudeProjectPath:
         # Be lenient: anything that's not [A-Za-z0-9-] should become '-'
         # so the encoding tracks Claude Code's actual normalization rule.
         out = encode_claude_project_path("/foo/v1.2.3/proj!name")
-        assert "." not in out
-        assert "!" not in out
+        assert out == "-foo-v1-2-3-proj-name"
 
     def test_accepts_pathlib_path(self, tmp_path: Path):
         p = tmp_path / "demo_proj"

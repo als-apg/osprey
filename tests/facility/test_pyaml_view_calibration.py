@@ -29,16 +29,15 @@ from tests.facility._pyaml_trees import (
     with_rf,
     write_view,
 )
-from tests.facility._synthetic_trees import Deck
+from tests.facility._synthetic_trees import Deck, wiring_record
 
 #: The rigidity pyAML derives from the synthetic decks' 3 GeV.
 BRHO = 3.0e9 / 299792458.0
 
 
 def _wiring(tree: dict[str, Any], model: str, address: str) -> dict[str, Any]:
-    (record,) = [m for m in tree["simulation/models.yaml"] if m["name"] == model]
-    (entry,) = [w for w in record["wiring"] if w["address"] == address]
-    return entry
+    """The wiring record of ``model`` naming ``address``, for a test to change in place."""
+    return wiring_record(tree, model, address)
 
 
 def _configuration(tmp_path: Path, tree: dict[str, Any], model: str) -> dict[str, Any]:

@@ -645,6 +645,9 @@ exclude = ["src/osprey/integrations/canopy/repo_checks.py"]
 
 # Development tool configurations
 [tool.mypy]
+# Gives each pydantic model a typed `__init__`, so a call that names a field
+# wrongly or passes the wrong type is a type error, not a runtime one.
+plugins = ["pydantic.mypy"]
 python_version = "3.11"
 # The source roots, searched in this order. `osprey_connectors` also sits in the
 # environment as an installed wheel; naming its source here is what makes a run
@@ -737,6 +740,11 @@ enable_error_code = [
 [[tool.mypy.overrides]]
 module = ["osprey_connectors._contract_types"]
 disallow_any_explicit = false
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
 
 # Specific modules to ignore due to optional dependencies
 [[tool.mypy.overrides]]
@@ -1044,6 +1052,9 @@ name = "The connector package's top-level modules, in layers"
 # through `types`, and nothing in the package imports it, so it sits beside
 # `logger`, just above the config loader.
 #
+# `v2`, the V2 API built beside V1 one module at a time, is the bottom layer:
+# a V1 module routes into it, and it imports nothing from V1.
+#
 # `command` fires a command through any control-system connector and compares
 # its status by the control-system contract's own rule, so it sits above them.
 #
@@ -1076,6 +1087,7 @@ layers = [
     "osprey_connectors.call_timeout | osprey_connectors.dotenv | osprey_connectors.honesty | osprey_connectors.session_hold",
     "osprey_connectors.connection | osprey_connectors.identity | osprey_connectors.log_filter | osprey_connectors.posture_env | osprey_connectors.process | osprey_connectors.refusals | osprey_connectors.relative_time | osprey_connectors.safety_file | osprey_connectors.standin | osprey_connectors.types | osprey_connectors.yaml_loader",
     "osprey_connectors._config_read | osprey_connectors._contract_types",
+    "osprey_connectors.v2",
 ]
 ignore_imports = [
     # Edges that point up, each named so that no other can join them. The
@@ -1436,6 +1448,9 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.source_tree` | framework job: `osprey.cli`, `osprey.facility`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.simulation`
 #   `osprey_facility.sources` | framework job: `osprey.facility.views`
 #   `osprey_facility.validate` | framework job: `osprey.cli`, `osprey.facility.views`, `osprey.mcp_server.channel_finder_graph`, `osprey.registry`
+#   `osprey_facility.wiring_join` | fork/tool
+#   `osprey_facility.wiring_records` | framework job: `osprey.simulation.engines`
+#   `osprey_facility.wiring_rewrite` | framework job: `osprey.cli.init_revalidate`
 # The modules listed below are the rest. `osprey_facility._version` is written
 # by the build and gitignored, so no list names it. The package's own modules
 # are its allowed importers; the panel engine reaches none of it (S3).

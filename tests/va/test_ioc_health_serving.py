@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import queue
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -21,12 +22,11 @@ from osprey.services.virtual_accelerator.serving.model_surface import (
 )
 from osprey.services.virtual_accelerator.serving.runner_config import (
     apply_safety,
-    periodic_addresses,
     server_health_addresses,
-    setting_records,
 )
 from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.passes import PassRoster
 from osprey_connectors.simulation.view import PERIODIC_SERVER_HEALTH, SCHEMAS, SimulatorView
 from tests._simulator_view import view_channel
 
@@ -38,6 +38,14 @@ UPTIME = "T:SIM:M:UPTIME"
 ENGINEER = "T:SIM:M:ENGINEER"
 HEALTH = (HEARTBEAT, UPTIME, ENGINEER)
 T0 = 1_760_000_000.0
+
+
+def periodic_addresses(view: SimulatorView) -> frozenset[str]:
+    return PassRoster.of(view).periodic
+
+
+def setting_records(view: SimulatorView) -> Mapping[str, frozenset[str]]:
+    return PassRoster.of(view).writes
 
 
 class _Clock:

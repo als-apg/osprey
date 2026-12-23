@@ -66,7 +66,7 @@ def _write(view_dir: Path, *, code: str = "FAC", settled: bool = True) -> Path:
     view_dir.mkdir(parents=True, exist_ok=True)
     wiring = {
         "id": "w1",
-        "address": "FAC:MAG:01:SP",
+        "inputs": [{"address": "FAC:MAG:01:SP"}],
         "direction": "write",
         "engine_role": "setpoint",
         "plane": "x",

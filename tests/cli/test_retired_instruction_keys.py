@@ -21,11 +21,7 @@ from osprey.cli.build_profile_document import (
     RETIRED_INSTRUCTION_KEYS,
 )
 from osprey.cli.build_profile_load import _KNOWN_PROFILE_KEYS, TIER_KIND_KEYS, load_profile
-from osprey.cli.templates.claude_code import (
-    _FRONTMATTER,
-    always_on_pieces,
-    held_back_rule_outputs,
-)
+from osprey.cli.templates.claude_code import _FRONTMATTER, always_on_pieces
 from osprey_connectors.errors import BuildProfileError
 from tests._builds import BuiltProject, init_project, run_build
 from tests.cli._lifecycle_build import rendered_config
@@ -150,16 +146,6 @@ def test_the_claude_md_role_follows_what_the_login_enables(ctx: dict, role: str)
     assert roles == [role]
 
 
-def test_rules_whose_condition_fails_are_held_back() -> None:
-    held = held_back_rule_outputs({"enabled_servers": {"ariel"}, "enabled_agents": set()})
-    assert ".claude/rules/control-system-safety.md" in held
-    assert ".claude/rules/context-management.md" not in held
-    assert ".claude/rules/artifacts.md" not in held
-    assert ".claude/rules/safety.md" not in held
-    assert ".claude/rules/workflows.md" not in held
-    assert ".claude/rules/control-system-safety.md" not in held_back_rule_outputs(_CONTROL)
-
-
 # ── The rule pieces a control login places ───────────────────────────────
 
 _BASE = {
@@ -191,6 +177,8 @@ _CONTROL_RULES = (
     | _STRUCTURE
     | {
         "control-system-safety",
+        "control-system-safety-connections",
+        "control-system-safety-write-switch",
         "target-roster",
         "target-roster-machines",
         "measurements",

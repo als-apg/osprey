@@ -325,14 +325,16 @@ def _rule_required_skills() -> dict[str, str]:
         if row.canonical_name.startswith("rules/"):
             for name in row.requires:
                 if name.startswith("skills/"):
-                    required.setdefault(name.removeprefix("skills/"), row.canonical_name)
+                    required.setdefault(
+                        name.removeprefix("skills/"), row.canonical_name.removeprefix("rules/")
+                    )
     return required
 
 
 def test_the_rule_required_skills_are_found() -> None:
     required = _rule_required_skills()
-    assert required["diagnose"] == "rules/error-diagnosis"
-    assert required["control-system-connections"] == "rules/control-system-safety"
+    assert required["diagnose"] == "error-diagnosis"
+    assert required["control-system-connections"] == "control-system-safety"
 
 
 @pytest.mark.parametrize("skill", sorted(_rule_required_skills()))
@@ -344,7 +346,7 @@ def test_a_deployment_skill_replacing_one_a_rule_requires_is_refused(
     rule = _rule_required_skills()[skill]
     assert errors == [
         f"skills: 'skills/{skill}' (agent/skills/{skill}/) replaces OSPREY's {skill!r} "
-        f"skill, which {rule} sends the agent to. Rename the directory and its entry, "
+        f"skill, which ships with its {rule!r} instructions. Rename the directory and its entry, "
         f"e.g. agent/skills/<facility>-{skill}/ listed as 'skills/<facility>-{skill}'."
     ]
 
@@ -368,7 +370,7 @@ def test_build_and_validate_refuse_replacing_the_diagnose_skill(tmp_path: Path) 
     for result in (validated, built):
         assert result.exit_code != 0, result.output
     assert "replaces OSPREY's 'diagnose' skill" in validated.output
-    assert "rules/error-diagnosis" in validated.output
+    assert "ships with its 'error-diagnosis' instructions" in validated.output
 
 
 def test_loading_a_profile_refuses_a_prefixed_entry_naming_nothing(tmp_path: Path) -> None:

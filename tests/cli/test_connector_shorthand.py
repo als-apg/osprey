@@ -66,13 +66,6 @@ def test_connector_joins_the_shorthand_override_keys() -> None:
 # ── folding into the literal dotted config key ───────────────────────────────
 
 
-def test_parse_folds_shorthand_into_dotted_config_key() -> None:
-    """``connector:`` resolves to ``config['control_system.type']``."""
-    profile = _parse_profile({"name": "x", "connector": "virtual_accelerator"})
-
-    assert profile.config[CONNECTOR_CONFIG_KEY] == "virtual_accelerator"
-
-
 def test_parse_consumes_the_shorthand_key() -> None:
     """The raw mapping is left with the literal spelling only."""
     raw = {"name": "x", "connector": "epics"}
@@ -211,9 +204,10 @@ def test_shorthand_in_a_plain_profile_file_is_folded(tmp_path: Path) -> None:
 # ── value validation ─────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("connector", CLI_CONTROL_SYSTEM_TYPES)
-def test_every_cli_connector_type_is_accepted(connector: str) -> None:
-    """The shorthand accepts exactly the types the config CLI offers."""
+@pytest.mark.parametrize("connector", SET_CONTROL_SYSTEM_TYPES)
+def test_every_settable_connector_type_is_accepted(connector: str) -> None:
+    """The shorthand folds every settable type, the stand-in included, into
+    ``config['control_system.type']``."""
     profile = _parse_profile({"name": "x", "connector": connector})
 
     assert profile.config[CONNECTOR_CONFIG_KEY] == connector
@@ -242,7 +236,7 @@ def test_unrecognizable_connector_lists_every_valid_choice() -> None:
 
     message = str(excinfo.value)
     assert "Valid connectors are:" in message
-    for choice in CLI_CONTROL_SYSTEM_TYPES:
+    for choice in SET_CONTROL_SYSTEM_TYPES:
         assert choice in message
 
 
@@ -400,13 +394,6 @@ def test_the_stand_in_stays_out_of_the_init_list() -> None:
     assert STANDIN not in CLI_CONTROL_SYSTEM_TYPES
 
 
-def test_parse_accepts_the_stand_in() -> None:
-    """``connector: standin`` folds to the literal key like any other type."""
-    profile = _parse_profile({"name": "x", "connector": STANDIN})
-
-    assert profile.config[CONNECTOR_CONFIG_KEY] == STANDIN
-
-
 def test_a_cli_edit_accepts_the_stand_in() -> None:
     """``--set connector=standin`` survives the edit's own validation."""
     edit = cli_edit_layer((f"connector={STANDIN}",))
@@ -422,14 +409,6 @@ def test_misspelled_stand_in_suggests_the_stand_in() -> None:
     message = str(excinfo.value)
     assert "Unknown connector 'live_standn'" in message
     assert f"did you mean {STANDIN!r}?" in message
-
-
-def test_invalid_connector_lists_the_stand_in_among_the_choices() -> None:
-    """The refusal names every settable type, the stand-in included."""
-    with pytest.raises(BuildProfileError) as excinfo:
-        _parse_profile({"name": "x", "connector": "site"})
-
-    assert STANDIN in str(excinfo.value)
 
 
 def test_set_points_a_deployment_at_its_stand_in(lifecycle_repo: Path) -> None:

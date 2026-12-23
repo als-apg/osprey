@@ -641,7 +641,7 @@ join_mounted_groups() {
 #                                 warning on every single start is not the way
 #                                 to discover that one bound it under var/.
 #   * OSPREY_SIMULATOR_LOG_DIR    `var/simulator/`: the model logs every
-#                                 container serving the simulated machine
+#                                 container serving the simulated facility
 #                                 appends to, each under its own uid.
 #   * OSPREY_GUARDED_RUN_DIR      `var/guarded_run/`: the per-target locks
 #                                 every container running the agent takes,

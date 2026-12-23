@@ -297,6 +297,26 @@ def _render_group_catalog_deltas() -> tuple[Delta, ...]:
     )
 
 
+#: The demo renders that carry the plan lane's block: the root and the tiers
+#: whose login can queue plans.
+_DEMO_LANE_RENDERS = ("root", "admin", "readonly", "readwrite")
+
+
+def _lane_target_deltas() -> tuple[Delta, ...]:
+    """The plan lane's target the build now writes: ``va``, the deployed simulator.
+
+    The demo's single lane is addressed at its virtual accelerator, so the build
+    writes the machine that wiring reaches into every render carrying the lane.
+
+    Returns:
+        The deltas of every render that carries the lane block.
+    """
+    return tuple(
+        Delta(document=document, path="services.bluesky.target", live="va")
+        for document in _DEMO_LANE_RENDERS
+    )
+
+
 def _canopy_theme_deltas(*documents: str) -> tuple[Delta, ...]:
     """The CANOPY theme setting the demo preset states, which each of *documents* gains.
 
@@ -535,6 +555,7 @@ CELL_DELTAS: dict[str, tuple[Delta, ...]] = {
             *_privilege_gate_deltas("demo", *_DEMO_RENDERS),
             *_waveform_size_rule_deltas(*_DEMO_RENDERS),
             *_render_group_catalog_deltas(),
+            *_lane_target_deltas(),
         )
         for mode in ("in_context", "hierarchical", "middle_layer", "graph")
     },

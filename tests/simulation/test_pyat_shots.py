@@ -78,7 +78,7 @@ def _settings(demo: dict[str, Any]) -> dict[str, Any]:
 def _record(signal: str, address: str, *, element: str | None = None, write: bool = False):
     record: dict[str, Any] = {
         "id": f"{MODEL}/{address}",
-        "address": address,
+        "inputs" if write else "reads": [{"address": address}],
         "engine": {"signal": signal},
         "direction": "write" if write else "read",
     }
@@ -325,8 +325,9 @@ def _beam_ring(demo: dict[str, Any], active: dict[str, Any] | None = None, **blo
     # The facility build states each record's default: a mismatch starts at the block's.
     stated = block.get("mismatch", {})
     for record in records:
-        if record["address"] in (MISMATCH_X, MISMATCH_Y):
-            record["default"] = stated.get("x" if record["address"] == MISMATCH_X else "y", 1.0)
+        for entry in record.get("inputs", ()):
+            if entry["address"] in (MISMATCH_X, MISMATCH_Y):
+                entry["default"] = stated.get("x" if entry["address"] == MISMATCH_X else "y", 1.0)
     model = engine.build(MODEL, records, demo["deck"], settings, active or {})
     engine.advance(model, 0.0)
     return model

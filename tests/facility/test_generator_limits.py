@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from osprey.facility.views.limits import limits_document
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.build import build_facility
 from osprey_facility.records import FacilityRecords
 from osprey_facility.sources import group_families, read_yaml, slot_names
@@ -127,7 +128,7 @@ def wired_devices(view: Path, facility: dict[str, Any]) -> frozenset[str]:
             continue
         device_of[str(graph.value(binding, prop.fullPv))] = str(graph.value(device, prop.deviceId))
     [model] = [model for model in facility["models"] if model["name"] == "SR"]
-    wired = {record["address"] for record in model["wiring"]}
+    wired = {record["address"] for record in wired_channels(model["wiring"])}
     return frozenset(device_of[address] for address in wired if address in device_of)
 
 

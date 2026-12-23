@@ -601,29 +601,37 @@ class SettingsRegistry:
             family_id = best[1]
         return None if family_id is None else self._family(family_id).scope
 
-    def change_fields(self, dotted: str | Sequence[str]) -> ChangeFields | None:
-        """The change fields of the setting at ``dotted``, or ``None`` when no row answers.
+    def key_row(self, dotted: str | Sequence[str]) -> KeyRow | None:
+        """The row that answers for the setting at ``dotted``, or ``None``.
 
         ``dotted`` is spelled as for :meth:`scope_of_path`. A manifest key
         answers with its own row; otherwise the most specific placeholder key of
-        the same depth; otherwise the ``item`` of the map key directly above,
-        so a tool with no row of its own under ``approval.tools`` answers with
-        that map's item spec.
+        the same depth does. A path no row answers for may still be a child of
+        a map key, whose ``item`` spec stands for it.
         """
         segments = _path_segments(dotted)
-        if not segments:
-            return None
         exact = self.keys.get(".".join(segments))
         if exact is not None:
-            return exact.change
+            return exact
         matches = [
             (glob.specificity(), key)
             for key, glob in self._key_globs().get(len(segments), ())
             if glob.matches(segments)
         ]
-        if matches:
-            return self.keys[max(matches)[1]].change
-        parent = self.keys.get(".".join(segments[:-1]))
+        return self.keys[max(matches)[1]] if matches else None
+
+    def change_fields(self, dotted: str | Sequence[str]) -> ChangeFields | None:
+        """The change fields of the setting at ``dotted``, or ``None`` when no row answers.
+
+        ``dotted`` is spelled as for :meth:`scope_of_path`. The row
+        :meth:`key_row` resolves answers; otherwise the ``item`` of the map key
+        directly above, so a tool with no row of its own under
+        ``approval.tools`` answers with that map's item spec.
+        """
+        row = self.key_row(dotted)
+        if row is not None:
+            return row.change
+        parent = self.keys.get(".".join(_path_segments(dotted)[:-1]))
         if parent is not None and parent.item_change is not None:
             return parent.item_change
         return None
@@ -822,7 +830,7 @@ def _parse_change(where: str, spec: Mapping[str, Any], problems: _Problems) -> C
             problems.add(f"{where}: {flag} must be true or false")
     direction = _parse_direction(where, spec, problems)
     proposable = spec.get("proposable") is True
-    if proposable and "direction" not in spec:
+    if proposable and spec.get("direction") is None:
         problems.add(f"{where}: a proposable setting needs a direction")
     return ChangeFields(
         proposable=proposable,

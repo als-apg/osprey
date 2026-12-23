@@ -71,13 +71,28 @@ def test_a_lane_url_from_its_environment_wins(tmp_path, monkeypatch):
     assert dict(bridges_for_target("va")) == {"bluesky_va": "http://bridge-va:8000"}
 
 
-def test_a_single_lane_serves_the_deployment_baseline(tmp_path, monkeypatch):
+def test_a_single_lane_serves_the_machine_its_wiring_reaches(tmp_path, monkeypatch):
+    """A live baseline whose one lane is wired to the co-deployed simulator."""
+    _render(
+        tmp_path,
+        monkeypatch,
+        {
+            "control_system": _control_system(),
+            "services": {"bluesky": {"port": LIVE_PORT, "target": "va"}},
+        },
+    )
+    assert dict(bridges_for_target("va")) == {"bluesky": f"http://127.0.0.1:{LIVE_PORT}"}
+    assert dict(bridges_for_target("live")) == {}
+
+
+def test_a_lane_wired_to_no_machine_serves_no_target(tmp_path, monkeypatch):
+    """No declared target is never read as the baseline's."""
     _render(
         tmp_path,
         monkeypatch,
         {"control_system": _control_system(), "services": {"bluesky": {"port": LIVE_PORT}}},
     )
-    assert dict(bridges_for_target("live")) == {"bluesky": f"http://127.0.0.1:{LIVE_PORT}"}
+    assert dict(bridges_for_target("live")) == {}
     assert dict(bridges_for_target("va")) == {}
 
 

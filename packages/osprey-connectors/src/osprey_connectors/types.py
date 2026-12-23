@@ -851,11 +851,11 @@ def tier_allows(section: object) -> bool:
     return tier_writes(section) != _TIER_NEVER
 
 
-#: What kind of machine each control target names by its name alone, for the
+#: What kind each control target is by its name alone, for the
 #: words a refusal uses about it. ``standin`` is ``real`` here: a name cannot
 #: tell this deployment's stand-in container from a ``standin`` target pointed at
 #: anything else, so only the published report (:func:`published_target_kind`)
-#: may call it the rehearsal machine.
+#: may call it the rehearsal target.
 _KINDS_BY_NAME: dict[str, Literal["real", "rehearsal", "virtual"]] = {
     TARGET_LIVE: "real",
     TARGET_STANDIN: "real",

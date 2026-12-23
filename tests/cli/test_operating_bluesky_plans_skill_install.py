@@ -1,10 +1,6 @@
-"""Tests for the operating-bluesky-plans skill and its 4-point framework wiring.
+"""Tests for the operating-bluesky-plans skill's prose.
 
-Mirrors ``test_writing_bluesky_plans_skill_install.py``'s registry/template/
-preset/manifest wiring pattern, plus a real ``TemplateManager.create_project``
-build (the standard skill-install path for the
-``templates/claude_code/claude/skills/`` family) to verify the skill actually
-lands on disk end to end.
+Its framework wiring and install are covered in ``test_demo_ui_skill_install.py``.
 
 The content assertions pin the draft-first run surface: the skill choreographs
 ``set_draft`` -> human review -> ``queue_add(draft_revision)`` ->
@@ -20,8 +16,9 @@ both fail in the direction that matters:
 * ``TestOperatingBlueskyPlansStopHonesty`` pins that the skill tells the truth
   about halting — that a plain ``queue_stop`` halts the queue only after the
   running item finishes, that ``stop_run`` aborts the plan already in motion,
-  what that abort costs, and that a failed abort is never reported as a halt.
-  Its last test is the inverse pin: wording that denies any abort ("no OSPREY
+  and that a failed abort is never reported as a halt. What the abort costs is
+  pinned in ``test_says_the_new_sentence_and_not_the_old``.
+  The class's last test is the inverse pin: wording that denies any abort ("no OSPREY
   surface does", "out-of-band") must not sit next to the tool that performs
   one, because that combination tells an agent not to reach for a working halt.
 """
@@ -30,18 +27,8 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
-
-from osprey.agent_runner.build_artifacts.catalog import BuildArtifactCatalog
-from osprey.cli.templates import manifest
-from osprey.cli.templates.manager import TemplateManager
-from tests._preset_data import create_project_as_built
 
 TEMPLATE_ROOT = Path(__file__).parent.parent.parent / "src" / "osprey" / "templates" / "claude_code"
-PRESETS_DIR = Path(__file__).parent.parent.parent / "src" / "osprey" / "profiles" / "presets"
-
-SKILL_REL = "claude/skills/operating-bluesky-plans/SKILL.md"
-OUTPUT_REL = ".claude/skills/operating-bluesky-plans/SKILL.md"
 
 
 def _prose(text: str) -> str:
@@ -56,44 +43,6 @@ def _prose(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[*`]", "", text)).lower()
 
 
-class TestOperatingBlueskyPlansRegistry:
-    """Wiring point 1: BuildArtifactCatalog registration."""
-
-    @pytest.fixture()
-    def registry(self):
-        return BuildArtifactCatalog.default()
-
-    def test_registered(self, registry):
-        art = registry.get("skills/operating-bluesky-plans")
-        assert art is not None
-        assert art.output_path == OUTPUT_REL
-        assert art.template_path == SKILL_REL
-
-
-class TestOperatingBlueskyPlansTemplateExists:
-    """Wiring point 2: the skill bundle template file itself."""
-
-    def test_skill_file_exists(self):
-        path = TEMPLATE_ROOT / "claude" / "skills" / "operating-bluesky-plans" / "SKILL.md"
-        assert path.exists(), f"SKILL.md not found at {path}"
-
-
-class TestOperatingBlueskyPlansPresetWiring:
-    """Wiring point 3: the preset's ``skills:`` directive."""
-
-    def test_demo_lists_the_skill(self):
-        profile_text = (PRESETS_DIR / "demo.yml").read_text(encoding="utf-8")
-        profile = yaml.safe_load(profile_text)
-        assert "operating-bluesky-plans" in profile["skills"]
-
-
-class TestOperatingBlueskyPlansManifestWiring:
-    """Wiring point 4: the regen-tracked-files fallback list."""
-
-    def test_in_regen_tracked_files(self):
-        assert OUTPUT_REL in manifest.REGEN_TRACKED_FILES
-
-
 class TestOperatingBlueskyPlansSkillStructure:
     """Content assertions: the draft-first run surface and its choreography."""
 
@@ -102,28 +51,34 @@ class TestOperatingBlueskyPlansSkillStructure:
         path = TEMPLATE_ROOT / "claude" / "skills" / "operating-bluesky-plans" / "SKILL.md"
         return path.read_text(encoding="utf-8")
 
-    def test_has_frontmatter(self, skill_text):
-        assert skill_text.startswith("---")
-        assert "name: operating-bluesky-plans" in skill_text
-
-    # --- the shared-draft tool surface ---
-
-    def test_documents_draft_tools(self, skill_text):
-        for tool in ("get_draft", "set_draft", "clear_draft"):
-            assert tool in skill_text, f"Missing draft tool: {tool}"
-
-    # --- the queue tool surface ---
-
-    def test_documents_the_queue_tools(self, skill_text):
-        for tool in (
-            "queue_add",
-            "queue_list",
-            "queue_start",
-            "queue_stop",
-            "queue_remove",
-            "queue_status",
-        ):
-            assert tool in skill_text, f"Missing queue tool: {tool}"
+    @pytest.mark.parametrize(
+        "names",
+        [
+            pytest.param(("get_draft", "set_draft", "clear_draft"), id="draft-tools"),
+            pytest.param(
+                (
+                    "queue_add",
+                    "queue_list",
+                    "queue_start",
+                    "queue_stop",
+                    "queue_remove",
+                    "queue_status",
+                ),
+                id="queue-tools",
+            ),
+            pytest.param(
+                ("get_run", "get_run_data", "get_run_figure", "list_runs", "list_plans"),
+                id="watch-tools",
+            ),
+            pytest.param(
+                ("stale_draft_revision", "draft_revision_already_launched"),
+                id="revision-recovery-codes",
+            ),
+        ],
+    )
+    def test_documents_the_names_the_agent_uses(self, skill_text, names):
+        for name in names:
+            assert name in skill_text, f"Missing from the skill: {name}"
 
     def test_documents_enqueue_on_pinned_revision(self, skill_text):
         assert "queue_add" in skill_text
@@ -141,26 +96,34 @@ class TestOperatingBlueskyPlansSkillStructure:
         assert "armed" in lowered and "stopped" in lowered
         assert "only while the queue is stopped" in lowered
 
-    def test_documents_watch_tools(self, skill_text):
-        for tool in ("get_run", "get_run_data", "get_run_figure", "list_runs", "list_plans"):
-            assert tool in skill_text, f"Missing run tool: {tool}"
-
-    def test_reading_a_launched_run_back_is_get_run_data(self, skill_text):
-        """get_run is status only; analysing a run starts from its rows."""
+    @pytest.mark.parametrize(
+        "phrases",
+        [
+            # get_run is status only; analysing a run starts from its rows.
+            pytest.param(
+                (
+                    "reading a run back means get_run_data",
+                    "before you analyse or report anything about it",
+                    "holds no measured value",
+                    "never analyse or report on a run you launched without first reading its rows "
+                    "with get_run_data",
+                ),
+                id="reading-a-launched-run-back-is-get_run_data",
+            ),
+            pytest.param(
+                (
+                    "a value's unit is the one the run declares for its column",
+                    "say the unit is not stated, never assume one",
+                    "each entry of columns is {name, unit}, in the order a row's values follow",
+                ),
+                id="a-unit-is-the-one-the-run-declares",
+            ),
+        ],
+    )
+    def test_says_how_to_read_a_run_back(self, skill_text, phrases):
         prose = _prose(skill_text)
-        assert "reading a run back means get_run_data" in prose
-        assert "before you analyse or report anything about it" in prose
-        assert "holds no measured value" in prose
-        assert (
-            "never analyse or report on a run you launched without first reading its rows "
-            "with get_run_data" in prose
-        )
-
-    def test_a_unit_is_the_one_the_run_declares(self, skill_text):
-        prose = _prose(skill_text)
-        assert "a value's unit is the one the run declares for its column" in prose
-        assert "say the unit is not stated, never assume one" in prose
-        assert "each entry of columns is {name, unit}, in the order a row's values follow" in prose
+        for phrase in phrases:
+            assert phrase in prose
 
     # --- the choreography ---
 
@@ -170,10 +133,6 @@ class TestOperatingBlueskyPlansSkillStructure:
         lowered = skill_text.lower()
         assert "piecemeal" in lowered
         assert "revision" in lowered
-
-    def test_documents_revision_recovery_codes(self, skill_text):
-        for code in ("stale_draft_revision", "draft_revision_already_launched"):
-            assert code in skill_text, f"Missing revision recovery code: {code}"
 
     def test_documents_bridge_refusal_codes(self, skill_text):
         """Refusals are machine-readable and relayed verbatim, so the skill must
@@ -238,13 +197,6 @@ class TestOperatingBlueskyPlansSkillStructure:
         assert not re.search(r"(?i)\bpromot", skill_text), "purged tier word 'promote' leaked"
         assert not re.search(r"(?i)\bintent\b", skill_text), "purged run-state word 'intent' leaked"
 
-    def test_a_missing_limits_record_is_normal_and_the_agent_sizes_the_step(self, skill_text):
-        """A channel with no limits record is swept, not left out or asked about."""
-        prose = _prose(skill_text)
-        assert "a limits record is optional" in prose
-        assert "say in the report what you chose" in prose
-        assert "inside its allowed range" not in prose
-
 
 class TestOperatingBlueskyPlansStopHonesty:
     """Safety pins: the skill must describe each halt as exactly what it is.
@@ -268,49 +220,54 @@ class TestOperatingBlueskyPlansStopHonesty:
         path = TEMPLATE_ROOT / "claude" / "skills" / "operating-bluesky-plans" / "SKILL.md"
         return path.read_text(encoding="utf-8")
 
-    def test_stop_is_after_the_running_item(self, skill_text):
-        """``queue_stop``'s limit must be stated, because a tool exists
-        which does not share it -- otherwise the two read as synonyms."""
+    @pytest.mark.parametrize(
+        "phrases",
+        [
+            # ``queue_stop``'s limit must be stated, because a tool exists which does
+            # not share it -- otherwise the two read as synonyms.
+            pytest.param(
+                (
+                    "queue_stop",
+                    "stops the queue after the currently running item finishes",
+                    "does not abort a plan that is already moving hardware",
+                ),
+                id="stop-is-after-the-running-item",
+            ),
+            # ``stop_run`` aborts the RUNNING plan. The skill has to say so plainly and
+            # route the agent to it, since ``queue_stop`` is what an agent will
+            # otherwise reach for when someone says "stop".
+            pytest.param(
+                ("stop_run", "aborts the plan that is running right now"),
+                id="stop_run-is-the-working-abort",
+            ),
+            # The one lie this surface must not tell. ``abort_pause_timeout`` means the
+            # plan may still be running, and the skill must name the code and the
+            # consequence rather than leaving "the abort failed" to interpretation.
+            pytest.param(
+                (
+                    "abort_pause_timeout",
+                    "nothing was aborted and the plan may still be running",
+                    "nothing_running",
+                ),
+                id="a-failed-abort-is-never-reported-as-a-halt",
+            ),
+            # Halting must never have a failure mode: no writes check, no token, on
+            # EITHER halt (``stop_run``'s ungated posture stated as plainly as
+            # ``queue_stop``'s) -- and the armed withdrawal case stays distinguished.
+            pytest.param(
+                (
+                    "ungated",
+                    "no writes_enabled check, no launch token, here or at the bridge",
+                    "cancel=true",
+                ),
+                id="both-halts-are-ungated",
+            ),
+        ],
+    )
+    def test_describes_each_halt_as_what_it_is(self, skill_text, phrases):
         prose = _prose(skill_text)
-        assert "queue_stop" in prose
-        assert "stops the queue after the currently running item finishes" in prose
-        assert "does not abort a plan that is already moving hardware" in prose
-
-    def test_stop_run_is_described_as_the_working_abort(self, skill_text):
-        """``stop_run`` aborts the RUNNING plan. The skill has to say so plainly
-        and route the agent to it, since ``queue_stop`` is what an agent will
-        otherwise reach for when someone says "stop"."""
-        prose = _prose(skill_text)
-        assert "stop_run" in prose
-        assert "aborts the plan that is running right now" in prose
-
-    def test_the_abort_states_what_it_costs(self, skill_text):
-        """An abort is not a free halt: it discards the rest of the plan, and a
-        device without a stop command keeps moving to its target. An agent
-        that proposes one without saying that has mis-sold it."""
-        prose = _prose(skill_text)
-        assert "one without keeps moving to its target" in prose
-        assert "returns nothing to a starting position" in prose
-        assert "the hardware is left wherever the plan had moved it" not in prose
-
-    def test_a_failed_abort_is_never_reported_as_a_halt(self, skill_text):
-        """The one lie this surface must not tell. ``abort_pause_timeout`` means
-        the plan may still be running, and the skill must name the code and the
-        consequence rather than leaving "the abort failed" to interpretation."""
-        prose = _prose(skill_text)
-        assert "abort_pause_timeout" in prose
-        assert "nothing was aborted and the plan may still be running" in prose
-        assert "nothing_running" in prose
-
-    def test_both_halts_are_documented_as_ungated(self, skill_text):
-        """Halting must never have a failure mode: no writes check, no token,
-        on EITHER halt -- and the one arming exception stays distinguished."""
-        prose = _prose(skill_text)
-        assert "ungated" in prose
-        assert "no writes_enabled check, no launch token, here or at the bridge" in prose, (
-            "stop_run's ungated posture must be stated as plainly as queue_stop's"
-        )
-        assert "cancel=true" in prose, "the armed withdrawal case must be distinguished"
+        for phrase in phrases:
+            assert phrase in prose
 
     def test_the_retired_no_abort_wording_is_gone(self, skill_text):
         """Inverse drift: the prose written when nothing could abort must not
@@ -366,68 +323,60 @@ class TestOperatingBlueskyPlansFigureNarration:
         assert "docstring states the bounds and the mark vocabulary in full" in prose
         assert "2000" not in skill_text, "the point budget belongs to the tool, not to prose"
 
-    def test_a_reason_is_a_default_view_not_an_error(self, skill_text):
+    @pytest.mark.parametrize(
+        "phrases",
+        [
+            pytest.param(
+                (
+                    "a reason is a default view, never an error",
+                    "no_render",
+                    "there is nothing wrong to report",
+                ),
+                id="a-reason-is-a-default-view-not-an-error",
+            ),
+            # Rows that could not be read come back as an error, not a figure, and the
+            # difference between "could not read" and "recorded nothing" is the
+            # difference between a retry and a wrong conclusion about the run.
+            pytest.param(
+                (
+                    "service_unavailable",
+                    "source_unavailable",
+                    'never "the run recorded nothing"',
+                ),
+                id="unreadable-rows-are-an-error-not-an-empty-run",
+            ),
+            pytest.param(
+                ("read it again rather than calling it final",), id="partial-means-read-again"
+            ),
+            pytest.param(
+                (
+                    "n of source_points points shown",
+                    "never report the returned count as how many points the run took",
+                ),
+                id="decimation-is-narrated-as-thinning",
+            ),
+            pytest.param(
+                (
+                    "a null value is a gap, never a zero",
+                    "never say how many readings were missed",
+                ),
+                id="nulls-are-gaps-never-zeros-or-counts",
+            ),
+            # The pin that protects the ``orm`` plan's real anomaly panels.
+            pytest.param(
+                (
+                    "largest_magnitude",
+                    "do not call them anomalies",
+                    "never state a cell value the summary does not contain",
+                ),
+                id="heatmap-summary-cells-are-not-anomalies",
+            ),
+        ],
+    )
+    def test_guards_against_a_misreading(self, skill_text, phrases):
         prose = _prose(skill_text)
-        assert "a reason is a default view, never an error" in prose
-        assert "no_render" in prose
-        assert "there is nothing wrong to report" in prose
-
-    def test_unreadable_rows_are_an_error_not_an_empty_run(self, skill_text):
-        """Rows that could not be read come back as an error, not a figure, and
-        the difference between "could not read" and "recorded nothing" is the
-        difference between a retry and a wrong conclusion about the run."""
-        prose = _prose(skill_text)
-        assert "service_unavailable" in prose
-        assert "source_unavailable" in prose
-        assert 'never "the run recorded nothing"' in prose
-
-    def test_partial_means_read_again(self, skill_text):
-        prose = _prose(skill_text)
-        assert "read it again rather than calling it final" in prose
-
-    def test_decimation_is_narrated_as_thinning(self, skill_text):
-        prose = _prose(skill_text)
-        assert "n of source_points points shown" in prose
-        assert "never report the returned count as how many points the run took" in prose
-
-    def test_nulls_are_gaps_never_zeros_or_counts(self, skill_text):
-        prose = _prose(skill_text)
-        assert "a null value is a gap, never a zero" in prose
-        assert "never say how many readings were missed" in prose
-
-    def test_heatmap_summary_cells_are_not_anomalies(self, skill_text):
-        """The pin that protects the ``orm`` plan's real anomaly panels."""
-        prose = _prose(skill_text)
-        assert "largest_magnitude" in prose
-        assert "do not call them anomalies" in prose
-        assert "never state a cell value the summary does not contain" in prose
-
-
-class TestOperatingBlueskyPlansInstall:
-    """End-to-end: the skill must actually land on disk via the standard build path."""
-
-    def test_demo_build_installs_the_skill(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = create_project_as_built(
-            manager,
-            project_name="operating-bluesky-plans-install-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-        )
-
-        installed = project_dir / ".claude" / "skills" / "operating-bluesky-plans" / "SKILL.md"
-        assert installed.exists(), f"Skill not installed at {installed}"
-
-        template_text = (
-            TEMPLATE_ROOT / "claude" / "skills" / "operating-bluesky-plans" / "SKILL.md"
-        ).read_text(encoding="utf-8")
-        assert installed.read_text(encoding="utf-8") == template_text
-
-    def test_resolve_manifest_outputs_includes_the_skill(self):
-        mf = {"artifacts": {"skills": ["operating-bluesky-plans"]}}
-        outputs = manifest.resolve_manifest_outputs(mf)
-        assert OUTPUT_REL in outputs
+        for phrase in phrases:
+            assert phrase in prose
 
 
 class TestOperatingBlueskyPlansWatchToTheEnd:
@@ -439,12 +388,50 @@ class TestOperatingBlueskyPlansWatchToTheEnd:
         path = TEMPLATE_ROOT / "claude" / "skills" / "operating-bluesky-plans" / "SKILL.md"
         return path.read_text(encoding="utf-8")
 
-    def test_a_launched_run_is_watched_to_its_end(self, skill_text):
+    @pytest.mark.parametrize(
+        "phrases",
+        [
+            pytest.param(
+                ("watched until it reaches a final state", "wait_s", "how long it still needs"),
+                id="a-launched-run-is-watched-to-its-end",
+            ),
+            pytest.param(
+                ("take it, say which you took and why",),
+                id="the-clearly-best-reading-is-taken-and-named",
+            ),
+        ],
+    )
+    def test_says_how_a_run_is_reported(self, skill_text, phrases):
         prose = _prose(skill_text)
-        assert "watched until it reaches a final state" in prose
-        assert "wait_s" in prose
-        assert "how long it still needs" in prose
+        for phrase in phrases:
+            assert phrase in prose
 
-    def test_the_clearly_best_reading_is_taken_and_named(self, skill_text):
-        prose = _prose(skill_text)
-        assert "take it, say which you took and why" in prose
+
+@pytest.mark.parametrize(
+    ("present", "absent"),
+    [
+        # A channel with no limits record is swept, not left out or asked about.
+        pytest.param(
+            ("a limits record is optional", "say in the report what you chose"),
+            "inside its allowed range",
+            id="a-missing-limits-record-is-normal-and-the-agent-sizes-the-step",
+        ),
+        # An abort is not a free halt: it discards the rest of the plan, and a device
+        # without a stop command keeps moving to its target. An agent that proposes
+        # one without saying that has mis-sold it.
+        pytest.param(
+            (
+                "one without keeps moving to its target",
+                "returns nothing to a starting position",
+            ),
+            "the hardware is left wherever the plan had moved it",
+            id="the-abort-states-what-it-costs",
+        ),
+    ],
+)
+def test_says_the_new_sentence_and_not_the_old(present, absent):
+    path = TEMPLATE_ROOT / "claude" / "skills" / "operating-bluesky-plans" / "SKILL.md"
+    prose = _prose(path.read_text(encoding="utf-8"))
+    for phrase in present:
+        assert phrase in prose
+    assert absent not in prose

@@ -162,13 +162,13 @@ Profile YAML reference
    * - ``virtual_accelerator``
      - mapping
      - absent
-     - Declares a simulated machine the deployment runs — and, optionally, a
+     - Declares a simulator the deployment runs — and, optionally, a
        second copy of it standing in for the live target
        (see :ref:`profile-virtual-accelerator`).
    * - ``va_archiver``
      - mapping
      - absent
-     - Declares a stored archive for a simulated machine: a MongoDB store and a
+     - Declares a stored archive for a simulator: a MongoDB store and a
        recorder the deploy stands up, seeds and records into
        (see :ref:`profile-va-archiver`).
    * - ``dispatch``
@@ -324,7 +324,7 @@ the framework reads and what it falls back to when no line spells it.
      # Control system: which backend the deployment talks to. Required — see
      # the posture floor below.
      control_system.type: virtual_accelerator
-     # The tier key: how far a login's switch may go. `never`, `asked` or
+     # The tier key: how far a login's write switch may go. `never`, `asked` or
      # `allowed` (silence is `never`); each login still arms a machine from the chip.
      control_system.writes: asked
      # Limits checking. This pair is the deployment's, and every type
@@ -452,17 +452,17 @@ for a login, and under ``config:`` any key of scope ``tier`` or ``login``.
 ``osprey build`` and ``osprey validate`` refuse a key of scope ``deployment``,
 naming its line and ``profile.yml`` as its home.
 
-**A person file** holds one person's own approval choices and extra skills,
-so they need no access level of their own. It carries two top-level keys and
-nothing else:
+**A person file** carries two top-level keys and nothing else:
 
-- ``config:`` — keys of scope ``login`` only, each set to ``always`` (ask
-  first) or ``skip`` (run without asking), for an action the person's access
-  level serves.
+- ``config:`` — keys of scope ``login`` only, each ``always`` (ask first),
+  ``skip`` (run without asking) or ``refuse`` (never run), for an action the
+  person's tier serves. ``approval.tools.setup_patch`` and the tools the write
+  switch decides are refused.
 - ``skills:`` — skills to turn **on**: a library skill by its bare name, or
   one of the deployment's own as ``skills/<name>``, kept at
-  ``agent/skills/<name>/SKILL.md``. A skill is turned off only for every login
-  of an access level, in its file under ``tiers/``.
+  ``agent/skills/<name>/SKILL.md``. A skill that grants tools of its own, or
+  edits the deployment's settings on a tier without the setup tool, is
+  refused. Turning a skill off is done in the tier file.
 
 Anything else is refused, naming the line. ``osprey validate
 users/<name>.yml`` checks one person file.
@@ -906,6 +906,14 @@ are overridable per facility from ``config:``, using dotted keys:
    hook of yours, because the build wires its own (see
    :ref:`profile-edit-guard`).
 
+   The build checks that a covering rule *exists*, not that the hook behind it
+   refuses anything: a ``PreToolUse`` hook that exits 0 without a
+   ``permissionDecision`` allows the call. A tool whose only cover is a matcher
+   your own profile declares therefore builds with a warning — check that hook
+   really denies. Matchers are read the way the agent runtime reads them: the
+   bare tool name, a ``|`` alternation, any regex that matches the name
+   (unanchored), or ``*``/``.*``/empty for every tool.
+
 .. _profile-memory-guard:
 
 The memory guard
@@ -944,14 +952,6 @@ Each ask and each refusal is recorded on the ``hook_memory_guard`` surface of
      projects tree, notebook included, even inside the agent-data root. That
      refusal is defence in depth, not a boundary: code built to evade the
      executor's guard can still write there.
-
-   The build checks that a covering rule *exists*, not that the hook behind it
-   refuses anything: a ``PreToolUse`` hook that exits 0 without a
-   ``permissionDecision`` allows the call. A tool whose only cover is a matcher
-   your own profile declares therefore builds with a warning — check that hook
-   really denies. Matchers are read the way the agent runtime reads them: the
-   bare tool name, a ``|`` alternation, any regex that matches the name
-   (unanchored), or ``*``/``.*``/empty for every tool.
 
 .. _profile-edit-guard:
 
@@ -1078,7 +1078,7 @@ generated, not authored, and no ``remove_deny`` reaches them. A ``never`` profil
 which is the point. A read-only posture that a later edit could quietly lift
 would not be a posture at all.
 
-An armed tier renders differently. The login's switch decides each write
+An armed tier renders differently. The login's write switch decides each write
 at run time, so nothing is denied up front. A write tool whose rule carries
 both the writes-check hook and an approval hook leaves ``ask``: with the switch
 off, writes-check refuses it before any operator is offered an approval for a
@@ -1436,7 +1436,7 @@ resolves every live client's endpoint the way the client does and knocks on it
 The ``virtual_accelerator`` block
 =================================
 
-Declaring ``virtual_accelerator:`` gives the deployment a simulated machine: a
+Declaring ``virtual_accelerator:`` gives the deployment a simulator: a
 soft-IOC container that speaks EPICS over a real Channel Access port, brought up
 by ``osprey up`` and served from the lattice the build renders (see
 :doc:`/how-to/control-systems/use-virtual-accelerator`).
@@ -1517,11 +1517,10 @@ The live stand-in
 port and gives the deployment a third control target, ``standin``, dialled
 through its own ``control_system.connector.standin`` block. Both containers
 run one image over the same simulator view, and each holds an active scenario
-set of its own (``osprey sim apply --target``). The
-two machines are told apart by a write to the sandbox not showing on the
-stand-in and by the model RPC status naming its instance.
+set of its own (``osprey sim apply --target``). A
+write on ``va`` does not show on the stand-in.
 
-The stand-in is a machine of its own, **not** a rewrite of ``live``. The build
+The stand-in is a control target of its own, **not** a rewrite of ``live``. The build
 never writes a key under ``control_system.connector.epics``, so ``live`` means
 the gateways the facility authored on a stand-in deployment exactly as on one
 without: a facility already pointed at its own control system can stand a
@@ -1592,7 +1591,7 @@ The ``va_archiver`` block
 A deployment that serves simulated channels still needs somewhere to keep what
 those channels did. Declaring ``va_archiver:`` is what gives it one: the build
 adds a MongoDB store and a recorder to the service stack, ``osprey up``
-seeds the store with history and then records the running machine into it, and
+seeds the store with history and then records the running simulator into it, and
 the ``mongodb_archiver`` connector reads it back.
 
 .. code-block:: yaml
@@ -1753,7 +1752,7 @@ store and then reads something else beside it.
 
    ``osprey build`` **refuses** a profile that pairs a ``virtual_accelerator``
    control system served from its container with the mock archiver, or with no
-   ``archiver.type`` at all (which resolves to the mock): a simulated machine
+   ``archiver.type`` at all (which resolves to the mock): a simulator
    whose history is synthesized at read time reports a past that never
    happened, and nothing can catch it. The error names the fix — declare this
    block and select ``mongodb_archiver``, or point the archiver at a store you
@@ -2020,6 +2019,27 @@ Whether a deployment can execute plans at all is not set here: it follows from
 the control system the deployment runs. See :doc:`/how-to/bluesky/queue` for
 what the stack looks like when it is up.
 
+**The machine a plan lane runs on.** The build writes it as
+``services.bluesky.target`` from the lane's wiring: ``va`` beside a deployed
+virtual accelerator, ``standin`` on a stand-in deployment. Two shapes are
+wired outside the build:
+
+- a lane whose Channel Access address comes from the host
+  (``services.bluesky.env`` lists ``EPICS_CA_NAME_SERVERS`` or
+  ``EPICS_CA_ADDR_LIST``);
+- a lane fronting an external queue server (``external`` above).
+
+There you declare it under ``config:``, as ``live``, ``va`` or ``standin``:
+
+.. code-block:: yaml
+
+   config:
+     services.bluesky.target: live
+
+The build refuses either shape without the key, a declaration that
+contradicts the wiring it knows, a Channel Access lane with no address at all,
+and a host address passed through to a lane the build already addresses.
+
 .. _profile-optimizer:
 
 optimizer
@@ -2068,7 +2088,7 @@ The agent reaches the service through the ``optimizer`` MCP server
 ``claude_code.servers.optimizer.enabled: true`` under ``config:``.
 
 A run writes only under one **write authorization** (:ref:`how-to-write-from-a-program`),
-never under the owner's switch alone, so the switch can stay off for the whole
+never under the owner's write switch alone, so the switch can stay off for the whole
 run and turning it on does not widen the run:
 
 * **What it asks for.** The setpoint channels the run writes, each with the
@@ -2080,7 +2100,7 @@ run and turning it on does not widen the run:
   just under 24 hours) and a lease the run renews every 20 seconds. An
   evaluation whose objective is re-measured only reads it again: it writes
   once and spends one step.
-* **How it gets it.** While the owner's switch for the machine stands at
+* **How it gets it.** While the owner's write switch for the target stands at
   *allowed*, the run writes its own. Otherwise it writes a request, its job's
   ``write_authorization.state`` reads ``awaiting``, and the owner approves it
   from the chip or with ``osprey write-authorization approve``. A request that
@@ -2120,7 +2140,7 @@ What these rules do not cover:
   plugins you would trust with the machine.
 * **The owner header is trusted.** ``X-Osprey-Owner`` is taken as given from
   any caller holding the launch token: a token holder can start runs, and
-  make manual writes while that login's switch is at *allowed*, as any login.
+  make manual writes while that login's write switch is at *allowed*, as any login.
   While the switch is at *allowed* a run issues its own write authorization,
   so the person who clicks Start is the only reviewer of its plan.
 * **Drafts are open to any caller.** Any caller that can reach the service can
@@ -2180,14 +2200,13 @@ the valid set:
        the host's loopback address only.
 
 Without the block, people can still propose, send, accept and decline
-changes; only previewing and preparing the pull request are refused, with a sentence saying
-that pull requests are not set up.
+changes; only previewing and preparing the pull request are refused, with a
+sentence saying that pull requests are not set up.
 
-The service runs in a container of its own, and it is the one place the
-deployment's forge token for settings changes lives: no web terminal and no
-agent container is handed it. Only the admin access levels get its panel, so
-only an admin's terminal can reach it. It reads the deployment's change
-requests read-only and never writes them.
+The service runs in a container of its own and is the one place the forge
+token for settings changes lives: no web terminal and no agent container is
+handed it. Only an admin's terminal can reach it, and it reads the change
+requests without writing them.
 
 Name the forge in the deployment's ``.env``. The token is a secret and must
 not go into a committed file. These variables reach this service's container
@@ -2224,21 +2243,14 @@ changing them.
        the repository's root.
 
 With the block present and the forge left unset, the service still starts,
-and preparing a pull request is refused with the same sentence. When a pull
-request fails to open, the service deletes the branch it made and the changes
-go back to accepted; when the service does not answer in time, the changes
-stay being prepared until the next prepare settles them.
-
-Before it opens a pull request, the service checks each change against the
-repository as it is on the base branch and runs the build's checks on the
-files it would write. The admin's preview flags a change the deployment would
-refuse, with a sentence saying why. When the build's checks refuse the files,
-nothing is opened, the admin is told the pull request could not be prepared,
-and the changes are accepted again. Where the deployment's channel limits live
-in its machine repository, a limits change is made there: a preparation that
-holds one is refused, and no pull request is opened. The
-image is built locally on the first ``osprey up``; set
-``OSPREY_CHANGE_PROPOSALS_IMAGE`` to run a published one.
+and preparing a pull request is refused with the same sentence. Before it opens
+a pull request, the service checks each change against the base branch and runs
+the build's checks on the files it would write; a refusal opens nothing and
+returns the changes to accepted, as does a pull request that fails to open
+(the branch it made is deleted). A preparation holding a limits change for
+limits kept in a separate machine repository is refused. The image is built
+locally on the first ``osprey up``; set ``OSPREY_CHANGE_PROPOSALS_IMAGE`` to
+run a published one.
 
 .. _profile-live-switches:
 
@@ -2258,15 +2270,13 @@ deployment whose roster has an access level with the admin flag
 single-user terminal keeps its switches in its own process, so a switch-off
 there ends when the terminal restarts.
 
-It is the one container that binds the switch store read-write. An admin's
-terminal binds only its own login's directory, read-only, and moves a switch
-by relaying the move to the service; no other container binds the store at
-all. Only the admin access levels get its panel, so only an admin's terminal
-can reach it, and the service writes only the directory of the admin login the
-request was admitted for. A move made on the agent's panel credential is
-refused before it reaches the service. Every move and every expiry is recorded
-in :doc:`the agent record </reference/contracts/audit-trail>` under the
-service's own name.
+It is the one container that writes the switch store, and only an admin's
+terminal can reach it. An admin's terminal
+reads only its own login's directory and moves a switch by relaying the move to
+the service, which writes only that admin's directory; no other container sees
+the store. A move made on the agent's panel credential is refused before it
+reaches the service. Every move and every expiry is recorded in :doc:`the agent
+record </reference/contracts/audit-trail>` under the service's own name.
 
 Its port is the port layout's ``live_switches`` slot, ``10087`` at the default
 base (:ref:`reference-ports`), published on the host's loopback address only.

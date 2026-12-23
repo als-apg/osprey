@@ -12,6 +12,7 @@ from typing import Any
 import at
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_dt4acc import vocabulary
 from osprey_dt4acc.deck import ElementStop, LoadedDeck, load_deck
 from osprey_dt4acc_tests._harness.ring import (
@@ -44,7 +45,7 @@ def record(
     """A wiring record as the facility build hands it to the engine."""
     built: dict[str, Any] = {
         "id": record_id,
-        "address": address,
+        "inputs" if direction == "write" else "reads": [{"address": address}],
         "direction": direction,
         "engine": engine,
         **extra,
@@ -88,51 +89,36 @@ def test_a_written_property_is_a_setpoint_and_a_read_one_a_readback(
 
 
 @pytest.mark.parametrize("axis", ["x", "y"])
-def test_an_orbit_result_is_a_monitor_on_its_axis(axis: str) -> None:
-    description = vocabulary.describe(
-        record({"result": "orbit", "axis": axis}, element=MONITORS[0])
-    )
+@pytest.mark.parametrize(
+    ("result", "element", "role", "kind"),
+    [
+        pytest.param({"result": "orbit"}, MONITORS[0], "monitor", "monitor", id="orbit"),
+        *(
+            pytest.param(
+                {"result": "twiss", "parameter": parameter}, MONITORS[0], "output", None,
+                id=f"twiss-{parameter}",
+            )
+            for parameter in ("beta", "alpha", "nu")
+        ),
+        pytest.param({"result": "tune"}, None, "output", None, id="tune-with-no-element"),
+    ],
+)  # fmt: skip
+def test_a_result_is_a_monitor_or_an_output_on_its_axis(
+    result: dict[str, str], element: str | None, role: str, kind: str | None, axis: str
+) -> None:
+    description = vocabulary.describe(record({**result, "axis": axis}, element=element))
 
-    assert description == {
-        "engine_role": "monitor",
-        "plane": axis,
-        "refresh": "pass",
-        "kind": "monitor",
-    }
-
-
-@pytest.mark.parametrize("parameter", ["beta", "alpha", "nu"])
-@pytest.mark.parametrize("axis", ["x", "y"])
-def test_a_twiss_result_is_an_output_on_its_axis(parameter: str, axis: str) -> None:
-    description = vocabulary.describe(
-        record({"result": "twiss", "parameter": parameter, "axis": axis}, element=MONITORS[0])
-    )
-
-    assert description == {"engine_role": "output", "plane": axis, "refresh": "pass", "kind": None}
-
-
-@pytest.mark.parametrize("axis", ["x", "y"])
-def test_a_tune_is_an_output_with_no_element(axis: str) -> None:
-    description = vocabulary.describe(record({"result": "tune", "axis": axis}, element=None))
-
-    assert description == {"engine_role": "output", "plane": axis, "refresh": "pass", "kind": None}
+    assert description == {"engine_role": role, "plane": axis, "refresh": "pass", "kind": kind}
 
 
 def test_describe_reads_a_record_by_attribute_too() -> None:
     class Record:
         id = "wiring-attr"
-        address = "SR:ATTR"
-        direction = "write"
+        inputs = [{"address": "SR:ATTR"}]
         element = QUADRUPOLES[0]
         engine = {"property": "main_strength"}
 
     assert vocabulary.describe(Record())["engine_role"] == "setpoint"
-
-
-def test_describe_returns_only_the_four_contract_keys() -> None:
-    description = vocabulary.describe(record({"property": "main_strength"}))
-
-    assert set(description) == {"engine_role", "plane", "refresh", "kind"}
 
 
 @pytest.mark.parametrize(
@@ -182,18 +168,22 @@ def test_a_record_outside_the_vocabulary_is_refused_naming_its_address(
     assert says in str(caught.value)
 
 
-def test_a_record_that_states_a_sum_is_refused() -> None:
-    with pytest.raises(ValueError, match="sum"):
-        vocabulary.describe(record({"property": "main_strength"}, sum=["SR:A", "SR:B"]))
+def test_a_record_of_several_inputs_is_refused() -> None:
+    summing = record({"property": "main_strength"}, direction="write")
+    summing["inputs"].append({"address": "SR:B"})
+
+    with pytest.raises(ValueError, match="SR:TEST:1: states several inputs; the dt4acc engine"):
+        vocabulary.describe(summing)
 
 
 # --- parse ---------------------------------------------------------------------
 
 
 def test_parse_carries_the_block_and_the_description() -> None:
-    entry = vocabulary.parse(
-        record({"result": "twiss", "parameter": "beta", "axis": "y"}, element=MONITORS[2])
+    (channel,) = wired_channels(
+        [record({"result": "twiss", "parameter": "beta", "axis": "y"}, element=MONITORS[2])]
     )
+    entry = vocabulary.parse(channel)
 
     assert entry == vocabulary.WiredRecord(
         record_id="wiring-test-1",
@@ -294,20 +284,24 @@ def test_an_rf_setpoint_on_a_4d_deck_stops_naming_the_cavity(
     assert "6D" in stop.detail
 
 
-@pytest.mark.parametrize("prop", ["frequency", "voltage"])
-def test_an_rf_readback_on_a_4d_deck_is_accepted(ring_4d: LoadedDeck, prop: str) -> None:
-    entry = vocabulary.check_record(record({"property": prop}, element=RF_CAVITY), ring_4d)
-
-    assert entry.engine_role == "readback"
-
-
-def test_a_corrector_setpoint_on_a_4d_deck_is_accepted(ring_4d: LoadedDeck) -> None:
+@pytest.mark.parametrize(
+    ("prop", "element", "direction", "role"),
+    [
+        pytest.param("frequency", RF_CAVITY, "read", "readback", id="frequency-readback"),
+        pytest.param("voltage", RF_CAVITY, "read", "readback", id="voltage-readback"),
+        pytest.param(
+            "x_kick", HORIZONTAL_CORRECTORS[0], "write", "setpoint", id="corrector-setpoint"
+        ),
+    ],
+)
+def test_a_4d_deck_takes_rf_readbacks_and_corrector_setpoints(
+    ring_4d: LoadedDeck, prop: str, element: str, direction: str, role: str
+) -> None:
     entry = vocabulary.check_record(
-        record({"property": "x_kick"}, element=HORIZONTAL_CORRECTORS[0], direction="write"),
-        ring_4d,
+        record({"property": prop}, element=element, direction=direction), ring_4d
     )
 
-    assert entry.engine_role == "setpoint"
+    assert entry.engine_role == role
 
 
 @pytest.mark.parametrize("element", [MONITORS[0], DIPOLE, QUADRUPOLES[0]])

@@ -7,7 +7,7 @@ Written into ``<render>/data/simulator/``::
                           server_health: [...]}
     decks/<model><suffix>   a byte copy of each deck-bearing model's deck, under its own suffix
     decks/<model>.<file>    a byte copy of each file the model's settings name beside its deck
-    variables.json       {schema: osprey.facility.simulator/4, code, models: [...], channels: [...]}
+    variables.json       {schema: osprey.facility.simulator/5, code, models: [...], channels: [...]}
     behaviours.json      {schema: osprey.facility.behaviours/1,
                           behaviours: {<address>: <behaviour record>}}
     arrays/<checksum>.npy  a byte copy of each NumPy array file a behaviour names
@@ -106,7 +106,6 @@ from pathlib import Path
 from typing import Any
 
 from osprey.facility.views import ViewInputs, view_bytes
-from osprey.simulation.no_effect import INACTIVE_NOT_SIMULATED
 from osprey_connectors.simulation.state import STILL_SCENARIO
 from osprey_connectors.simulation.values import DEFAULT_VALUE_TYPE, is_waveform
 from osprey_connectors.simulation.view import (
@@ -116,6 +115,7 @@ from osprey_connectors.simulation.view import (
     BEHAVIOURS_FILE,
     BEHAVIOURS_SCHEMA,
     DECKS_DIR,
+    INACTIVE_NOT_SIMULATED,
     SCENARIOS_DIR,
     SCENARIOS_FILE,
     SCENARIOS_SCHEMA,
@@ -149,7 +149,6 @@ __all__ = [
     "DECKS_DIR",
     "FOLLOWS_FILE",
     "FOLLOWS_SCHEMA",
-    "INACTIVE_NOT_SIMULATED",
     "SCENARIOS_DIR",
     "SCENARIOS_FILE",
     "SCENARIOS_SCHEMA",
@@ -203,25 +202,34 @@ _BUILT_IN_STILL = {
     "still": STILL_ALL,
 }
 
-#: The keys a wiring entry may carry, in emission order: the wiring record's
+#: The keys a wiring record may carry, in emission order: the record's
 #: authored keys, then the slots the build computed.
-_WIRING_ENTRY_KEYS = (
+_WIRING_RECORD_KEYS = (
     "id",
-    "address",
-    "also",
+    "on",
     "element",
     "slices",
-    "sum",
     "engine",
+    "inputs",
+    "reads",
     "calibration",
     "direction",
-    "unit",
-    "default",
     "value_range",
     "engine_role",
     "plane",
     "refresh",
     "marks",
+)
+
+#: The keys a channel entry under a record's ``inputs`` or ``reads`` may carry.
+_WIRING_CHANNEL_KEYS = (
+    "address",
+    "weight",
+    "also",
+    "calibration",
+    "unit",
+    "default",
+    "value_range",
 )
 
 #: The channels and models last wired and each model's wiring of them, keyed on
@@ -236,7 +244,7 @@ _wired: list[tuple[Any, Any, dict[str, list[dict[str, Any]]]]] = []
 def simulator_wiring(records: FacilityRecords, model: str) -> list[dict[str, Any]]:
     """The wiring entries of one model, in the facility file's record order.
 
-    Each entry holds the keys of ``_WIRING_ENTRY_KEYS`` the wiring record
+    Each entry holds the keys of ``_WIRING_RECORD_KEYS`` the wiring record
     carries; where the wired channel is a waveform, the entry adds the
     channel's ``value_type`` and ``shape``. A key the record lacks is absent
     from its entry.
@@ -266,13 +274,20 @@ def simulator_wiring(records: FacilityRecords, model: str) -> list[dict[str, Any
 
 def _wire(records: FacilityRecords, entry: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Compute :func:`simulator_wiring` of ``entry`` without the per-build memo."""
-    return [
-        {
-            **{key: copy.deepcopy(record[key]) for key in _WIRING_ENTRY_KEYS if key in record},
-            **_waveform(records.record("channel", str(record["address"])) or {}),
-        }
-        for record in entry.get("wiring", [])
-    ]
+    wiring = []
+    for record in entry.get("wiring", []):
+        served = {key: copy.deepcopy(record[key]) for key in _WIRING_RECORD_KEYS if key in record}
+        for side in ("inputs", "reads"):
+            if side in served:
+                served[side] = [
+                    {
+                        **{key: channel[key] for key in _WIRING_CHANNEL_KEYS if key in channel},
+                        **_waveform(records.record("channel", str(channel["address"])) or {}),
+                    }
+                    for channel in served[side]
+                ]
+        wiring.append(served)
+    return wiring
 
 
 def served_deck_path(model: Mapping[str, Any]) -> str | None:
@@ -572,28 +587,24 @@ def _by_record_address(block: Any, record_of: Mapping[str, str]) -> Any:
     return copy.deepcopy(keyed)
 
 
-def _unserved_models(
-    records: FacilityRecords, served: Iterable[str], addresses: Iterable[str]
-) -> dict[str, str]:
-    """The model each of ``addresses``, channels outside the served scope, belongs to.
+def _unserved_models(records: FacilityRecords, served: Iterable[str]) -> dict[str, str]:
+    """The unserved model each channel in an unserved model's selection belongs to.
 
-    A channel is outside the scope only when it is in an unserved model's
-    selection (:func:`~osprey_facility.served.served_scope`); when two unserved
-    models select it, the first by name.
+    A channel is outside the served scope only when it is in such a selection
+    (:func:`~osprey_facility.served.served_scope`); when two unserved models
+    select it, the first by name.
     """
-    wanted = set(addresses)
     model_of: dict[str, str] = {}
     for model in sorted(records.ids("model") - set(served) - {TEXTURE}):
         for channel in records.select_channels(ChannelSelection(model=model)):
-            address = str(channel["id"])
-            if address in wanted:
-                model_of.setdefault(address, model)
+            model_of.setdefault(str(channel["id"]), model)
     return model_of
 
 
 def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
     record_of = _record_addresses(inputs.records, inputs.served)
     in_scope: set[str] | None = None
+    model_of: dict[str, str] | None = None
     scenarios: list[dict[str, Any]] = []
     for scenario in sorted(
         inputs.records.document.get("scenarios", []), key=lambda s: str(s["name"])
@@ -616,7 +627,8 @@ def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
             )
             outside = {a: w for a, w in resolved.items() if a not in in_scope}
             if outside:
-                model_of = _unserved_models(inputs.records, inputs.served, outside)
+                if model_of is None:
+                    model_of = _unserved_models(inputs.records, inputs.served)
                 entry["inactive_channel_faults"] = {
                     address: {
                         "fault": word,

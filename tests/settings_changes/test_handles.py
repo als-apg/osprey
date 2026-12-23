@@ -60,8 +60,17 @@ def test_a_config_key_or_a_malformed_handle_is_no_handle(target: str) -> None:
 
 def test_a_config_key_is_checked_against_the_render() -> None:
     assert KEY_BASE_SOURCE is BaseSource.CONFIG
-    assert base_source_of("control_system.limits_checking.mode") is BaseSource.CONFIG
-    assert base_source_of("skills:logbook") is BaseSource.FORGE
-    assert base_source_of("watchdogs.guard.enabled") is BaseSource.WATCHDOGS
-    assert base_source_of("text:safety") is BaseSource.TEXT
-    assert base_source_of("person-text:alice") is BaseSource.TEXT
+
+
+@pytest.mark.parametrize(
+    ("target", "source"),
+    [
+        ("control_system.limits_checking.mode", BaseSource.CONFIG),
+        ("skills:logbook", BaseSource.FORGE),
+        ("watchdogs.guard.enabled", BaseSource.WATCHDOGS),
+        ("text:safety", BaseSource.TEXT),
+        ("person-text:alice", BaseSource.TEXT),
+    ],
+)
+def test_each_target_is_checked_against_its_base_source(target: str, source: BaseSource) -> None:
+    assert base_source_of(target) is source

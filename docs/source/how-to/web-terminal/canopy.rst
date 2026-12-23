@@ -262,17 +262,17 @@ every screen and every later visit; in the demo, try it on a storage-ring
 sector screen, on the name of an insertion device or the symbol of a bend
 magnet.
 
-**Which machine.** A badge names the machine the values come from. Switch the
-control target on the chip and CANOPY follows: the screens go blank for a
-moment and return with the new machine's values. A click made on a screen
-that still showed the old machine is refused, never sent to the new one. If
+**Which target.** A badge names the control target the values come from.
+Switch the control target on the chip and CANOPY follows: the screens go blank
+for a moment and return with the new target's values. A click made on a screen
+that still showed the old target is refused, never sent to the new one. If
 the terminal has no control target on record, CANOPY shows the deployment's
-default machine, read-only. If it cannot reach the chosen machine, every
+default target, read-only. If it cannot reach the chosen target, every
 channel shows disconnected and every write is refused.
 
-**History.** Trace and the correlation plot read the archive of the machine
-you are on. If the deployment archives another machine, or none, they say
-*No archiver*. Live values and history never come from two different machines.
+**History.** Trace and the correlation plot read the archive of the target
+you are on. If the deployment archives another target, or none, they say
+*No archiver*. Live values and history never come from two different targets.
 
 **Saved views** in Trace and the correlation plot are yours: they are kept in
 your agent data.
@@ -565,8 +565,9 @@ What the agent can do in the panel
 The agent reaches your CANOPY and nobody else's. Its CANOPY tools fall into
 three groups:
 
-- **Look** --- read a screen, take a screenshot, read a channel, search channel
-  names, check a screen for errors. No prompt.
+- **Look** --- read a screen, including the one you have open, take a
+  screenshot, read a channel, search channel names, check a screen for errors.
+  No prompt.
 - **Arrange** --- open, close, split and zoom tabs, open a collection, set
   Trace's channels (``get_workspace``, ``set_workspace``). No prompt, because
   none of it touches the machine. What changed is highlighted, each batch is a
@@ -582,6 +583,20 @@ three groups:
   library review ask on every call. A deployment sets
   ``approval.tools.<tool>: always`` to have a draft tool ask every time, or
   ``skip`` to have it never ask.
+
+Ask about the screen in front of you ("what is off on this screen?") and the
+agent reads the screen on view in your active CANOPY window, without asking
+you first. It gets what the screen shows as data, not only as a picture: the
+widgets, each channel with its value (for a waveform or an image, only its
+size), units, alarm severity and limits, the open tab pages, and the writes
+sent from the screen since it was opened. Each such read is a row in the
+activity log, naming the screen, or saying why there was none to read, such
+as no CANOPY window open. Look there to see which screen the agent read and
+when.
+
+A screenshot carries this data beside the image, but not your writes: like a
+read of a screen by name, it renders the screen afresh, away from your
+window. Neither adds a row.
 
 The agent never writes a channel through CANOPY: its writes stay on OSPREY's
 own write tools and their approval. Your own actions win: if you change the

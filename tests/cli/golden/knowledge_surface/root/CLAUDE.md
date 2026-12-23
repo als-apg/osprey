@@ -223,13 +223,14 @@ Never use a control-system client library directly: Channel Access (`aioca`,
 (`doocs4py`), OPC UA (`asyncua`, `opcua`) or any other. A raw read skips the
 audit record; the Python executor refuses a raw put with `RAW_CLIENT_WRITE`,
 even in readwrite runs and after approval. Shelled-out commands and `ctypes`
-are no route either. Each connection's detail, and the one exception a
-connection may have, is in the `control-system-connections` skill; no
-exception applies without it.
+are no route either.
+
+Each connection's detail, and the one exception a connection may have, is in
+the `control-system-connections` skill; no exception applies without it.
 
 ## The Write Switch
 
-The login's write switch has three positions per machine: **off** refuses
+The login's write switch has three positions per control target: **off** refuses
 every write, **asked** puts each write before a person first, and **allowed**
 runs it without a prompt, limits still applied. The tier caps the switch:
 `never`, `asked` or `allowed`. A writing script runs with
@@ -247,8 +248,8 @@ stand-in shows as **Rehearsal — nothing moves** (kind `rehearsal`) only while
 this deployment has actually stood it up; otherwise it shows as **Live —
 writes move hardware** (kind `real`).
 
-One is active; every approval prompt names it, and a session may already be
-switched. `control_target` reports the roster and is the authority on what
+One is active for the login; every approval prompt names it, and the login
+may already be on another target. `control_target` reports the roster and is the authority on what
 exists and is active; never infer either from config, an earlier endpoint or a
 channel that answered. Only `control_target_set`, approval-gated, switches
 control targets. A denied channel stays denied on every control target;

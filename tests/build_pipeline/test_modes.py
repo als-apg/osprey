@@ -8,6 +8,8 @@ paradigm cannot quietly leave one of them behind.
 
 from __future__ import annotations
 
+import pytest
+
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.cli.templates import manager
 from osprey.registry.mcp import CHANNEL_FINDER_TOOLS_BY_PIPELINE
@@ -45,22 +47,24 @@ def test_mcp_pipeline_tool_map_serves_graph():
     ]
 
 
-def test_manager_enable_flags_cover_every_paradigm():
-    """Template flags are one ``enable_<mode>`` per registered paradigm."""
-    expected = {f"enable_{mode}" for mode in VALID_CHANNEL_FINDER_MODES}
-    for mode in VALID_CHANNEL_FINDER_MODES:
-        flags = manager._enable_flags(mode)
-        assert set(flags) == expected
-        # Exactly the selected paradigm is switched on.
-        assert flags[f"enable_{mode}"] is True
-        assert [name for name, on in flags.items() if on] == [f"enable_{mode}"]
-
-
-def test_manager_enable_flags_all_false_for_unregistered_mode():
-    """An unregistered mode switches nothing on rather than raising."""
-    flags = manager._enable_flags("not_a_paradigm")
-    assert set(flags) == {f"enable_{mode}" for mode in VALID_CHANNEL_FINDER_MODES}
-    assert not any(flags.values())
+@pytest.mark.parametrize(
+    ("mode", "switched_on"),
+    [
+        *(pytest.param(mode, [f"enable_{mode}"], id=mode) for mode in VALID_CHANNEL_FINDER_MODES),
+        # An unregistered mode switches nothing on rather than raising.
+        pytest.param("not_a_paradigm", [], id="unregistered"),
+    ],
+)
+def test_manager_enable_flags_switch_on_only_the_selected_paradigm(
+    mode: str, switched_on: list[str]
+):
+    """Template flags are one ``enable_<mode>`` per registered paradigm, as bools."""
+    flags = manager._enable_flags(mode)
+    assert flags == {
+        f"enable_{registered}": f"enable_{registered}" in switched_on
+        for registered in VALID_CHANNEL_FINDER_MODES
+    }
+    assert all(isinstance(on, bool) for on in flags.values())
 
 
 def test_mcp_pipeline_tool_map_keys_are_registered_paradigms():

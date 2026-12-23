@@ -27,7 +27,7 @@ from lume.variables import ScalarVariable, Variable
 
 from osprey_connectors.simulation.engines import ENGINE_GROUP
 from osprey_connectors.simulation.view import SCHEMAS
-from tests._simulator_view import view_channel, write_scenarios_view
+from tests._simulator_view import view_channel, view_record, write_scenarios_view
 
 #: The rendered config of a deployment serving the view's simulator in process.
 IN_PROCESS_CONFIG = """\
@@ -136,14 +136,14 @@ def write_simulator_view(
                     "settings": {},
                     "deck": None,
                     "wiring": [
-                        {
-                            "id": "0",
-                            "address": _BPM,
-                            "direction": "read",
-                            "engine_role": "monitor",
-                            "plane": "x",
-                            "refresh": "pass",
-                        }
+                        view_record(
+                            "0",
+                            _BPM,
+                            "read",
+                            engine_role="monitor",
+                            plane="x",
+                            refresh="pass",
+                        )
                     ],
                 },
                 {
@@ -190,14 +190,14 @@ def add_deck_models(view: Path) -> None:
             "settings": {},
             "deck": "decks/RING2.json",
             "wiring": [
-                {
-                    "id": "1",
-                    "address": RING2_READBACK,
-                    "direction": "read",
-                    "engine_role": "monitor",
-                    "plane": "x",
-                    "refresh": "pass",
-                }
+                view_record(
+                    "1",
+                    RING2_READBACK,
+                    "read",
+                    engine_role="monitor",
+                    plane="x",
+                    refresh="pass",
+                )
             ],
         },
         {

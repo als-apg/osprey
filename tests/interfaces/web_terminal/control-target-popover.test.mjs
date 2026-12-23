@@ -604,7 +604,7 @@ describe('built on the design-system primitives', () => {
     const titles = [...pop.querySelectorAll(':scope > .osprey-popover-title')].map(
       (n) => n.textContent
     );
-    expect(titles).toEqual(['The agent is on', 'Other machines']);
+    expect(titles).toEqual(['The agent is on', 'Other targets']);
     expect(pop.querySelectorAll(':scope > .osprey-popover-sep').length).toBeGreaterThan(0);
 
     const row = /** @type {HTMLElement} */ (rowEl('live'));

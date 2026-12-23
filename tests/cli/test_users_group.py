@@ -252,7 +252,7 @@ class TestCommandSurface:
         result = runner.invoke(users, ["remove", "--archive"])
 
         assert result.exit_code == 2
-        assert "user" in result.output.lower()
+        assert "missing argument 'user'" in result.output.lower()
 
     def test_archive_and_purge_are_mutually_exclusive(self, runner):
         """Rejected before any repo is resolved: it is a usage mistake."""

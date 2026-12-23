@@ -1,13 +1,13 @@
 /* OSPREY Web Terminal — runtime safety switches
  *
- * The switches' live state, read from GET /api/safety-switches, and the words
- * that say a switch is off. A view that shows the live state watches every
- * re-read (watchSafetySwitches), so a change frame re-draws it. */
-
-import { formatFacilityTime } from '/design-system/js/facility-time.js';
+ * The switches' live state, read from GET /api/safety-switches, and the one
+ * sentence that says a switch is off, in the banner words the same read
+ * serves. A view that shows the live state watches every re-read
+ * (watchSafetySwitches), so a change frame re-draws it. */
 
 import { fetchJSON } from './api.js';
 import { postChatNotice } from './chat-events.js';
+import { timeWords } from './settings-page/page.js';
 import { showUndoNotice } from './undo-notice.js';
 
 /**
@@ -21,6 +21,11 @@ import { showUndoNotice } from './undo-notice.js';
  * @property {string | null} [reason]  why it was turned off, when one was given
  * @property {number | null} [until]  epoch seconds it comes back on by itself; none for open-ended
  * @property {boolean} [unreadable]  the switch store could not be read, so it reads on
+ */
+
+/**
+ * The served words a switch held off is told in (the live switches' `banner`).
+ * @typedef {{ off: string, until: string, set_by: string }} OffWords
  */
 
 /** The change notice the server broadcasts when a switch moves. */
@@ -68,7 +73,7 @@ export function isSafetySwitchFrame(data) {
  * @returns {Promise<void>}
  */
 export async function refreshSafetySwitches() {
-  /** @type {{switches: SafetySwitch[], can_change: boolean}} */
+  /** @type {{switches: SafetySwitch[], can_change: boolean, copy?: OffWords}} */
   let data;
   try {
     data = await fetchJSON('/api/safety-switches');
@@ -76,10 +81,11 @@ export async function refreshSafetySwitches() {
     return; // an older server, or a missed read: the next frame or open retries
   }
   const switches = Array.isArray(data?.switches) ? data.switches : [];
+  const words = data?.copy;
   for (const sw of switches) {
     const before = lastSeen.get(sw.name);
     if (!sw.on && before !== false) {
-      announce(offSentence(sw));
+      if (words) announce(offSentence(sw, words));
     } else if (sw.on && before === false) {
       announce(`${sw.label} is back on.`);
     }
@@ -98,38 +104,31 @@ function announce(message) {
 }
 
 /**
- * The sentence naming who turned a feature off and when.
- * @param {SafetySwitch} sw
- * @returns {string}
+ * `text` closed by a full stop unless it already ends a sentence.
+ * @param {string} text
  */
-export function offSentence(sw) {
-  const by = sw.off_by ? ` by ${sw.off_by}` : '';
-  const time = sw.off_at ? clockOf(sw.off_at) : '';
-  const at = time ? ` at ${time}` : '';
-  return `${sw.label} is off in this terminal${by}${at}.${untilClause(sw)}`;
+function closed(text) {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
 /**
- * The facility clock time of *epochSeconds*, as hours and minutes.
- * @param {number} epochSeconds
- * @returns {string}
- */
-function clockOf(epochSeconds) {
-  return formatFacilityTime(epochSeconds * 1000, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
-}
-
-/**
- * When a switch-off with an end time comes back on, as a sentence with a
- * leading space; nothing for an open-ended one, which lasts until turned on.
+ * The sentence for a switch held off: "Code review is off for your login
+ * until 16:00. Set by carol 14:02: reason." The end time only when the
+ * switch-off has one, the reason only when one was given.
  * @param {SafetySwitch} sw
+ * @param {OffWords} words
  * @returns {string}
  */
-function untilClause(sw) {
-  return typeof sw.until === 'number' ? ` It comes back on at ${clockOf(sw.until)}.` : '';
+export function offSentence(sw, words) {
+  const until = typeof sw.until === 'number' ? ` ${words.until} ${timeWords(sw.until)}` : '';
+  let text = `${sw.label} ${words.off}${until}.`;
+  const at = typeof sw.off_at === 'number' ? timeWords(sw.off_at) : '';
+  const who = [sw.off_by ?? '', at].filter(Boolean).join(' ');
+  if (who) {
+    const reason = typeof sw.reason === 'string' ? sw.reason.trim() : '';
+    text += ` ${closed(`${words.set_by} ${who}${reason ? `: ${reason}` : ''}`)}`;
+  }
+  return text;
 }
 
 /**

@@ -465,7 +465,7 @@ async def test_a_v3_facility_definition_means_no_command_fires(repo: Path) -> No
 
     assert refusal.reason == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        f"osprey.facility.facility/5 {REBUILD}"
+        f"osprey.facility.facility/6 {REBUILD}"
     )
     assert refusal.reason.count(str(path)) == 1, "the path is named once, not re-wrapped"
     assert "cannot be read" not in refusal.reason

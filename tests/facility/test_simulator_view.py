@@ -29,6 +29,7 @@ from osprey.facility.settings import BENCHMARK_DATASET_PATH
 from osprey.facility.views import view_bytes
 from osprey.facility.views.outputs import render_facility_outputs
 from osprey.utils.workspace import TIERS_DIRNAME
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_connectors.simulation.view import (
     BEHAVIOURS_SCHEMA,
     SCENARIOS_SCHEMA,
@@ -43,6 +44,7 @@ from osprey_facility.records import FacilityRecords
 from osprey_facility.render import FACILITY_FILE
 from osprey_facility.scenario_channels import channel_faults
 from tests._builds import copy_build, init_project, run_build
+from tests._simulator_view import channel_record
 
 if TYPE_CHECKING:
     from tests.facility.conftest import BuiltProject
@@ -372,7 +374,7 @@ def test_variables_carries_its_schema_and_key_sets(built_demo: BuiltProject) -> 
     facility = built_demo.facility
 
     assert set(variables) == {"schema", "code", "models", "channels"}
-    assert variables["schema"] == "osprey.facility.simulator/4"
+    assert variables["schema"] == "osprey.facility.simulator/5"
     assert variables["code"] == facility["identity"]["code"]
     assert [model["name"] for model in variables["models"]] == sorted(
         model["name"] for model in facility["models"]
@@ -451,9 +453,9 @@ def test_every_wiring_entry_carries_the_engines_description(
     (sr,) = [model for model in variables["models"] if model["name"] == "SR"]
 
     roles = set()
-    for entry in sr["wiring"]:
+    for entry in wired_channels(sr["wiring"]):
         record = {key: value for key, value in entry.items() if key not in DESCRIPTION_KEYS}
-        described = pyat.describe(record)
+        described = pyat.describe(channel_record(record))
         assert {key: entry[key] for key in DESCRIPTION_KEYS} == {
             key: described[key] for key in DESCRIPTION_KEYS
         }
@@ -523,7 +525,7 @@ def test_channel_owner_is_the_wiring_model_else_texture(
     wired = {
         entry["address"]: model["name"]
         for model in variables["models"]
-        for entry in model["wiring"]
+        for entry in wired_channels(model["wiring"])
     }
 
     for channel in variables["channels"]:
@@ -1459,7 +1461,7 @@ def _with_inputs(built: BuiltProject, inputs: dict[str, Any]) -> dict[str, Any]:
 
 def _wired_by(built: BuiltProject, name: str, count: int) -> list[str]:
     (model,) = [model for model in built.facility["models"] if model["name"] == name]
-    return [str(record["address"]) for record in model["wiring"][:count]]
+    return [record_addresses(record)[0] for record in model["wiring"][:count]]
 
 
 def _thawed(value: Any) -> Any:
@@ -1582,6 +1584,75 @@ def test_a_channel_fault_on_a_model_the_render_does_not_serve_is_listed_without_
             address: {"fault": "unreachable", "inactive": "model not simulated", "model": "BTS"}
             for address in setpoints
         },
+    }
+
+
+def _model(facility: dict[str, Any], name: str) -> dict[str, Any]:
+    (model,) = [m for m in facility["models"] if m["name"] == name]
+    return model
+
+
+def _ltb_setpoint_record(facility: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The first LTB wiring record with a current setpoint input, and that input."""
+    setpoints = {
+        str(c["id"]) for c in facility["channels"] if c.get("signal") == "current_setpoint"
+    }
+    return next(
+        (record, entry)
+        for record in _model(facility, "LTB")["wiring"]
+        for entry in record.get("inputs") or []
+        if entry["address"] in setpoints
+    )
+
+
+def _inactive_faults(
+    tmp_path: Path, built: BuiltProject, facility: dict[str, Any], addresses: list[str]
+) -> dict[str, Any]:
+    """The ``inactive_channel_faults`` a stuck fault on ``addresses`` gets, SR alone served."""
+    facility["scenarios"] = [{"name": "lines", "channel_faults": {"stuck": addresses}}]
+    render_dir = tmp_path / "render"
+    render_dir.mkdir()
+    _render_simulator(render_dir, facility, {"simulation": {"models": ["SR"]}}, built.facility_dir)
+    (entry,) = [e for e in _view(render_dir, SCENARIOS)["scenarios"] if e["name"] == "lines"]
+    return entry.get("inactive_channel_faults", {})
+
+
+def test_a_channel_two_unserved_models_wire_names_the_first_by_name(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    """An LTB setpoint BTS wires as well is BTS's: the first of the two by name."""
+    facility = copy.deepcopy(built_demo.facility)
+    record, setpoint = _ltb_setpoint_record(facility)
+    _model(facility, "BTS")["wiring"].append(
+        {**copy.deepcopy(record), "id": f"BTS/{setpoint['address']}"}
+    )
+
+    faults = _inactive_faults(tmp_path, built_demo, facility, [setpoint["address"]])
+
+    assert faults == {
+        setpoint["address"]: {"fault": "stuck", "inactive": "model not simulated", "model": "BTS"}
+    }
+
+
+def test_a_further_address_of_an_unserved_models_record_is_listed_without_effect(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    """A fault stated on an ``also`` address of an LTB record is LTB's, never applied.
+
+    The further address is a channel of the record's own device, and the fault
+    is listed under the address the scenario stated, not the record's.
+    """
+    facility = copy.deepcopy(built_demo.facility)
+    _record, setpoint = _ltb_setpoint_record(facility)
+    further = f"{setpoint['address']}:ALT"
+    (channel,) = [c for c in facility["channels"] if c["id"] == setpoint["address"]]
+    facility["channels"].append({**channel, "id": further})
+    setpoint["also"] = [further]
+
+    faults = _inactive_faults(tmp_path, built_demo, facility, [further])
+
+    assert faults == {
+        further: {"fault": "stuck", "inactive": "model not simulated", "model": "LTB"}
     }
 
 

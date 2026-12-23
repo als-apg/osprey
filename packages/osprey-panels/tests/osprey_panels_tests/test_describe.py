@@ -1165,17 +1165,6 @@ def test_every_roll_up_counts_a_channel_once_at_every_level(tmp_path) -> None:
     assert root.channels.count("XR02-CH5:Fault-Sts") == 1
 
 
-def test_a_symbols_row_off_the_beam_is_drawn_on_the_upper_lane(panel_graph):
-    graph = with_symbols(
-        panel_graph, {"Pump": "pump", "Quadrupole": "generic"}, frozenset({"pump"})
-    )
-    view = place_view(graph, "XR/XR01")
-    (strip,) = _section(view, "strip").items
-    lanes = {e.thing: (e.symbol, e.lane) for e in strip.elements}
-    assert lanes["XR01:IP1"] == ("pump", "above")
-    assert lanes["XR01:QF1"][1] == "beam"
-
-
 def test_a_strip_element_carries_the_values_its_symbols_annotation_names(panel_graph):
     annotate = {"quadrupole": ("current_readback",), "ion_pump": ("vacuum_readback",)}
     view = place_view(

@@ -81,8 +81,10 @@ from osprey_connectors.simulation.engines import (
     field,
     to_hardware,
     to_physics,
+    wired_channels,
 )
 from osprey_facility.errors import FacilityBuildError
+from osprey_facility.wiring_records import described_channel
 
 if TYPE_CHECKING:
     import numpy as np
@@ -201,8 +203,8 @@ _ATTRIBUTE_KINDS: dict[str, str] = {
     "TimeLag": "rf",
 }
 
-#: The kind :func:`describe` gives a held input: a written record naming no
-#: element, no engine attribute and no signal, which a setpoint's ``sum`` names.
+#: The kind :func:`describe` gives a held input: a further input of a record,
+#: a written channel that names no element, no engine attribute and no signal.
 INPUT_KIND = "input"
 
 Deck = str | os.PathLike[str]
@@ -899,7 +901,7 @@ def start_values(
     the simulation does not follow the pair) takes it through the setpoint's
     (a readback of a deck property takes that setpoint's start value itself).
     A waveform readback wired to a whole optics output starts as one zero per
-    plane. A held input (a record some record's ``sum`` names, naming no
+    plane. A held input (a further input of some record, naming no
     element, no engine attribute and no signal) starts at 0. Any other record
     that names no element has no start value in the deck and is left out.
 
@@ -946,7 +948,7 @@ def start_values(
     """
     readbacks = readbacks or {}
     value_types = value_types or {}
-    records = list(wiring)
+    records = wired_channels(wiring)
     turn_records = [record for record in records if turn_settings.signal_of(record) is not None]
     records = [record for record in records if turn_settings.signal_of(record) is None]
     _check_turn_types(deck, turn_records, settings, value_types)
@@ -1216,7 +1218,7 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
 
     A setpoint naming no element, no engine attribute and no signal is the
     input of a sum: its kind is ``input`` and it has no plane. A record's
-    ``sum`` is no part of its description.
+    further inputs are no part of its description.
 
     A setpoint or readback has a plane only when it steers one: ``KickAngle``
     index 0 is ``x`` and index 1 is ``y``. A chromaticity output refreshes
@@ -1243,6 +1245,7 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
             rules describes, or a turn-by-turn record wired against its
             signal's rules.
     """
+    wiring_record = described_channel(wiring_record)
     if turn_settings.signal_of(wiring_record) is not None:
         return turn_settings.describe_signal(wiring_record)
     block = field(wiring_record, "engine")
@@ -1553,14 +1556,8 @@ def _sums_on_its_elements(record: Any) -> bool:
 
 
 def _summed(records: Iterable[Any]) -> frozenset[str]:
-    """Every address a record's ``sum`` names, as an input or as an address weight."""
-    named: set[str] = set()
-    for record in records:
-        for entry in field(record, "sum") or ():
-            for value in (field(entry, "address"), field(entry, "weight")):
-                if isinstance(value, str):
-                    named.add(value)
-    return frozenset(named)
+    """Every held input: a written channel a record sums or weighs by, that sets no quantity itself."""
+    return frozenset(str(field(record, "address")) for record in records if field(record, "held"))
 
 
 def _is_input(record: Any) -> bool:
@@ -1666,11 +1663,11 @@ def build(
       unless its attribute is a deck property such as ``energy``; a
       ``value_type: waveform`` record names neither and reads the whole
       output, read-only, its ``shape`` the deck's number of planes;
-    * a setpoint's elements take the weighted sum of its inputs: its own
-      address at weight 1, then each entry of its ``sum`` times its weight;
-      the readback paired with it reads that sum, and the setpoint itself
-      what was written to it; a written record a ``sum`` names that names no
-      element, no engine attribute and no signal is a held input
+    * a setpoint's elements take the weighted sum of its record's inputs,
+      each times its weight (1 where it states none);
+      a read of the record reads that sum, and the setpoint itself
+      what was written to it; a further input of a record, which names no
+      element, no engine attribute and no signal, is a held input
       (:class:`~osprey.simulation.engines.pyat_variables.InputVariable`),
       starting at its ``default``;
     * the ring's RF switch (``signal: rf_switch``, a setpoint on a
@@ -1699,7 +1696,7 @@ def build(
 
     The model drives its own copy of the deck, so the deck a later call loads
     is never the one a model has written to. Every other key of ``active``
-    is a fault seed, ``<address>/<field>``, written onto its element before the
+    is an error, ``<address>/<field>``, written onto its element before the
     model adopts the variables, or an element error, ``<element>/<field>``,
     on an element the wiring binds or the settings' ``error_elements`` declare
     (:func:`~osprey.simulation.engines.pyat_faults.error_variables`): a
@@ -1720,7 +1717,7 @@ def build(
         deck: The lattice file.
         settings: The model's settings, ``{pyat: {...}}``, or ``None``.
         active: The active scenario's writes: setpoint address -> hardware
-            value, and fault name -> seed.
+            value, and error name -> stated value.
 
     Returns:
         The model, at the active scenario.
@@ -1734,7 +1731,7 @@ def build(
             a setpoint's elements with weights other than that setpoint's, a
             default or an
             active value lies outside its ``value_range``, a key of
-            ``active`` names no setpoint and no fault of the model, an
+            ``active`` names no setpoint and no error of the model, an
             element error or the ring-length error lies outside its bounds
             or is not finite, the ring-length error is seeded on a deck
             with no drift, an
@@ -1748,7 +1745,7 @@ def build(
             states its own calibration with an ``energy_scaling`` other than
             ``none``, or a readback's own calibration has no way back to its
             unit.
-        pydantic.ValidationError: a fault seed lies outside its bounds.
+        pydantic.ValidationError: an error's stated value lies outside its bounds.
         UnknownElementError: an element error names an element the deck does
             not hold exactly once, or a multipole error one with no such
             polynomial.
@@ -1779,7 +1776,8 @@ def build(
         radiate(lattice)
     deck_energy_gev = float(lattice.energy) / EV_PER_GEV
     planes = tune_planes(lattice)
-    entries = list(wiring)
+    records = list(wiring)
+    entries = wired_channels(records)
 
     writes = {str(entry["address"]) for entry in entries if entry.get("direction") == "write"}
     setpoints: dict[tuple[Any, ...], list[Any]] = {}
@@ -1791,10 +1789,11 @@ def build(
     channels: list[Any] = []
     for entry in entries:
         address = str(entry["address"])
-        if entry.get("sum") and not _sums_on_its_elements(entry):
+        several = entry.get("mixed") or len(entry.get("inputs") or ()) > 1
+        if several and not _sums_on_its_elements(entry):
             raise ValueError(
-                f"model {model}: {address} states a sum; only a setpoint on an element or "
-                "slices sums inputs"
+                f"model {model}: {address} states several inputs; only a setpoint on an "
+                "element or slices sums inputs"
             )
         if address in summed and address in writes and _is_input(entry):
             channels.append(InputVariable.from_wiring(entry, **_setting_overrides(entry, active)))
@@ -1868,7 +1867,7 @@ def build(
             channels.append(variable)
 
     faults = {name: float(value) for name, value in active.items() if name not in writes}
-    slots = error_variables(entries, settings)
+    slots = error_variables(records, settings)
     element_slots = {name: slot for name, slot in slots.items() if slot.scope == ELEMENT_SCOPE}
     errors = {name: faults.pop(name) for name in sorted(faults) if name in element_slots}
     misalignments, multipoles = _element_errors(errors, element_slots)
@@ -2116,7 +2115,7 @@ def response_matrix(
     if prepared.radiation:
         radiate(lattice)
     deck_energy_gev = float(lattice.energy) / EV_PER_GEV
-    records = list(wiring)
+    records = wired_channels(wiring)
     _deliver_factors(loaded, lattice, deck, records)
 
     origin = turns.injection_index if trajectory and turns is not None else 0
@@ -2165,11 +2164,9 @@ def response_matrix(
     }
     columns: list[tuple[CalibratedSetpoint, float]] = []
     for address in correctors:
-        record = setpoints.get(address)
+        wired = setpoints.get(address)
         variable = (
-            None
-            if record is None
-            else variable_from_wiring(record, deck_energy_gev=deck_energy_gev)
+            None if wired is None else variable_from_wiring(wired, deck_energy_gev=deck_energy_gev)
         )
         if not isinstance(variable, CalibratedSetpoint):
             raise RequestRefused(f"corrector {address} is not a wired setpoint on an element")

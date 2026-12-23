@@ -130,7 +130,8 @@ class TestEnablementGuard:
         assert render(None, servers={"controls"}).strip() == ""
 
     def test_renders_when_the_bluesky_server_is_on(self):
-        assert "bluesky-plans" in render(full_index())
+        # The page also links to siblings whose names contain this one.
+        assert frontmatter(render(full_index()))["name"] == "bluesky-plans"
 
 
 class TestPlanIndexRendering:

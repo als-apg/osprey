@@ -152,37 +152,53 @@ def test_unknown_top_level_key_refused_with_file_and_line(tmp_path: Path) -> Non
     assert "config, skills" in message
 
 
-def test_non_mapping_document_refused(tmp_path: Path) -> None:
-    path = _person(tmp_path, "- logbook\n")
-    with pytest.raises(BuildProfileError, match=r"users/alice\.yml must be a YAML mapping"):
-        load_person_document(path)
-
-
 @pytest.mark.parametrize(
-    "text",
-    ["skills: logbook\n", "skills: {logbook: true}\n"],
+    ("text", "match"),
+    [
+        pytest.param(
+            "- logbook\n",
+            r"users/alice\.yml must be a YAML mapping",
+            id="document-is-a-list",
+        ),
+        pytest.param(
+            "skills: logbook\n",
+            r"users/alice\.yml:1: `skills:` must be a list",
+            id="skills-is-a-word",
+        ),
+        pytest.param(
+            "skills: {logbook: true}\n",
+            r"users/alice\.yml:1: `skills:` must be a list",
+            id="skills-is-a-mapping",
+        ),
+        *(
+            pytest.param(
+                f"config: {{}}\nskills:\n  - logbook\n  - {entry}\n",
+                r"users/alice\.yml:2: `skills:` entry 2",
+                id=f"skill-entry-is-{kind}",
+            )
+            for kind, entry in [
+                ("a-number", "42"),
+                ("a-mapping", "{name: logbook}"),
+                ("empty", "''"),
+                ("null", "null"),
+            ]
+        ),
+        pytest.param(
+            "config: [a, b]\n",
+            r"users/alice\.yml:1: `config:` must be a mapping",
+            id="config-is-a-list",
+        ),
+        pytest.param(
+            "config: always\n",
+            r"users/alice\.yml:1: `config:` must be a mapping",
+            id="config-is-a-word",
+        ),
+        pytest.param("config: [unclosed\n", r"Invalid YAML in users/alice\.yml", id="invalid-yaml"),
+    ],
 )
-def test_skills_not_a_list_refused(tmp_path: Path, text: str) -> None:
-    with pytest.raises(BuildProfileError, match=r"users/alice\.yml:1: `skills:` must be a list"):
+def test_malformed_person_file_refused(tmp_path: Path, text: str, match: str) -> None:
+    with pytest.raises(BuildProfileError, match=match):
         load_person_document(_person(tmp_path, text))
-
-
-@pytest.mark.parametrize("entry", ["42", "{name: logbook}", "''", "null"])
-def test_skill_entry_not_a_name_refused(tmp_path: Path, entry: str) -> None:
-    text = f"config: {{}}\nskills:\n  - logbook\n  - {entry}\n"
-    with pytest.raises(BuildProfileError, match=r"users/alice\.yml:2: `skills:` entry 2"):
-        load_person_document(_person(tmp_path, text))
-
-
-@pytest.mark.parametrize("text", ["config: [a, b]\n", "config: always\n"])
-def test_config_not_a_mapping_refused(tmp_path: Path, text: str) -> None:
-    with pytest.raises(BuildProfileError, match=r"users/alice\.yml:1: `config:` must be a mapping"):
-        load_person_document(_person(tmp_path, text))
-
-
-def test_invalid_yaml_names_the_person_file(tmp_path: Path) -> None:
-    with pytest.raises(BuildProfileError, match=r"Invalid YAML in users/alice\.yml"):
-        load_person_document(_person(tmp_path, "config: [unclosed\n"))
 
 
 def test_path_that_is_not_a_person_file_refused(tmp_path: Path) -> None:

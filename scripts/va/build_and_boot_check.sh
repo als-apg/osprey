@@ -24,7 +24,7 @@
 #
 # Before asserting anything, the gate proves it is measuring its OWN container:
 # every Channel Access step below runs from the host, and a host client is
-# pointed at a PORT, not at a container. A second virtual accelerator holding
+# pointed at a PORT, not at a container. A second simulator holding
 # that port serves the same channel names with the same quiescent zeros, so it
 # would satisfy or fail these steps while this gate reported on a machine it
 # never started. The identity handshake that runs before step 1 closes that.

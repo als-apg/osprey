@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from osprey.services.bluesky_bridge.validation_record import validation_records
+from osprey_connectors.types import default_target
 from tests._control_system import section_for
 from tests.services.bluesky_bridge._bridge_state import reset_bridge_state
 
@@ -51,6 +52,35 @@ def _isolated_state(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         validation_records._passing_hashes.update(saved_hashes)
 
 
+#: The target a staged lane declares when a test stages no config of its own:
+#: the in-process simulator these suites run against.
+_STAGED_LANE_TARGET = "va"
+
+
+@pytest.fixture(autouse=True)
+def _lane_declares_its_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every lane these suites run declares its target, as every render writes one.
+
+    A test that patches ``get_config_value`` itself replaces this wholesale, so
+    one that stages its own lane block, or an unreadable config, still gets
+    exactly what it staged.
+    """
+    import osprey_connectors.config as config_module
+
+    original = config_module.get_config_value
+
+    def get_config_value(key: str, default: Any = None, *args: Any, **kwargs: Any) -> Any:
+        if not (key.startswith("services.") and key.endswith(".target")):
+            return original(key, default, *args, **kwargs)
+        try:
+            value = original(key, default, *args, **kwargs)
+        except (FileNotFoundError, KeyError, RuntimeError):
+            value = None
+        return _STAGED_LANE_TARGET if value is None else value
+
+    monkeypatch.setattr(config_module, "get_config_value", get_config_value)
+
+
 @pytest.fixture
 def connector(monkeypatch: pytest.MonkeyPatch) -> Callable[[str | Exception], None]:
     """Set (or break) the ``control_system.type`` the bridge resolves.
@@ -74,6 +104,10 @@ def connector(monkeypatch: pytest.MonkeyPatch) -> Callable[[str | Exception], No
                 return section["type"]
             if key == "control_system":
                 return section
+            # The lane's own target, which every render writes: here the
+            # machine the staged connector reaches.
+            if key.startswith("services.") and key.endswith(".target"):
+                return default_target(section)
             return default
 
         monkeypatch.setattr("osprey_connectors.config.get_config_value", fake_get_config_value)

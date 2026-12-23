@@ -87,10 +87,14 @@ in place, with the round-trip writer so every comment the operator kept survives
    moved to the current layout, after the root moves: ``git mv`` where
    tracked, file by file into a successor that exists, every retired
    directory the moves empty removed, and each authored ``deck:`` value under
-   the retired decks directory rewritten on its line. A tree in another
+   the retired decks directory rewritten on its line. Retired behaviour keys
+   are renamed in place (``nominal`` to ``start``), and wiring stated one
+   record per address is rewritten to one record per quantity, with a device
+   added for each wired channel no layer placed. A tree in another
    repository (a mounted machine repository, a submodule) is not touched: the
-   commands that move it are printed as steps left to do by hand. A file at
-   both a retired path and its successor stops the rewrite.
+   commands that move it, rename its keys and rewrite its wiring are printed
+   as steps left to do by hand. A file at both a retired path and its
+   successor, or wiring that cannot be rewritten, stops the rewrite.
 11. Nothing is kept in a render's ``.claude/rules/``. Each rule file there
    that ``build/`` or a login render holds as the deployment's own (an edited
    facility description, a claimed copy) moves into ``agent/rules/<name>.md``;
@@ -122,8 +126,10 @@ import hashlib
 import io
 import json
 import re
+import shlex
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -162,6 +168,7 @@ from osprey_connectors.errors import BuildProfileError
 from osprey_facility.retired import (
     Clash,
     KeyRename,
+    KeyReshape,
     LineDelete,
     LineEdit,
     Move,
@@ -171,6 +178,7 @@ from osprey_facility.retired import (
     repository_root,
 )
 from osprey_facility.roots import FacilityRoots
+from osprey_facility.wiring_rewrite import Rewrite, old_form_files, rewrite_wiring
 
 from .build_profile_document import (
     _WEB_TERMINALS,
@@ -1897,9 +1905,12 @@ class _FacilityPlan:
         moves: The moves made here, in the deployment's own repository.
         deck_edits: The ``deck:`` values rewritten here, after the moves.
         key_edits: The behaviour keys renamed here, after the moves and deck edits.
+        wiring: The facility directories whose wiring is rewritten here, one
+            record per quantity, after everything else.
         trees: Each facility root the moves or edits touch, relative to the
             deployment, whose files the diff covers.
-        manual_steps: The commands for every tree in another repository.
+        manual_steps: The commands for every tree in another repository, and
+            each retired scenario key to rewrite by hand.
     """
 
     moves: tuple[Move, ...] = ()
@@ -1907,6 +1918,7 @@ class _FacilityPlan:
     key_edits: tuple[KeyRename, ...] = ()
     trees: tuple[str, ...] = ()
     manual_steps: tuple[str, ...] = ()
+    wiring: tuple[Path, ...] = ()
 
 
 def _facility_roots(root: Path, documents: dict[str, Any]) -> list[FacilityRoots]:
@@ -1931,6 +1943,30 @@ def _facility_roots(root: Path, documents: dict[str, Any]) -> list[FacilityRoots
         if roots not in found:
             found.append(roots)
     return found
+
+
+def _planned_wiring(directory: Path, moves: Sequence[Move]) -> Rewrite | None:
+    """What the wiring rewrite does to the tree at *directory* once *moves* are made.
+
+    The rewrite reads a tree where its files lie after the moves, and the
+    plan is made before any of them. With moves pending it is worked out on a
+    copy of the tree that has them made, so a problem in a file still at a
+    retired path stops the run before anything is written.
+
+    Returns:
+        The planned rewrite, or ``None`` for a tree with no wiring record of
+        the earlier form.
+    """
+    if not moves:
+        return rewrite_wiring(directory, write=False) if old_form_files(directory) else None
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch) / directory.name
+        shutil.copytree(directory, copy, symlinks=True)
+        for move in moves:
+            target = copy / move.new
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(copy / move.old, target)
+        return rewrite_wiring(copy, write=False) if old_form_files(copy) else None
 
 
 def _plan_facility(
@@ -1980,13 +2016,36 @@ def _plan_facility(
     keys_here: list[KeyRename] = []
     keys_there: list[KeyRename] = []
     seen_keys: set[tuple[Path, str]] = set()
+    reshapes: dict[tuple[Path, str], KeyReshape] = {}
     clashes: list[Clash] = []
     trees: list[str] = []
     elsewhere: list[str] = []
     seen_moves: set[tuple[Path, str]] = set()
     seen_edits: set[tuple[Path, int]] = set()
+    wiring_here: list[Path] = []
+    wiring_there: list[Path] = []
+    wiring_problems: list[str] = []
+    wiring_devices: list[str] = []
     for roots, found in facilities:
         clashes.extend(clash for clash in found.clashes if clash not in clashes)
+        reshapes.update(((step.file.resolve(), step.key), step) for step in found.reshapes)
+        for directory in dict.fromkeys((roots.machine.resolve(), roots.content.resolve())):
+            if directory in wiring_here or directory in wiring_there:
+                continue
+            pending = [move for move in found.moves if move.root.resolve() == directory]
+            planned = _planned_wiring(now(directory), pending)
+            if planned is None:
+                continue
+            wiring_problems.extend(f"{now(directory)}: {problem}" for problem in planned.problems)
+            wiring_devices.extend(
+                f"#   {device} holds {', '.join(planned.held[device])}"
+                for device in planned.devices
+            )
+            if is_ours(directory):
+                wiring_here.append(directory)
+                _append_tree(trees, directory, deployment)
+            else:
+                wiring_there.append(directory)
         for move in found.moves:
             key = (move.root.resolve(), move.old)
             if key in seen_moves:
@@ -2030,7 +2089,19 @@ def _plan_facility(
             f"{named}. Keep one of each, delete the other, and run "
             f"`osprey init --revalidate` again."
         )
+    if wiring_problems:
+        raise BuildProfileError(
+            "The wiring of this deployment could not be rewritten to one record per "
+            "quantity; nothing was changed: " + "; ".join(wiring_problems) + ". Rewrite "
+            "those records by hand and run `osprey init --revalidate` again."
+        )
     manual: list[str] = []
+    if wiring_devices:
+        manual.append(
+            "# The wiring rewrite added a device for each wired channel that no layer placed. "
+            "Rename one in records/devices.yaml where the facility has a better name:"
+        )
+        manual.extend(wiring_devices)
     if elsewhere:
         manual.append(
             f"# {', '.join(elsewhere)} lies outside this deployment or in another repository "
@@ -2039,8 +2110,28 @@ def _plan_facility(
         )
         elsewhere_layout = RetiredLayout(tuple(there), tuple(edits_there), (), tuple(keys_there))
         manual.extend(move_script(elsewhere_layout, after=root_elsewhere))
+    if reshapes:
+        manual.append(
+            "# These scenario keys are retired and take another shape; rewrite each by hand:"
+        )
+        manual.extend(
+            f"#   {_shown(step.file, deployment)}: `{step.key}`: {step.remedy}"
+            for step in reshapes.values()
+        )
+    for directory in wiring_there:
+        manual.append(
+            f"# {directory} lies outside this deployment or in another repository and still "
+            f"states wiring one record per address; nothing there was rewritten. "
+            f"Run this command to rewrite it:"
+        )
+        manual.append(f"python -m osprey_facility.wiring_rewrite {shlex.quote(str(directory))}")
     return _FacilityPlan(
-        tuple(here), tuple(edits_here), tuple(keys_here), tuple(trees), tuple(manual)
+        tuple(here),
+        tuple(edits_here),
+        tuple(keys_here),
+        tuple(trees),
+        tuple(manual),
+        tuple(wiring_here),
     )
 
 
@@ -2083,6 +2174,14 @@ def _apply_facility(root: Path, plan: _FacilityPlan) -> dict[str, str]:
         rename.file.write_text(
             rename.apply(rename.file.read_text(encoding="utf-8")), encoding="utf-8"
         )
+    for directory in plan.wiring:
+        done = rewrite_wiring(directory)
+        if done.problems:
+            raise BuildProfileError(
+                f"The wiring of {directory} could not be rewritten; nothing there was "
+                f"changed: {'; '.join(done.problems)}. Rewrite those records by hand and "
+                f"run `osprey init --revalidate` again."
+            )
     return renamed
 
 
@@ -2705,28 +2804,6 @@ def _restamp_tier(text: str, item: Any) -> str:
     document = _load_text(text, item.rel)
     document["provenance"]["preset_hash"] = item.installed_hash
     return _dump_text(document)
-
-
-def _reference_document(preset: str, *, project_name: str, profile_name: str) -> CommentedMap:
-    """The profile ``osprey init --preset <preset>`` would write, with comments.
-
-    :func:`~osprey.cli.build_profile_emit.materialized_profile` answers the same
-    question as DATA, and the comparison the fill asks its keys of uses it. The
-    comments are the other half of the answer here — the fill copies each key's
-    documentation along with it — and they only exist in the emitted TEXT, so the
-    text is what this parses. The layering is the materializer's, so the two
-    documents are the same document read two ways.
-
-    ``project_name`` is the profile's own ``project_name:``, so the reference
-    states the same value and that key never reads as one to copy in.
-    """
-    from ruamel.yaml import YAML
-
-    from .build_profile_emit import materialized_profile_text
-
-    text = materialized_profile_text(preset, project_name=project_name, profile_name=profile_name)
-    document: CommentedMap = YAML().load(text)
-    return document
 
 
 def _resolve_preset(document: Any, preset: str | None, profile_path: Path) -> str | None:

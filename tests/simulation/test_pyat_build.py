@@ -20,6 +20,7 @@ from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.engines import pyat_faults
 from osprey.simulation.engines.pyat_model import CHROMATICITY, TUNES
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
 
@@ -59,14 +60,20 @@ def build(demo: dict[str, Any], active: dict[str, Any] | None = None, **changes:
 
 
 def entry(demo: dict[str, Any], address: str) -> dict[str, Any]:
-    (found,) = [item for item in demo["wiring"] if item["address"] == address]
+    (found,) = [item for item in wired_channels(demo["wiring"]) if item["address"] == address]
     return found
+
+
+def record_of(demo: dict[str, Any], address: str, **stated: Any) -> dict[str, Any]:
+    """A copy of the demo's wiring record naming ``address``, restated on ``stated``."""
+    (found,) = [item for item in demo["wiring"] if address in record_addresses(item)]
+    return {**found, **stated}
 
 
 def monitors(demo: dict[str, Any]) -> list[str]:
     return [
         item["address"]
-        for item in demo["wiring"]
+        for item in wired_channels(demo["wiring"])
         if "axis" in item["engine"] and "attribute" not in item["engine"]
     ]
 
@@ -82,7 +89,7 @@ class TestImports:
             "from osprey.simulation.engines import pyat\n"
             "assert callable(pyat.build) and callable(pyat.error_text)\n"
             "assert callable(pyat.readout)\n"
-            "pyat.error_variables([{'address': 'X', 'element': 'B', 'engine': {'axis': 'x'}}])\n"
+            "pyat.error_variables([{'reads': [{'address': 'X'}], 'element': 'B', 'engine': {'axis': 'x'}}])\n"
             "loaded = [m for m in sys.modules if m == 'lume' or m.startswith('lume.')]\n"
             "assert not loaded, loaded\n"
         )
@@ -202,9 +209,9 @@ class TestSetpoints:
         assert model.supported_variables[CORRECTOR].value_range == tuple(bounded["value_range"])
 
     def test_an_entry_without_a_value_range_is_unbounded(self, demo):
-        unbounded = dict(entry(demo, CORRECTOR))
+        unbounded = record_of(demo, CORRECTOR)
         del unbounded["value_range"]
-        wiring = [unbounded if item["address"] == CORRECTOR else item for item in demo["wiring"]]
+        wiring = [unbounded if item["id"] == unbounded["id"] else item for item in demo["wiring"]]
         model = build(demo, wiring=wiring)
         assert model.supported_variables[CORRECTOR].value_range is None
 
@@ -223,7 +230,11 @@ class TestSetpoints:
 class TestReadbacks:
     def test_no_readback_is_writable(self, demo):
         model = build(demo)
-        readbacks = {item["address"] for item in demo["wiring"] if item["direction"] == "read"}
+        readbacks = {
+            item["address"]
+            for item in wired_channels(demo["wiring"])
+            if item["direction"] == "read"
+        }
         writable = {
             name for name, variable in model.supported_variables.items() if not variable.read_only
         }
@@ -242,30 +253,32 @@ class TestReadbacks:
         )
 
     def test_a_readback_with_no_setpoint_reads_its_default(self, demo):
-        lone = {**entry(demo, CORRECTOR_READBACK), "default": 1.5}
-        wiring = [
-            lone if item["address"] == CORRECTOR_READBACK else item
-            for item in demo["wiring"]
-            if item["address"] != CORRECTOR
+        (record,) = [r for r in demo["wiring"] if CORRECTOR in record_addresses(r)]
+        lone = {key: value for key, value in record.items() if key != "inputs"}
+        lone["reads"] = [
+            {**read, "default": 1.5} if read["address"] == CORRECTOR_READBACK else read
+            for read in record["reads"]
         ]
+        wiring = [lone if r["id"] == record["id"] else r for r in demo["wiring"]]
         model = build(demo, wiring=wiring)
         assert model.get([CORRECTOR_READBACK])[CORRECTOR_READBACK] == 1.5
 
 
 class TestReadbackWithItsOwnCalibration:
-    """A second readback of one quantity, in another unit through its own calibration."""
+    """A second read of one quantity, in another unit through its own calibration.
+
+    The quadrupole's record names it as one more entry under ``reads``; the
+    entry states the calibration the record's other read does not have.
+    """
 
     VOLTAGE = "SR:MAG:QF:01:VOLTAGE"
     GAIN, OFFSET = 0.32416, 0.05
     BACK = {"linear": {"gain": 3.0, "offset": -0.2}}
 
     def voltage(self, demo, **calibration: Any) -> dict[str, Any]:
-        """The quadrupole readback's record, restated on its own address and line."""
-        monitor = entry(demo, QUADRUPOLE_READBACK)
+        """The read's entry: its address, its own line and a start value."""
         scaling = entry(demo, QUADRUPOLE)["calibration"]["energy_scaling"]
         return {
-            **monitor,
-            "id": f"{MODEL}/{self.VOLTAGE}",
             "address": self.VOLTAGE,
             "calibration": {
                 "curve": {"linear": {"gain": self.GAIN, "offset": self.OFFSET}},
@@ -275,12 +288,22 @@ class TestReadbackWithItsOwnCalibration:
             "default": 0.0,
         }
 
+    def quadrupole(self, demo, read: dict[str, Any]) -> dict[str, Any]:
+        """The quadrupole's record with ``read`` as one more entry under ``reads``."""
+        (record,) = [r for r in demo["wiring"] if QUADRUPOLE in record_addresses(r)]
+        return {**record, "reads": [*record.get("reads", []), read]}
+
+    def wired(self, demo, read: dict[str, Any]) -> list[dict[str, Any]]:
+        """The demo's wiring, the quadrupole's record carrying ``read``."""
+        changed = self.quadrupole(demo, read)
+        return [changed if r["id"] == changed["id"] else r for r in demo["wiring"]]
+
     def strength(self, demo, current: float) -> float:
         line = entry(demo, QUADRUPOLE)["calibration"]["curve"]["linear"]
         return float(line["gain"] * current + line["offset"])
 
     def test_it_reads_the_setpoints_physics_value_through_its_own_line(self, demo):
-        model = build(demo, wiring=[*demo["wiring"], self.voltage(demo)])
+        model = build(demo, wiring=self.wired(demo, self.voltage(demo)))
         boot = entry(demo, QUADRUPOLE)["default"]
 
         at_boot = model.get([self.VOLTAGE])[self.VOLTAGE]
@@ -296,7 +319,7 @@ class TestReadbackWithItsOwnCalibration:
         assert moved[QUADRUPOLE_READBACK] == pytest.approx(boot * 1.01, rel=1e-12)
 
     def test_its_stated_inverse_is_the_way_back(self, demo):
-        model = build(demo, wiring=[*demo["wiring"], self.voltage(demo, inverse=self.BACK)])
+        model = build(demo, wiring=self.wired(demo, self.voltage(demo, inverse=self.BACK)))
         boot = entry(demo, QUADRUPOLE)["default"]
 
         assert model.get([self.VOLTAGE])[self.VOLTAGE] == pytest.approx(
@@ -304,7 +327,7 @@ class TestReadbackWithItsOwnCalibration:
         )
 
     def test_it_follows_a_reset(self, demo):
-        model = build(demo, wiring=[*demo["wiring"], self.voltage(demo)])
+        model = build(demo, wiring=self.wired(demo, self.voltage(demo)))
         at_boot = model.get([self.VOLTAGE])[self.VOLTAGE]
         model.set({QUADRUPOLE: entry(demo, QUADRUPOLE)["default"] * 1.01})
 
@@ -313,21 +336,21 @@ class TestReadbackWithItsOwnCalibration:
         assert model.get([self.VOLTAGE])[self.VOLTAGE] == pytest.approx(at_boot, rel=1e-12)
 
     def test_its_start_value_is_what_the_model_serves_at_boot(self, demo):
-        records = [
-            entry(demo, QUADRUPOLE),
-            entry(demo, QUADRUPOLE_READBACK),
-            self.voltage(demo, inverse=self.BACK),
-        ]
+        record = self.quadrupole(demo, self.voltage(demo, inverse=self.BACK))
         starts = engine.start_values(
             demo["deck"],
-            records,
+            [record],
             demo["settings"],
             readbacks={QUADRUPOLE_READBACK: QUADRUPOLE, self.VOLTAGE: None},
         )
-        stated = [{**record, "default": starts[record["address"]]} for record in records]
-        rest = [item for item in demo["wiring"] if item["address"] not in starts]
+        stated = {
+            **record,
+            "inputs": [{**e, "default": starts[e["address"]]} for e in record["inputs"]],
+            "reads": [{**e, "default": starts[e["address"]]} for e in record["reads"]],
+        }
+        rest = [r for r in demo["wiring"] if r["id"] != record["id"]]
 
-        model = build(demo, wiring=[*rest, *stated])
+        model = build(demo, wiring=[*rest, stated])
         served = model.get([self.VOLTAGE, QUADRUPOLE_READBACK])
 
         assert starts[self.VOLTAGE] != 0.0
@@ -336,7 +359,7 @@ class TestReadbackWithItsOwnCalibration:
         assert served[QUADRUPOLE_READBACK] == pytest.approx(starts[QUADRUPOLE], rel=1e-12)
 
     def test_a_readback_stating_its_setpoints_calibration_reads_as_before(self, demo):
-        model = build(demo, wiring=[*demo["wiring"], self.voltage(demo)])
+        model = build(demo, wiring=self.wired(demo, self.voltage(demo)))
         boot = entry(demo, QUADRUPOLE)["default"]
         setpoint = model.supported_variables[QUADRUPOLE]
 
@@ -346,31 +369,33 @@ class TestReadbackWithItsOwnCalibration:
 
     def test_a_readback_stating_no_calibration_reads_as_its_setpoint_does(self, demo):
         bare = {key: value for key, value in self.voltage(demo).items() if key != "calibration"}
-        model = build(demo, wiring=[*demo["wiring"], bare])
+        model = build(demo, wiring=self.wired(demo, bare))
         boot = entry(demo, QUADRUPOLE)["default"]
 
         assert model.supported_variables[self.VOLTAGE].calibration is None
         assert model.get([self.VOLTAGE])[self.VOLTAGE] == pytest.approx(boot, rel=1e-12)
 
     def test_with_no_setpoint_it_reads_its_default(self, demo):
-        lone = {**self.voltage(demo), "default": 1.5}
-        wiring = [item for item in demo["wiring"] if item["address"] != QUADRUPOLE]
-        model = build(demo, wiring=[*wiring, lone])
+        record = self.quadrupole(demo, {**self.voltage(demo), "default": 1.5})
+        lone = {key: value for key, value in record.items() if key != "inputs"}
+        lone["reads"] = record["reads"][-1:]
+        rest = [r for r in demo["wiring"] if r["id"] != record["id"]]
+        model = build(demo, wiring=[*rest, lone])
 
         assert model.supported_variables[self.VOLTAGE].calibration is None
         assert model.get([self.VOLTAGE])[self.VOLTAGE] == 1.5
 
     def test_a_table_with_no_inverse_has_no_start_value(self, demo):
         table = {"table": {"grid": [0.0, 1.0], "values": [0.0, 2.0]}}
-        records = [entry(demo, QUADRUPOLE), self.voltage(demo, curve=table)]
+        record = self.quadrupole(demo, self.voltage(demo, curve=table))
 
         with pytest.raises(FacilityBuildError) as caught:
             engine.start_values(
-                demo["deck"], records, demo["settings"], readbacks={self.VOLTAGE: None}
+                demo["deck"], [record], demo["settings"], readbacks={self.VOLTAGE: None}
             )
 
         assert caught.value.kind == "engine-invalid"
-        assert caught.value.record_id == f"{MODEL}/{self.VOLTAGE}"
+        assert caught.value.record_id == record["id"]
         assert "no inverse to serve the reading" in caught.value.detail
 
 
@@ -381,7 +406,7 @@ class TestDeckProperties:
     def knob(self, demo, address: str, direction: str) -> dict[str, Any]:
         return {
             "id": f"{MODEL}/{address}",
-            "address": address,
+            "inputs" if direction == "write" else "reads": [{"address": address}],
             "engine": {"attribute": "energy"},
             "calibration": {"curve": self.CURVE, "energy_scaling": "none"},
             "direction": direction,
@@ -465,7 +490,10 @@ class TestDeckProperties:
         start = engine.start_values(
             demo["deck"], [setpoint, voltage], demo["settings"], readbacks={"BEND:VOLTAGE": None}
         )
-        filled = [{**record, "default": start[record["address"]]} for record in (setpoint, voltage)]
+        filled = [
+            {**record, "default": start[record_addresses(record)[0]]}
+            for record in (setpoint, voltage)
+        ]
         model = build(demo, wiring=[*demo["wiring"], *filled])
 
         assert start["BEND:VOLTAGE"] == pytest.approx(self.volts(start["BEND:SP"]), rel=1e-12)
@@ -543,7 +571,8 @@ class TestOptics:
         assert model.get([CHROMATICITY])[CHROMATICITY].shape == (3,)
 
     def test_a_tune_read_by_index_is_the_same_plane_as_by_axis(self, demo):
-        by_index = {**entry(demo, TUNE_Y), "address": "TUNE:BY:INDEX"}
+        (tune,) = [r for r in demo["wiring"] if TUNE_Y in record_addresses(r)]
+        by_index = {**tune, "id": "by-index", "reads": [{"address": "TUNE:BY:INDEX"}]}
         by_index["engine"] = {"attribute": "tune", "index": 1}
         model = build(demo, wiring=[*demo["wiring"], by_index])
         values = model.get([TUNE_Y, "TUNE:BY:INDEX"])
@@ -560,21 +589,22 @@ class TestOptics:
         ],
     )
     def test_an_optics_record_off_the_accepted_words_is_refused(self, demo, block):
-        bad = {**entry(demo, TUNE_X), "id": "SR/BAD", "address": "BAD", "engine": block}
+        bad = record_of(demo, TUNE_X, id="SR/BAD", reads=[{"address": "BAD"}], engine=block)
         with pytest.raises(FacilityBuildError) as caught:
             build(demo, wiring=[*demo["wiring"], bad])
         assert (caught.value.kind, caught.value.record_id) == ("engine-invalid", "SR/BAD")
 
     @staticmethod
     def whole(demo, attribute: str, shape: list[int], **engine: Any) -> dict[str, Any]:
-        return {
-            **entry(demo, TUNE_X),
-            "id": f"{MODEL}/WHOLE",
-            "address": "WHOLE",
-            "engine": {"attribute": attribute, **engine},
-            "value_type": "waveform",
-            "shape": shape,
-        }
+        return record_of(
+            demo,
+            TUNE_X,
+            id=f"{MODEL}/WHOLE",
+            reads=[{"address": "WHOLE"}],
+            engine={"attribute": attribute, **engine},
+            value_type="waveform",
+            shape=shape,
+        )
 
     @pytest.mark.parametrize(
         ("attribute", "output"), [("tune", TUNES), ("chromaticity", CHROMATICITY)]
@@ -605,7 +635,7 @@ class TestOptics:
             return real(*args, **kwargs)
 
         monkeypatch.setattr(at, "get_optics", counting)
-        roster = [item["address"] for item in demo["wiring"]]
+        roster = [item["address"] for item in wired_channels(demo["wiring"])]
         without = [name for name in roster if name not in (CHROM_X, CHROM_Y)]
 
         model.set({CORRECTOR: 1.0})

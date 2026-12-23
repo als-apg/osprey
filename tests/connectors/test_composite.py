@@ -27,9 +27,9 @@ from osprey_connectors.simulation.composite import (
     Composite,
     WriteRefusedError,
 )
-from osprey_connectors.simulation.engines import ENGINE_GROUP
+from osprey_connectors.simulation.engines import ENGINE_GROUP, wired_channels
 from osprey_connectors.simulation.view import SCHEMAS, SimulatorView, ViewSchemaError
-from tests._simulator_view import view_channel
+from tests._simulator_view import view_channel, view_record
 from tests.connectors._view_records import activate
 
 if TYPE_CHECKING:
@@ -51,7 +51,7 @@ class StubModel(LUMEModel):
         self.monitors: dict[str, dict[str, str]] = {}
         self._variables: dict[str, Variable] = {}
         self._defaults: dict[str, float] = {}
-        for entry in wiring:
+        for entry in wired_channels(wiring):
             address = str(entry["address"])
             if entry.get("direction") == "write":
                 self._defaults[address] = float(active.get(address, entry.get("default", 0.0)))
@@ -152,25 +152,16 @@ def _described(role: str, plane: str | None = None) -> dict[str, Any]:
 
 
 def _wiring(*, waveform: bool = False) -> list[dict[str, Any]]:
-    trace = [
-        {"id": "7", "address": "M:TRACE", "direction": "read", "default": [0.1, 0.2, 0.3]}
-        | _described("output")
-    ]
+    trace = [view_record("7", "M:TRACE", "read", default=[0.1, 0.2, 0.3]) | _described("output")]
     return [
-        {"id": "1", "address": "M:SP", "direction": "write", "default": 2.0}
-        | _described("setpoint"),
-        {"id": "2", "address": "M:STUCK:SP", "direction": "write", "default": 1.0}
-        | _described("setpoint"),
-        {"id": "3", "address": "M:BPM:X", "direction": "read", "element": "B1"}
-        | {"default": 0.25}
+        view_record("1", "M:SP", "write", default=2.0) | _described("setpoint"),
+        view_record("2", "M:STUCK:SP", "write", default=1.0) | _described("setpoint"),
+        view_record("3", "M:BPM:X", "read", element="B1", default=0.25)
         | _described("monitor", "x"),
-        {"id": "4", "address": "M:BPM:Y", "direction": "read", "element": "B1"}
-        | {"default": -0.5}
+        view_record("4", "M:BPM:Y", "read", element="B1", default=-0.5)
         | _described("monitor", "y"),
-        {"id": "5", "address": "M:RB", "direction": "read", "default": 4.0}
-        | _described("readback"),
-        {"id": "6", "address": "M:STATE", "direction": "read", "default": "OFF"}
-        | _described("output"),
+        view_record("5", "M:RB", "read", default=4.0) | _described("readback"),
+        view_record("6", "M:STATE", "read", default="OFF") | _described("output"),
         *(trace if waveform else []),
     ]
 

@@ -44,6 +44,7 @@ from osprey.deployment.web_terminals.render import (
     render_web_terminals,
 )
 from osprey.deployment.web_terminals.roster import (
+    CONFIG_PANEL_KEY,
     as_dict,
     config_code_panels,
     launch_token_writes_key,
@@ -1154,12 +1155,8 @@ def _terminal_secrets(config: Any, root: Path) -> dict[str, str] | None:
     return secrets or None
 
 
-#: The rendered-config flag that marks the admin login's access level.
-SETTINGS_ADMIN_FLAG = "web.config_panel.enabled"
-
-
 def config_is_settings_admin(render_config: Any) -> bool:
-    """Whether a rendered config turns on :data:`SETTINGS_ADMIN_FLAG`.
+    """Whether a rendered config turns on :data:`~.roster.CONFIG_PANEL_KEY`, the admin login's flag.
 
     Read the way the terminal reads its own flag
     (:func:`osprey.interfaces.web_terminal.config_view.coerce_config_flag`,
@@ -1168,9 +1165,9 @@ def config_is_settings_admin(render_config: Any) -> bool:
     from osprey.interfaces.web_terminal.config_view import coerce_config_flag
 
     value: Any = render_config
-    for part in SETTINGS_ADMIN_FLAG.split("."):
+    for part in CONFIG_PANEL_KEY.split("."):
         value = value.get(part) if isinstance(value, Mapping) else None
-    return coerce_config_flag(SETTINGS_ADMIN_FLAG, value, False)
+    return coerce_config_flag(CONFIG_PANEL_KEY, value, False)
 
 
 def settings_admin_renders(config: Any, root: Path) -> set[str]:

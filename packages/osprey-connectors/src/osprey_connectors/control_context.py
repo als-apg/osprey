@@ -1641,7 +1641,7 @@ class ServerReport:
         last_posture_realign: Its last posture realignment, or ``None``.
         targets: Per-target display metadata, ``{}`` when it has none.
         updated_at: When it last wrote, ISO-8601, or ``None``.
-        statement: The machine statement a process that displays the machine
+        statement: The target statement a process that displays the target
             (a panel backend) writes in place of controlling it, ``None`` on a
             controls server's report. ``{"reachable": ..., "writes": ...}``,
             each axis ``None`` until stated: ``reachable`` is

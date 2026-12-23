@@ -1,4 +1,4 @@
-"""What a faulty monitor reads and what a miscalibrated supply delivers.
+"""What a monitor with errors reads and what a miscalibrated supply delivers.
 
 Two formulas, ported from pySC (Python Simulated Commissioning,
 https://github.com/kparasch/pySC) as straight arithmetic, so their sign and
@@ -11,7 +11,7 @@ roll conventions are pySC's:
 * :func:`magnet_cal` -- pySC's ``LinearConv.transform``: the value a supply
   delivers against the one commanded.
 
-**The faults live on the deck elements.** A monitor element carries
+**The errors live on the deck elements.** A monitor element carries
 ``readout_<field>_x`` and ``readout_<field>_y`` for ``offset``, ``gain``,
 ``noise`` and ``polarity``, and one ``readout_roll``. A magnet setpoint's
 supply calibration sits on the first element it binds, under attributes named
@@ -64,7 +64,7 @@ multipole error cannot hang off the address. Every element a non-monitor
 wiring record binds -- the served deck's element name -- carries ``dx``,
 ``dy`` and ``roll`` (:data:`MISALIGNMENT_BOUNDS`), and every element bound on
 ``PolynomB`` or ``PolynomA`` also carries ``dB<n>`` and ``dA<n>`` for the
-polynomial index ``n`` (:data:`MULTIPOLE_INDICES`). They are fault names like
+polynomial index ``n`` (:data:`MULTIPOLE_INDICES`). They are error names like
 any other, ``<element>/<field>``, each with its explicit value: drawing a
 random realisation is the scenario author's job, and the engine draws nothing.
 They are seeded once, when the model is built, never written afterwards: the
@@ -95,7 +95,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from osprey_connectors.simulation.engines import Linear, to_hardware, to_physics
+from osprey_connectors.simulation.engines import (
+    Linear,
+    to_hardware,
+    to_physics,
+    wired_channels,
+)
 from osprey_connectors.simulation.engines import field as _slot
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -119,7 +124,7 @@ SUPPLY_IDENTITY: dict[str, float] = {"cal_factor": 1.0, "cal_offset": 0.0, "pola
 
 _SUPPLY_PREFIX = "supply_"
 
-#: What separates a wired address from a field in a fault name.
+#: What separates a wired address from a field in a error name.
 ERROR_SEPARATOR = "/"
 
 #: The roll a monitor carries once, at its identity.
@@ -208,9 +213,9 @@ LATTICE_SCOPE = "lattice"
 #: element error is keyed by.
 MONITOR_SCOPE = "monitor"
 
-#: What stands in for an address in the name of a fault of the lattice itself.
+#: What stands in for an address in the name of an error of the lattice itself.
 LATTICE = "lattice"
-#: The ring-length error's field, and its fault name.
+#: The ring-length error's field, and its error name.
 CIRCUMFERENCE_FIELD = "circumference_error"
 CIRCUMFERENCE_ERROR = f"{LATTICE}{ERROR_SEPARATOR}{CIRCUMFERENCE_FIELD}"
 #: The largest ring-length error a scenario may state, in metres.
@@ -422,7 +427,7 @@ class ErrorSlot:
         scope: ``address`` for an error keyed by a wired address,
             ``element`` for an element error keyed by the element's name,
             ``monitor`` for a monitor's roll keyed by the monitor element,
-            ``lattice`` for a fault of the lattice itself.
+            ``lattice`` for an error of the lattice itself.
     """
 
     address: str
@@ -539,7 +544,7 @@ def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Er
         settings: The model's settings, ``{pyat: {...}}``, or ``None``.
 
     Returns:
-        Fault name -> its slot, sorted by name.
+        Error name -> its slot, sorted by name.
 
     Raises:
         ErrorElementsError: the settings' ``error_elements`` list is
@@ -567,7 +572,9 @@ def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Er
     from osprey.simulation.engines.pyat_turn_settings import MONITOR_SIGNALS, stated_counts
 
     turn_monitors: set[str] = set()
-    for record in wiring:
+    for record in wired_channels(wiring):
+        if _slot(record, "held") or _slot(record, "mixed"):
+            continue
         address = str(_slot(record, "address"))
         addresses.add(address)
         block = _slot(record, "engine")
@@ -890,7 +897,7 @@ def readout(model: Any, values: Mapping[str, float], t_ms: int | float) -> dict[
         model: The model the readings belong to: its ``supported_variables``
             say which addresses are a monitor's (a read-only variable with an
             ``element_name`` and an ``axis``), and its ``simulator`` holds the
-            elements the faults are read from.
+            elements the errors are read from.
         values: Positions by address, in the unit each monitor publishes --
             the solved truth plus any beam motion.
         t_ms: The time of the reading, in epoch milliseconds; the noise is a
@@ -944,7 +951,7 @@ def monitor_reads(
     """What one monitor reads of beam positions handed in the deck's unit.
 
     The monitor's chain (:func:`_chain`) on positions that are no served
-    orbit reading -- a turn-by-turn ring's turn arrays. The faults are the
+    orbit reading -- a turn-by-turn ring's turn arrays. The errors are the
     ones the monitor's orbit readings carry, read off the same element, so a
     fault stated once acts on both. Each position goes to the unit its
     plane's orbit reading publishes, where the offset and the noise width

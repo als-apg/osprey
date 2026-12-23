@@ -170,16 +170,18 @@ def test_an_environment_wider_than_the_limits_database_is_narrowed_to_it(project
 
 
 def test_the_pool_kills_a_child_whose_write_timed_out(project, monkeypatch):
-    import osprey_connectors.ipc as ipc
+    # Patched where it is defined: the ipc package resolves the name on every
+    # access, and undoing a patch there would leave it bound for later tests.
+    from osprey_connectors.ipc import _pool
 
     built: list[dict] = []
 
-    class _Recording(ipc.ConnectorHostPool):
+    class _Recording(_pool.ConnectorHostPool):
         def __init__(self, *args, **kwargs):
             built.append(kwargs)
             super().__init__(*args, **kwargs)
 
-    monkeypatch.setattr(ipc, "ConnectorHostPool", _Recording)
+    monkeypatch.setattr(_pool, "ConnectorHostPool", _Recording)
     project()
     iface_module.get_bridge()
     assert [kwargs.get("kill_on_write_timeout") for kwargs in built] == [True]

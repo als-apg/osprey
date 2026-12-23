@@ -58,11 +58,23 @@ def test_validate_refuses_a_bad_backend_with_the_rule_message(
         assert message in result.output
 
 
-def test_validate_refuses_a_bad_retention(runner: CliRunner, tmp_path: Path) -> None:
-    raw = {"retention_days": 0}
+@pytest.mark.parametrize(
+    ("raw", "named"),
+    [
+        pytest.param({"retention_days": 0}, "agent_record.retention_days", id="bad-retention"),
+        pytest.param(
+            {"retention_days": 30, "readers": [{"name": "ops", "days_back": 90}]},
+            "days_back",
+            id="reader-window-beyond-retention",
+        ),
+    ],
+)
+def test_validate_refuses_naming_the_key(
+    runner: CliRunner, tmp_path: Path, raw: dict[str, Any], named: str
+) -> None:
     result = _run(runner, _write_profile(tmp_path, raw))
     assert result.exit_code == 2, result.output
-    assert "agent_record.retention_days" in result.output
+    assert named in result.output
 
 
 def test_validate_refuses_a_bad_reader_entry_with_the_build_message(
@@ -77,15 +89,6 @@ def test_validate_refuses_a_bad_reader_entry_with_the_build_message(
     assert expected
     for message in expected:
         assert message in result.output
-
-
-def test_validate_refuses_a_reader_window_beyond_retention(
-    runner: CliRunner, tmp_path: Path
-) -> None:
-    raw = {"retention_days": 30, "readers": [{"name": "ops", "days_back": 90}]}
-    result = _run(runner, _write_profile(tmp_path, raw))
-    assert result.exit_code == 2, result.output
-    assert "days_back" in result.output
 
 
 def test_validate_passes_a_valid_block(runner: CliRunner, tmp_path: Path) -> None:

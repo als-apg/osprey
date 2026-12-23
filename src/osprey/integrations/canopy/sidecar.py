@@ -77,6 +77,7 @@ from typing import Any
 from osprey.integrations.canopy import (
     ACCESS_HEADER,
     BACKEND_PATH,
+    CAPTURES_SUBPATH,
     CHANNELS_FILE,
     COLLECTIONS_SUBPATH,
     FACILITY_COLLECTIONS_SUBPATH,
@@ -678,6 +679,11 @@ class CanopySidecar:
         return self._shared_root.joinpath(*PUSH_SUBPATH)
 
     @property
+    def captures_dir(self) -> Path:
+        """Where this user's screen captures are kept, beside the push directory."""
+        return self._shared_root.joinpath(*CAPTURES_SUBPATH)
+
+    @property
     def collections_dir(self) -> Path:
         """This user's personal collection store: read-write, and theirs alone."""
         return self._shared_root.joinpath(*COLLECTIONS_SUBPATH)
@@ -1025,6 +1031,8 @@ class CanopySidecar:
                 # The personal store: read-write, and this user's alone.
                 "CANOPY_DRAFTS_DIR": str(self.drafts_dir),
                 "CANOPY_PUSH_DIR": str(self.push_dir),
+                # Screen captures, under the root the logbook tools read too.
+                "CANOPY_CAPTURES_DIR": str(self.captures_dir),
                 # A start with this file reads no screen it has listed before.
                 "CANOPY_CACHE_DIR": str(self.listing_cache_dir),
                 # The personal collection store: read-write, and this user's alone.
@@ -1143,6 +1151,10 @@ class CanopySidecar:
             self.listing_cache_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:  # FRONT then lists from the disk at every start
             logger.warning("%s keeps no screen listing between runs: %s", _NAME, exc)
+        try:
+            self.captures_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:  # FRONT then keeps no capture on disk
+            logger.warning("%s has no captures directory: %s", _NAME, exc)
         self._sessions_thread = threading.Thread(
             target=self._watch_sessions, name="canopy-sessions", daemon=True
         )

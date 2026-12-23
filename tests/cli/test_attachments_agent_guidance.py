@@ -20,7 +20,6 @@ from osprey.cli.templates.claude_code import (
     _ARIEL_TOOLS_THE_MAIN_AGENT_MAY_CALL,
     _ariel_attachment_view,
     _ariel_read_tools,
-    bundled_helper_text,
     compose_pieces,
     config_derived_context,
 )
@@ -28,6 +27,7 @@ from osprey.cli.templates.manager import TemplateManager
 from osprey.registry.mcp import FRAMEWORK_SERVERS, resolve_agents, resolve_servers
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR
+from tests._helper_text import helper_text
 from tests._skill_text import skill_template
 
 #: The shared picture guidance: the parts both logbook helpers read under this name.
@@ -130,7 +130,7 @@ def _render(path: str, view: bool) -> str:
         return _rule_text(CLAUDE_ARIEL, _logbook_login(_ctx(view)))
     for name, row in AGENTS.items():
         if path == row:
-            return bundled_helper_text(env, name, _ctx(view))
+            return helper_text(env, name, _ctx(view))
     return skill_template(env, path).render(**_ctx(view))
 
 
