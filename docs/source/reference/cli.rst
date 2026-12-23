@@ -213,10 +213,30 @@ build refuses, is rewritten to one record per quantity
 ``provenance/fixes.yaml``. Text outside the rewritten records is left as it
 was, and the comment of a record that joins another stays with the joined
 record. A calibration or an ``also`` that one file states for an address
-another file wires becomes a wiring fix. A wired channel on no device or
-place is given a device named ``<model>/<address>``; the output lists each
-with its channels, for you to rename. For a facility tree in another
-repository the output names the command to run there,
+another file wires becomes a wiring fix.
+
+A wiring fix named one address and now names one record, so the fixes of a
+setpoint, of its readback and of the channels its ``sum`` names become one fix
+of their record, with the ``why`` of each joined in the order they were
+stated. A ``set`` of ``sum`` becomes the record's ``inputs``: the setpoint
+first, then each address of the sum with its ``weight``. A ``set`` of
+``slices`` becomes the record's ``slices`` when it names the record's elements
+in their order, since a readback took the weights of its setpoint before. A
+``set`` of ``calibration`` or ``also`` and a ``drop`` are carried over the same
+way, and ``was`` is written again for each field the new fix sets. An ``add``
+fix whose record states no ``address`` takes it from the fix's id: the ``add``
+fixes of one quantity become one record, and an ``add`` that only wires a
+channel a sum names is removed, because an input needs no record of its own.
+The run stops at a fix whose outcome the tree does not decide and says what to
+state instead: a ``sum`` set for a channel that is only read, ``slices`` that
+name other elements than the record's or that are set for a readback alone, a
+``drop`` of a setpoint that still has further inputs, and a ``set`` of any
+other field.
+
+A wired channel on no device or place is given a device named
+``<model>/<address>``; the output lists each with its channels, for you to
+rename. For a facility tree in another repository the output names the command
+to run there,
 ``python -m osprey_facility.wiring_rewrite <facility directory>``. Records the
 run cannot rewrite stop it with the reason for each, and nothing is changed.
 

@@ -20,6 +20,20 @@ rewrite cannot know the device a person would name. Rename such a device at
 will. An entry that states a ``calibration`` or an ``also`` for an address
 another file wires becomes a fix of that file's record.
 
+A wiring fix of the old form names one address, ``<model>/<address>``, and a
+record takes one fix, so the fixes of the channels of one record become one
+fix of it: the first of them carries what all of them state, in the order they
+were stated, and the others go, their ``why`` joined onto it. A ``set`` of
+``sum`` becomes the record's ``inputs``, a ``set`` of ``slices`` its
+``slices``, a ``set`` of ``calibration`` the record's calibration for a
+setpoint and the entry's for a read, a ``set`` of ``also`` the entry's
+``also``; ``was`` is stated anew for each field the fix sets. A ``drop``
+removes the channel from the record, and the record when none is left. The
+``add`` fixes of the channels of one quantity become one ``add`` of its record,
+and an ``add`` that wires a channel a sum names goes, because an input needs no
+record of its own. A fix whose outcome the tree does not decide is a problem
+that says what to state instead.
+
 The new text of a file is its old text with the rewritten records put in
 place of the old ones: the lines of a key that is kept are copied, the lines
 of ``inputs`` and ``reads`` are written, and nothing else of the file is
@@ -53,6 +67,8 @@ _FOLDED = "Stated for the address alone in {file}; the record is another layer's
 #: that a readback stating none served the model's own value.
 _READS_UNCONVERTED = frozenset({"pyorbit", "dt4acc"})
 _BY_HAND = "rewrite it by hand"
+#: What a `set` fix of the earlier form may state of a record.
+_SET = frozenset({"also", "calibration", "slices", "sum"})
 
 
 @dataclass
@@ -274,10 +290,35 @@ def _pairs(node: Any) -> dict[str, tuple[Any, Any]]:
     return {str(key.value): (key, value) for key, value in node.value}
 
 
+class _Unshared(yaml.SafeDumper):
+    """Writes a value that stands at two places twice, with no anchor and alias.
+
+    A file may state one value at two places by an anchor. A rewritten record
+    is written apart from the others, so it states each of its values itself.
+    """
+
+    def ignore_aliases(self, data: Any) -> bool:  # noqa: ARG002
+        return True
+
+
 def _dumped(value: Any) -> str:
     """A value on one line."""
-    text: str = yaml.safe_dump(value, default_flow_style=True, width=1 << 30, sort_keys=False)
+    text: str = yaml.dump(
+        value, Dumper=_Unshared, default_flow_style=True, width=1 << 30, sort_keys=False
+    )
     return text.strip().removesuffix("...").strip()
+
+
+def _in_flow(value: Any) -> str:
+    """A value on one line as it stands inside a one-line entry.
+
+    A text with a comma or a bracket is written bare at the top of a file and
+    in quotes between braces.
+    """
+    text = _dumped(value)
+    if isinstance(value, str) and any(mark in text for mark in ",[]{}"):
+        return _dumped([value])[1:-1]
+    return text
 
 
 def _canonical(value: Any) -> str:
@@ -387,6 +428,14 @@ class _Work:
         #: The fixes the rewrite adds: entries stated for an address alone, channels placed.
         self.folded: list[dict[str, Any]] = []
         self.new_fixes: list[dict[str, Any]] = []
+        #: Each model's engine, as the first file that states one names it.
+        self.engines: dict[str, Any] = {}
+        #: (record id, side) to the channels of that side as the fixes leave them.
+        self.sides: dict[tuple[str, str], dict[str, Any]] = {}
+        #: The (model, address) of each old entry that states a calibration.
+        self.calibrated: set[tuple[str, str]] = set()
+        #: The file's fixes the rewrite changes, by position; ``None`` for one that goes.
+        self.rewritten: dict[int, Any] = {}
 
     def run(self) -> dict[Path, str]:
         self._read_channels()
@@ -406,8 +455,13 @@ class _Work:
             if plan:
                 texts[doc.path] = self._models_text(doc, plan)
         self._place_channels(texts)
-        if self.new_fixes or fixes.edits:
-            texts[fixes.path] = self._fixes_text(fixes, expected_fixes)
+        if self.new_fixes or self.rewritten:
+            try:
+                texts[fixes.path] = self._fixes_text(fixes, expected_fixes, whole=False)
+            except _Unread:
+                # A fix left as it was may state a value by the anchor of one
+                # that is rewritten: every fix is written out then.
+                texts[fixes.path] = self._fixes_text(fixes, expected_fixes, whole=True)
         return texts
 
     # --- what the tree states ---
@@ -446,7 +500,7 @@ class _Work:
     def _join(self, files: list[_Text]) -> list[dict[int, list[Joined]]]:
         """Each file's new records, by the position of the model in the file."""
         old: list[tuple[int, int, str, list[dict[str, Any]]]] = []
-        engines: dict[str, Any] = {}
+        engines = self.engines
         for number, doc in enumerate(files):
             for position, model in enumerate(doc.data if isinstance(doc.data, list) else []):
                 if not isinstance(model, dict):
@@ -477,6 +531,8 @@ class _Work:
             }
             for entry in wiring:
                 address = str(entry.get("address"))
+                if entry.get("calibration") is not None:
+                    self.calibrated.add((name, address))
                 held = full if names_quantity(entry) or address in terms else alone
                 held.setdefault((name, address), []).append((number, entry))
                 node = self._node(address) or f"\0{address}"
@@ -686,6 +742,11 @@ class _Work:
     def _fixes(self, doc: _Text) -> list[Any]:
         """Rewrite each wiring fix that names a record by ``<model>/<address>``.
 
+        A record takes one fix, and the channels several old records named
+        are one record now. The first fix of a record's channels carries what
+        every fix of them states, and the others go, their reasons joined
+        onto it.
+
         Returns:
             The file's own fixes as it is to state them; the edits are laid
             on ``doc``, and each fix the rewrite adds is in ``new_fixes``.
@@ -694,27 +755,30 @@ class _Work:
         fixes: list[Any] = copy.deepcopy(stated) if isinstance(stated, list) else []
         count = len(fixes)
         fixes += self.folded
-        merged: dict[tuple[str, str], Any] = {}
-        drop: list[int] = []
-        changed: set[int] = set()
-        added: dict[str, int] = {}
+        #: Per record a fix changes, the fix that carries the change and the others.
+        carried: dict[str, dict[str, Any]] = {}
+        #: Per record the fixes add, the fix that adds it and each channel's entry.
+        added: dict[str, dict[str, Any]] = {}
+        alone = self._summed_alone(fixes)
+        #: Per fix of ``alone``, the fixes its channel became an input of.
+        takers: dict[int, list[Any]] = {}
+        #: The fixes of ``alone`` whose ``also`` is on an input.
+        placed: set[int] = set()
         for index, fix in enumerate(fixes):
             if not isinstance(fix, dict) or fix.get("kind") != "wiring":
                 continue
             model, _, address = str(fix.get("id")).partition("/")
-            found = self.where.get((model, address))
             op = fix.get("op")
             named = f"fix {index} ({op} wiring {fix.get('id')})"
             if index >= count:
                 named = f"model {model}: the entry stated for {address} alone"
+            if _old_add(fix):
+                address = str(fix["record"].get("address", address))
+            found = self.where.get((model, address))
             if found is None:
-                if op == "add" and is_retired(fix.get("record")):
-                    self._add_fix(named, model, fix, added, index, merged)
-                    changed.add(index)
-                    if fix.get("op") is None:
-                        # Its read went onto the fix that already sets the record's reads.
-                        drop.append(index)
-                        changed.add(_position(fixes, merged[(fix["id"], READS)]["fix"]))
+                if _old_add(fix):
+                    if alone.get((model, address)) != index:
+                        self._add_fix(named, model, fix, carried, added)
                 elif is_retired(_stated(fix)) or op != "add":
                     self.done.problems.append(
                         f"{named}: no wiring record of the layers names the address {address}, "
@@ -723,27 +787,6 @@ class _Work:
                 continue
             record, side, entry = found
             new_id = self.ids[id(record)]
-            changed.add(index)
-            if op == "drop":
-                entries = [e for e in record.get(side, []) if e is not entry]
-                others = [k for k in (INPUTS, READS) if k != side and record.get(k)]
-                fix["id"] = new_id
-                if not entries and not others and (new_id, side) not in merged:
-                    continue
-                first = (new_id, side) not in merged
-                state = self._side(merged, new_id, side, fix, after="id")
-                index_of = [e is entry for e in state["origin"]].index(True)
-                del state["origin"][index_of]
-                del state["entries"][index_of]
-                if first:
-                    fix["op"] = "set"
-                    _put_after(fix, "id", "fields", {side: state["entries"]})
-                else:
-                    self._why(state["fix"], fix)
-                    changed.add(_position(fixes, state["fix"]))
-                    drop.append(index)
-                continue
-            fields = fix.get("fields")
             if op == "add":
                 self.done.problems.append(
                     f"{named}: an `add` fix adds a record no layer states, and a layer wires "
@@ -751,49 +794,203 @@ class _Work:
                     "make it a `set` of that record"
                 )
                 continue
-            if op != "set" or not isinstance(fields, dict) or set(fields) - {"also", "calibration"}:
+            fields = fix.get("fields")
+            if op == "drop":
+                state = self._side(new_id, side)
+                position = [e is entry for e in state["origin"]].index(True)
+                if side == INPUTS and len(state["entries"]) > 1:
+                    further = ", ".join(str(e.get("address")) for e in state["entries"][1:])
+                    self.done.problems.append(
+                        f"{named}: the fix drops the setpoint of the record {new_id}, whose "
+                        f"quantity {further} set too; say what becomes of them: `set` the "
+                        "record's `inputs` to the ones that stay, or `drop` the record"
+                    )
+                    continue
+                del state["origin"][position]
+                del state["entries"][position]
+                self._carry(carried, new_id, fix)
+                continue
+            if op != "set" or not isinstance(fields, dict):
+                self.done.problems.append(f"{named}: the fix does not read; {_BY_HAND}")
+                continue
+            if set(fields) - _SET:
+                keys = ", ".join(f"`{key}`" for key in sorted(set(fields) - _SET))
                 self.done.problems.append(
-                    f"{named}: only a `set` of `also` or `calibration` is rewritten; {_BY_HAND}"
+                    f"{named}: the fix sets {keys}; a `set` of `also`, `calibration`, `slices` "
+                    f"or `sum` is rewritten, and what else a record states is part of what "
+                    f"the record {new_id} is: state the change as a `set` of that record, or "
+                    "as a `drop` of it and an `add` of the record that takes its place"
                 )
                 continue
-            fix["id"] = new_id
-            new_fields: dict[str, Any] = {}
+            if "slices" in fields and not self._slices_fit(named, model, fix, found):
+                continue
+            if "sum" in fields and side != INPUTS:
+                self.done.problems.append(
+                    f"{named}: the fix sets `sum` for {address}, which the record {new_id} "
+                    "reads and does not set, so the sum has no setpoint to add to; remove "
+                    "`sum` from the fix, or make the channel a setpoint"
+                )
+                continue
+            terms = self._terms(named, model, fields.get("sum"), alone, fixes)
+            if terms is None:
+                continue
+            plan = self._carry(carried, new_id, fix)
+            if "slices" in fields:
+                plan["fields"]["slices"] = fields["slices"]
             if "calibration" in fields and side == INPUTS:
-                new_fields["calibration"] = fields["calibration"]
-            if "also" in fields or (side == READS and "calibration" in fields):
-                state = self._side(merged, new_id, side, fix, after="fields")
+                plan["fields"]["calibration"] = fields["calibration"]
+            if set(fields) & {"also", "sum"} or (side == READS and "calibration" in fields):
+                state = self._side(new_id, side)
                 position = [e is entry for e in state["origin"]].index(True)
                 target = state["entries"][position]
                 if "also" in fields:
                     target["also"] = list(fields["also"])
                 if side == READS and "calibration" in fields:
                     target["calibration"] = fields["calibration"]
-                if state["fix"] is fix:
-                    new_fields[side] = state["entries"]
-                else:
-                    self._why(state["fix"], fix)
-                    changed.add(_position(fixes, state["fix"]))
-                    if not new_fields:
-                        drop.append(index)
-                        continue
-            fix["fields"] = new_fields
+                if "sum" in fields:
+                    # The sum is the setpoint's whole list of further inputs.
+                    state["entries"][position + 1 :] = [item for item, _source in terms]
+                    state["origin"][position + 1 :] = [item for item, _source in terms]
+                    for item, source in terms:
+                        for name in (item["address"], item.get("weight")):
+                            if isinstance(name, str) and (model, name) in alone:
+                                takers.setdefault(alone[(model, name)], []).append(plan["fix"])
+                        if source is not None:
+                            placed.add(source)
+        drop: list[int] = []
+        changed: set[int] = set()
+        for new_id, plan in carried.items():
+            fix = plan["fix"]
+            layers = self.stated[new_id]
+            if "calibration" in plan["fields"]:
+                self._keep_read_calibrations(new_id, plan["fields"]["calibration"])
+            new_fields: dict[str, Any] = {
+                key: plan["fields"][key]
+                for key in ("calibration", "slices")
+                if key in plan["fields"]
+            }
+            left = False
+            for side in (INPUTS, READS):
+                changed_side = self.sides.get((new_id, side))
+                if changed_side is not None:
+                    new_fields[side] = changed_side["entries"]
+                left = left or bool(
+                    changed_side["entries"]
+                    if changed_side is not None
+                    else any(held.get(side) for _layer, held in layers)
+                )
+            for key in ("fields", "record", "was"):
+                fix.pop(key, None)
+            fix["id"] = new_id
+            # A record every channel of which is dropped is dropped whole.
+            fix["op"] = "set" if left else "drop"
+            if left:
+                _put_after(fix, "id", "fields", new_fields)
+                # The build holds a fix to what each layer states of every field it sets.
+                was = {
+                    key: {
+                        layer: copy.deepcopy(held[key])
+                        for layer, held in layers
+                        if (held.get(key) if key in (INPUTS, READS) else key in held)
+                    }
+                    for key in new_fields
+                }
+                if any(was.values()):
+                    _put_after(fix, "fields", "was", {k: v for k, v in was.items() if v})
+            changed.add(_position(fixes, fix))
+            for other in plan["others"]:
+                self._why(fix, other)
+                drop.append(_position(fixes, other))
+        for group in added.values():
+            fix = group["fix"]
+            model = group["model"]
+            lent = sorted(
+                {
+                    alone[(model, name)]: None
+                    for entry in group["entries"]
+                    for name in _summed(entry.get("sum"))
+                    if (model, name) in alone
+                }
+            )
+            joining: Joining = join_channels(
+                model,
+                [*group["entries"], *(_add_entry(fixes[index]) for index in lent)],
+                self.channels,
+                reads_unconverted=self.engines.get(model) in _READS_UNCONVERTED,
+            )
+            if joining.problems or len(joining.records) != 1:
+                self.done.problems += [
+                    f"{group['named']}: {problem}"
+                    for problem in joining.problems
+                    or ["the `add` fixes of one quantity do not join into one record"]
+                ]
+                continue
+            joined = joining.records[0]
+            fix["id"] = joined.id
+            fix["record"] = joined.record
+            changed.add(_position(fixes, fix))
+            inputs = {str(item.get("address")) for item in joined.record.get(INPUTS, [])[1:]}
+            for index in lent:
+                takers.setdefault(index, []).append(fix)
+                if _add_entry(fixes[index])["address"] in inputs:
+                    placed.add(index)
+            for other in group["others"]:
+                self._why(fix, other)
+                drop.append(_position(fixes, other))
+        for (_model, address), index in alone.items():
+            fix = fixes[index]
+            named = f"fix {index} (add wiring {fix.get('id')})"
+            more = sorted(set(fix["record"]) - {"address", "also"})
+            if more:
+                stated_more = ", ".join(f"`{key}`" for key in more)
+                self.done.problems.append(
+                    f"{named}: the fix wires {address}, which a `sum` names, and states "
+                    f"{stated_more}; "
+                    "an input of a record states its `address`, `weight` and `also` and no "
+                    f"more; {_BY_HAND}"
+                )
+            elif fix["record"].get("also") and index not in placed:
+                self.done.problems.append(
+                    f"{named}: the fix states `also` for {address}, which a `sum` names, and "
+                    "no fix sets that sum, so the rewrite has no entry of a fix to put the "
+                    "further addresses on; state them on that input by a `set` of the "
+                    "record's `inputs`"
+                )
+            for taker in takers.get(index, []):
+                self._why(taker, fix)
+            drop.append(index)
         if self.done.problems:
             return fixes
-        if count and changed | set(drop):
-            dash, spans = doc.items(_pairs(doc.root)["fixes"][1], "the list of fixes")
-            for index in sorted(changed | set(drop)):
-                if index >= count:
-                    continue
-                text = "" if index in drop else _item_text(fixes[index], dash)
-                doc.replace_lines(spans[index][0], spans[index][1], text)
+        self.rewritten = {
+            index: None if index in drop else fixes[index]
+            for index in sorted(changed | set(drop))
+            if index < count
+        }
         self.new_fixes += [
             fix for index, fix in enumerate(fixes) if index >= count and index not in drop
         ]
         return [fix for index, fix in enumerate(fixes[:count]) if index not in drop]
 
-    def _fixes_text(self, doc: _Text, expected_fixes: list[Any]) -> str:
+    def _fixes_text(self, doc: _Text, expected_fixes: list[Any], *, whole: bool) -> str:
+        """The fixes file with each rewritten fix in the place of the old one.
+
+        Args:
+            doc: The fixes file.
+            expected_fixes: The file's own fixes as it is to state them.
+            whole: Whether every fix the file keeps is written out, and not
+                only those the rewrite changed.
+        """
+        doc.edits = []
         expected = copy.deepcopy(doc.data) if isinstance(doc.data, dict) else {}
         expected["fixes"] = [*expected_fixes, *self.new_fixes]
+        if self.rewritten:
+            dash, spans = doc.items(_pairs(doc.root)["fixes"][1], "the list of fixes")
+            kept = iter(expected_fixes)
+            for index, span in enumerate(spans):
+                fix = None if self.rewritten.get(index, True) is None else next(kept)
+                if index in self.rewritten or whole:
+                    text = "" if fix is None else _item_text(fix, dash)
+                    doc.replace_lines(span[0], span[1], text)
         if self.new_fixes:
             held = _pairs(doc.root).get("fixes")
             if held is None:
@@ -820,94 +1017,258 @@ class _Work:
         named: str,
         model: str,
         fix: dict[str, Any],
-        added: dict[str, int],
-        index: int,
-        merged: dict[tuple[str, str], Any],
+        carried: dict[str, dict[str, Any]],
+        added: dict[str, dict[str, Any]],
     ) -> None:
-        """Rewrite an ``add`` fix whose record is one channel's entry.
+        """Take in an ``add`` fix whose record is one channel's entry.
 
-        Where no layer states the channel's quantity the fix adds the
-        quantity's record. Where one does, a read is added to that record: the
-        fix becomes a ``set`` of its ``reads``.
+        Where a layer states the channel's quantity a read is added to that
+        record: the fix becomes a ``set`` of its ``reads``. Where none does,
+        the fix adds the quantity's record, with the channels of every other
+        ``add`` fix of the quantity.
         """
-        entry = fix["record"]
-        address = str(entry.get("address"))
+        entry = _add_entry(fix)
+        address = str(entry["address"])
         if self._node(address) is None:
             self.done.problems.append(
                 f"{named}: the channel {address} it wires is on no device or place, so the "
                 "record it adds has no node; place the channel and run again"
             )
             return
-        joining: Joining = join_channels(model, [entry], self.channels)
-        joined = joining.records[0]
-        if joined.id in self.stated and joined.record.get(READS) and joined.id not in added:
-            item = dict(joined.record[READS][0])
-            if "calibration" in joined.record:
-                item["calibration"] = joined.record["calibration"]
-            fix["op"] = "set"
-            fix["id"] = joined.id
-            del fix["record"]
-            if (joined.id, READS) in merged or any(
-                held.get(READS) for _layer, held in self.stated[joined.id]
-            ):
-                state = self._side(merged, joined.id, READS, fix, after="id")
-            else:
-                state = merged[(joined.id, READS)] = {"entries": [], "origin": [], "fix": fix}
-            state["entries"].append(item)
-            state["origin"].append(item)
-            if state["fix"] is fix:
-                _put_after(fix, "id", "fields", {READS: state["entries"]})
-            else:
-                self._why(state["fix"], fix)
-                fix["op"] = None
-            return
-        if joined.id in self.stated or joined.id in added:
-            where = (
-                f"fix {added[joined.id]} adds" if joined.id in added else "the layers already state"
+        joined = join_channels(model, [entry], self.channels).records[0]
+        if joined.id not in self.stated:
+            group = added.setdefault(
+                joined.id, {"fix": fix, "model": model, "named": named, "entries": [], "others": []}
             )
-            side = INPUTS if joined.record.get(INPUTS) else READS
+            group["entries"].append(entry)
+            if group["fix"] is not fix:
+                group["others"].append(fix)
+            return
+        if not joined.record.get(READS):
             self.done.problems.append(
-                f"{named}: an `add` fix adds a whole record, and {where} the record "
-                f"{joined.id} that {address} is a channel of; state the channel under "
-                f"`{side}` of that record and remove the fix"
+                f"{named}: an `add` fix adds a whole record, and the layers already state the "
+                f"record {joined.id} that {address} is a channel of; state the channel under "
+                f"`{INPUTS}` of that record and remove the fix"
             )
             return
-        added[joined.id] = index
-        fix["id"] = joined.id
-        fix["record"] = joined.record
+        item = dict(joined.record[READS][0])
+        if "calibration" in joined.record:
+            item["calibration"] = joined.record["calibration"]
+        state = self._side(joined.id, READS)
+        state["entries"].append(item)
+        state["origin"].append(item)
+        self._carry(carried, joined.id, fix)
 
-    def _side(
-        self, merged: dict[tuple[str, str], Any], new_id: str, side: str, fix: Any, *, after: str
-    ) -> Any:
+    def _summed_alone(self, fixes: list[Any]) -> dict[tuple[str, str], int]:
+        """The ``add`` fixes that wire an input or a weight of a sum and name no quantity.
+
+        The earlier form wired each of them by a record of its own. They are
+        channels of the record that sums them now, so such a fix goes.
+
+        Returns:
+            The position of each such fix, by model and address.
+        """
+        summed: set[tuple[str, str]] = set()
+        for new_id, layers in self.stated.items():
+            model = new_id.partition("/")[0]
+            for _layer, record in layers:
+                for number, item in enumerate(record.get(INPUTS, [])):
+                    names = [item.get("weight"), item.get("address") if number else None]
+                    summed.update((model, name) for name in names if isinstance(name, str))
+        for fix in fixes:
+            if isinstance(fix, dict) and fix.get("kind") == "wiring":
+                model = str(fix.get("id")).partition("/")[0]
+                body = _stated(fix)
+                names = _summed(body.get("sum") if isinstance(body, dict) else None)
+                summed.update((model, name) for name in names)
+        alone: dict[tuple[str, str], int] = {}
+        for index, fix in enumerate(fixes):
+            if not _old_add(fix):
+                continue
+            entry = _add_entry(fix)
+            key = (str(fix.get("id")).partition("/")[0], str(entry["address"]))
+            if (
+                key in summed
+                and key not in self.where
+                and not names_quantity(entry)
+                and "sum" not in entry
+            ):
+                alone.setdefault(key, index)
+        return alone
+
+    def _terms(
+        self,
+        named: str,
+        model: str,
+        stated: Any,
+        alone: Mapping[tuple[str, str], int],
+        fixes: list[Any],
+    ) -> list[tuple[dict[str, Any], int | None]] | None:
+        """The inputs a fix's ``sum`` states, each with the fix that wired its address alone.
+
+        An input takes the ``also`` of the fix that wired it. ``None`` where
+        the sum does not read, which is then a problem.
+        """
+        terms: list[tuple[dict[str, Any], int | None]] = []
+        for term in stated if isinstance(stated, list) else [] if stated is None else [None]:
+            address = term.get("address") if isinstance(term, dict) else None
+            if not isinstance(address, str) or set(term) - {"address", "weight"}:
+                self.done.problems.append(
+                    f"{named}: an entry of `sum` is not an `address` with an optional `weight`; "
+                    f"{_BY_HAND}"
+                )
+                return None
+            item: dict[str, Any] = {"address": address}
+            if term.get("weight") is not None:
+                item["weight"] = term["weight"]
+            source = alone.get((model, address))
+            also = fixes[source]["record"].get("also") if source is not None else None
+            if also:
+                item["also"] = list(also)
+            terms.append((item, source))
+        return terms
+
+    def _slices_fit(
+        self,
+        named: str,
+        model: str,
+        fix: Mapping[str, Any],
+        found: tuple[dict[str, Any], str, dict[str, Any]],
+    ) -> bool:
+        """Whether a fix's ``slices`` can be the slices of the record its channel is in.
+
+        A record states one list of slices for all its channels, and its id
+        names their elements. A fix of the setpoint states the record's: an
+        engine that pairs a readback with its setpoint served the readback
+        from the setpoint's slices. A fix of a read states the record's only
+        where the read is the record's one channel.
+        """
+        record, side, entry = found
+        new_id = self.ids[id(record)]
+        address = str(entry.get("address"))
+        slices = fix["fields"]["slices"]
+        if not isinstance(slices, list) or _slice_elements(slices) != _slice_elements(
+            record.get("slices")
+        ):
+            self.done.problems.append(
+                f"{named}: the fix sets `slices` that name other elements than the record "
+                f"{new_id} does, and a record's id names its elements; state the change as a "
+                "`drop` of that record and an `add` of the record on the new elements"
+            )
+            return False
+        others = [
+            str(item.get("address"))
+            for held in (INPUTS, READS)
+            for item in record.get(held, [])
+            if item is not entry
+        ]
+        unpaired = self.engines.get(model) in _READS_UNCONVERTED
+        if (
+            others
+            and (side == READS or unpaired)
+            and _canonical(slices) != _canonical(record.get("slices"))
+        ):
+            why = (
+                f"the {self.engines.get(model)} engine served each channel from its own slices"
+                if side == INPUTS
+                else "a read is served from the slices of its record"
+            )
+            self.done.problems.append(
+                f"{named}: the fix sets `slices` for {address} alone, and it is one channel of "
+                f"the record {new_id} beside {', '.join(others)}: a record states one list of "
+                f"slices, and {why}; decide whether the slices are the record's (`set` them on "
+                f"{new_id}) or remove the fix"
+            )
+            return False
+        return True
+
+    def _keep_read_calibrations(self, new_id: str, calibration: Any) -> None:
+        """Keep each read on its own calibration where a fix changes the setpoint's.
+
+        A read that stated the calibration of its setpoint states none in the
+        joined record. The fix was of the setpoint's entry alone, so the read
+        states the calibration it had.
+        """
+        model = new_id.partition("/")[0]
+        for _layer, held in self.stated[new_id]:
+            before = held.get("calibration")
+            if before is None or _canonical(before) == _canonical(calibration):
+                continue
+            state = self.sides.get((new_id, READS))
+            for read in held.get(READS) or []:
+                if (
+                    "calibration" in read
+                    or (model, str(read.get("address"))) not in self.calibrated
+                ):
+                    continue
+                state = state or self._side(new_id, READS)
+                found = [origin is read for origin in state["origin"]]
+                if any(found) and "calibration" not in state["entries"][found.index(True)]:
+                    state["entries"][found.index(True)]["calibration"] = copy.deepcopy(before)
+
+    def _side(self, new_id: str, side: str) -> dict[str, Any]:
         """The channels of one side of a record as the fixes so far leave them.
 
-        The first fix of a side carries the side whole, and the ``was`` the
-        build holds it to; a later fix of the same side changes that list.
+        ``entries`` is the list a fix is to state and ``origin`` the layers'
+        entry each of them came from, by which a fix finds its channel.
         """
-        state = merged.get((new_id, side))
-        if state is not None:
-            return state
-        layers = [(layer, held) for layer, held in self.stated[new_id] if held.get(side)]
-        joined = [e for _layer, held in layers for e in held[side]]
-        state = merged[(new_id, side)] = {
-            "entries": copy.deepcopy(joined),
-            "origin": list(joined),
-            "fix": fix,
-        }
-        was = fix.get("was") if isinstance(fix.get("was"), dict) else {}
-        was = {k: v for k, v in was.items() if k not in ("also", "calibration")}
-        was[side] = {layer: copy.deepcopy(held[side]) for layer, held in layers}
-        if "was" in fix:
-            fix["was"] = was
-        else:
-            _put_after(fix, after if after in fix else "id", "was", was)
+        state = self.sides.get((new_id, side))
+        if state is None:
+            joined = [e for _layer, held in self.stated[new_id] for e in held.get(side) or []]
+            state = self.sides[(new_id, side)] = {
+                "entries": copy.deepcopy(joined),
+                "origin": list(joined),
+            }
         return state
+
+    @staticmethod
+    def _carry(carried: dict[str, dict[str, Any]], new_id: str, fix: Any) -> dict[str, Any]:
+        """The one fix of a record: the first that changes it carries the others' changes."""
+        plan = carried.setdefault(new_id, {"fix": fix, "fields": {}, "others": []})
+        if plan["fix"] is not fix and all(other is not fix for other in plan["others"]):
+            plan["others"].append(fix)
+        return plan
 
     @staticmethod
     def _why(first: Any, fix: Any) -> None:
         """Join a fix's reason onto the fix that carries its change."""
         if str(fix.get("why")) not in str(first.get("why")):
             first["why"] = f"{first.get('why')} {fix.get('why')}"
+
+
+def _old_add(fix: Any) -> bool:
+    """Whether a fix adds a wiring record in the form of one channel's entry.
+
+    Such a record states no ``inputs``, ``reads`` or ``on``; its address is
+    its own ``address`` or, where it states none, the one the fix's id names.
+    """
+    if not isinstance(fix, dict) or fix.get("kind") != "wiring" or fix.get("op") != "add":
+        return False
+    record = fix.get("record")
+    return isinstance(record, dict) and not any(key in record for key in (INPUTS, READS, "on"))
+
+
+def _add_entry(fix: Mapping[str, Any]) -> dict[str, Any]:
+    """The channel entry an ``add`` fix of the earlier form states."""
+    return {"address": str(fix.get("id")).partition("/")[2], **fix["record"]}
+
+
+def _summed(stated: Any) -> list[str]:
+    """The addresses a ``sum`` names: each entry's ``address`` and a ``weight`` that is one."""
+    return [
+        name
+        for term in (stated if isinstance(stated, list) else [])
+        if isinstance(term, dict)
+        for name in (term.get("address"), term.get("weight"))
+        if isinstance(name, str)
+    ]
+
+
+def _slice_elements(slices: Any) -> list[Any] | None:
+    """The element each slice names, in order; ``None`` for no list of slices."""
+    if not isinstance(slices, list):
+        return None
+    return [part.get("element") if isinstance(part, Mapping) else part for part in slices]
 
 
 def _position(fixes: list[Any], fix: Any) -> int:
@@ -962,7 +1323,7 @@ def _record_lines(joined: Joined, entries: list[_Entry], dash: int, copied: bool
                     node = entry.value(key)
                 doc = (lead or entry or first).doc
                 text = _inline(doc, node) if copied else None
-                parts.append(f"{key}: {text if text is not None else _dumped(value)}")
+                parts.append(f"{key}: {text if text is not None else _in_flow(value)}")
             comment = entry.comment("address") if entry is not None and copied else ""
             lines.append(f"  - {{{', '.join(parts)}}}{comment}\n")
         emitted.add(side)
