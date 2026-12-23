@@ -2170,6 +2170,33 @@ def test_a_record_on_no_target_is_written_at_schema_2_and_reads_back():
     assert back.no_target == record.no_target
 
 
+@pytest.mark.parametrize(
+    "record",
+    [
+        None,
+        control_context.ControlContext(target="live", generation=0),
+        control_context.ControlContext(target="va", generation=2),
+        control_context.ControlContext(target="standin", generation=2),
+        # A record a keyed render left on no target, claimed after the key was dropped.
+        control_context.ControlContext(
+            target=None,
+            generation=4,
+            no_target=control_context.NoTarget(targets=("va",), start="va"),
+        ),
+    ],
+    ids=["no-record", "baseline", "switched", "unconfigured", "left-on-no-target"],
+)
+def test_a_login_without_targets_of_its_own_always_claims_a_target(record):
+    """Without ``own`` no claim names no target: ``ControlContext.target`` stays a str."""
+    if record is None:
+        result = control_context.opened("live")
+    else:
+        result = control_context.claimed(record, "live", ("live", "va"))
+
+    assert isinstance(result.target, str)
+    assert result.no_target is None
+
+
 @pytest.mark.usefixtures("data_root")
 def test_a_record_on_a_target_keeps_schema_1_and_its_keys():
     """A login whose file names no targets writes exactly what it wrote before."""

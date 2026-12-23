@@ -346,9 +346,10 @@ class NoTarget:
     targets: tuple[str, ...]
     start: str | None = None
 
-    def to_payload(self) -> dict[str, object]:
-        """This block as the record's ``no_target`` object."""
-        return {"targets": list(self.targets), "start": self.start}
+
+def _no_target_payload(block: NoTarget) -> dict[str, object]:
+    """*block* as the record's ``no_target`` object."""
+    return {"targets": list(block.targets), "start": block.start}
 
 
 def _parse_no_target(value: object) -> NoTarget | None:
@@ -436,7 +437,7 @@ class ControlContext:
             "last_switch": None if self.last_switch is None else dict(self.last_switch),
             "switch": dict(self.switch),
             "switch_epoch": self.switch_epoch,
-            **({} if self.no_target is None else {"no_target": self.no_target.to_payload()}),
+            **({} if self.no_target is None else {"no_target": _no_target_payload(self.no_target)}),
         }
 
 

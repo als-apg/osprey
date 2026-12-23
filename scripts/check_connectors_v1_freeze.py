@@ -163,6 +163,16 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.engines.BARE_QUANTITY_WORDS",
         "osprey_connectors.simulation.engines.wired_channels",
         "osprey_connectors.simulation.view.Model.wiring",
+        # Additive: the state of a login that has no control target, opt-in
+        # through control_system.target_switch.targets (#3451).
+        "osprey_connectors.control_context.ControlContext.no_target",
+        "osprey_connectors.control_context.ControlContext.__post_init__",
+        "osprey_connectors.control_context.opened",
+        # The type of ControlContext.no_target, and its two fields.
+        "osprey_connectors.control_context.NoTarget",
+        "osprey_connectors.control_context.NoTarget.__init__",
+        "osprey_connectors.control_context.NoTarget.start",
+        "osprey_connectors.control_context.NoTarget.targets",
     }
 )
 
