@@ -208,11 +208,13 @@ async def test_phoebus_shows_no_target_s_screens(module, tool, kwargs):
         await get_tool_fn(found)(**kwargs)
 
 
-async def test_the_health_run_reads_no_channel_and_no_archive():
+@pytest.mark.parametrize("handed", [False, True], ids=["section-only", "with-project-config"])
+async def test_the_health_run_reads_no_channel_and_no_archive(handed):
     from osprey.health.runtime import HealthRuntime
     from osprey.runtime import NoControlTargetError
 
-    async with HealthRuntime(CONFIG["control_system"]) as health:
+    config = CONFIG if handed else None
+    async with HealthRuntime(CONFIG["control_system"], config=config) as health:
         with pytest.raises(NoControlTargetError):
             await health.get_connector()
         with pytest.raises(NoControlTargetError):

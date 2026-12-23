@@ -43,7 +43,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from osprey.mcp_server.control_system import target_state
-from osprey_connectors.control_context import SWITCH_REFUSED, ControlContext
+from osprey_connectors.control_context import SWITCH_REFUSED, ControlContext, NoTarget
 from osprey_connectors.types import CONTROL_TARGETS, configured_targets, default_target
 
 logger = logging.getLogger(__name__)
@@ -228,7 +228,7 @@ def from_record(record: ControlContext) -> NoControlTarget | None:
     Needs no config: a record on no target carries the login's targets and
     start, and its last switch says whether the start was refused.
     """
-    block = record.no_target
+    block: NoTarget | None = record.no_target
     if block is None:
         return None
     return _answered(block.targets, None, block.start, record.last_switch)

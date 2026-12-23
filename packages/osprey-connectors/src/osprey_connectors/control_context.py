@@ -191,7 +191,6 @@ __all__ = [
     "NoTarget",
     "Owner",
     "opened",
-    "without_target",
     "ServerReport",
     "StoppedSince",
     "applied_detail",
@@ -508,21 +507,23 @@ def claimed(
 
     *own* is the login's own targets (``None`` when its login file names none)
     and *start* its start. A claim that would leave the record on a target
-    outside *own* leaves it on no target instead (:func:`without_target`). A
+    outside *own* leaves it on no target instead (:func:`_without_target`). A
     record already on no target stays there while *own* leaves *baseline* out,
     and moves to *baseline* at a new generation once the login may be on it.
     """
     if record.target is None:
         if own is not None and baseline not in own:
-            return without_target(record, own, start)
+            return _without_target(record, own, start)
         return replace(record, target=baseline, generation=record.generation + 1)
     placed = _claimed_on_a_target(record, baseline, targets)
     if own is not None and placed.target not in own:
-        return without_target(placed, own, start)
+        return _without_target(placed, own, start)
     return placed
 
 
-def without_target(record: ControlContext, own: Sequence[str], start: str | None) -> ControlContext:
+def _without_target(
+    record: ControlContext, own: Sequence[str], start: str | None
+) -> ControlContext:
     """*record* on no control target: the login may be on *own* only and is on none.
 
     A record that was on a target mints ``generation + 1``, because leaving a

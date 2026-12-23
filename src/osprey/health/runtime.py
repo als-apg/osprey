@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
 
@@ -58,7 +59,7 @@ BASELINE_ROW_NAME = "control_system.target"
 BASELINE_ROW_CATEGORY = "control_system"
 
 
-def _refuse_without_a_target() -> None:
+def _refuse_without_a_target(config: Mapping[str, Any] | None) -> None:
     """Refuse a probe's connector while the login has no control target.
 
     A health run probes the deployment's default target, and for a login whose
@@ -66,12 +67,23 @@ def _refuse_without_a_target() -> None:
     probe that reads a channel or the archive fails in the start's own words
     instead of reporting a value from it.
 
+    A run handed its project config whose login lists no targets of its own
+    reads nothing more: such a login is never without a target, and its run
+    behaves as one did before logins could list targets. Without a config the
+    state is resolved the way every other reader resolves it.
+
+    Args:
+        config: The project config the run was loaded from, or ``None``.
+
     Raises:
         NoControlTargetError: The login has no control target.
     """
+    from osprey.mcp_server.control_system.login_start import login_targets
     from osprey.mcp_server.control_system.target_banner import resolve_target_situation
     from osprey.runtime import NoControlTargetError
 
+    if config is not None and login_targets(config) is None:
+        return
     no_target = resolve_target_situation().no_target
     if no_target is not None:
         raise NoControlTargetError(no_target.sentence)
@@ -104,10 +116,19 @@ class HealthRuntime:
         control_system_config: The ``control_system`` config section passed
             straight to
             :meth:`ConnectorFactory.create_control_system_connector`.
+        config: The whole project config the section came from. It says
+            whether the login lists targets of its own, so a run that is handed
+            it reads no config from the working directory to find out.
     """
 
-    def __init__(self, control_system_config: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        control_system_config: dict[str, Any],
+        *,
+        config: Mapping[str, Any] | None = None,
+    ) -> None:
         self._config = control_system_config
+        self._project_config = config
         self._connector: ControlSystemConnector | None = None
         self._ever_constructed = False
         self._archiver: ArchiverConnector | None = None
@@ -177,7 +198,7 @@ class HealthRuntime:
                 "HealthRuntime is closed; get_connector() cannot reconstruct "
                 "a connector after shutdown()"
             )
-        _refuse_without_a_target()
+        _refuse_without_a_target(self._project_config)
         async with self._lock:
             if self._connector is None:
                 from osprey_connectors.factory import (
@@ -231,7 +252,7 @@ class HealthRuntime:
             archiver_config: The ``archiver`` config block passed straight to
                 :meth:`ConnectorFactory.create_archiver_connector`.
         """
-        _refuse_without_a_target()
+        _refuse_without_a_target(self._project_config)
         if self._closed:
             raise RuntimeError(
                 "HealthRuntime is closed; get_archiver() cannot reconstruct "

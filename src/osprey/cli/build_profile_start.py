@@ -223,11 +223,11 @@ def login_start_where(layer_path: Path, layer_rel: str) -> str:
     file's parsed ``config:`` leaves, not from its text, so a comment or
     another key that merely contains the word does not decide it.
     """
-    import yaml
+    from .build_profile_document import _read_profile_document
 
     try:
-        layer = yaml.safe_load(Path(layer_path).read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError):
+        layer = _read_profile_document(Path(layer_path), layer_rel)
+    except (OSError, BuildProfileError):
         layer = None
     leaves = config_leaves(layer.get("config") if isinstance(layer, dict) else None)
     key = _targets_key() if _targets_value(leaves, _targets_key())[0] else _start_key()
