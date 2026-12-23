@@ -220,10 +220,13 @@ def claim_control_context(
         owner = control_context.Owner(
             kind=control_context.OWNER_CONTROLS_SERVER, pid=pid, port=None
         )
+        from osprey.mcp_server.control_system.login_start import owner_claim_terms
+
+        terms = owner_claim_terms(config) if config is not None else {}
         claimed = (
-            control_context.ControlContext(target=baseline, generation=0, owner=owner)
+            control_context.opened(baseline, owner=owner, **terms)
             if record is None
-            else replace(control_context.claimed(record, baseline, targets), owner=owner)
+            else replace(control_context.claimed(record, baseline, targets, **terms), owner=owner)
         )
         control_context.write_record(claimed)
 
@@ -520,10 +523,68 @@ class ControlSystemContext:
         call that finds the child dead is refused here with the restart named
         (see :meth:`ConnectorHostManager.serving_proxy`).
 
+        A login outside its own targets (``control_system.target_switch.targets``)
+        has no control target, and every call is refused here with the start's
+        reason rather than served from the machine the record still names.
+
         Raises:
             NoConnectorHostError: No child was live to serve this call.
+            ToolError: The login has no control target.
         """
+        self._refuse_without_a_target()
         return await self._handle("control_system")
+
+    def _serving_target(self, name: str) -> str | None:
+        """The target the connector that would answer a call on *name* is on.
+
+        The connector-host child's for the control system on a switch-capable
+        deployment, which can still be the previous target while a swap is in
+        flight; the baseline for an in-process connector. ``None`` when it
+        cannot be told, and for every other connector, which follows the record.
+        """
+        if name != "control_system":
+            return None
+        try:
+            if self._served_from_a_child(name):
+                return self.connector_hosts.active_target()
+            return self.baseline
+        except Exception:
+            return None
+
+    def _refuse_without_a_target(self, name: str = "control_system") -> None:
+        """Refuse the call while this login has no control target.
+
+        Judged twice: by the record, which says so itself when the login is on
+        no target, and, for a login whose file lists its own targets, by the
+        target of the connector that would answer, so a call made while a child
+        of an unlisted target is still being swapped out is refused rather than
+        served by it.
+        """
+        from osprey.mcp_server.control_system.login_start import (
+            from_record,
+            login_targets,
+            no_control_target,
+            no_control_target_at,
+        )
+
+        record = control_context.read_record()
+        no_target = None if record is None else from_record(record)
+        if no_target is None:
+            config = self.config.raw
+            if login_targets(config) is None:
+                return
+            no_target = no_control_target(config, record)
+            serving = self._serving_target(name)
+            if no_target is None and serving is not None:
+                no_target = no_control_target_at(config, serving, record)
+        if no_target is None:
+            return
+        from osprey.mcp_server.control_system.target_banner import raise_no_control_target
+
+        raise_no_control_target(
+            no_target,
+            subject="This channel call" if name == "control_system" else "This archive read",
+        )
 
     async def archiver(self) -> _SupervisedConnector:
         """The supervised handle on the cached archiver connector.
@@ -531,7 +592,11 @@ class ControlSystemContext:
         Never routed through a connector host: the archiver speaks HTTP or
         pymongo, holds no Channel Access context, and therefore keeps serving
         while no child is alive.
+
+        Refused, as :meth:`control_system` is, while the login has no control
+        target: the archive is the target's history.
         """
+        self._refuse_without_a_target("archiver")
         return await self._handle("archiver")
 
     async def _handle(self, name: str) -> _SupervisedConnector:
@@ -570,6 +635,10 @@ class ControlSystemContext:
     ) -> Any:
         """Run one call on the connector serving *handle*'s key, under supervision."""
         name = handle._name
+        if name in ("control_system", "archiver"):
+            # Judged at every call, not only when the handle was handed out: the
+            # record or the serving child can move between the two.
+            self._refuse_without_a_target(name)
         connector = await self._get_connector(name)
         binding = self._child_binding(name)
         if binding != handle.binding and handle.binding is not None and binding is not None:

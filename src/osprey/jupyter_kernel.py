@@ -320,6 +320,10 @@ def _stamp_from_record(env: MutableMapping[str, str]) -> None:
     record = executor._control_context_record()
     if record is None:
         return
+    if record.target is None:
+        # No control target: the runtime refuses every cell from the record
+        # itself (``osprey.runtime._refuse_without_a_target``); nothing is stamped.
+        return
     if blocking := executor._blocking_pids(record):
         env[ENV_CONTROL_TARGET_REFUSAL] = _switch_in_progress_refusal(blocking)
         return
@@ -477,7 +481,7 @@ def _refusal_codes() -> tuple[tuple[type[BaseException], str], ...]:
     dependency rule: a process that only reads the binding must not pull the
     connectors package in behind it.
     """
-    from osprey.runtime import ControlTargetChangedError
+    from osprey.runtime import ControlTargetChangedError, NoControlTargetError
     from osprey_connectors.errors import (
         ChannelLimitsViolationError,
         ChannelWriteBlockedError,
@@ -488,6 +492,7 @@ def _refusal_codes() -> tuple[tuple[type[BaseException], str], ...]:
         (ClientLibraryRefusedError, "raw_client_import"),
         (ChannelWriteBlockedError, "channel_write_blocked"),
         (ChannelLimitsViolationError, "channel_limits_violation"),
+        (NoControlTargetError, "no_control_target"),
         (ControlTargetChangedError, "control_target_changed"),
     )
 
@@ -521,12 +526,18 @@ def _hint_for(value: BaseException) -> str | None:
     """
     from osprey.audit import posture
     from osprey.mcp_server.python_executor import executor
-    from osprey.runtime import ControlTargetChangedError, SwitchInProgressError
+    from osprey.runtime import (
+        ControlTargetChangedError,
+        NoControlTargetError,
+        SwitchInProgressError,
+    )
     from osprey_connectors import posture_store
     from osprey_connectors.errors import ChannelWriteBlockedError, ClientLibraryRefusedError
     from osprey_connectors.types import default_target
 
-    if isinstance(value, SwitchInProgressError):
+    if isinstance(value, SwitchInProgressError | NoControlTargetError):
+        # Their own message names what to do; "the target changed, re-run the
+        # cell" would be untrue for a login that has no target at all.
         return None
     if isinstance(value, ControlTargetChangedError):
         return HINT_TARGET_CHANGED

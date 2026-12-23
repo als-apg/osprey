@@ -114,8 +114,8 @@ class LaneSituation:
         return len(self.lanes) > 1
 
     @property
-    def control_target(self) -> str:
-        """The control target this deployment is pointed at."""
+    def control_target(self) -> str | None:
+        """The control target this deployment is pointed at; ``None`` when the login has none."""
         return self.target_situation.control_target
 
     @property
@@ -182,6 +182,10 @@ def resolve_lane_situation() -> LaneSituation:
     """
     situation = target_banner.resolve_target_situation()
     lanes = discover_lanes()
+    if situation.no_target is not None:
+        # A login outside its own targets has no lane: the lane serving the
+        # target its record still names is one this login may not use.
+        return LaneSituation(lanes=lanes, active=None, target_situation=situation)
     matches = [lane for lane in lanes if lane.target == situation.control_target]
     if len(matches) != 1:
         if matches:

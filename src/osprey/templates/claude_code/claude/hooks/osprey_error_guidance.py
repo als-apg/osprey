@@ -211,6 +211,9 @@ ERROR_CLASS_MAP = {
     # control system was touched. Wait for it to settle and re-issue; never
     # route around the gate.
     "switch_in_progress": "Safety",
+    # The login's own targets leave out where its record sits: it has no
+    # control target until its start lands. Never read from another target.
+    "no_control_target": "Safety",
     "lane_mismatch": "Safety",
     # The terminal, and a tile holding it, is never an agent drop source or
     # close target: move or close service panels instead, never route around.

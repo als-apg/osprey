@@ -165,6 +165,7 @@ TOP_LEVEL_FIELDS = {
     "held",
     "last_switch",
     "last_posture_realign",
+    "no_target",
     "targets",
 }
 
@@ -450,6 +451,51 @@ class TestTheFieldSet:
         assert {k: v for k, v in with_id.items() if k != "session_id"} == {
             k: v for k, v in without.items() if k != "session_id"
         }
+
+
+# -- a login's own targets ----------------------------------------------------
+
+
+class TestALoginsOwnTargets:
+    """``control_system.target_switch.targets`` narrows the roster to the login's own.
+
+    While the record sits outside them the login has no control target: the
+    payload says so in ``no_target`` instead of offering the row the record
+    still names.
+    """
+
+    @staticmethod
+    def _only_live(tmp_path):
+        return render(
+            tmp_path=tmp_path,
+            extra={
+                "target_switch": {
+                    "live_gateway_acknowledged": "operator@example",
+                    "targets": ["live"],
+                }
+            },
+        )
+
+    def test_only_the_login_s_own_targets_are_rows(self, make_client, tmp_path):
+        with make_client(self._only_live(tmp_path), target="live", generation=2) as client:
+            payload = get_posture(client)
+        assert [row["target"] for row in payload["targets"]] == ["live"]
+        assert payload["no_target"] is None
+
+    def test_a_record_outside_them_is_no_control_target(self, make_client, tmp_path):
+        with make_client(self._only_live(tmp_path), target="standin", generation=0) as client:
+            payload = get_posture(client)
+        assert [row["target"] for row in payload["targets"]] == ["live"]
+        assert not any(row["active"] for row in payload["targets"])
+        none = payload["no_target"]
+        assert none["reason"] == "no_control_target"
+        assert none["targets"] == ["live"] and none["start"] == "live"
+        assert "no control target" in none["detail"]
+
+    def test_a_login_without_a_list_has_every_row(self, client):
+        payload = get_posture(client)
+        assert payload["no_target"] is None
+        assert len(payload["targets"]) == 3
 
 
 # -- the deployment's target ------------------------------------------------
