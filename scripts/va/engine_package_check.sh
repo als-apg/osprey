@@ -1380,11 +1380,13 @@ PY
     rm -f "${DEPLOY}/uv.lock"
     site_index "${INDEX_URL}" "${INDEX_CA}"
     # This checkout is no tagged release, so `up` is told which release the
-    # images pin: the one the lane index serves.
-    export OSPREY_PIP_SPEC="osprey-framework==${REL_VERSION}"
-    osprey_in_deploy "${WORK}/build-release.log" build --repo "${DEPLOY}" --skip-deps --skip-lifecycle ||
+    # images pin: the one the lane index serves. Set per command, never exported: the
+    # project image takes it as a build arg, so a later case that saw it would build that
+    # image cold.
+    REL_SPEC="osprey-framework==${REL_VERSION}"
+    OSPREY_PIP_SPEC="${REL_SPEC}" osprey_in_deploy "${WORK}/build-release.log" build --repo "${DEPLOY}" --skip-deps --skip-lifecycle ||
         { tail -80 "${WORK}/build-release.log" >&2; fatal "the release-path build failed"; }
-    osprey_in_deploy "${WORK}/up-release.log" up -d ||
+    OSPREY_PIP_SPEC="${REL_SPEC}" osprey_in_deploy "${WORK}/up-release.log" up -d ||
         { tail -80 "${WORK}/up-release.log" >&2; fatal "osprey up (release path) failed"; }
     ca_readback_moves
     osprey_in_deploy "${WORK}/down-release.log" down || true
