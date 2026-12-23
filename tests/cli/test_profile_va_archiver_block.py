@@ -214,7 +214,9 @@ def test_the_tail_cannot_sample_faster_than_the_dense_tier() -> None:
 def test_the_recorder_cadences_answer_the_same_rule() -> None:
     errors = _errors(recorder_cadence_sec=10, recorder_tail_cadence_sec=45)
 
-    assert any("recorder_tail_cadence_sec" in error for error in errors)
+    assert any(
+        "recorder_tail_cadence_sec (45) must be a whole multiple of" in error for error in errors
+    )
 
 
 def test_matching_cadences_are_fine() -> None:
@@ -1053,8 +1055,8 @@ def test_an_unknown_mode_is_refused_with_the_two_it_may_be() -> None:
 def test_the_rule_s_keys_are_typed() -> None:
     report = _parse_refusal({"waveform_max_elements": "many", "waveform_oversize": 3})
 
-    assert "waveform_max_elements" in report
-    assert "waveform_oversize" in report
+    assert "'waveform_max_elements' must be an integer" in report
+    assert "'waveform_oversize' must be a string" in report
 
 
 def test_validate_refuses_a_rule_the_store_cannot_honour(runner: CliRunner, tmp_path: Path) -> None:

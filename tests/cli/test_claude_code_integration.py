@@ -916,7 +916,8 @@ class TestLogbookDeepResearchAgent:
         assert "logbook-deep-research" in content
         assert "logbook-search" in content
         # Should have guidance on when to use each
-        assert "complex" in content.lower() or "investigation" in content.lower()
+        assert "**logbook-search** (simple)" in content
+        assert "**logbook-deep-research** (exhaustive)" in content
 
 
 class TestNeverFabricateDataRule:

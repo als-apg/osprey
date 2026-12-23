@@ -203,7 +203,8 @@ class TestWritingBlueskyPlansSkillStructure:
 
     def test_documents_forbidden_imports(self, skill_text):
         for forbidden in ("epics", "os", "subprocess", "ctypes", "importlib", "socket"):
-            assert forbidden in skill_text, f"Missing forbidden import mention: {forbidden}"
+            # Backticked: a bare "os" is also inside "osprey".
+            assert f"`{forbidden}`" in skill_text, f"Missing forbidden import mention: {forbidden}"
 
     def test_documents_ca_pattern_scan(self, skill_text):
         for pattern in ("caput(", "caget(", "_osprey_connector", "write_channel("):

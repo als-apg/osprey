@@ -415,13 +415,12 @@ def test_set_yaml_typed_values(runner: CliRunner, tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, result.output
     cfg = _config_yaml(_project(tmp_path, "smoke"))
-    # config.* lands under the rendered config-overrides path.
-    sect = cfg.get("config") or cfg  # tolerant of preset's actual layout
-    assert sect.get("an_int") == 120 or cfg.get("an_int") == 120
-    assert sect.get("a_bool") is True or cfg.get("a_bool") is True
-    # null may be persisted as None or omitted; accept either.
-    assert (sect.get("a_null") is None) or ("a_null" not in sect)
-    assert sect.get("a_list") == ["a", "b"] or cfg.get("a_list") == ["a", "b"]
+    # config.<key> lands at the top level of the rendered config.yml.
+    assert cfg["an_int"] == 120
+    assert cfg["a_bool"] is True
+    # Indexed, so a dropped null fails rather than reading back as None.
+    assert cfg["a_null"] is None
+    assert cfg["a_list"] == ["a", "b"]
 
 
 # ---------------------------------------------------------------------------
@@ -928,8 +927,10 @@ class TestBuildProfileChannelFinderModeValidation:
         from osprey_connectors.errors import BuildProfileError
 
         profile = BuildProfile(name="t", channel_finder_mode="bogus")
-        with pytest.raises(BuildProfileError):
+        with pytest.raises(BuildProfileError) as exc:
             profile.validate(tmp_path)
+        assert "channel_finder_mode" in str(exc.value)
+        assert "'bogus'" in str(exc.value)
 
     def test_validate_accepts_valid_channel_finder_modes(self, tmp_path: Path) -> None:
         """Every registered paradigm validates — the check derives from the registry.
