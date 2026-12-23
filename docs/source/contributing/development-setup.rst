@@ -10,7 +10,7 @@ machine, and the standards your change is held to once it does.
 Environment Setup
 -----------------
 
-**Prerequisites:** Python 3.11+, Git, a GitHub account, and `uv <https://docs.astral.sh/uv/>`_.
+**Prerequisites:** Python 3.11.5+, Git, a GitHub account, and `uv <https://docs.astral.sh/uv/>`_.
 The check command in step 4 also needs `Node.js <https://nodejs.org/>`_ with ``npm``, for the
 front-end checks, and Claude Code at the version this tree pins, for the test sweep.
 ``uv run python scripts/pinned_claude.py --pin`` prints that version. A binary of the
