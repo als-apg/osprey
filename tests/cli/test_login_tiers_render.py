@@ -47,9 +47,11 @@ _ASKED_LINE = "\n  control_system.writes: asked\n"
 #: The exemplar's roster, each person's own render's tier.
 _ROSTER_TIERS = {"alice": "asked", "bob": "never", "carol": "allowed"}
 
-#: Where the two shared-container configs are staged, under ``build/``.
+#: Where the shared-container configs are staged, under ``build/``.
 _BLUESKY = Path("services/bluesky/config.yml")
 _WORKER = Path("services/dispatch_worker/config.yml")
+#: The optimizer writes for the login that started a run, as a Bluesky lane does.
+_OPTIMIZER = Path("services/optimizer/config.yml")
 #: The scaffold application's container, added to each build here: it holds
 #: the map because it drives the target.
 _APP = Path(f"services/{LISTED_APP}/config.yml")
@@ -247,13 +249,16 @@ def test_tiered_worker_compose_mounts_the_staged_copy(tiered: Path) -> None:
 # -- the shared staging (BE-6) -------------------------------------------------
 
 
-def test_bluesky_config_carries_the_map_and_is_otherwise_the_root_flatten(tiered: Path) -> None:
+@pytest.mark.parametrize("staged_path", [_BLUESKY, _OPTIMIZER], ids=["bluesky", "optimizer"])
+def test_a_shared_config_carries_the_map_and_is_otherwise_the_root_flatten(
+    tiered: Path, staged_path: Path
+) -> None:
     build = tiered / "build"
-    staged = _load(build / _BLUESKY)
+    staged = _load(build / staged_path)
     assert staged["control_system"]["login_tiers"] == _expected_map()
-    assert _without_map(staged) == _expected_flatten(build, _BLUESKY)
+    assert _without_map(staged) == _expected_flatten(build, staged_path)
     # The exemplar deploys a machine at loopback, so the readdressing is not a no-op.
-    assert _expected_flatten(build, _BLUESKY) != _load(build / "config.yml")
+    assert _expected_flatten(build, staged_path) != _load(build / "config.yml")
 
 
 def test_untiered_worker_and_bluesky_carry_the_same_map_over_the_root(untiered: Path) -> None:
@@ -266,7 +271,7 @@ def test_untiered_worker_and_bluesky_carry_the_same_map_over_the_root(untiered: 
 
 def test_no_other_render_carries_the_map(tiered: Path) -> None:
     build = tiered / "build"
-    staged = {build / _BLUESKY, build / _WORKER, build / _APP}
+    staged = {build / _BLUESKY, build / _WORKER, build / _OPTIMIZER, build / _APP}
     configs = [p for p in build.rglob("config.yml") if p not in staged]
     # The root, every terminal-served render, and every image render are among them.
     assert build / "config.yml" in configs

@@ -31,12 +31,13 @@ name: OSPREY Demo (Admin)
 # admin tier is a full operator desk plus deployment editing, never an operator
 # desk minus. Added by name to the deployment's builtin set. Each tab's URL,
 # path and label are not spelled here: the deployment's build derives them when
-# it injects the event dispatcher and the bluesky-web sidecar, and this tier's
-# render is told them from the deployment's render (the Reach Contract,
-# `osprey.deployment.reach`).
+# it injects the event dispatcher, the bluesky-web sidecar and the
+# optimizer-web sidecar, and this tier's render is told them from the
+# deployment's render (the Reach Contract, `osprey.deployment.reach`).
 web_panels:
   - events          # EVENTS dashboard tab (event dispatcher)
   - bluesky         # Plan authoring, the plan queue, and the run's live results
+  - optimizer       # OPTIMIZER tab: review and start the run the agent drafted
 
 # The guided configuration workflow, left out of the deployment's own
 # selection on purpose because it edits config.yml and .mcp.json. Added by name

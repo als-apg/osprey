@@ -138,7 +138,7 @@ repository, discarding edits to ``profile.yml``, ``facility/``, ``web/``, ``tier
 packaged values and the ones you added are kept. Never touches ``users/``, ``.env``,
 ``.git``, ``var/``, ``build/``, ``.gitignore``, ``.env.shared``, ``README.md``,
 ``ops/ci-extra.yml``, the CI file, ``ops/scripts/verify.sh``, ``agent/mcp_servers/``,
-or ``agent/rules/``.
+``optimizer/``, or ``agent/rules/``.
 
 ``--reset`` — Start over on a name used before. Deleting a deployment's
 directory leaves its containers and data volumes behind, because they are keyed

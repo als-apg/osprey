@@ -219,7 +219,7 @@ def test_readonly_tier_adds_no_panels_skills_or_privileges() -> None:
 
 def test_readwrite_tier_adds_the_write_panels_only() -> None:
     document = _load_tier("readwrite")
-    assert document["web_panels"] == ["events", "bluesky"]
+    assert document["web_panels"] == ["events", "bluesky", "optimizer"]
     assert "skills" not in document
     config = document["config"]
     assert _posture_keys(config)
@@ -229,7 +229,7 @@ def test_readwrite_tier_adds_the_write_panels_only() -> None:
 def test_admin_tier_lifts_the_deployment_privileges() -> None:
     document = _load_tier("admin")
     config = document["config"]
-    assert document["web_panels"] == ["events", "bluesky"]
+    assert document["web_panels"] == ["events", "bluesky", "optimizer"]
     assert document["skills"] == ["setup-mode"]
     assert config["claude_code.permissions.remove_deny"] == ["mcp__osprey_workspace__setup_patch"]
     assert config["web.config_panel.enabled"] is True
@@ -564,7 +564,7 @@ ADMIN_ONLY_SKILL = "setup-mode"
 # Their URL, path and label are NOT preset config — the build projects them
 # from the hosting deployment's render (osprey.deployment.reach), which is
 # asserted on a real build in test_readwrite_is_told_its_panel_urls.
-WRITE_TIER_PANELS = ("events", "bluesky")
+WRITE_TIER_PANELS = ("events", "bluesky", "optimizer")
 
 # The literal dotted key the hosting preset must carry: the whole web-terminals
 # module subtree addressed as one leaf so config_writer sets only this leaf and
@@ -1073,7 +1073,7 @@ _TIER_ROW = re.compile(r"^\s*\* - \*\*(\w+)\*\*")
 #: A later cell of the same row, written ``- `` at the row's indent.
 _ROW_CELL = re.compile(r"^\s*- (.*)$")
 #: What a screen cell says about the write-oriented panels, by their tab labels.
-_PANEL_CLAIM = re.compile(r"\b(with|without) the EVENTS and BLUESKY panels\b")
+_PANEL_CLAIM = re.compile(r"\b(with|without) the EVENTS, BLUESKY and OPTIMIZER panels\b")
 
 
 def _tier_screen_cells() -> dict[str, str]:
@@ -1284,7 +1284,7 @@ class TestDemoTiersAndApps:
         are allowed to differ, and both differ by ADDITION:
 
         * panels — the write-armed readwrite and admin tiers add the
-          write-oriented EVENTS/BLUESKY tabs (their URLs are projected by the
+          write-oriented EVENTS/BLUESKY/OPTIMIZER tabs (their URLs are projected by the
           build, not declared), and the readonly tier is built without them;
         * skills — the admin tier adds ``setup-mode``, the guided workflow
           that edits config.yml and .mcp.json, which is the agent-side half of
@@ -1326,7 +1326,7 @@ class TestDemoTiersAndApps:
         cell = _tier_screen_cells()[tier]
         assert _PANEL_CLAIM.findall(cell) == (["with"] if declared else ["without"]), (
             f"the tiers page's {tier} row says {cell!r}, but the {tier} tier "
-            f"{'adds' if declared else 'does not add'} the EVENTS and BLUESKY panels"
+            f"{'adds' if declared else 'does not add'} the EVENTS, BLUESKY and OPTIMIZER panels"
         )
 
     def test_safety_chain_hooks_are_shipped(self, layers: dict[str, BuildProfile]) -> None:
@@ -1506,25 +1506,29 @@ class TestDemoTiersAndApps:
             # The demo turns the server fleet on; the tier's `server_fleet` tool
             # dials the host's fleet service.
             "server_fleet": {"port": host["services"]["server_fleet"]["port"]},
+            # The demo turns the optimizer MCP server on; it dials the host's
+            # optimizer service.
+            "optimizer": {"port": host["services"]["optimizer"]["port"]},
         }
         assert "archiver_recorder" in host["services"]
         assert config["services"]["qmd"]["port"] == QMD_DEFAULT_PORT
         assert [key for key in config if "." in str(key)] == []
 
     def test_readwrite_is_told_its_panel_urls(self, built_layered_stack: Path) -> None:
-        """The EVENTS and BLUESKY tabs the readwrite tier adds are told
-        exactly what the hosting render carries for them — where the dispatch
-        and bluesky-web injectors derived them — not what any preset spells.
-        Every projected leaf matches, absent ones included — the whole entry
-        the dispatch and bluesky-web injectors derive (url, path, label, and
-        the health endpoint where the service serves one) and nothing more."""
+        """The EVENTS, BLUESKY and OPTIMIZER tabs the readwrite tier adds are
+        told exactly what the hosting render carries for them — where the
+        dispatch, bluesky-web and optimizer-web injectors derived them — not
+        what any preset spells. Every projected leaf matches, absent ones
+        included — the whole entry those injectors derive (url, path, label,
+        and the health endpoint where the service serves one) and nothing
+        more."""
         config = yaml.safe_load(
             (_render_dir(built_layered_stack, "readwrite") / "config.yml").read_text(
                 encoding="utf-8"
             )
         )
         host = rendered_config(built_layered_stack)
-        for panel in ("events", "bluesky"):
+        for panel in WRITE_TIER_PANELS:
             told = config["web"]["panels"][panel]
             hosts = host["web"]["panels"][panel]
             assert told["url"] == hosts["url"], panel
@@ -1535,8 +1539,8 @@ class TestDemoTiersAndApps:
                 encoding="utf-8"
             )
         )
-        assert "events" not in readonly["web"]["panels"]
-        assert "bluesky" not in readonly["web"]["panels"]
+        for panel in WRITE_TIER_PANELS:
+            assert panel not in readonly["web"]["panels"], panel
 
     @pytest.mark.parametrize("render", ("readonly", "readwrite", "logbook"))
     def test_attached_renders_resolve_the_qmd_sidecar(

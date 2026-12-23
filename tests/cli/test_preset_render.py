@@ -195,7 +195,8 @@ class TestDemoRenderedConfig:
         self, rendered_preset_config: dict
     ) -> None:
         """``deployed_services`` is driven by the preset's injector blocks
-        (``bluesky:``, ``virtual_accelerator:``, ``bluesky_web:``), all of
+        (``bluesky:``, ``virtual_accelerator:``, ``bluesky_web:``,
+        ``optimizer:``, ``optimizer_web:``), all of
         which are unconditional on ``control_system.type`` — the connector-type
         flip must not drop or gate any of them. Mirrors
         ``TestDemoTurnkeyPlanServices`` in test_build_profile.py,
@@ -209,6 +210,22 @@ class TestDemoRenderedConfig:
         assert "virtual_accelerator" in deployed
         assert "bluesky_web" in deployed
         assert "standin" in deployed
+        assert "optimizer" in deployed
+        assert "optimizer_web" in deployed
+
+    def test_rendered_optimizer_mounts_the_seeded_environments(
+        self, rendered_preset_repo: Path, rendered_preset_config: dict
+    ) -> None:
+        """The optimizer service mounts the directory ``osprey init`` seeded,
+        so a fresh demo offers the shipped environments, and the agent's
+        ``optimizer`` server is on to draft runs against them."""
+        mounted = rendered_preset_config["services"]["optimizer"]["environments_dir"]
+        assert mounted == "./optimizer/environments"
+        assert sorted(path.name for path in (rendered_preset_repo / mounted).glob("*.yml")) == [
+            "va_horizontal_orbit.yml",
+            "va_vertical_orbit.yml",
+        ]
+        assert rendered_preset_config["claude_code"]["servers"]["optimizer"]["enabled"] is True
 
 
 class TestDemoTierFloor:

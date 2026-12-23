@@ -25,13 +25,14 @@ name: OSPREY Demo (Read-Write)
 
 # The write-oriented panels, added by name to the deployment's builtin set.
 # Each tab's URL, path and label are not spelled here: the deployment's build
-# derives them when it injects the event dispatcher and the bluesky-web
-# sidecar, and this tier's render is told them from the deployment's render
-# (the Reach Contract, `osprey.deployment.reach`), so a sidecar moved in the
-# deployment's profile moves the tab with it.
+# derives them when it injects the event dispatcher, the bluesky-web sidecar
+# and the optimizer-web sidecar, and this tier's render is told them from the
+# deployment's render (the Reach Contract, `osprey.deployment.reach`), so a
+# sidecar moved in the deployment's profile moves the tab with it.
 web_panels:
   - events          # EVENTS dashboard tab (event dispatcher)
   - bluesky         # Plan authoring, the plan queue, and the run's live results
+  - optimizer       # OPTIMIZER tab: review and start the run the agent drafted
 
 # ── Config overrides ─────────────────────────────────────────────────────────
 # Dotted keys ONLY, as in the deployment's own config: block.

@@ -75,7 +75,7 @@
       {
         "key": "tiers/admin.yml",
         "label": "tier",
-        "digest": "1c4f4261d40a9dd43a4a8eefb75d16559c5964506f18da5f017f03690f4dd457"
+        "digest": "02d27d51e277a625fa19987f7a1ea3d2916f0f61f07198ee97de2718c7865ecf"
       },
       {
         "key": "tiers/channel-finder.yml",
@@ -100,15 +100,15 @@
       {
         "key": "tiers/readwrite.yml",
         "label": "tier",
-        "digest": "63dbd2d7f4c556bdd25f7a8e30b0d5189e9eb99b6d87ebc50ca2983882c82219"
+        "digest": "13d06609402cedbf47efc727efd2340bcaafd03fe36854f6959a5ccbb680fd17"
       },
       {
         "key": "apps/panel-builder/",
         "label": "app:panel-builder",
-        "digest": "89da7d213c7d2b9fcf3d59c02559d3263be1b618db6c92b794b52019e0ab9e50"
+        "digest": "72cba0a2b192f8bbb8e8a381737fa7634956626782b4abf0ab529321e67b29e6"
       }
     ],
-    "profile_hash": "sha256:ed1bdf4cc3cf9d3dfbba402f0573cc314a9afbf029795d5c3eb12d53ee302dec",
-    "preset_hash": "sha256:f69b3674849e2e8a5b0b52c7b5d64e9dd88c16dda853e5d1d6e8d7c6ea4ea8b3"
+    "profile_hash": "sha256:ea2d1634c9c9b6e4afab20bdf363cd4f0a7b48678c61f80a10ba1cd7ad703b7b",
+    "preset_hash": "sha256:a8ef924b531ba809de73a9db93b59ad410e3349138617f2fca9e53ecace92ff2"
   }
 }
