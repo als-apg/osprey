@@ -21,9 +21,10 @@ from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation import series
 from osprey_connectors.simulation.archive import build
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import SCHEMAS, SimulatorView, ViewSchemaError
 from tests._archive_composites import archives_closed, held_state_directories
-from tests._simulator_view import view_channel
+from tests._simulator_view import view_channel, view_record
 from tests.connectors._view_records import activate
 
 if TYPE_CHECKING:
@@ -49,7 +50,7 @@ class CountingModel(LUMEModel):
     def __init__(self, wiring: list[Mapping[str, Any]], active: Mapping[str, Any]) -> None:
         self._variables: dict[str, Variable] = {}
         self._defaults: dict[str, float] = {}
-        for entry in wiring:
+        for entry in wired_channels(wiring):
             address = str(entry["address"])
             writable = entry.get("direction") == "write"
             self._variables[address] = ScalarVariable(name=address, read_only=not writable)
@@ -112,7 +113,7 @@ def _view(
         view_channel("T:FLAG", value_type="bool"),
     ]
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": ["T:SIM:M:STATUS"],
@@ -123,17 +124,17 @@ def _view(
                 {
                     "name": "M",
                     "engine": "stub",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [
-                        {"id": "1", "address": "M:SP", "direction": "write", "default": 2.0}
+                        view_record("1", "M:SP", "write", default=2.0)
                         | {
                             "engine_role": "setpoint",
                             "plane": None,
                             "refresh": "pass",
                         },
-                        {"id": "2", "address": "M:RB", "direction": "read", "default": 4.0}
+                        view_record("2", "M:RB", "read", default=4.0)
                         | {
                             "engine_role": "readback",
                             "plane": None,
@@ -144,13 +145,13 @@ def _view(
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {
-            "seeds": {
-                "T:SP": {"nominal": 5.0},
-                "T:NOISY": {"nominal": 10.0, "noise": {"absolute": 0.5}},
+        "behaviours.json": {
+            "behaviours": {
+                "T:SP": {"start": 5.0},
+                "T:NOISY": {"start": 10.0, "noise": {"absolute": 0.5}},
                 "M:RB": {"noise": {"absolute": 0.1}, "drift": {"amplitude": 0.2, "period_s": 600}},
-                "T:MODE": {"nominal": "ON"},
-                "T:FLAG": {"nominal": "TRUE"},
+                "T:MODE": {"start": "ON"},
+                "T:FLAG": {"start": "TRUE"},
                 **(seeds or {}),
             }
         },
@@ -266,7 +267,7 @@ def test_a_relative_noise_replacement_scales_with_the_held_value(
     spreads = {}
     for nominal in (10.0, 40.0):
         view = _view(
-            tmp_path / str(nominal), scenarios=noisy, seeds={"T:NOISY": {"nominal": nominal}}
+            tmp_path / str(nominal), scenarios=noisy, seeds={"T:NOISY": {"start": nominal}}
         )
         archived = np.asarray(build(view, ["noisy"]).series("T:NOISY", times))
         spreads[nominal] = float(np.std(archived))
@@ -363,7 +364,7 @@ def test_a_journal_planted_before_a_replay_gives_identical_samples(
         def __init__(self, view_dir: Path | str, **kwargs: Any) -> None:
             state = Path(kwargs["state_dir"])
             active = (state / "active_scenarios").read_bytes()
-            journal = state / "inprocess" / "writes.json"
+            journal = state / "in_process" / "writes.json"
             journal.parent.mkdir(parents=True)
             journal.write_text(
                 json.dumps(
@@ -467,8 +468,11 @@ def test_a_deckless_model_is_archived_without_it_and_does_not_stop_the_archive(
 ) -> None:
     del engine
     view = _view(tmp_path)
-    deckless = {"name": "D", "engine": "stub", "served": True, "settings": {}, "deck": None}
-    for name, entry in (("variables.json", deckless | {"wiring": []}), ("served_models.json", "D")):
+    deckless = {"name": "D", "engine": "stub", "simulated": True, "settings": {}, "deck": None}
+    for name, entry in (
+        ("variables.json", deckless | {"wiring": []}),
+        ("simulated_models.json", "D"),
+    ):
         document = json.loads((view / name).read_text(encoding="utf-8"))
         document["models"].append(entry)
         (view / name).write_text(json.dumps(document), encoding="utf-8")
@@ -478,7 +482,7 @@ def test_a_deckless_model_is_archived_without_it_and_does_not_stop_the_archive(
     archived = build(view, []).series("M:RB", times)
     served = Composite(view, clock=lambda: float(T0))
 
-    assert served.status("D") == "no deck"
+    assert served.status("D") == "no_deck"
     assert served.status("M") == "ok"
     assert archived == [Composite(view, clock=lambda t=t: float(t)).get("M:RB") for t in times]
 
@@ -619,9 +623,9 @@ def test_an_hour_of_a_quiet_monitor_stays_on_its_held_value_inside_its_clamp(
     demo_view: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(composite_module, "default_config_path", lambda: None)
-    seeds_path = demo_view / "seeds.json"
+    seeds_path = demo_view / "behaviours.json"
     seeds = json.loads(seeds_path.read_text(encoding="utf-8"))
-    record = seeds["seeds"][BPM_X]
+    record = seeds["behaviours"][BPM_X]
     sigma = float(record["noise"]["absolute"])
     drift = series.wander(
         series.channel_key_bytes(BPM_X),

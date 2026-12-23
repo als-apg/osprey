@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import copy
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -22,14 +23,13 @@ from osprey.services.virtual_accelerator.serving import runner_config
 from osprey.services.virtual_accelerator.serving.runner_config import (
     FLOAT_PRECISION,
     apply_safety,
-    event_addresses,
-    fast_addresses,
-    pass_readback,
-    periodic_addresses,
-    setting_records,
 )
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
+from osprey_connectors.simulation.passes import PassRoster
+from osprey_connectors.simulation.passes import readback as pass_readback
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
+    BEHAVIOURS_FILE,
     SCHEMAS,
     VARIABLES_FILE,
     SimulatorView,
@@ -38,6 +38,27 @@ from tests._builds import BuiltProject
 from tests._simulator_view import view_channel
 
 STATUS = "T:SIM:M:STATUS"
+
+
+def event_addresses(view: SimulatorView) -> frozenset[str]:
+    return PassRoster.of(view).event
+
+
+def fast_addresses(view: SimulatorView) -> frozenset[str]:
+    return PassRoster.of(view).fast
+
+
+def periodic_addresses(view: SimulatorView) -> frozenset[str]:
+    return PassRoster.of(view).periodic
+
+
+def setting_records(view: SimulatorView) -> Mapping[str, frozenset[str]]:
+    return PassRoster.of(view).writes
+
+
+def stream_addresses(view: SimulatorView) -> tuple[frozenset[str], frozenset[str]]:
+    roster = PassRoster.of(view)
+    return roster.streams, roster.counters
 
 
 def _binding(record: dict[str, Any], role: str, plane: str | None, refresh: str) -> dict[str, Any]:
@@ -52,14 +73,14 @@ VIEW: dict[str, Any] = {
         {
             "name": "M",
             "engine": "pyat",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
                 _binding(
                     {
                         "id": "1",
-                        "address": "M:HCM:SP",
+                        "inputs": [{"address": "M:HCM:SP"}],
                         "direction": "write",
                         "element": "HCM1",
                         "engine": {"attribute": "KickAngle", "index": 0},
@@ -69,7 +90,12 @@ VIEW: dict[str, Any] = {
                     "pass",
                 ),
                 _binding(
-                    {"id": "2", "address": "M:BPM:X", "element": "BPM1", "engine": {"axis": "x"}},
+                    {
+                        "id": "2",
+                        "reads": [{"address": "M:BPM:X"}],
+                        "element": "BPM1",
+                        "engine": {"axis": "x"},
+                    },
                     "monitor",
                     "x",
                     "pass",
@@ -77,7 +103,7 @@ VIEW: dict[str, Any] = {
                 _binding(
                     {
                         "id": "3",
-                        "address": "M:TUNE:X",
+                        "reads": [{"address": "M:TUNE:X"}],
                         "engine": {"attribute": "tune", "axis": "x"},
                     },
                     "output",
@@ -87,7 +113,7 @@ VIEW: dict[str, Any] = {
                 _binding(
                     {
                         "id": "4",
-                        "address": "M:CHROM:X",
+                        "reads": [{"address": "M:CHROM:X"}],
                         "engine": {"attribute": "chromaticity", "axis": "x"},
                     },
                     "output",
@@ -97,7 +123,7 @@ VIEW: dict[str, Any] = {
                 _binding(
                     {
                         "id": "5",
-                        "address": "M:CHROM:Y",
+                        "reads": [{"address": "M:CHROM:Y"}],
                         "engine": {"attribute": "chromaticity", "index": 1},
                     },
                     "output",
@@ -105,7 +131,11 @@ VIEW: dict[str, Any] = {
                     "periodic",
                 ),
                 _binding(
-                    {"id": "6", "address": "M:CHROM", "engine": {"attribute": "chromaticity"}},
+                    {
+                        "id": "6",
+                        "reads": [{"address": "M:CHROM"}],
+                        "engine": {"attribute": "chromaticity"},
+                    },
                     "output",
                     None,
                     "periodic",
@@ -113,7 +143,7 @@ VIEW: dict[str, Any] = {
                 _binding(
                     {
                         "id": "7",
-                        "address": "M:SLICED",
+                        "reads": [{"address": "M:SLICED"}],
                         "slices": [{"element": "Q1"}],
                         "engine": {"attribute": "chromaticity"},
                     },
@@ -126,7 +156,7 @@ VIEW: dict[str, Any] = {
         {
             "name": "texture",
             "engine": "texture",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
@@ -156,7 +186,7 @@ VIEW: dict[str, Any] = {
 
 
 def _write_view(directory: Path, variables: dict[str, Any]) -> Path:
-    """Write ``variables`` and its ``addresses.json`` as a view under ``directory``."""
+    """Write ``variables``, its ``addresses.json`` and no behaviours as a view under ``directory``."""
     addresses = {
         "schema": SCHEMAS[ADDRESSES_FILE],
         "channels": sorted(channel["address"] for channel in variables["channels"]),
@@ -165,6 +195,9 @@ def _write_view(directory: Path, variables: dict[str, Any]) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     (directory / ADDRESSES_FILE).write_text(json.dumps(addresses), encoding="utf-8")
     (directory / VARIABLES_FILE).write_text(json.dumps(variables), encoding="utf-8")
+    (directory / BEHAVIOURS_FILE).write_text(
+        json.dumps({"schema": SCHEMAS[BEHAVIOURS_FILE], "behaviours": {}}), encoding="utf-8"
+    )
     return directory
 
 
@@ -195,7 +228,7 @@ def test_the_five_write_path_keys_are_set(view: SimulatorView) -> None:
     assert config["update_rate"] == 0.0
     assert config["echo_unconfirmed_writes"] is False
     assert config["alarm_on_refused_write"] is True
-    assert config["clamp_writes"] is True
+    assert config["clamp_writes"] is False
     assert config["control_pvs"] is False
 
 
@@ -308,7 +341,8 @@ def _restamped(tmp_path: Path, refresh: dict[str, str]) -> SimulatorView:
     """The test view with the bindings at ``refresh``'s addresses stamped anew."""
     document = copy.deepcopy(VIEW)
     for record in document["models"][0]["wiring"]:
-        record["refresh"] = refresh.get(record["address"], record["refresh"])
+        for address in record_addresses(record):
+            record["refresh"] = refresh.get(address, record["refresh"])
     return SimulatorView.open(_write_view(tmp_path, document))
 
 
@@ -327,17 +361,46 @@ def test_fast_and_event_addresses_are_the_bindings_refreshing_each(tmp_path: Pat
     assert periodic_addresses(view) == {"M:CHROM", "M:CHROM:X", "M:CHROM:Y"}
 
 
+def _seeded(tmp_path: Path, seeds: dict[str, Any]) -> SimulatorView:
+    """The test view with a camera's channels and ``seeds`` as its ``behaviours.json``."""
+    document = copy.deepcopy(VIEW)
+    document["channels"] += [
+        view_channel("CAM1:image", value_type="waveform", shape=[4, 6], element_type="uint16"),
+        view_channel("CAM1:count", value_type="int"),
+        view_channel("CAM1:other", value_type="int"),
+    ]
+    directory = _write_view(tmp_path, document)
+    (directory / BEHAVIOURS_FILE).write_text(
+        json.dumps({"schema": SCHEMAS[BEHAVIOURS_FILE], "behaviours": seeds}), encoding="utf-8"
+    )
+    return SimulatorView.open(directory)
+
+
+def test_a_view_whose_seeds_state_no_stream_names_none(tmp_path: Path) -> None:
+    view = _seeded(tmp_path, {"CAM1:image": {"start": [0] * 24}, "CAM1:count": {"start": 3}})
+
+    assert stream_addresses(view) == (frozenset(), frozenset())
+
+
+def test_stream_addresses_are_the_posted_waveforms_and_the_channels_that_count_them(
+    tmp_path: Path,
+) -> None:
+    seeds = {
+        "CAM1:image": {"stream": {"rate_hz": 1.0}},
+        "CAM1:count": {"counts": "CAM1:image"},
+        "CAM1:other": {"counts": "M:TUNE:X"},
+        "M:TUNE:X": {"stream": {"rate_hz": 1.0}},
+        "GONE:image": {"stream": {"rate_hz": 1.0}},
+    }
+
+    assert stream_addresses(_seeded(tmp_path, seeds)) == ({"CAM1:image"}, {"CAM1:count"})
+
+
 @pytest.mark.parametrize("refresh", ["fast", "event"])
 def test_either_class_alone_needs_timed_passes(tmp_path: Path, refresh: str) -> None:
     view = _restamped(tmp_path, {"M:TUNE:X": refresh})
 
     assert fast_addresses(view) | event_addresses(view) == {"M:TUNE:X"}
-
-
-def test_the_refresh_words_are_the_view_vocabulary() -> None:
-    from osprey_connectors.simulation.view import REFRESH
-
-    assert {runner_config._FAST, runner_config._EVENT} == set(REFRESH) - {"pass", "periodic"}
 
 
 def _demo_view(built: BuiltProject) -> tuple[SimulatorView, dict[str, Any], dict[str, Any]]:
@@ -375,7 +438,7 @@ def test_periodic_addresses_equal_the_chromaticity_and_moving_health_on_the_demo
     chromaticity = {
         record["address"]
         for model in variables["models"]
-        for record in model.get("wiring") or []
+        for record in wired_channels(model.get("wiring") or [])
         if record.get("element") is None
         and not record.get("slices")
         and (record.get("engine") or {}).get("attribute") == "chromaticity"

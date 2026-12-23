@@ -3,7 +3,7 @@
 Simulation
 ==========
 
-The simulated machine behind the virtual accelerator. The package root imports
+The simulator behind the virtual accelerator. The package root imports
 neither numpy nor lume; the heavier modules are imported by their own names.
 
 .. automodule:: osprey_connectors.simulation
@@ -33,6 +33,8 @@ neither numpy nor lume; the heavier modules are imported by their own names.
 .. automodule:: osprey_connectors.simulation.pulse
 
 .. automodule:: osprey_connectors.simulation.topoff
+
+.. automodule:: osprey_connectors.simulation.alarms
 
 .. automodule:: osprey_connectors.simulation.texture
 

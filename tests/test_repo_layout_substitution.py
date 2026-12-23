@@ -9,8 +9,9 @@ root in ``tmp_path`` laid out that way. Nothing in the repository moves.
 
 Expected: every location follows the move, and nothing keyed by identity does.
 The known-root set and the write boundary name the new top-level names, and the
-boundary keeps every old name the live layout declares as moved from; a rule's copy,
-artifact name, selection and claim are unchanged but for its profile path;
+boundary keeps every old name the live layout declares as moved from; a rule is
+read as an instruction piece from its moved path and a person's text from the
+moved context, and a rule's claim is unchanged but for its profile path;
 messages name the new paths; watchdogs are read from their new source and from
 the unchanged render; fold labels, convention keys, render directories and the
 config key stay as they are.
@@ -52,8 +53,8 @@ _SOURCE_INSTRUCTIONS = "Watch from the authored source.\n"
 _RENDER_INSTRUCTIONS = "Watch from the render.\n"
 
 #: A deployment root in the moved layout: one rule (and one rule no list selects),
-#: one watchdog, one MCP-server package, one user's context, the CI verifier, and
-#: the watchdog's render under ``build/``.
+#: one watchdog, one MCP-server package, one user's context, the CI verifier, one
+#: person file (which no image carries), and the watchdog's render under ``build/``.
 _MOVED_ROOT: dict[str, str] = {
     "profile.yml": "name: moved\nwatchdogs:\n  sentinel:\n    enabled: true\n    engine: agent\n",
     "facility/identity.yaml": "name: moved\n",
@@ -62,9 +63,10 @@ _MOVED_ROOT: dict[str, str] = {
     "agent/rules/y.md": "# y\n",
     "agent/watchdogs/sentinel/instructions.md": _SOURCE_INSTRUCTIONS,
     "agent/mcp_servers/beamline/__init__.py": "",
-    "agent/context/alice/CLAUDE.md": "# alice\n",
+    "agent/context/alice/extra.md": "# alice\n",
     "ops/scripts/verify.sh": "#!/bin/sh\n",
     "build/watchdogs/sentinel/instructions.md": _RENDER_INSTRUCTIONS,
+    "users/alice.yml": "config: {}\n",
 }
 
 #: The same deployment root with a wrong file under the moved rules directory.
@@ -120,7 +122,7 @@ def files_under(root):
 
 
 # --- the planned copies and what a build applies --------------------------------
-copies = profile_conventions.plan_convention_copies(moved, context_users=["alice"])
+copies = profile_conventions.plan_convention_copies(moved)
 planned = [
     {
         "category": c.category,
@@ -135,8 +137,11 @@ applied = build_persistence._apply_conventions(
     moved,
     project,
     context_users=["alice", "bob"],
-    selected=profile_conventions.convention_selections({"rules": ["rules/x"]}),
+    selected=profile_conventions.convention_selections({}),
 )
+
+# --- the instruction pieces: rules and a person's text ---------------------------
+pieces = profile_conventions.load_deployment_pieces(moved, people=["alice"])
 
 # --- a validation error ---------------------------------------------------------
 try:
@@ -218,8 +223,14 @@ print(json.dumps({
         "project": files_under(project),
         "profile": files_under(moved),
     },
+    "pieces": {
+        "extra": sorted(p.name for p in pieces.extra_pieces),
+        "targets": {name: str(text.target) for name, text in sorted(pieces.texts.items())},
+    },
     "selection": {
-        "split": list(profile_conventions.split_convention_selection("rules", ["rules/x", "safety"])),
+        "split": list(
+            profile_conventions.split_convention_selection("skills", ["skills/x", "diagnose"])
+        ),
     },
     "validation_error": validation_error,
     "claim": {
@@ -396,26 +407,22 @@ def test_list_fields_still_select_by_key(probe: dict[str, Any], baseline: dict[s
     assert probe["tables"]["PER_USER_CONTEXT_DIRNAME"] == "web-terminal-context"
 
 
-def test_a_rule_copy_lands_at_the_same_destination_under_the_same_name(
+def test_a_rule_is_read_as_a_piece_from_its_moved_path_and_copied_nowhere(
     probe: dict[str, Any],
 ) -> None:
-    rule = next(c for c in probe["planned"] if c["source"] == "agent/rules/x.md")
-    assert rule == {
-        "category": "rules",
-        "source": "agent/rules/x.md",
-        "destination": ".claude/rules/x.md",
-        "artifact": "rules/x",
-        "owned": "rules/x",
-    }
+    assert {"x", "y"} <= set(probe["pieces"]["extra"])
+    assert probe["pieces"]["targets"]["x"] == "agent/rules/x.md"
+    assert probe["pieces"]["targets"]["y"] == "agent/rules/y.md"
+    assert not any(c["category"] == "rules" for c in probe["planned"])
+    assert not any(path.startswith(".claude/rules/") for path in probe["applied"]["project"])
 
 
-def test_a_profile_list_entry_spelled_with_the_key_selects_the_rule(
+def test_a_list_entry_spelled_with_the_key_selects_and_a_rule_needs_no_list(
     probe: dict[str, Any],
 ) -> None:
-    assert probe["selection"]["split"] == [["safety"], ["rules/x"]]
-    assert "rules/x" in probe["applied"]["owned"]
-    assert ".claude/rules/x.md" in probe["applied"]["project"]
-    assert ".claude/rules/y.md" not in probe["applied"]["project"]
+    assert probe["selection"]["split"] == [["diagnose"], ["skills/x"]]
+    assert {"x", "y"} <= set(probe["pieces"]["extra"])
+    assert not any(name.startswith("rules/") for name in probe["applied"]["owned"])
 
 
 def test_the_claim_target_keeps_its_name_and_names_the_moved_profile_path(
@@ -444,10 +451,11 @@ def test_a_validation_error_names_the_wrong_file_at_its_moved_path(
 def test_the_per_user_context_is_read_and_seeded_at_the_moved_path(
     probe: dict[str, Any],
 ) -> None:
-    context = next(c for c in probe["planned"] if c["category"] == "web-terminal-context")
-    assert context["source"] == "agent/context/alice"
-    assert context["artifact"] == "web-terminal-context/alice"
-    assert "docker/web-terminal-context/alice/CLAUDE.md" in probe["applied"]["project"]
+    assert probe["pieces"]["targets"]["person-alice"] == "agent/context/alice/extra.md"
+    assert not any(c["category"] == "web-terminal-context" for c in probe["planned"])
+    assert not any(
+        path.startswith("docker/web-terminal-context/") for path in probe["applied"]["project"]
+    )
     assert probe["applied"]["seeded"] == ["bob"]
     assert "agent/context/bob/.gitkeep" in probe["applied"]["profile"]
     assert not any(path.startswith("web-terminal-context/") for path in probe["applied"]["profile"])
@@ -535,7 +543,7 @@ def test_the_image_carries_the_moved_sources_and_still_leaves_out_the_excluded_e
         "agent/rules/x.md",
         "agent/watchdogs/sentinel/instructions.md",
         "agent/mcp_servers/beamline/__init__.py",
-        "agent/context/alice/CLAUDE.md",
+        "agent/context/alice/extra.md",
         "ops/scripts/verify.sh",
     } <= set(probe["image_files"])
 

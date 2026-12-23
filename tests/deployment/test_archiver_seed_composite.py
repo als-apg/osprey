@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -41,6 +42,11 @@ from tests._simulator_view import write_texture_view
 
 if TYPE_CHECKING:
     from tests._builds import BuiltProject
+
+
+def _state_stamp(stat: os.stat_result) -> list[int]:
+    """The state stamp a journal records: the state file's inode, mtime and size."""
+    return [stat.st_ino, stat.st_mtime_ns, stat.st_size]
 
 
 @pytest.fixture(autouse=True)
@@ -175,7 +181,7 @@ def test_a_stand_in_deployment_seeds_the_history_a_sandbox_seeds(
 ) -> None:
     monkeypatch.setattr(composite_module, "default_config_path", lambda: None)
     standin = {
-        "services": {"live_standin": {"port": 5064}},
+        "services": {"standin": {"port": 5064}},
         "deployed_services": ["archiver_recorder"],
     }
     times = np.arange(T0.timestamp() - 300.0, T0.timestamp(), 10.0)
@@ -195,7 +201,7 @@ def test_two_seeds_at_different_wall_clock_times_hold_one_past(
     """The event sits at the persisted anchor plus its offset, not at the time of the seed."""
     write_texture_view(
         tmp_path,
-        {PRESSURE: {"nominal": 1e-9}},
+        {PRESSURE: {"start": 1e-9}},
         {"burst": {"archiver": [{"channel": PRESSURE, "events": [SPIKE]}]}},
     )
     _activate(tmp_path, {}, ["burst"], ANCHOR)
@@ -232,8 +238,8 @@ def _pulse_view(root: Path) -> None:
         root,
         {
             WAVE: {"value_type": "waveform"},
-            DRIVER: {"role": "setpoint", "nominal": 2.0},
-            ENABLE: {"value_type": "bool", "nominal": "TRUE"},
+            DRIVER: {"role": "setpoint", "start": 2.0},
+            ENABLE: {"value_type": "bool", "start": "TRUE"},
         },
         {"off": {"archiver": [{"channel": ENABLE, "events": [OFF]}]}},
     )
@@ -242,9 +248,9 @@ def _pulse_view(root: Path) -> None:
         if record["address"] == WAVE:
             record["shape"] = [TRACE_POINTS]
     (view / "variables.json").write_text(json.dumps(variables))
-    seeds = json.loads((view / "seeds.json").read_text())
-    seeds["seeds"][WAVE] = {"pulse": {"driver": DRIVER, "enable": ENABLE}}
-    (view / "seeds.json").write_text(json.dumps(seeds))
+    seeds = json.loads((view / "behaviours.json").read_text())
+    seeds["behaviours"][WAVE] = {"pulse": {"driver": DRIVER, "enable": ENABLE}}
+    (view / "behaviours.json").write_text(json.dumps(seeds))
 
 
 def test_the_deploy_seed_writes_the_traces_the_supply_fired_at_the_persisted_anchor(
@@ -285,7 +291,7 @@ def test_the_archive_composite_places_the_event_from_the_anchor_it_is_given(
 ) -> None:
     view = write_texture_view(
         tmp_path,
-        {PRESSURE: {"nominal": 1e-9}},
+        {PRESSURE: {"start": 1e-9}},
         {"burst": {"archiver": [{"channel": PRESSURE, "events": [SPIKE]}]}},
     )
     at = [T0.timestamp() + SPIKE_OFFSET_S]
@@ -302,10 +308,10 @@ FLAG = "SR:VAC:IP07:STATUS:FAULT"
 SETPOINT = "SR:MAG:HCM:01:CURRENT:SP"
 
 STORE_CHANNELS = {
-    PRESSURE: {"nominal": 1e-9},
-    TEMPERATURE: {"nominal": 25.0},
-    FLAG: {"value_type": "bool", "nominal": "FALSE"},
-    SETPOINT: {"role": "setpoint", "nominal": 5.0},
+    PRESSURE: {"start": 1e-9},
+    TEMPERATURE: {"start": 25.0},
+    FLAG: {"value_type": "bool", "start": "FALSE"},
+    SETPOINT: {"role": "setpoint", "start": 5.0},
 }
 #: What a spike of amplitude 3 still adds at four sigmas, where the rewrite cuts its window.
 CUT = 3.0 * math.exp(-8.0)
@@ -398,7 +404,9 @@ def store(tmp_path: Path, mongo_store: dict[str, Any]):
 def _apply(root: Path, names: list[str]):
     from osprey.simulation.apply import apply_scenarios
 
-    return apply_scenarios(root, names, seed_logbook=False, now=ANCHOR)
+    # The window rewrite, onto the base this module seeds: an apply's full
+    # rebuild would replace the stored samples these tests plant and compare.
+    return apply_scenarios(root, names, seed_logbook=False, seed_sessions=False, now=ANCHOR)
 
 
 def _stored(collection) -> dict[datetime, dict[str, Any]]:
@@ -426,12 +434,14 @@ def test_a_writes_journal_planted_before_a_rewrite_changes_no_sample(store) -> N
     _apply(root, ["burst"])
     clean = _stored(collection)
     _reseed(root, collection)
-    journal = resolve_simulation_state_dir(config, root) / JOURNAL_DIR / JOURNAL_FILE
+    state = resolve_simulation_state_dir(config, root)
+    journal = state / JOURNAL_DIR / JOURNAL_FILE
     journal.parent.mkdir(parents=True, exist_ok=True)
     journal.write_text(
         json.dumps(
             {
                 "active_set_sha256": active_set_sha256(["nominal", "burst"]),
+                "state_stamp": _state_stamp((state / "active_scenarios").stat()),
                 "seq": 1,
                 "writes": [[1, SETPOINT, 1.0]],
             }

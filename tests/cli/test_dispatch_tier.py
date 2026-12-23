@@ -37,7 +37,6 @@ config:
   claude_code.permissions.remove_deny:
     - mcp__osprey_workspace__setup_patch
   web.config_panel.enabled: true
-  web.scaffold_gallery.write_enabled: true
   web.terminal: true
 """
 
@@ -138,7 +137,6 @@ def test_headless_refused_flags_are_the_switch_doors_of_the_door_table() -> None
     assert headless_refused_flags() == switches
     assert headless_refused_flags() == (
         "web.config_panel.enabled",
-        "web.scaffold_gallery.write_enabled",
         "web.terminal",
     )
 
@@ -151,10 +149,6 @@ def test_headless_refused_flags_are_the_switch_doors_of_the_door_table() -> None
             "lifts a base deny",
         ),
         ("config:\n  web.config_panel.enabled: true\n", "web.config_panel.enabled"),
-        (
-            "config:\n  web.scaffold_gallery.write_enabled: true\n",
-            "web.scaffold_gallery.write_enabled",
-        ),
         ("config:\n  web.terminal: true\n", "web.terminal"),
         # Nested spelling names the same key.
         ("config:\n  web:\n    config_panel:\n      enabled: true\n", "web.config_panel.enabled"),
@@ -177,7 +171,7 @@ def test_schema_each_headless_privilege_is_refused(tmp_path: Path, body: str, na
     [
         "config:\n  claude_code.permissions.remove_deny: []\n",
         "config:\n  web.config_panel.enabled: false\n",
-        "config:\n  web.scaffold_gallery.write_enabled: false\n",
+        "config:\n  web.terminal: false\n",
         "name: no config block\n",
     ],
 )

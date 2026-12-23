@@ -106,6 +106,9 @@ async def archiver_downsample(
             "original_points": record["original_points"],
             "downsampled_points": record["returned_points"],
             "numeric": record["numeric"],
+            # Present for a waveform the archive stores reduced: the shape of
+            # each trace in `values` and the live channel's shape.
+            **({"reduction": record["reduction"]} if "reduction" in record else {}),
         }
         for record in records
     ]

@@ -9,16 +9,21 @@
       {
         "key": "facility/",
         "label": "facility",
-        "digest": "a0fd9902f8f20179eb76e1fbca13d95d713504cb722ef9facee5ddbbac7826eb"
+        "digest": "156a5b92441e1bea4bea82f13438e1b205ff0463560e1e42f5ac031f0b75a183"
       },
       {
         "key": "agent/mcp_servers/",
         "label": "convention:mcp_servers",
         "digest": "b114bd3f0234a577c3fee6dedef252d098e4dc7b0b75f945e65a41670dd2ce8d"
+      },
+      {
+        "key": "agent/rules/",
+        "label": "convention:rules",
+        "digest": "81c620bc7abcb36211b2a5322d93618b2d33fa8044de3fe0f3a334265730c1ee"
       }
     ],
-    "profile_hash": "sha256:415c5cfbe12d24fd6aee1569af77b5aa779ef44df602e99292dd3a7bbd60c882",
-    "preset_hash": "sha256:ff6d1b0ca8c3339b22fc0b661ef5c353c106bf7e5991a9c18bbdb649bfb1d008"
+    "profile_hash": "sha256:471b79e2a8d22c23dedeac91bc6eeda4caeb1bb4d31fb6a9d7d40693acd7dfff",
+    "preset_hash": "sha256:0a4c3a2f80c2a202fef4c2229ffaa67be304bc684726047b4c660ec7f088f064"
   },
   "demo": {
     "inputs": [
@@ -30,17 +35,17 @@
       {
         "key": "facility/",
         "label": "facility",
-        "digest": "e59da61cc4622d055cf6d3787bb14055a29167dce81ad3e552690f9f7adaa40f"
+        "digest": "b2f08e7346f19ec8ce5b2536d4c27ed44083c970757d1cd477ec26da085c2d0c"
       },
       {
         "key": "web/canopy/library/",
         "label": "web:canopy-library",
-        "digest": "22c83e4e1a47b7d71c697f7cae474dd6c3bdc7f45a3b6ad5f958cb7d57a88a67"
+        "digest": "1be836f1314c045dcdb530646fb49069bebe9617ee1dec3bf88b99616220fb45"
       },
       {
         "key": "web/canopy/collections/",
         "label": "web:canopy-collections",
-        "digest": "175913a8636894d480e24eab009b2fc2e953b1301536ee81c041027167213f3d"
+        "digest": "a0c8ff449aff5240a00d1c7745d86d28eb8a6d95b838f2a84e1a530abadde7e8"
       },
       {
         "key": "web/canopy/theme/",
@@ -55,12 +60,12 @@
       {
         "key": "agent/rules/",
         "label": "convention:rules",
-        "digest": "30602e5372d14f9cf9cb74f066c9ce3bbc7cd63316a6379e2da583ab2e3e9f25"
+        "digest": "81c620bc7abcb36211b2a5322d93618b2d33fa8044de3fe0f3a334265730c1ee"
       },
       {
         "key": "agent/context/",
         "label": "convention:web-terminal-context",
-        "digest": "c61ffb64e1359cb33da25dc6f72df91e969a68bba360eef3b48612dd6bb0c27d"
+        "digest": "52e22b7259546db89c85f00661745a750e24def4038ea30b7579387fc0d4501d"
       },
       {
         "key": "triggers.yml",
@@ -70,22 +75,22 @@
       {
         "key": "tiers/admin.yml",
         "label": "tier",
-        "digest": "d129a762f2015d8cd2c471a11287ae9ac3e7d11f7c2d145f6b054bd2f64e745d"
+        "digest": "1c4f4261d40a9dd43a4a8eefb75d16559c5964506f18da5f017f03690f4dd457"
       },
       {
         "key": "tiers/channel-finder.yml",
         "label": "tier",
-        "digest": "c1d7a638c6ba8c67a409d545bca0cfd31023e8438a951f00636af22a0369bcf7"
+        "digest": "884696765ed16484fa522f384a6f16b78d8248f5ae80316bc25eb18503962b8d"
       },
       {
         "key": "tiers/knowledge.yml",
         "label": "tier",
-        "digest": "fb19f0ec6ce05693cbf23cfa5410f6e0299db87d7ecc85442d91987887cc7fe1"
+        "digest": "ba6afef6a295473325cff9b7e673b83c12d7e47d99e7d12f8ae914dde5e5738d"
       },
       {
         "key": "tiers/logbook.yml",
         "label": "tier",
-        "digest": "448b3baa8cde505c621fe3937adb9e4b78a61f4e1ca38b3488552ec532af966d"
+        "digest": "8a6c371f259738d4b6ecce0cc884979438d7704036df33796ee57b5a8d216527"
       },
       {
         "key": "tiers/readonly.yml",
@@ -100,10 +105,10 @@
       {
         "key": "apps/panel-builder/",
         "label": "app:panel-builder",
-        "digest": "3f34f2390f1795b5bd1e44ca5ce9539f06a2e63467d6a963e82aa45d52c98b2b"
+        "digest": "89da7d213c7d2b9fcf3d59c02559d3263be1b618db6c92b794b52019e0ab9e50"
       }
     ],
-    "profile_hash": "sha256:e176f84cbe72a5d8486fc36614a3537533d02e8ecf3d85fa7cf36bb5905b9ec5",
-    "preset_hash": "sha256:f418d12d73a3eb23542dc18ee2056bb35e88ed8a9debc66e26a8fb84e59c0dce"
+    "profile_hash": "sha256:3f97efcd9f24dcd1cb6a3d6bba840598d9ccfcdd262c00da8bb1938f2269f50b",
+    "preset_hash": "sha256:f69b3674849e2e8a5b0b52c7b5d64e9dd88c16dda853e5d1d6e8d7c6ea4ea8b3"
   }
 }

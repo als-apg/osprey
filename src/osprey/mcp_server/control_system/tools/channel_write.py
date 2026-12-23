@@ -132,6 +132,7 @@ from osprey.audit.posture import posture_session
 from osprey.mcp_server.approval_record import APPROVAL_MISSING, require_approval_record
 from osprey.mcp_server.control_system import target_state
 from osprey.mcp_server.control_system.error_handling import connector_error_handler
+from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
 from osprey.mcp_server.control_system.server import mcp
 from osprey.mcp_server.errors import NothingAnsweredError, make_error
 from osprey.mcp_server.http import notify_agent_activity_async
@@ -145,7 +146,7 @@ from osprey_connectors.errors import (
 )
 from osprey_connectors.posture_store import CONTROL_OWNER_ENV_VAR, WriteVerdict
 from osprey_connectors.refusals import refusal_text
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 from osprey_connectors.workspace import load_osprey_config
 
 logger = logging.getLogger("osprey.mcp_server.tools.channel_write")
@@ -255,7 +256,7 @@ def _read_record() -> control_context.ControlContext | None:
 
 def _binding_of(record: control_context.ControlContext | None) -> tuple[str, int] | None:
     """The ``(target, generation)`` *record* names, or ``None`` without one."""
-    return None if record is None else (record.target, record.generation)
+    return None if record is None else ((record.target or NO_TARGET_WORD), record.generation)
 
 
 def _read_target_binding() -> tuple[str, int] | None:
@@ -602,7 +603,7 @@ def _check_convergence(record: control_context.ControlContext | None) -> None:
     make_error(
         SWITCH_IN_PROGRESS_ERROR,
         f"switch_in_progress:{named}. The deployment is on "
-        f"{_describe_binding((record.target, record.generation))}, and the controls server "
+        f"{_describe_binding(((record.target or NO_TARGET_WORD), record.generation))}, and the controls server "
         f"on pid {named} has not got there — so nothing was written.",
         [
             "Nothing was written: the refusal happened before the control system was touched.",
@@ -627,7 +628,7 @@ def _write_target(record: control_context.ControlContext | None, section: Any) -
     if record is not None:
         return record.target
     try:
-        return baseline_target(section)
+        return default_target(section)
     except Exception:  # an unnameable target is refused by the verdict, never granted
         logger.warning("Could not name the write's control target", exc_info=True)
         return None
@@ -637,7 +638,8 @@ def _check_write_verdict(record: control_context.ControlContext | None, config: 
     """Refuse a write the write verdict refuses for the session's target.
 
     Asked at entry for the target *record* names (the baseline without one,
-    where every switch is off), over the deployment's ``control_system``
+    where every switch is off; a record on no target refuses as
+    ``no_control_target`` before any verdict), over the deployment's ``control_system``
     section, with the owner left to the verdict's ladder. A verdict that cannot
     be reached refuses as ``record_unavailable``. The message is the verdict's
     phrase, which says who can lift the refusal and names no config key.
@@ -646,6 +648,16 @@ def _check_write_verdict(record: control_context.ControlContext | None, config: 
         fastmcp.ToolError: Carrying the standard envelope. Nothing has been
             sent to the control system at this point.
     """
+    if record is not None and record.target is None:
+        # The record says the login has no control target: the refusal is that,
+        # in the start's own words, not an unknown machine.
+        from osprey.mcp_server.control_system.login_start import NoControlTarget, from_record
+        from osprey.mcp_server.control_system.target_banner import raise_no_control_target
+
+        stated = from_record(record) or NoControlTarget(
+            on=None, targets=(), start=None, reason=None, detail=None
+        )
+        raise_no_control_target(stated, subject="This write")
     section = config.get("control_system") if isinstance(config, dict) else None
     target = _write_target(record, section)
     try:

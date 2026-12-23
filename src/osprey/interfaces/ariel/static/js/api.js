@@ -131,31 +131,6 @@ async function errorFromResponse(response) {
 }
 
 /**
- * Issue a JSON-body request, shared by `post` and `put` (which only differ
- * in HTTP method).
- * @param {string} method - HTTP method ('POST', 'PUT')
- * @param {string} endpoint - API endpoint
- * @param {any} data - Request body
- * @param {RequestOptions} [options]
- * @returns {Promise<any>} Response data
- */
-async function jsonRequest(method, endpoint, data, { signal } = {}) {
-  const response = await fetch(API_BASE + endpoint, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(data),
-    signal,
-  });
-
-  if (!response.ok) {
-    throw await errorFromResponse(response);
-  }
-  return response.json();
-}
-
-/**
  * API client with error handling and response parsing.
  */
 export const api = {
@@ -188,18 +163,19 @@ export const api = {
    * @param {RequestOptions} [options]
    * @returns {Promise<any>} Response data
    */
-  async post(endpoint, data = {}, options = {}) {
-    return jsonRequest('POST', endpoint, data, options);
-  },
-
-  /**
-   * Make a PUT request.
-   * @param {string} endpoint - API endpoint
-   * @param {any} data - Request body
-   * @returns {Promise<any>} Response data
-   */
-  async put(endpoint, data = {}) {
-    return jsonRequest('PUT', endpoint, data);
+  async post(endpoint, data = {}, { signal } = {}) {
+    const response = await fetch(API_BASE + endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(data),
+      signal,
+    });
+    if (!response.ok) {
+      throw await errorFromResponse(response);
+    }
+    return response.json();
   },
 };
 
@@ -474,21 +450,6 @@ export const statusApi = {
   },
 };
 
-/**
- * Config API — read/write config.yml.
- */
-export const configApi = {
-  async get() {
-    return api.get('/config');
-  },
-  /**
-   * @param {string} content - Raw config.yml text.
-   */
-  async update(content) {
-    return api.put('/config', { content });
-  },
-};
-
 export default {
   api,
   capabilitiesApi,
@@ -497,5 +458,4 @@ export default {
   entriesApi,
   draftsApi,
   statusApi,
-  configApi,
 };

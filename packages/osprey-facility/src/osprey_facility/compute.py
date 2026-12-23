@@ -42,9 +42,9 @@ wired by two models or a wired element repeated in its deck
 (``wiring-conflict``), a declared ``texture`` model or a channel on a status or
 IOC health address (``model-conflict``), a model input that cannot be delivered
 (see ``check_model_inputs``), a nominal or a wired start value outside its limits band
-(``seed-invalid``), an unseeded setpoint whose limits band excludes 0
-(``seed-missing``), and a scenario fault keyed by a name that is neither a
-channel nor a variable of the model's engine (``engine-invalid``); a wired
+(``behaviour-invalid``), an unseeded setpoint whose limits band excludes 0
+(``behaviour-missing``), and a scenario error that resolves to no target on the
+error roster of its model (:mod:`osprey_facility.scenario_errors`); a wired
 element missing from its deck is ``engine-invalid`` naming the wiring record.
 ``texture`` is then listed last among the models.
 
@@ -72,9 +72,9 @@ from osprey_facility.relations import (
     coarse_reasons,
     end_identity,
 )
+from osprey_facility.scenario_errors import check_scenario_errors
 from osprey_facility.scenarios import (
     check_scenario_attachments,
-    check_scenario_engines,
     check_scenario_events,
 )
 from osprey_facility.served import CONFIG_SOURCE, SIMULATION_MODELS_KEY
@@ -90,6 +90,12 @@ from osprey_facility.validate import (
     stating_files,
 )
 from osprey_facility.wiring import element_stop
+from osprey_facility.wiring_records import (
+    INPUTS,
+    channel_entries,
+    entry_addresses,
+    record_channels,
+)
 
 __all__ = [
     "TEXTURE",
@@ -235,7 +241,7 @@ def _compute(run: _Run, validated: Validated) -> list[FacilityBuildError]:
     _places(run, positions, spans)
     _project_places(document)
     _nominal_band(run)
-    run.errors.extend(check_scenario_engines(document))
+    run.errors.extend(check_scenario_errors(document))
     run.errors.extend(check_scenario_attachments(document, validated.facility_dir))
     run.errors.extend(check_scenario_events(document))
     for check in validated.extra_checks:
@@ -288,45 +294,59 @@ def _model_conflicts(run: _Run) -> None:
 
 
 def _addresses_wired_twice(run: _Run) -> set[str]:
-    """Stop on each address wiring records name more than once; return those addresses.
+    """Stop on each address wired more than once; return those addresses.
 
-    A record names its ``address`` and each of its ``also``.
+    An address is wired once: under ``reads``, or under an ``also``, of one
+    record. Only an input may be named by several records, all of one model,
+    each naming it once as an ``address`` or a ``weight`` under ``inputs``.
     """
-    wired: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    further: set[str] = set()
+    wired: dict[str, list[tuple[dict[str, Any], str]]] = defaultdict(list)
     for model in run.document.get("models", []):
         for record in model.get("wiring", []):
-            names = wiring_addresses(record)
-            further.update(names[1:])
-            for address in names:
-                wired[address].append(record)
-    for address, records in sorted(wired.items()):
-        if len(records) < 2:
+            for side, _position, entry in channel_entries(record):
+                names = entry_addresses(entry)
+                wired[names[0] if names else ""].append((record, side))
+                for name in names[1:]:
+                    wired[name].append((record, "also"))
+                weight = entry.get("weight")
+                if side == INPUTS and isinstance(weight, str):
+                    wired[weight].append((record, INPUTS))
+    wired.pop("", None)
+    twice: set[str] = set()
+    for address, named in sorted(wired.items()):
+        if len(named) < 2:
             continue
+        records = [record for record, _slot in named]
+        ids = [str(record["id"]) for record in records]
+        models = sorted({wid.partition("/")[0] for wid in ids})
+        feeds = all(slot == INPUTS for _record, slot in named) and len(set(ids)) == len(ids)
+        if len(models) == 1 and feeds:
+            continue
+        twice.add(address)
         files = sorted({f for record in records for f in stating_files(record, None, _MODELS_FILE)})
-        if address in further:
-            ids = sorted({str(record["id"]) for record in records})
+        if len(models) > 1:
             run.stop(
                 "wiring-conflict",
                 "channel",
                 address,
                 files,
-                f"wiring records {', '.join(ids)} each name the address"
-                if len(ids) > 1
-                else f"wiring record {ids[0]} names the address more than once",
-                "name the address in one wiring record, once, as its `address` or under `also`",
+                f"models {', '.join(models)} each wire the address",
+                "wire the address in one model",
             )
             continue
-        names = sorted(str(record["id"]).partition("/")[0] for record in records)
+        distinct = sorted(set(ids))
         run.stop(
             "wiring-conflict",
             "channel",
             address,
             files,
-            f"models {', '.join(names)} each wire the address",
-            "wire the address in one model",
+            f"wiring records {', '.join(distinct)} each name the address"
+            if len(distinct) > 1
+            else f"wiring record {distinct[0]} names the address more than once",
+            "name the address once, under `reads` or an `also` of one record; only an "
+            "input feeds several records",
         )
-    return {address for address, records in wired.items() if len(records) > 1}
+    return twice
 
 
 def _inputs(model: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -342,7 +362,8 @@ def _models_and_owners(
     for model in models:
         for record in model.get("wiring") or []:
             if isinstance(record, Mapping):
-                owners[str(record.get("address"))].add(str(model["name"]))
+                for address in record_channels(record):
+                    owners[address].add(str(model["name"]))
     return models, owners
 
 
@@ -613,10 +634,9 @@ def _write_model_paths(document: dict[str, Any], decks: Mapping[str, _Deck]) -> 
 def _positions(run: _Run, decks: Mapping[str, _Deck], twice: set[str]) -> dict[str, _Position]:
     """Each wired device's model, s and length.
 
-    A record whose address is wired twice places no device: its address has
-    already stopped the build with its own line.
+    A record naming an address that is wired twice places no device: the
+    address has already stopped the build with its own line.
     """
-    channels = {c["id"]: c for c in run.document.get("channels", [])}
     located: dict[tuple[str, str], tuple[float, float] | None] = {}
     elements: dict[str, dict[str, dict[str, tuple[float, float]]]] = defaultdict(
         lambda: defaultdict(dict)
@@ -626,9 +646,9 @@ def _positions(run: _Run, decks: Mapping[str, _Deck], twice: set[str]) -> dict[s
         if deck is None:
             continue
         for record in model.get("wiring", []):
-            if record["address"] in twice:
+            if twice.intersection(wiring_addresses(record)):
                 continue
-            for element, device in _wired_elements(record, channels.get(record["address"])):
+            for element, device in _wired_elements(record):
                 key = (deck.name, element)
                 if key not in located:
                     located[key] = _locate(run, deck, record, element)
@@ -656,11 +676,9 @@ def _positions(run: _Run, decks: Mapping[str, _Deck], twice: set[str]) -> dict[s
     return positions
 
 
-def _wired_elements(
-    record: Mapping[str, Any], channel: Mapping[str, Any] | None
-) -> Iterator[tuple[str, str | None]]:
+def _wired_elements(record: Mapping[str, Any]) -> Iterator[tuple[str, str | None]]:
     """Each element a wiring record names, with the device it belongs to."""
-    on = channel.get("on") if channel is not None else None
+    on = record.get("on")
     own = on.get("device") if isinstance(on, dict) else None
     if "element" in record:
         yield str(record["element"]), own
@@ -1043,8 +1061,9 @@ def _nominal_band(run: _Run) -> None:
     defaults: dict[str, tuple[Any, dict[str, Any]]] = {}
     for model in run.document.get("models", []):
         for record in model.get("wiring", []):
-            if "default" in record:
-                defaults[record["address"]] = (record["default"], record)
+            for _side, _position, entry in channel_entries(record):
+                if "default" in entry:
+                    defaults[entry["address"]] = (entry["default"], record)
     setpoint_of = simulated_pairs(channels)
 
     def seed(address: str) -> dict[str, Any]:
@@ -1070,11 +1089,9 @@ def _nominal_band(run: _Run) -> None:
         held = topoff.held_value(own, seed)
         if held is not None:
             return held, stating_files(channel, "simulation", _MODELS_FILE)
-        if "nominal" in own:
+        if "start" in own:
             value_type = channel.get("value_type")
-            coerced = coerce(
-                own["nominal"], value_type, channel.get("options"), channel.get("shape")
-            )
+            coerced = coerce(own["start"], value_type, channel.get("options"), channel.get("shape"))
             return coerced, stating_files(channel, "simulation", _MODELS_FILE)
         setpoint = setpoint_of.get(address)
         if setpoint is not None:
@@ -1084,7 +1101,7 @@ def _nominal_band(run: _Run) -> None:
 
     for readback, setpoint in sorted(setpoint_of.items()):
         own = seed(readback)
-        if readback in defaults or setpoint not in defaults or "nominal" not in own:
+        if readback in defaults or setpoint not in defaults or "start" not in own:
             continue
         mine, _stating = nominal(readback)
         theirs = defaults[setpoint][0]
@@ -1092,7 +1109,7 @@ def _nominal_band(run: _Run) -> None:
             run.errors.append(
                 paired_nominal_error(
                     readback,
-                    own["nominal"],
+                    own["start"],
                     setpoint,
                     theirs,
                     stating_files(channels[readback], "simulation", _MODELS_FILE),
@@ -1110,16 +1127,16 @@ def _nominal_band(run: _Run) -> None:
             channels[address].get("role") == "setpoint"
             and not low <= 0 <= high
             and address not in defaults
-            and "nominal" not in seed(address)
+            and "start" not in seed(address)
             and derived(address) is None
         ):
             run.stop(
-                "seed-missing",
+                "behaviour-missing",
                 "channel",
                 address,
                 sorted({*files, _LIMITS_FILE}),
                 f"limits band [{low:g}, {high:g}] excludes 0 and the channel has no seed",
-                f"add a nominal for it in {source_tree.display_path(source_tree.path('seeds'))}",
+                f"add a `start` for it in {source_tree.display_path(source_tree.path('behaviours'))}",
             )
             continue
         if value < low:
@@ -1129,7 +1146,7 @@ def _nominal_band(run: _Run) -> None:
         else:
             continue
         run.stop(
-            "seed-invalid",
+            "behaviour-invalid",
             "channel",
             address,
             sorted({*files, _LIMITS_FILE}),

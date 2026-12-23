@@ -162,7 +162,7 @@ class HealthRuntimeLifecycle:
         snapshot = control_system_snapshot(expanded)
 
         if self._runtime is None:
-            self._runtime = HealthRuntime(snapshot)
+            self._runtime = HealthRuntime(snapshot, config=expanded)
             self._active_control_system = snapshot
             return []
 
@@ -175,7 +175,7 @@ class HealthRuntimeLifecycle:
         if not self._runtime.ever_constructed:
             # No Channel Access client was ever created — dropping the old
             # runtime and re-snapshotting is race-free and CA-risk-free.
-            self._runtime = HealthRuntime(snapshot)
+            self._runtime = HealthRuntime(snapshot, config=expanded)
             self._active_control_system = snapshot
             self._noticed_control_system = None
             return []

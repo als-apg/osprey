@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from osprey.models.providers.als_apg import ALSAPGProviderAdapter
+from osprey.models.providers.amsc_mag import AMSCMAGProviderAdapter
 from osprey.models.providers.anthropic import AnthropicProviderAdapter
 from osprey.models.providers.base import KEYLESS_API_KEY_PLACEHOLDER, BaseProvider
 from osprey.models.providers.cborg import CBorgProviderAdapter
@@ -62,6 +63,7 @@ def test_declared_probe_kinds():
         DS4ProviderAdapter,
         ALSAPGProviderAdapter,
         CBorgProviderAdapter,
+        AMSCMAGProviderAdapter,
     ):
         assert cls.models_probe == "bearer", cls.name
     assert AnthropicProviderAdapter.models_probe == "anthropic"

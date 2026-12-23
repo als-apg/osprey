@@ -21,7 +21,7 @@ import yaml
 
 from osprey.port_layout import resolve_port_base
 from osprey.services.ariel_search.config import ARIELConfig, resolve_ariel_dsn
-from tests.e2e import sdk_helpers
+from tests.e2e import project_build, sdk_helpers
 from tests.e2e.provider import FORCE_PROVIDER_ENV
 
 CELL_URI = "postgresql://ariel:ariel@localhost:5432/ariel_model_under_test_seed1"
@@ -137,11 +137,11 @@ def test_init_project_states_the_pin_at_init(
     _export(monkeypatch, exported)
     calls: list[list[str]] = []
 
-    def _record(verb: str, args: list[str], *, timeout: int) -> None:  # noqa: ARG001 - stands in for _run_osprey, whose callers name timeout
+    def _record(verb: str, args: list[str], **_named: object) -> None:
         calls.append([verb, *args])
         raise _InitReached
 
-    monkeypatch.setattr(sdk_helpers, "_run_osprey", _record)
+    monkeypatch.setattr(project_build, "_run_verb", _record)
     with pytest.raises(_InitReached):
         sdk_helpers.init_project(tmp_path, "proj", template=template, provider="anthropic")
 

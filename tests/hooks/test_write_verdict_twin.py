@@ -408,26 +408,26 @@ def test_the_verdict_never_raises_on_a_hostile_section(monkeypatch):
 
 def test_a_verdict_carries_the_five_fields():
     verdict = reader.WriteVerdict(
-        allowed=True, reason=None, target="va", kind="simulator", position="asked"
+        allowed=True, reason=None, target="va", kind="virtual", position="asked"
     )
     assert (verdict.allowed, verdict.reason, verdict.target, verdict.kind, verdict.position) == (
         True,
         None,
         "va",
-        "simulator",
+        "virtual",
         "asked",
     )
 
 
 def test_a_verdict_defaults_to_no_position_as_the_package_does():
-    args = {"allowed": False, "reason": "switch_off", "target": "va", "kind": "simulator"}
+    args = {"allowed": False, "reason": "switch_off", "target": "va", "kind": "virtual"}
 
     assert reader.WriteVerdict(**args).position is None
     assert posture_store.WriteVerdict(**args).position is None
 
 
 def test_position_counts_in_a_verdicts_equality_and_repr():
-    args = {"allowed": True, "reason": None, "target": "va", "kind": "simulator"}
+    args = {"allowed": True, "reason": None, "target": "va", "kind": "virtual"}
     asked = reader.WriteVerdict(**args, position="asked")
 
     assert asked == reader.WriteVerdict(**args, position="asked")
@@ -526,7 +526,7 @@ def test_new_names_are_exported():
         "execution_verdict",
         "is_held",
         "launch_pin_term",
-        "machine_kind",
+        "target_kind_by_name",
         "owner_tier_term",
         "parse_switch",
         "refusal_phrase",

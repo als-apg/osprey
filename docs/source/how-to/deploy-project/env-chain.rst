@@ -103,6 +103,10 @@ Don't edit those, because the next command overwrites them:
      - both — the web terminals' password hashes and cookie-signing secrets,
        minted by the deploy, but also where you put an OIDC client id and
        secret by hand (multi-user deployments only; see :doc:`/how-to/web-terminal/multi-user/index`)
+   * - ``.env.dispatch-worker``
+     - machine — the env file every dispatch worker runs with: only the
+       variables a worker needs, generated from the chain (deployments with a
+       ``dispatch:`` block only; see :ref:`env-chain-dispatch-worker`)
    * - ``build/.env.merged``
      - machine — the chain collapsed into one file, for compose providers that
        accept only one
@@ -127,6 +131,36 @@ The generated ``.gitignore`` keeps all of them out of version control except
    .. code-block:: bash
 
       mv .env.production .env.users
+
+.. _env-chain-dispatch-worker:
+
+What a dispatch worker is handed
+--------------------------------
+
+A dispatch worker runs an agent with nobody watching, so whatever its
+container is handed, the agent can read. It is therefore never handed the
+chain itself, which holds every secret of the deployment. It runs with
+``.env.dispatch-worker`` instead, a file at the repository root, mode 0600,
+holding only:
+
+- what a web terminal on the worker's render is entitled to (the render a
+  worker's tier selects, otherwise the deployment's);
+- every variable a ``${NAME}`` or ``${NAME:-default}`` reference in that
+  render's ``config.yml``, ``.mcp.json`` or Claude Code settings names, such
+  as ``EPICS_CA_ADDR_LIST`` or a password inside a database address;
+- the worker's own settings, ``DISPATCH_*`` and ``RETENTION_DAYS``.
+
+It never holds a forge token (``CHANGE_PROPOSALS_*``, ``PANEL_BUILDER_*``) or a
+proxy variable, which reaches the worker by its own route (see
+:ref:`deployment-site-proxy`). A launch token reaches it only where the
+worker's render is entitled to one, never through a reference.
+
+``osprey build`` and every ``osprey up`` regenerate the file, and a changed
+value recreates the worker on the next ``osprey up``. A reference the chain
+does not set is left out. When the chain is the authority on images (local
+image-source mode), a reference to a variable outside the provider catalog
+fails the build and names it; with images from a registry it is a warning. A
+reference with a default never fails.
 
 What a deploy writes back
 -------------------------

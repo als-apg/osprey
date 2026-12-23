@@ -59,6 +59,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors_tests._harness._ports import hold_ports, reserved_ports
 
 pytest.importorskip(
@@ -77,9 +78,9 @@ if importlib.util.find_spec("aioca") is None:
 
 #: The served views, each in a process of its own: the three below, and the
 #: stub view again for a start-up pass that fails. ``stop`` and ``fleet`` are
-#: the servers of ``test_stopped_servers_live.py`` and ``test_server_fleet_live.py``,
+#: the servers of ``test_unreachable_channels_live.py`` and ``test_server_fleet_live.py``,
 #: which serve through this harness.
-SERVERS = ("names", "demo", "stub", "first_pass", "stop", "fleet")
+SERVERS = ("names", "demo", "stub", "first_pass", "stop", "fleet", "ca_only")
 
 #: Whether this is the pytest process rather than a server it spawns. A spawned
 #: server re-imports this module and takes its ports from the spec its parent
@@ -134,6 +135,7 @@ from osprey.services.virtual_accelerator.serving.model_rpc import (  # noqa: E40
     parse_reply,
 )
 from tests._builds import BuiltProject, init_project, run_build  # noqa: E402
+from tests._simulator_view import view_record  # noqa: E402
 from tests.facility._synthetic_trees import write_tree  # noqa: E402
 
 #: The model write token every served runner is started with.
@@ -156,7 +158,7 @@ SAFETY = {
     "update_rate": 0.0,
     "echo_unconfirmed_writes": False,
     "alarm_on_refused_write": True,
-    "clamp_writes": True,
+    "clamp_writes": False,
     "control_pvs": False,
 }
 
@@ -171,6 +173,9 @@ PVA_UDF = (3, 6)
 PVA_RANGE = (2, 2)
 #: (severity, status) of a setpoint whose last put was refused, on Channel Access.
 CA_WRITE = (3, 2)
+#: (severity, status) of a float at or beyond a warning limit, on each wire.
+CA_HIGH = (1, 4)
+PVA_HIGH = (1, 1)
 NO_ALARM = (0, 0)
 
 # -- the names tree: two separator conventions, no physics model ---------------
@@ -184,14 +189,14 @@ NAMES_TREE: dict[str, Any] = {
             "id": SR_SETPOINT,
             "role": "setpoint",
             "pair": SR_READBACK,
-            "simulation": {"nominal": 12.5},
+            "simulation": {"start": 12.5},
         },
         {"id": SR_READBACK},
         {
             "id": BTS_SETPOINT,
             "role": "setpoint",
             "pair": BTS_READBACK,
-            "simulation": {"nominal": 0.25},
+            "simulation": {"start": 0.25},
         },
         {"id": BTS_READBACK},
     ],
@@ -210,8 +215,8 @@ CORRECTOR = "SR:MAG:HCM:01:CURRENT:SP"
 BPM_X = "SR:DIAG:BPM:03:POSITION:X"
 TUNES = ("SR:DIAG:TUNE:X", "SR:DIAG:TUNE:Y")
 CHROMATICITY = ("SR:DIAG:CHROM:X", "SR:DIAG:CHROM:Y")
-SR_STATUS = "ca:SIM:SR:STATUS"
-SR_ENGINEER = "ca:SIM:SR:ENGINEER"
+SR_STATUS = "erf:SIM:SR:STATUS"
+SR_ENGINEER = "erf:SIM:SR:ENGINEER"
 DEMO_ENGINEER = "demo engineer"
 
 #: BPM03's horizontal offset fault, as the model RPC names it.
@@ -238,12 +243,19 @@ STUB_FLAG = "ZZSEAM:F:FLAG"  # bool output of a child that fails to build
 STUB_MODE = "ZZSEAM:F:MODE"  # enum output of the same child
 STUB_COUNT = "ZZSEAM:T:COUNT"  # an int channel of the texture
 STUB_WAVE = "ZZSEAM:T:WAVE"  # a float waveform readback of the texture
+STUB_PRESSURE = "ZZSEAM:T:PRESSURE"  # a texture float above its warning limit
+STUB_CALM = "ZZSEAM:T:CALM"  # a texture float inside its alarm limits
+STUB_PRESSURE_NOMINAL = 4.0e-9
+STUB_ALARM_LIMITS = {"warning": [None, 2.0e-9], "alarm": [None, 1.0e-8]}
 STUB_DELAY = "M/delay"  # the stub's own variable: seconds each read takes
 STUB_PRECISION = 3
 STUB_READING = 4.0
 STUB_SETPOINT_START = 1.0
 STUB_COUNT_NOMINAL = 7
 STUB_WAVE_NOMINAL = [0.13, 0.22, 0.0086]
+STUB_FRAME = "ZZSEAM:T:FRAME"  # a uint16 waveform of rows and columns, seeded from an array file
+STUB_FRAME_ROWS, STUB_FRAME_COLUMNS = 4, 6
+STUB_FRAME_FILE = "arrays/0123456789abcdef.npy"
 #: The periodic pass of the stub view's runner.
 STUB_TICK_S = 0.05
 #: How long each read of the slow stub takes.
@@ -266,7 +278,7 @@ def _stub_model_class() -> type:
         def __init__(self, wiring: list[Mapping[str, Any]]) -> None:
             self._variables: dict[str, Any] = {}
             self._defaults: dict[str, float] = {"delay": 0.0}
-            for entry in wiring:
+            for entry in wired_channels(wiring):
                 address = str(entry["address"])
                 writes = entry.get("direction") == "write"
                 self._variables[address] = ScalarVariable(name=address, read_only=not writes)
@@ -327,7 +339,9 @@ _DESCRIBED_READBACK = {"engine_role": "readback", "plane": None, "refresh": "pas
 
 def _write_stub_view(root: Path) -> Path:
     """A view of two stub children and the texture; returns its directory."""
-    from osprey_connectors.simulation.view import SCHEMAS
+    import numpy as np
+
+    from osprey_connectors.simulation.view import BEHAVIOURS_FILE, BEHAVIOURS_SCHEMA, SCHEMAS
 
     channels = [
         _stub_channel(STUB_RANGE, "M", value_range=[0.0, 1.0], precision=STUB_PRECISION),
@@ -336,45 +350,54 @@ def _write_stub_view(root: Path) -> Path:
         _stub_channel(STUB_MODE, "F", value_type="enum", options=["IDLE", "RUN", "FAULT"]),
         _stub_channel(STUB_COUNT, "texture", value_type="int"),
         _stub_channel(STUB_WAVE, "texture", value_type="waveform", shape=[3]),
+        _stub_channel(STUB_PRESSURE, "texture"),
+        _stub_channel(STUB_CALM, "texture"),
+        _stub_channel(
+            STUB_FRAME,
+            "texture",
+            value_type="waveform",
+            element_type="uint16",
+            shape=[STUB_FRAME_ROWS, STUB_FRAME_COLUMNS],
+        ),
     ]
     stub_models: dict[str, dict[str, Any]] = {
         "M": {
             "settings": {},
             "wiring": [
-                {
-                    "id": "1",
-                    "address": STUB_SETPOINT,
-                    "direction": "write",
-                    "default": STUB_SETPOINT_START,
+                view_record(
+                    "1",
+                    STUB_SETPOINT,
+                    "write",
+                    default=STUB_SETPOINT_START,
                     **_DESCRIBED_SETPOINT,
-                },
-                {"id": "2", "address": STUB_RANGE, "direction": "read", **_DESCRIBED_READBACK},
+                ),
+                view_record("2", STUB_RANGE, "read", **_DESCRIBED_READBACK),
             ],
         },
         "F": {
             "settings": {"fail": "the stub has no deck"},
             "wiring": [
-                {"id": "3", "address": STUB_FLAG, "direction": "read", **_DESCRIBED_READBACK},
-                {"id": "4", "address": STUB_MODE, "direction": "read", **_DESCRIBED_READBACK},
+                view_record("3", STUB_FLAG, "read", **_DESCRIBED_READBACK),
+                view_record("4", STUB_MODE, "read", **_DESCRIBED_READBACK),
             ],
         },
     }
     models: list[dict[str, Any]] = [
-        {"name": name, "engine": STUB_ENGINE, "served": True, "deck": None, **model}
+        {"name": name, "engine": STUB_ENGINE, "simulated": True, "deck": None, **model}
         for name, model in sorted(stub_models.items())
     ]
     models.append(
         {
             "name": "texture",
             "engine": "texture",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
         }
     )
     documents = {
-        "served_models.json": {"models": ["F", "M", "texture"]},
+        "simulated_models.json": {"models": ["F", "M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": [f"{STUB_CODE}:SIM:F:STATUS", f"{STUB_CODE}:SIM:M:STATUS"],
@@ -384,21 +407,38 @@ def _write_stub_view(root: Path) -> Path:
             "models": models,
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {
-            "seeds": {
-                STUB_COUNT: {"nominal": STUB_COUNT_NOMINAL},
-                STUB_WAVE: {"nominal": STUB_WAVE_NOMINAL},
+        "behaviours.json": {
+            "behaviours": {
+                STUB_COUNT: {"start": STUB_COUNT_NOMINAL},
+                STUB_WAVE: {"start": STUB_WAVE_NOMINAL},
+                STUB_PRESSURE: {
+                    "start": STUB_PRESSURE_NOMINAL,
+                    "alarm_limits": STUB_ALARM_LIMITS,
+                },
+                STUB_CALM: {"start": 1.0e-9, "alarm_limits": STUB_ALARM_LIMITS},
+                STUB_FRAME: {"start_array": STUB_FRAME_FILE},
             }
         },
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = root / "data" / "simulator"
     view.mkdir(parents=True)
+    schemas = {**SCHEMAS, BEHAVIOURS_FILE: BEHAVIOURS_SCHEMA}
     for name, document in documents.items():
         (view / name).write_text(
-            json.dumps({"schema": SCHEMAS[name], **document}), encoding="utf-8"
+            json.dumps({"schema": schemas[name], **document}), encoding="utf-8"
         )
+    (view / STUB_FRAME_FILE).parent.mkdir()
+    np.save(view / STUB_FRAME_FILE, _stub_frame())
     return view
+
+
+def _stub_frame() -> Any:
+    """The frame the stub view seeds: every pixel another number, the last above 32767."""
+    import numpy as np
+
+    pixels = np.arange(STUB_FRAME_ROWS * STUB_FRAME_COLUMNS, dtype=np.uint16) * 2800
+    return pixels.reshape(STUB_FRAME_ROWS, STUB_FRAME_COLUMNS)
 
 
 # =============================================================================
@@ -624,6 +664,7 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
             model_write_token=TOKEN,
             tick_interval_s=spec["tick"],
             health_file=Path(spec["health_file"]),
+            pvaccess=spec["pvaccess"],
         )
         _fault_periodic_passes(runner, fault)
         _instrument(runner, observed)
@@ -689,6 +730,13 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
         with observed.lock:
             observed.hold_put_cycle = True
 
+    def bound_ports() -> list[int]:
+        # Every local port a socket of this process is bound to, TCP and UDP.
+        import psutil
+
+        sockets = psutil.Process().net_connections(kind="inet")
+        return sorted({sock.laddr.port for sock in sockets if sock.laddr})
+
     commands: dict[str, Callable[..., Any]] = {
         "config": lambda: json.loads(json.dumps(runner.config)),
         "tick": runner._start_periodic,
@@ -700,6 +748,7 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
         "fail_next_pass": fail_next_pass,
         "undeliverable_next_reply": undeliverable_next_reply,
         "hold_next_put_cycle": hold_next_put_cycle,
+        "bound_ports": bound_ports,
     }
     while True:
         try:
@@ -724,6 +773,8 @@ class _Server:
         self.channels = {str(c["address"]): c for c in view["channels"]}
         self.started: dict[str, Any] | None = None
         self.health_file = Path(spec["health_file"])
+        #: The PVAccess server port and search port this server was given.
+        self.pva_ports = (int(spec["pva_port"]), int(spec["pva_broadcast"]))
         context = multiprocessing.get_context("spawn")
         self._conn, child = context.Pipe()
         self._proc = context.Process(target=_serve, args=(spec, child), daemon=True)
@@ -794,6 +845,7 @@ def _served(
     physics: bool = False,
     stub: bool = False,
     first_pass_fault: str | None = None,
+    pvaccess: bool = True,
 ) -> Iterator[_Server]:
     from osprey_connectors.control_system._ca_loop import get_ca_loop
 
@@ -808,6 +860,7 @@ def _served(
             "physics": physics,
             "stub": stub,
             "first_pass_fault": first_pass_fault,
+            "pvaccess": pvaccess,
             "health_file": str(view_dir.parent / f"{server}-health" / "health.json"),
         }
         view = json.loads((view_dir / "variables.json").read_text(encoding="utf-8"))
@@ -928,9 +981,12 @@ async def read(payload):
         payload["section"], control_target="va"
     )
     try:
-        value = (await connector.read_channel(payload["address"])).value
+        reading = await connector.read_channel(payload["address"])
     finally:
         await connector.disconnect()
+    if payload.get("alarm"):
+        return [reading.metadata.alarm_status, reading.metadata.alarm_severity]
+    value = reading.value
     return value.tolist() if hasattr(value, "tolist") else value
 
 value = asyncio.run(read(json.load(sys.stdin)))
@@ -940,8 +996,11 @@ os._exit(0)
 """
 
 
-def _connector_read(server: str, address: str) -> Any:
-    """``address``'s value as the ``virtual_accelerator`` connector reads it from ``server``."""
+def _connector_read(server: str, address: str, *, alarm: bool = False) -> Any:
+    """``address``'s value as the ``virtual_accelerator`` connector reads it from ``server``.
+
+    With ``alarm``, the read's alarm name and severity in place of its value.
+    """
     gateway = {"address": "127.0.0.1", "port": int(CA_PORTS[server]), "use_name_server": False}
     section = {
         "type": "virtual_accelerator",
@@ -951,7 +1010,7 @@ def _connector_read(server: str, address: str) -> Any:
     }
     done = subprocess.run(
         [sys.executable, "-P", "-c", _CONNECTOR_READ],
-        input=json.dumps({"section": section, "address": address}),
+        input=json.dumps({"section": section, "address": address, "alarm": alarm}),
         capture_output=True,
         text=True,
         timeout=CA_TIMEOUT_S * 2,
@@ -1365,6 +1424,26 @@ class TestDemoComposite:
         assert restated["value"] == held
         assert (restated["severity"], restated["status"]) == NO_ALARM
 
+    @pytest.mark.usefixtures("demo_server")
+    def test_an_out_of_band_ca_put_is_refused_and_not_clamped(self) -> None:
+        held = _ca(CORRECTOR)["value"]
+
+        _caput(CORRECTOR, 20.0)
+        refused = _ca(CORRECTOR)
+
+        assert refused["value"] == held
+        assert (refused["severity"], refused["status"]) == CA_WRITE
+
+    def test_an_out_of_band_pva_put_is_refused_and_not_clamped(self, demo_server: _Server) -> None:
+        from p4p.client.thread import RemoteError
+
+        held = _ca(CORRECTOR)["value"]
+
+        with pytest.raises(RemoteError):
+            demo_server.pva.put(CORRECTOR, {"value": -20.0}, timeout=CA_TIMEOUT_S)
+
+        assert _ca(CORRECTOR)["value"] == held
+
     def test_a_tick_waited_for_behind_a_put_still_ending_its_cycle_restates_the_setpoint(
         self, demo_server: _Server
     ) -> None:
@@ -1541,6 +1620,11 @@ class TestStubComposite:
         # A float channel stating no precision is served the default, not CA's 0.
         assert _ca_precision(STUB_SETPOINT) == FLOAT_PRECISION
 
+    def test_both_transports_bind_the_pvaccess_ports(self, stub_server: _Server) -> None:
+        # The counterpart of the Channel Access only server below: the probe
+        # that finds no PVAccess socket there finds both of them here.
+        assert set(stub_server.pva_ports) <= set(stub_server.ask("bound_ports"))
+
     def test_a_child_failed_at_build_names_its_error_on_its_status_channel(
         self, stub_server: _Server
     ) -> None:
@@ -1593,6 +1677,28 @@ class TestStubComposite:
         )
         assert (pva["value"], _pva_alarm(pva)) == (STUB_READING, PVA_RANGE)
 
+    def test_a_float_beyond_its_warning_limit_is_in_minor_alarm_on_both_wires(
+        self, stub_server: _Server
+    ) -> None:
+        reading = _ca(STUB_PRESSURE)
+        pva = stub_server.pva_get(STUB_PRESSURE)
+
+        assert reading["value"] == pytest.approx(STUB_PRESSURE_NOMINAL)
+        assert (reading["severity"], reading["status"]) == CA_HIGH
+        assert (_pva_alarm(pva), pva["alarm.message"]) == (PVA_HIGH, "HIGH")
+
+    def test_a_float_inside_its_alarm_limits_is_in_no_alarm_on_both_wires(
+        self, stub_server: _Server
+    ) -> None:
+        assert _ca_alarm(STUB_CALM) == NO_ALARM
+        assert _pva_alarm(stub_server.pva_get(STUB_CALM)) == NO_ALARM
+
+    def test_a_limit_alarm_read_through_the_real_connector_is_its_name_and_severity(
+        self,
+        stub_server: _Server,  # noqa: ARG002
+    ) -> None:
+        assert _connector_read("stub", STUB_PRESSURE, alarm=True) == ["HIGH", 1]
+
     def test_an_int_channel_is_an_int_on_both_wires(self, stub_server: _Server) -> None:
         pva = stub_server.pva_get(STUB_COUNT)
 
@@ -1611,6 +1717,30 @@ class TestStubComposite:
         assert list(pva) == pytest.approx(STUB_WAVE_NOMINAL)
         assert _caput(STUB_SETPOINT, target)
         assert _ca(STUB_SETPOINT)["value"] == pytest.approx(target)
+
+    def test_a_uint16_frame_from_an_array_file_is_served_in_its_type_and_shape(
+        self, stub_server: _Server
+    ) -> None:
+        import aioca
+        import numpy as np
+
+        frame = _stub_frame()
+        pva = stub_server.pva_get(STUB_FRAME)
+        info = _on_ca_loop(aioca.cainfo(STUB_FRAME, timeout=CA_TIMEOUT_S, throw=False))
+
+        assert stub_server.channels[STUB_FRAME]["element_type"] == "uint16"
+        # PVAccess: the union member is the element type, and the dimensions run
+        # fastest first, columns before rows, as a standard client reads them.
+        assert np.asarray(pva["value"]).dtype == np.uint16
+        assert np.asarray(pva["value"]).tolist() == frame.reshape(-1).tolist()
+        assert [int(dimension["size"]) for dimension in pva["dimension"]] == [
+            STUB_FRAME_COLUMNS,
+            STUB_FRAME_ROWS,
+        ]
+        # Channel Access has no unsigned 16-bit type: the frame is an array of longs.
+        assert info.ok and info.datatype == aioca.DBR_LONG
+        assert info.count == frame.size
+        assert _ca(STUB_FRAME)["value"] == frame.reshape(-1).tolist()
 
     def test_ticks_coalesce_under_a_slow_stub_and_a_put_lands_within_two_passes(
         self, stub_server: _Server
@@ -1677,3 +1807,34 @@ def test_a_failing_start_up_pass_is_what_first_pass_returns(
     assert started["health"]["state"] == "degraded"
     assert started["health"]["passes_failed"] == 1
     assert started["health"]["last_pass"]["outcome"] == "failed"
+
+
+def test_channel_access_alone_serves_without_a_pvaccess_socket(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    view_dir = _write_stub_view(tmp_path_factory.mktemp("ca_only"))
+
+    with _served(
+        view_dir, "ca_only", tick_interval_s=STUB_TICK_S, stub=True, pvaccess=False
+    ) as served:
+        config = served.ask("config")
+        setpoint = _ca(STUB_SETPOINT)
+        assert _caput(STUB_SETPOINT, STUB_SETPOINT_START + 1.0)
+        written = _wait_until(
+            lambda: _ca(STUB_SETPOINT)["value"] == pytest.approx(STUB_SETPOINT_START + 1.0)
+        )
+        served.ask("tick_and_wait")
+        bound = set(served.ask("bound_ports"))
+        health = json.loads(served.health_file.read_text(encoding="utf-8"))
+        with pytest.raises(TimeoutError):
+            served.rpc("status", timeout=2.0)
+
+    assert config["protocol"] == ["ca"]
+    assert setpoint["value"] == pytest.approx(STUB_SETPOINT_START)
+    assert written
+    # Channel Access is served, and neither PVAccess port is bound.
+    assert int(CA_PORTS["ca_only"]) in bound
+    assert not bound & set(served.pva_ports)
+    # The health record is kept without the PVAccess side.
+    assert health["state"] == "serving"
+    assert health["passes_failed"] == 0

@@ -32,6 +32,7 @@ from osprey.cli.init_cmd import init
 from osprey.cli.profile_cmd import profile
 from osprey.utils.workspace import RETIRED_LAYER_DIRS
 from osprey_connectors.errors import BuildProfileError
+from tests._builds import BuiltProject, strip_machine
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 from tests.fixtures.lifecycle_repo import (
     EXEMPLAR_DIRNAME,
@@ -136,21 +137,12 @@ def test_exemplar_tiers_are_titled_after_the_deployment_and_shared_logins_keep_t
     assert titles["tiers/logbook.yml"] == "Logbook Research"
 
 
-def test_exemplar_profile_and_layers_build_every_render(
-    exemplar_repo: Path, tmp_path: Path
-) -> None:
+def test_the_demo_preset_and_its_layers_build_every_render(built_demo: BuiltProject) -> None:
     """The emitted repo builds: one render per login it holds."""
-    import shutil
-
-    repo = tmp_path / EXEMPLAR_DIRNAME
-    shutil.copytree(exemplar_repo, repo)
-
-    result = invoke_build(repo)
-
-    assert result.exit_code == 0, result.output
     for relative in EXEMPLAR_LAYER_FILES:
+        assert (built_demo.repo / relative).is_file(), relative
         stem = Path(relative).stem
-        assert (repo / "build" / f"{EXEMPLAR_DIRNAME}-{stem}").is_dir(), stem
+        assert (built_demo.build_dir / f"{built_demo.repo.name}-{stem}").is_dir(), stem
 
 
 def test_exemplar_layer_texts_parse_to_deltas_keyed_by_render_name() -> None:
@@ -335,6 +327,8 @@ def test_a_backend_only_deployment_writes_and_builds_its_dispatch_tier(
 
     assert result.exit_code == 0, result.output
     assert _layer_names(target, "tiers") == {"readonly"}
+    # The dispatch tier is the profile's; the machine has no part in it.
+    strip_machine(target)
     add_scaffold_app(target)
     assert _layer_names(target, "apps") == {LISTED_APP, "panel-builder"}
 
@@ -403,6 +397,9 @@ def test_a_name_that_is_both_a_tier_and_a_shared_login_is_refused(
 def test_a_malformed_emitted_layer_is_reported_before_anything_is_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """One parse validates the emitted deltas and feeds every later reader, so a
+    bad one gets the diagnostic naming its file rather than a raw YAML
+    traceback — and gets it before the target directory exists."""
     import osprey.cli.build_profile_emit as emit_mod
     from osprey.cli.profile_cmd import _materialize_profile_directory
 

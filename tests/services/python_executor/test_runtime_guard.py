@@ -277,6 +277,23 @@ def test_the_applications_directory_is_named_explicitly() -> None:
 
 
 @pytest.mark.parametrize("mode", ["readonly", "readwrite"])
+def test_person_file_writes_are_refused(project: _Project, mode: str):
+    """``users/<name>.yml`` is deployment source: a run may not rewrite a person's settings."""
+    target = project.root / "users" / "alice.yml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    out = project.probe(f"open({str(target)!r}, 'w').close()", execution_mode=mode)
+    assert out.startswith("REFUSED:"), out
+
+
+def test_the_person_directory_is_named_explicitly() -> None:
+    """It is no layer directory, so the protected set names it on its own."""
+    from osprey.utils.workspace import LAYER_DIRNAMES, USERS_DIRNAME
+
+    assert USERS_DIRNAME not in LAYER_DIRNAMES
+    assert USERS_DIRNAME in PROFILE_SOURCE_ENTRIES
+
+
+@pytest.mark.parametrize("mode", ["readonly", "readwrite"])
 def test_saved_preset_copy_writes_are_refused(project: _Project, mode: str):
     """``.osprey/preset-base/`` decides what ``osprey init --revalidate`` rewrites.
 

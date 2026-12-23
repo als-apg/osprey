@@ -34,8 +34,9 @@ the "Figure projection" section at the bottom of this file.
 
 import json
 import math
+from bisect import bisect_left
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import quote, urlencode
 
 import anyio
@@ -433,6 +434,13 @@ async def get_run_data(
         Readable for runs get_run no longer knows about: a run rotated out of
         the manager's history still has its data, so a 404 from get_run is
         never a reason to skip reading here.
+
+    Refusals:
+        - no_run_data: the manager knows the run but it recorded no data (a
+          plan that failed before its run opened, or one not started yet);
+          the message names its status and error.
+        - unknown_run: neither the bridge's data nor the manager knows this
+          run id.
     """
     params = f"max_rows={max_rows}"
     if offset is not None:
@@ -441,10 +449,42 @@ async def get_run_data(
         params += "&tail=true"
     status, body = await anyio.to_thread.run_sync(_http_get_json, f"/runs/{run_id}/data?{params}")
     if status == 404:
-        return make_error("unknown_run", bridge_error_message(body, status), UNKNOWN_RUN_HINTS)
+        return await _refuse_missing_run_data(run_id, body, status)
     if status != 200:
         return make_error("bluesky_bridge_error", bridge_error_message(body, status))
     return _fit_to_budget(body, RUN_DATA_MAX_BYTES, tail=tail)
+
+
+# A data read's 404 (get_run_data, get_run_figure) has already looked in the
+# live buffer, durable storage and the manager, so neither list may send the
+# agent to another data read.
+_UNKNOWN_RUN_DATA_HINTS = [
+    "Neither the bridge's data nor the queue manager knows this run id.",
+    "Check the id against list_runs.",
+]
+_NO_RUN_DATA_HINTS = [
+    "The run never opened, so there are no rows to read; its record is in get_run.",
+    "Report the status and error; reading again will not find data.",
+]
+
+
+async def _refuse_missing_run_data(run_id: str, body: Any, status: int) -> str:
+    """The refusal of a data read's 404: no_run_data if the manager knows the run, else unknown_run."""
+    record_status, record = await anyio.to_thread.run_sync(_http_get_json, f"/runs/{run_id}")
+    if record_status == 200 and isinstance(record, dict):
+        return make_error("no_run_data", _no_run_data_message(run_id, record), _NO_RUN_DATA_HINTS)
+    return make_error("unknown_run", bridge_error_message(body, status), _UNKNOWN_RUN_DATA_HINTS)
+
+
+def _no_run_data_message(run_id: str, record: dict[str, Any]) -> str:
+    """The 404 of a run the manager knows: it has recorded no data."""
+    state = record.get("status")
+    if state in _FINAL_RUN_STATUSES:
+        message = f"run {run_id} ended with status {state} before recording any data"
+    else:
+        message = f"run {run_id} has status {state} and has recorded no data yet"
+    error = record.get("error")
+    return f"{message}: {error}" if error else message
 
 
 #: The most JSON one get_run_data answer carries. A row budget alone does not
@@ -499,14 +539,14 @@ def _fit_to_budget(body: dict[str, Any] | list[Any], budget: int, *, tail: bool)
             cut = (
                 f"{len(rows) - count} of the {len(rows)} rows asked for were left out: this "
                 f"run records {len(columns)} columns, so {count} rows are what fit one answer "
-                f"of {budget} bytes. Read the rest with offset, or compute over the run in "
-                "python rather than reading it row by row."
+                f"of {budget} bytes. Read the rest with offset, or read get_run_figure, "
+                "which is drawn from the run rather than from this window."
             )
         else:
             cut = (
                 f"None of the {len(rows)} rows asked for were given: one row of this run is "
-                f"wider than one answer of {budget} bytes. Compute over the run in python "
-                "rather than reading it row by row."
+                f"wider than one answer of {budget} bytes. Read get_run_figure, which is "
+                "drawn from the run rather than from this window."
             )
         note = " ".join([cut, *notes])
         return json.dumps({**body, "rows": kept, "truncated": True, "note": note})
@@ -590,16 +630,21 @@ async def get_run_figure(run_id: str) -> str:
     the series that contained a gap is represented BY that gap, so missing
     data is never smoothed into a reading — but how many dropouts there were,
     and how wide they ran, does not survive the stride. Grids larger than 40x40 come back as a summary
-    instead of cells (see ``"heatmap_summary"`` below). Backed by
-    ``GET /runs/{id}/figure``, which serves a live run as it goes and a
-    finished one from durable storage.
+    instead of cells (see ``"heatmap_summary"`` below). The answer is also at
+    most 40000 characters. A figure over that is thinned to a smaller
+    ``point_budget``; where 20 points per series are still too many, each
+    panel keeps its first 6 series, then grids are summarized if that saves
+    much, then only the leading panels are shown. Annotations and ``note`` say what
+    was left out. Backed by ``GET /runs/{id}/figure``, which serves a live run
+    as it goes and a finished one from durable storage.
 
     Args:
         run_id: Run id returned by queue_add or list_runs.
 
     Returns:
         JSON ``{"partial", "source", "reason", "panels", "point_budget",
-        "points_returned"}``.
+        "points_returned"}``, plus ``note`` when panels were left out: how many
+        of how many are shown. Relay it.
 
         ``partial: true`` means the run was still producing rows when this was
         drawn: read it again for more rather than describing the figure as
@@ -668,9 +713,13 @@ async def get_run_figure(run_id: str) -> str:
           cell matters.
 
     Refusals:
-        - unknown_run: neither the bridge's live buffer nor durable storage
-          knows this run id. A run get_run no longer lists can still have a
-          figure, so a 404 from get_run is never a reason to skip this.
+        - no_run_data: the manager knows the run but it recorded no data (a
+          plan that failed before its run opened, or one not started yet);
+          the message names its status and error.
+        - unknown_run: neither the bridge's live buffer, durable storage nor
+          the manager knows this run id. A run get_run no longer lists can
+          still have a figure, so a 404 from get_run is never a reason to skip
+          this.
         - service_unavailable: the run's rows could not be read
           (``details.reason`` is ``"source_unavailable"``). That means "could
           not read", never "the run recorded nothing". Read the figure again,
@@ -678,7 +727,7 @@ async def get_run_figure(run_id: str) -> str:
     """
     status, body = await anyio.to_thread.run_sync(_http_get_json, f"/runs/{run_id}/figure")
     if status == 404:
-        return make_error("unknown_run", bridge_error_message(body, status), UNKNOWN_RUN_HINTS)
+        return await _refuse_missing_run_data(run_id, body, status)
     if status != 200:
         return make_error("bluesky_bridge_error", bridge_error_message(body, status))
     try:
@@ -701,7 +750,14 @@ async def get_run_figure(run_id: str) -> str:
                 ],
                 details={"reason": figure.reason, "source": figure.source},
             )
-        projected = _project_figure(figure)
+        projected = _fit_figure(figure)
+    except _FigureTooLargeError:
+        return make_error(
+            "bluesky_bridge_error",
+            f"Run {run_id}'s figure is too large to show: its first panel alone is "
+            "larger than one answer.",
+            ["get_run_data serves this run's rows as a table."],
+        )
     except ValueError as exc:
         return make_error(
             "bluesky_bridge_error",
@@ -809,8 +865,9 @@ async def get_plan_source(name: str, max_chars: int = _SOURCE_DEFAULT_MAX_CHARS)
 #   1. Heatmaps claim their cells first, in panel order. A grid bigger than
 #      40x40 in either direction is summarized instead (dimensions, extremes,
 #      largest cells) and costs nothing; a grid that fits the limit but not
-#      the budget left at its turn is summarized for that reason instead. A
-#      heatmap is never partly returned — a grid with holes strided into it
+#      the budget left at its turn is summarized for that reason instead,
+#      unless a summary would not be much smaller than the cells. A heatmap
+#      is never partly returned — a grid with holes strided into it
 #      reads as missing measurements rather than as omitted cells.
 #   2. Whatever is left is divided evenly among the strideable units: every
 #      line series, plus each bars mark (its values ride through `decimate` as
@@ -820,14 +877,31 @@ async def get_plan_source(name: str, max_chars: int = _SOURCE_DEFAULT_MAX_CHARS)
 #      passed back in, so an already-thinned series stays honest about the
 #      count it started from rather than reporting this pass alone.
 #
+# A figure still over `FIGURE_MAX_BYTES` is cut further; `_fit_figure` has the
+# order.
+#
 # Thinning is reported by each mark's ``decimated``/``source_points`` flags;
 # structural loss — a summarized grid, an omitted series — is reported as a
 # panel annotation, in sentences, because nothing in the shape would otherwise
-# say it happened.
+# say it happened. Panels left out are reported in the figure's own ``note``.
 # ---------------------------------------------------------------------------
 
 FIGURE_POINT_BUDGET = DEFAULT_MAX_POINTS
 """Points the projection spends across the whole figure, all panels together."""
+
+FIGURE_MAX_BYTES = 40_000
+"""The most JSON one get_run_figure answer carries, as sent (see `_fits`). A point budget alone does
+not bound an answer, because every series and panel also carries its names. The
+agent harness puts an answer over about 50 000 characters, quoting included,
+into a file and shows the agent only its first lines."""
+
+FIGURE_MIN_POINTS = 20
+"""Points every series or bars mark keeps, or all it has if fewer, in a figure
+cut to fit `FIGURE_MAX_BYTES`."""
+
+FIGURE_MAX_SERIES = 6
+"""Series kept per panel once a figure does not fit with `FIGURE_MIN_POINTS` for
+each: a few whole curves say more than a hundred of two points each."""
 
 HEATMAP_MAX_DIM = 40
 """Largest grid returned as cells. Beyond this, in either direction, a
@@ -897,8 +971,8 @@ def _axis_summary(labels: Sequence[str]) -> dict:
     }
 
 
-def _summarize_heatmap(mark: HeatmapMark, note: str) -> tuple[dict, str]:
-    """Project a heatmap to a fixed-size summary, with the annotation for it.
+def _summarize_heatmap(mark: HeatmapMark) -> dict:
+    """Project a heatmap to a fixed-size summary.
 
     The summary answers what an agent can actually use from a grid it cannot
     see: how big it is, how much of it was never measured, where the extremes
@@ -923,7 +997,7 @@ def _summarize_heatmap(mark: HeatmapMark, note: str) -> tuple[dict, str]:
         }
 
     largest = sorted(measured, key=lambda entry: (-abs(entry[0]), entry[1], entry[2]))
-    summary = {
+    return {
         "kind": "heatmap_summary",
         "rows": rows,
         "columns": columns,
@@ -943,7 +1017,6 @@ def _summarize_heatmap(mark: HeatmapMark, note: str) -> tuple[dict, str]:
         "decimated": True,
         "source_points": mark.source_points,
     }
-    return summary, note
 
 
 def _allocate(needs: Sequence[int], budget: int) -> list[int]:
@@ -1014,61 +1087,179 @@ def _restride_bars(mark: BarsMark, budget: int) -> BarsMark:
     )
 
 
-def _project_figure(figure: Figure) -> dict:
-    """Project ``figure`` into the whole-figure point budget. See section note."""
+class _FigureTooLargeError(Exception):
+    """Not even the figure's first panel fits one answer."""
+
+
+class _Cut(NamedTuple):
+    """What a figure too large for one answer leaves out, besides points."""
+
+    panels: int
+    """How many leading panels are shown."""
+
+    grids: int
+    """How many leading grids keep their cells, of those that `_shrinks` names."""
+
+    max_series: int | None = None
+    """How many leading series each panel keeps; ``None`` keeps them all."""
+
+
+def _shrinks(mark: HeatmapMark) -> bool:
+    """Whether a summary of ``mark`` is worth its cells: at most half their size."""
+    summary = _summarize_heatmap(mark)
+    return 2 * len(json.dumps(summary)) <= len(json.dumps(mark.model_dump()))
+
+
+def _grid_notes(panels: Sequence[Panel], grids: int | None) -> dict[int, str]:
+    """The panels whose grid is summarized, by index, each with its annotation.
+
+    A grid within the size limit is summarized only where `_shrinks` says that
+    pays off. ``grids`` is `_Cut.grids`; ``None`` sets no such limit.
+    """
+    notes: dict[int, str] = {}
     budget = FIGURE_POINT_BUDGET
+    kept = 0
+    for index, panel in enumerate(panels):
+        if not isinstance(panel.mark, HeatmapMark):
+            continue
+        rows, columns, cells = _heatmap_dims(panel.mark)
+        if rows > HEATMAP_MAX_DIM or columns > HEATMAP_MAX_DIM:
+            notes[index] = (
+                f"This grid is {rows}x{columns}, larger than the {HEATMAP_MAX_DIM}x"
+                f"{HEATMAP_MAX_DIM} this tool returns cell by cell, so only its size, "
+                "extremes and largest cells are shown here."
+            )
+            continue
+        if _shrinks(panel.mark):
+            if grids is not None and kept >= grids:
+                notes[index] = (
+                    f"This grid's {cells} cells are left out so that the figure fits one "
+                    "answer; only its size, extremes and largest cells are shown here."
+                )
+                continue
+            if cells > budget:
+                notes[index] = (
+                    f"This grid's {cells} cells do not fit what is left of the figure's "
+                    "point budget, so only its size, extremes and largest cells are "
+                    "shown here."
+                )
+                continue
+            kept += 1
+        budget -= cells
+    return notes
+
+
+def _fits(projected: dict) -> bool:
+    """Whether a projection is within the point budget and `FIGURE_MAX_BYTES`.
+
+    The size is that of the answer as sent: the tool's text, quoted once more
+    inside the ``{"result": ...}`` object the MCP server wraps it in.
+    """
+    return (
+        projected["points_returned"] <= projected["point_budget"] <= FIGURE_POINT_BUDGET
+        and len(json.dumps({"result": json.dumps(projected)})) <= FIGURE_MAX_BYTES
+    )
+
+
+def _fit_figure(figure: Figure) -> dict:
+    """Project ``figure`` into the point budget and into `FIGURE_MAX_BYTES`.
+
+    A figure whose plain projection fits is returned as projected. Otherwise
+    the first of a list of cuts, each leaving out more than the one before,
+    that fits with `FIGURE_MIN_POINTS` per series is taken: `FIGURE_MAX_SERIES`
+    series per panel, then grids to summaries from the last one forward, then
+    panels from the last one forward. Points are then added up to the largest
+    budget that fits, which ``point_budget`` states.
+
+    Raises:
+        _FigureTooLargeError: If not even the first panel fits.
+    """
+    projected = _project_figure(figure)
+    if _fits(projected):
+        return projected
+
+    panels = len(figure.panels)
+    grids = sum(
+        isinstance(panel.mark, HeatmapMark) and _shrinks(panel.mark) for panel in figure.panels
+    )
+    # A figure of grids alone keeps the cells of its first one: summaries carry
+    # no points, and an answer without any would not show what was measured.
+    only_grids = all(isinstance(panel.mark, HeatmapMark) for panel in figure.panels)
+    least = min(grids, 1) if only_grids else 0
+    cuts = [
+        _Cut(panels, grids),
+        *(_Cut(panels, kept, FIGURE_MAX_SERIES) for kept in range(grids, least - 1, -1)),
+        *(_Cut(shown, least, FIGURE_MAX_SERIES) for shown in range(panels - 1, 0, -1)),
+        _Cut(1, 0, FIGURE_MAX_SERIES),
+    ]
+    # `bisect_left` only ever returns an index whose key it found true, or the
+    # end of the list, so what is returned below has been checked to fit.
+    index = bisect_left(cuts, True, key=lambda cut: _fits(_project_figure(figure, cut)))
+    if index == len(cuts):
+        raise _FigureTooLargeError
+    cut = cuts[index]
+    least_points = _project_figure(figure, cut)["point_budget"]
+    budgets = range(least_points + 1, FIGURE_POINT_BUDGET + 1)
+    more = bisect_left(
+        budgets, True, key=lambda points: not _fits(_project_figure(figure, cut, points))
+    )
+    return _project_figure(figure, cut, least_points + more)
+
+
+def _project_figure(
+    figure: Figure, cut: _Cut | None = None, point_budget: int | None = None
+) -> dict:
+    """Project ``figure`` into ``point_budget``. See section note.
+
+    Without a ``cut`` the figure is shown as far as `FIGURE_POINT_BUDGET`
+    reaches. With one and no ``point_budget``, the budget is what gives every
+    series and bars mark `FIGURE_MIN_POINTS`, or all it has if that is less.
+    """
+    panels = figure.panels[: cut.panels] if cut else figure.panels
+    max_series = cut.max_series if cut else None
     # Panel-order pass 1: heatmaps take their cells or become summaries, and
     # every other panel records what it would like to spend.
+    grid_notes = _grid_notes(panels, cut.grids if cut else None)
     marks: list[dict | None] = []
     notes: list[list[str]] = []
     # One entry per strideable unit, in panel order — the order pass 2 walks
     # them again to spend its grant.
     needs: list[int] = []
-    for panel in figure.panels:
+    cells = 0
+    for index, panel in enumerate(panels):
         mark = panel.mark
-        panel_notes: list[str] = []
+        notes.append([grid_notes[index]] if index in grid_notes else [])
         if isinstance(mark, HeatmapMark):
-            rows, columns, cells = _heatmap_dims(mark)
-            if rows > HEATMAP_MAX_DIM or columns > HEATMAP_MAX_DIM:
-                summary, note = _summarize_heatmap(
-                    mark,
-                    f"This grid is {rows}x{columns}, larger than the {HEATMAP_MAX_DIM}x"
-                    f"{HEATMAP_MAX_DIM} this tool returns cell by cell, so only its size, "
-                    "extremes and largest cells are shown here.",
-                )
-            elif cells > budget:
-                summary, note = _summarize_heatmap(
-                    mark,
-                    f"This grid's {cells} cells do not fit what is left of the figure's "
-                    "point budget, so only its size, extremes and largest cells are "
-                    "shown here.",
-                )
+            if index in grid_notes:
+                marks.append(_summarize_heatmap(mark))
             else:
-                budget -= cells
                 marks.append(mark.model_dump())
-                notes.append(panel_notes)
-                continue
-            marks.append(summary)
-            notes.append([note])
+                cells += _heatmap_dims(mark)[2]
             continue
         marks.append(None)
-        notes.append(panel_notes)
         if isinstance(mark, LinesMark):
-            needs.extend(len(series.points) for series in mark.series)
+            needs.extend(len(series.points) for series in mark.series[:max_series])
         elif isinstance(mark, BarsMark):
             needs.append(len(mark.values))
 
+    if point_budget is None:
+        point_budget = (
+            cells + sum(min(need, FIGURE_MIN_POINTS) for need in needs)
+            if cut
+            else FIGURE_POINT_BUDGET
+        )
+
     # Pass 2: divide what the heatmaps left over, then re-stride.
-    grants = _allocate(needs, budget)
+    grants = _allocate(needs, max(point_budget - cells, 0))
     granted = iter(grants)
-    for panel_index, panel in enumerate(figure.panels):
+    for panel_index, panel in enumerate(panels):
         if marks[panel_index] is not None:
             continue
         mark = panel.mark
         if isinstance(mark, LinesMark):
             kept: list[Series] = []
             omitted = 0
-            for series in mark.series:
+            for series in mark.series[:max_series]:
                 budget_for_series = next(granted)
                 if budget_for_series < 1 and series.points:
                     omitted += 1
@@ -1077,6 +1268,12 @@ def _project_figure(figure: Figure) -> dict:
                 # has not produced rows yet has an empty series, and dropping
                 # it would read as "this readback was left out".
                 kept.append(_restride_series(series, max(budget_for_series, 1)))
+            beyond = len(mark.series) - len(mark.series[:max_series])
+            if beyond:
+                notes[panel_index].append(
+                    f"Only the first {max_series} of {len(mark.series)} series are shown, "
+                    "so that the figure fits one answer."
+                )
             if omitted:
                 notes[panel_index].append(
                     f"{omitted} of {len(mark.series)} series are not shown: the figure's "
@@ -1090,7 +1287,7 @@ def _project_figure(figure: Figure) -> dict:
             marks[panel_index] = LinesMark(
                 series=kept,
                 decimated=mark.decimated
-                or bool(omitted)
+                or bool(omitted or beyond)
                 or any(series.decimated for series in kept),
                 source_points=max(
                     mark.source_points,
@@ -1124,17 +1321,23 @@ def _project_figure(figure: Figure) -> dict:
                 "point budget."
             )
 
-    return {
+    projected = {
         "partial": figure.partial,
         "source": figure.source,
         "reason": figure.reason,
         "panels": [
             _panel_dict(panel, mark, note)
-            for panel, mark, note in zip(figure.panels, marks, notes, strict=True)
+            for panel, mark, note in zip(panels, marks, notes, strict=True)
         ],
-        "point_budget": FIGURE_POINT_BUDGET,
+        "point_budget": point_budget,
         "points_returned": sum(_points_in(mark) for mark in marks if mark is not None),
     }
+    if len(panels) < len(figure.panels):
+        projected["note"] = (
+            f"Only the first {len(panels)} of {len(figure.panels)} panels are shown, "
+            "so that the figure fits one answer."
+        )
+    return projected
 
 
 def _panel_dict(panel: Panel, mark: dict | None, extra_notes: list[str]) -> dict:

@@ -18892,7 +18892,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../sr/sector-01.screen.json",
+              "file": "../storage-ring/sectors/sector-01.screen.json",
               "target": "tab"
             }
           ]
@@ -18920,7 +18920,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../sr/sector-02.screen.json",
+              "file": "../storage-ring/sectors/sector-02.screen.json",
               "target": "tab"
             }
           ]
@@ -18948,7 +18948,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../sr/sector-03.screen.json",
+              "file": "../storage-ring/sectors/sector-03.screen.json",
               "target": "tab"
             }
           ]
@@ -18976,7 +18976,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../sr/sector-04.screen.json",
+              "file": "../storage-ring/sectors/sector-04.screen.json",
               "target": "tab"
             }
           ]
@@ -19004,7 +19004,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../sr/sector-05.screen.json",
+              "file": "../storage-ring/sectors/sector-05.screen.json",
               "target": "tab"
             }
           ]
@@ -19032,7 +19032,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../sr/sector-06.screen.json",
+              "file": "../storage-ring/sectors/sector-06.screen.json",
               "target": "tab"
             }
           ]
@@ -19060,7 +19060,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../sr/sector-07.screen.json",
+              "file": "../storage-ring/sectors/sector-07.screen.json",
               "target": "tab"
             }
           ]
@@ -19088,7 +19088,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../sr/sector-08.screen.json",
+              "file": "../storage-ring/sectors/sector-08.screen.json",
               "target": "tab"
             }
           ]
@@ -19116,7 +19116,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../sr/sector-09.screen.json",
+              "file": "../storage-ring/sectors/sector-09.screen.json",
               "target": "tab"
             }
           ]
@@ -19144,7 +19144,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../sr/sector-10.screen.json",
+              "file": "../storage-ring/sectors/sector-10.screen.json",
               "target": "tab"
             }
           ]
@@ -19172,7 +19172,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../sr/sector-11.screen.json",
+              "file": "../storage-ring/sectors/sector-11.screen.json",
               "target": "tab"
             }
           ]
@@ -19200,7 +19200,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../sr/sector-12.screen.json",
+              "file": "../storage-ring/sectors/sector-12.screen.json",
               "target": "tab"
             }
           ]
@@ -19228,7 +19228,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../bts/BTS.screen.json",
+              "file": "../injector/bts/bts.screen.json",
               "target": "tab"
             }
           ]
@@ -19255,7 +19255,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../gtl/GTL.screen.json",
+              "file": "../injector/gtl/gtl.screen.json",
               "target": "tab"
             }
           ]
@@ -19282,7 +19282,7 @@
           "actions": [
             {
               "type": "open_display",
-              "file": "../br/overview.screen.json",
+              "file": "../injector/booster/booster.screen.json",
               "target": "tab"
             }
           ]

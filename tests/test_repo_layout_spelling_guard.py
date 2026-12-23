@@ -76,8 +76,6 @@ def _keys() -> frozenset[str]:
 
 _CATALOG = "src/osprey/agent_runner/build_artifacts/catalog.py"
 _CONVENTIONS = "src/osprey/cli/profile_conventions.py"
-_GALLERY = "src/osprey/interfaces/web_terminal/scaffold_gallery_service.py"
-_CLAUDE_CODE_FILES = "src/osprey/interfaces/web_terminal/claude_code_files.py"
 _TEMPLATE_MANAGER = "src/osprey/cli/templates/manager.py"
 
 #: ``(file, constant text) -> (count, category)`` for each site still allowed
@@ -87,14 +85,8 @@ ALLOWED: Mapping[tuple[str, str], tuple[int, str]] = {
     # profile spells (``exclude: {web-terminal-context: ...}``), which is not a
     # path and did not move; the source tree it renders from is agent/context.
     (_CONVENTIONS, "docker/web-terminal-context"): (1, EQUAL_TO_SOURCE),
-    (_CONVENTIONS, "docker/web-terminal-context/base.md"): (1, EQUAL_TO_SOURCE),
-    (_TEMPLATE_MANAGER, "docker/web-terminal-context"): (1, EQUAL_TO_SOURCE),
-    ("src/osprey/deployment/web_terminals/seeding.py", "docker/web-terminal-context"): (
-        1,
-        EQUAL_TO_SOURCE,
-    ),
     # The framework's own template trees, not laid out as a deployment.
-    (_TEMPLATE_MANAGER, "claude_code/web-terminal-context"): (1, TEMPLATE_TREE),
+    (_CATALOG, "web-terminal-context/base.md"): (1, TEMPLATE_TREE),
     ("src/osprey/cli/profile_cmd.py", "web-terminal-context"): (1, TEMPLATE_TREE),
 }
 

@@ -59,6 +59,7 @@ from typing import Final, Literal, TypeGuard
 
 __all__ = [
     "CLI_CONTROL_SYSTEM_TYPES",
+    "CONTAINER",
     "CONTROL_TARGETS",
     "ControlTarget",
     "DEFAULT_VA_PORT",
@@ -73,19 +74,19 @@ __all__ = [
     "LIMITS_MODES",
     "LIMITS_MODE_EXCLUSIVE",
     "LIMITS_MODE_OPTIONAL",
-    "LIVE_STANDIN",
     "LimitsPosture",
     "MOCK_ARCHIVER",
     "MONGODB_ARCHIVER",
     "MYA_ARCHIVER",
+    "NO_ARCHIVER",
     "OPCUA",
     "RETIRED_CONTROL_SYSTEM_TYPES",
-    "SERVED",
     "SERVING_KEY",
     "SERVING_LEAF",
     "SERVING_MODES",
     "SET_CONTROL_SYSTEM_TYPES",
     "SIMULATED_TYPES",
+    "STANDIN",
     "STANDIN_TYPES",
     "TANGO",
     "TARGET_LIVE",
@@ -100,15 +101,15 @@ __all__ = [
     "WRITES_KEY",
     "archiver_settings_errors",
     "archiver_settings_key",
-    "baseline_target",
     "configured_targets",
     "connector_transport",
+    "default_target",
     "incomplete_limits_blocks",
     "is_simulated",
     "limits_database_required",
-    "machine_kind",
+    "target_kind_by_name",
     "most_restrictive_limits_posture",
-    "published_machine_kind",
+    "published_target_kind",
     "reset_second_real_block_warnings",
     "resolve_archiver_settings",
     "resolve_archiver_type",
@@ -116,8 +117,10 @@ __all__ = [
     "resolve_serving",
     "resolve_target",
     "retired_type_message",
+    "serving_value_error",
     "speaks_channel_access",
     "switch_capable",
+    "target_kind",
     "talks_to_network",
     "target_configured",
     "target_limits_posture",
@@ -157,8 +160,8 @@ OPCUA = "opcua"
 #: A connector type of its own — served by the EPICS connector, but keyed apart
 #: from ``epics`` so that the facility's authored ``epics`` block stays the one
 #: thing ``live`` can mean, and the stand-in gets its own
-#: ``control_system.connector.live_standin`` block to be configured from.
-LIVE_STANDIN = "live_standin"
+#: ``control_system.connector.standin`` block to be configured from.
+STANDIN = "standin"
 
 #: Channel Access port the shipped Virtual Accelerator soft-IOC serves on. It is
 #: here rather than only in the VA connector because the deployment layer fills
@@ -168,12 +171,16 @@ DEFAULT_VA_PORT = 5064
 
 # -- Where the simulator runs --
 #: The leaf under ``control_system.connector.virtual_accelerator`` that says
-#: where the simulator runs: ``served`` from its container over Channel Access,
-#: or ``in_process`` inside the process that asks, with no network at all.
+#: where the simulator runs, its venue: ``container``, served from its container
+#: over Channel Access, or ``in_process`` inside the process that asks, with no
+#: network at all.
 SERVING_LEAF = "serving"
-SERVED = "served"
+CONTAINER = "container"
 IN_PROCESS = "in_process"
-SERVING_MODES = (SERVED, IN_PROCESS)
+SERVING_MODES = (CONTAINER, IN_PROCESS)
+#: Venue values no deployment may state any more, each with the value that
+#: replaces it. Refused, never read as their replacement.
+_RETIRED_SERVING_VALUES = {"served": CONTAINER}
 SERVING_KEY = f"control_system.connector.{VIRTUAL_ACCELERATOR}.{SERVING_LEAF}"
 
 # -- Transports: the wire a connector speaks --
@@ -190,7 +197,7 @@ _TRANSPORT_OPCUA = "opcua"
 _TRANSPORTS = {
     EPICS: TRANSPORT_CA,
     VIRTUAL_ACCELERATOR: TRANSPORT_CA,
-    LIVE_STANDIN: TRANSPORT_CA,
+    STANDIN: TRANSPORT_CA,
     DOOCS: _TRANSPORT_DOOCS,
     TANGO: _TRANSPORT_TANGO,
     OPCUA: _TRANSPORT_OPCUA,
@@ -200,7 +207,7 @@ _TRANSPORTS = {
 #: Type names no deployment may state any more, each with the type that now
 #: means it. A table rather than a missing registration, so that every site
 #: refusing one says what to write instead.
-RETIRED_CONTROL_SYSTEM_TYPES = {"mock": VIRTUAL_ACCELERATOR}
+RETIRED_CONTROL_SYSTEM_TYPES = {"mock": VIRTUAL_ACCELERATOR, "live_standin": STANDIN}
 
 #: What a factory says when it builds from a section that states no type.
 UNSET_TYPE_WARNING = (
@@ -215,6 +222,8 @@ EPICS_ARCHIVER = "epics_archiver"
 MONGODB_ARCHIVER = "mongodb_archiver"
 DOOCS_ARCHIVER = "doocs_archiver"
 MYA_ARCHIVER = "mya_archiver"
+#: The deployment keeps no history: no store is read and none is made up.
+NO_ARCHIVER = "no_archiver"
 
 # -- CLI choice lists (only types with implementations) --
 CLI_CONTROL_SYSTEM_TYPES = [EPICS, VIRTUAL_ACCELERATOR, DOOCS, TANGO, OPCUA]
@@ -224,15 +233,16 @@ _CLI_ARCHIVER_TYPES = [
     MONGODB_ARCHIVER,
     DOOCS_ARCHIVER,
     MYA_ARCHIVER,
+    NO_ARCHIVER,
 ]
 
 #: Settable, not initable. A deployment may be pointed at its stand-in once it
-#: has one — ``osprey set connector=live_standin`` is how a session starts on
+#: has one — ``osprey set connector=standin`` is how a session starts on
 #: the soft IOC — but ``osprey init`` never offers it: a fresh project has no
 #: stand-in to point at, so a project that began on one would name a machine
 #: that does not exist. Hence one list for what the ``connector:`` shorthand
 #: accepts and another, narrower one for what ``init`` will materialize.
-SET_CONTROL_SYSTEM_TYPES = [*CLI_CONTROL_SYSTEM_TYPES, LIVE_STANDIN]
+SET_CONTROL_SYSTEM_TYPES = [*CLI_CONTROL_SYSTEM_TYPES, STANDIN]
 
 # -- Control targets --
 # What a *deployment* can be pointed at, as opposed to what a *config* selects.
@@ -309,19 +319,19 @@ def is_simulated(connector_type: str) -> bool:
 #: for a deployment's ``live`` one — not as the baseline the derivation starts
 #: from, and not as a block it falls back to. A deployment running the stand-in
 #: beside its facility's own block still has exactly one real machine.
-STANDIN_TYPES = (LIVE_STANDIN,)
+STANDIN_TYPES = (STANDIN,)
 
 #: Types whose history is invented rather than recorded, so pairing one with a
 #: synthesizing archiver leaves nothing that ever tells a reader the data is
 #: made up. Both are machines a deployment stands up for itself, and neither has
 #: an archive of its own — see :mod:`osprey_connectors.honesty`.
-INVENTED_HISTORY_TYPES = (VIRTUAL_ACCELERATOR, LIVE_STANDIN)
+INVENTED_HISTORY_TYPES = (VIRTUAL_ACCELERATOR, STANDIN)
 
 #: The target each self-standing machine's type is the baseline of. A type
 #: absent from this table describes the facility's own machine, hence ``live``.
-_BASELINE_TARGETS: dict[str, ControlTarget] = {
+_DEFAULT_TARGETS: dict[str, ControlTarget] = {
     VIRTUAL_ACCELERATOR: TARGET_VA,
-    LIVE_STANDIN: TARGET_STANDIN,
+    STANDIN: TARGET_STANDIN,
 }
 
 
@@ -367,29 +377,45 @@ def _states_type(section: object) -> TypeGuard[dict[object, object]]:
     return isinstance(section, dict) and bool(section.get("type"))
 
 
+def serving_value_error(value: object) -> str:
+    """Why *value* is no venue: the refusal text every reader of the leaf gives.
+
+    A retired value is named with the value that replaces it, so the deployment
+    is told what to write instead.
+    """
+    replacement = _RETIRED_SERVING_VALUES.get(value) if isinstance(value, str) else None
+    if replacement is not None:
+        return (
+            f"{SERVING_KEY} is {value!r}, a retired value: write {replacement!r} instead. "
+            f"The venue is {CONTAINER!r} or {IN_PROCESS!r}."
+        )
+    return f"{SERVING_KEY} is {value!r}; it is {CONTAINER!r} or {IN_PROCESS!r}."
+
+
 def resolve_serving(section: object) -> str:
     """Where the simulator a ``control_system:`` section selects runs.
 
     A section that states no type is the fail-safe default, the simulator in
     process, and the leaf is not read: a section that names nothing must dial
     nothing. A stated ``virtual_accelerator`` answers
-    :data:`SERVING_KEY`, else :data:`SERVED`. Any other stated type is
-    :data:`SERVED`: only the simulator has an in-process venue.
+    :data:`SERVING_KEY`, else :data:`CONTAINER`. Any other stated type is
+    :data:`CONTAINER`: only the simulator has an in-process venue.
 
     Raises:
-        ValueError: when the leaf holds a value outside :data:`SERVING_MODES`.
+        ValueError: when the leaf holds a value outside :data:`SERVING_MODES`;
+            a retired value is named with the value that replaces it.
     """
     if not _states_type(section):
         return IN_PROCESS
     if resolve_control_system_type(section) != VIRTUAL_ACCELERATOR:
-        return SERVED
+        return CONTAINER
     connector = section.get("connector")
     block: object = connector.get(VIRTUAL_ACCELERATOR) if isinstance(connector, dict) else None
     value: object = block.get(SERVING_LEAF) if isinstance(block, dict) else None
     if value is None:
-        return SERVED
+        return CONTAINER
     if value not in SERVING_MODES:
-        raise ValueError(f"{SERVING_KEY} is {value!r}; it is {SERVED!r} or {IN_PROCESS!r}.")
+        raise ValueError(serving_value_error(value))
     return str(value)
 
 
@@ -445,6 +471,14 @@ def talks_to_network(section: object, connector_type: str | None = None) -> bool
 def retired_type_message(value: str) -> str:
     """The one sentence every site refusing a retired type name quotes."""
     replacement = RETIRED_CONTROL_SYSTEM_TYPES.get(value, VIRTUAL_ACCELERATOR)
+    if replacement == STANDIN:
+        return (
+            f"`{value}` is retired: the stand-in's connector type is `{STANDIN}` "
+            f"(`control_system.type: {STANDIN}`, its block "
+            f"`control_system.connector.{STANDIN}`, its service `services.{STANDIN}`). "
+            "Run `osprey init --revalidate` to rename it in the profile, then rebuild "
+            "with `osprey build`."
+        )
     return (
         f"`{value}` is retired: the simulator in process is `control_system.type: "
         f"{replacement}` with `{SERVING_KEY}: {IN_PROCESS}` (`osprey set "
@@ -615,13 +649,22 @@ def resolve_target(section: object, target: object) -> str:
 
     Raises:
         ValueError: If *target* is not a known target (including ``None`` and
-            blank), or if it is ``live`` on a deployment with no single
-            derivable live control system.
+            blank), if it is ``live`` on a deployment with no single
+            derivable live control system, or if the section still carries a
+            connector block under a retired type name.
     """
+    connectors = section.get("connector") if isinstance(section, dict) else None
+    if isinstance(connectors, dict):
+        for retired in RETIRED_CONTROL_SYSTEM_TYPES:
+            if retired in connectors:
+                raise ValueError(
+                    f"The config carries a `control_system.connector.{retired}` block. "
+                    f"{retired_type_message(retired)}"
+                )
     if target == TARGET_VA:
         return VIRTUAL_ACCELERATOR
     if target == TARGET_STANDIN:
-        return LIVE_STANDIN
+        return STANDIN
     if target == TARGET_LIVE:
         return _live_type(section)
     raise ValueError(
@@ -633,7 +676,7 @@ def resolve_target(section: object, target: object) -> str:
     )
 
 
-def baseline_target(section: object) -> ControlTarget:
+def default_target(section: object) -> ControlTarget:
     """The target a deployment's own ``control_system:`` section selects.
 
     ``va`` for the simulator, in whichever venue its leaf names (a section
@@ -646,7 +689,7 @@ def baseline_target(section: object) -> ControlTarget:
     the supervisor, the switch predicate below, and every baseline-pinned reader
     — and three answers to it is three ways for one deployment to be described.
     """
-    return _BASELINE_TARGETS.get(resolve_control_system_type(section), TARGET_LIVE)
+    return _DEFAULT_TARGETS.get(resolve_control_system_type(section), TARGET_LIVE)
 
 
 def switch_capable(section: object) -> bool:
@@ -734,7 +777,7 @@ def configured_targets(section: object) -> list[ControlTarget]:
     """The targets a session on this deployment can actually be pointed at.
 
     In :data:`CONTROL_TARGETS` order, which is the order every render, roster
-    and state file reads them in. The deployment's :func:`baseline_target` is
+    and state file reads them in. The deployment's :func:`default_target` is
     always one of them — a session sits on it whether or not the config wrote a
     block for the connector ``control_system.type`` builds — and each of the
     others is here when :func:`target_configured` says so, which is the same
@@ -751,7 +794,7 @@ def configured_targets(section: object) -> list[ControlTarget]:
     *vocabulary*: it grows when a new kind of machine exists, and a holder that
     loops it hands every deployment a slot for every machine anybody could run.
     Widening it to three would otherwise grow a ``standin`` row, probe and
-    posture on deployments with no ``control_system.connector.live_standin``
+    posture on deployments with no ``control_system.connector.standin``
     block at all — a machine that is not there, described as if it were.
     Which targets are configured is a property of the rendered config, so it is
     read from the config.
@@ -766,7 +809,7 @@ def configured_targets(section: object) -> list[ControlTarget]:
         malformed still has a baseline, and that one target is what such a
         deployment is on.
     """
-    baseline = baseline_target(section)
+    baseline = default_target(section)
     return [
         target
         for target in CONTROL_TARGETS
@@ -808,15 +851,15 @@ def tier_allows(section: object) -> bool:
     return tier_writes(section) != _TIER_NEVER
 
 
-#: What kind of machine each control target names by its name alone, for the
+#: What kind each control target is by its name alone, for the
 #: words a refusal uses about it. ``standin`` is ``real`` here: a name cannot
 #: tell this deployment's stand-in container from a ``standin`` target pointed at
-#: anything else, so only the published report (:func:`published_machine_kind`)
-#: may call it the rehearsal machine.
-_MACHINE_KINDS: dict[str, Literal["real", "rehearsal", "simulator"]] = {
+#: anything else, so only the published report (:func:`published_target_kind`)
+#: may call it the rehearsal target.
+_KINDS_BY_NAME: dict[str, Literal["real", "rehearsal", "virtual"]] = {
     TARGET_LIVE: "real",
     TARGET_STANDIN: "real",
-    TARGET_VA: "simulator",
+    TARGET_VA: "virtual",
 }
 
 #: The kind a published report may claim for ``standin``. Anything else it says
@@ -824,18 +867,18 @@ _MACHINE_KINDS: dict[str, Literal["real", "rehearsal", "simulator"]] = {
 _REHEARSAL: Literal["rehearsal"] = "rehearsal"
 
 #: The report key the controls server publishes each target's kind under.
-_MACHINE_KIND_KEY = "machine_kind"
+_TARGET_KIND_KEY = "target_kind"
 
 
-def machine_kind(
+def target_kind_by_name(
     section: object, target: object
-) -> Literal["real", "rehearsal", "simulator"] | None:
-    """The kind of machine *target* names by its name: ``real`` or ``simulator``.
+) -> Literal["real", "rehearsal", "virtual"] | None:
+    """The kind *target* names by its name alone: ``real`` or ``virtual``.
 
-    ``live`` and ``standin`` are the real machine, ``va`` the simulator. The
-    name never answers ``rehearsal``: whether a ``standin`` target really is
-    this deployment's stand-in is an endpoint fact only the controls server's
-    report states, read by :func:`published_machine_kind`. ``None`` when
+    ``live`` and ``standin`` are ``real``, ``va`` is ``virtual``. The name
+    never answers ``rehearsal``: whether a ``standin`` target is this
+    deployment's own stand-in is read from the whole config by
+    :func:`target_kind`, which every reader holding the config asks. ``None`` when
     :func:`resolve_target` cannot resolve the target in this deployment — an
     unknown target, or ``live`` on a deployment that never named its real
     machine. Never raises.
@@ -845,7 +888,61 @@ def machine_kind(
     except ValueError:
         return None
     # A target that resolved is one of the three names, so a string.
-    return _MACHINE_KINDS.get(target) if isinstance(target, str) else None
+    return _KINDS_BY_NAME.get(target) if isinstance(target, str) else None
+
+
+def target_kind(config: object, target: object) -> Literal["real", "rehearsal", "virtual"] | None:
+    """The target kind of *target* in this deployment: one answer for every reader.
+
+    ``live`` is ``real`` and ``va`` is ``virtual``. ``standin`` is ``rehearsal``
+    when the configuration shows its endpoint to be the deployment's own
+    stand-in: every gateway its ``control_system.connector.standin`` block
+    names passes :func:`osprey_connectors.standin.standin_active`. It is
+    ``real`` otherwise, including a block with no gateway or a gateway with no
+    port written. The controls server publishes this answer for the processes
+    that hold no config (:func:`published_target_kind`).
+
+    Args:
+        config: The full rendered config mapping (``config.yml`` as loaded),
+            not the ``control_system:`` section: the stand-in's port is
+            stated under ``services:``.
+        target: The control target.
+
+    Returns:
+        The kind, or ``None`` when :func:`resolve_target` cannot resolve the
+        target in this deployment. Never raises.
+    """
+    section = config.get("control_system") if isinstance(config, dict) else None
+    named = target_kind_by_name(section if isinstance(section, dict) else {}, target)
+    if named is None or target != TARGET_STANDIN or not isinstance(section, dict):
+        return named
+    try:
+        # Imported here: standin is a leaf beside this one.
+        from osprey_connectors._config_read import coerce_port
+        from osprey_connectors.standin import standin_active
+
+        block = _mapping_at(section, "connector", STANDIN)
+        gateways = _mapping_at(block, "gateways")
+        rows = [row for row in gateways.values() if isinstance(row, dict) and row]
+        if rows and all(
+            standin_active(
+                config,  # type: ignore[arg-type]
+                endpoint_host=str(row.get("address", "")),
+                endpoint_port=coerce_port(row.get("port")),
+            )
+            for row in rows
+        ):
+            return _REHEARSAL
+    except Exception:  # a kind is a word a person reads; it must not raise
+        logger.debug("Could not read the stand-in's gateways", exc_info=True)
+    return named
+
+
+def _mapping_at(node: object, *keys: str) -> dict[str, object]:
+    """The mapping under *keys* in *node*, or ``{}``."""
+    for key in keys:
+        node = node.get(key) if isinstance(node, dict) else None
+    return node if isinstance(node, dict) else {}
 
 
 def _published_targets(directory: str) -> dict[str, object]:
@@ -887,20 +984,22 @@ def _published_targets(directory: str) -> dict[str, object]:
     return {}
 
 
-def published_machine_kind(
+def published_target_kind(
     target: object, *, state_dir: str | os.PathLike[str] | None = None
-) -> Literal["real", "rehearsal", "simulator"]:
-    """The kind of machine *target* is, as this deployment's controls server publishes it.
+) -> Literal["real", "rehearsal", "virtual"]:
+    """The kind of *target*, as this deployment's controls server publishes it.
 
-    The one source every surface reads (C-KIND). ``standin`` is ``rehearsal``
-    only when the first live server's report — in the hook twin's order, dead
-    servers' reports ignored — says so for it; no live report, no key, or any
-    other value reads ``real``, the cautious words. So a process that sees no
-    report (an executor sandbox, a bluesky or dispatch container, a deployment
-    with no server running) names a ``standin`` the real machine. Every other
-    target answers from the name table: ``va`` is the simulator, ``live`` and
-    anything unknown the real machine — a report can never make them a
-    rehearsal.
+    The controls server publishes :func:`target_kind` (C-KIND). For
+    ``standin`` the first live server's report that names it — in the hook
+    twin's order, dead servers' reports ignored — answers: ``rehearsal`` when
+    it says so, ``real`` for a missing key or any other value. A process
+    that sees no such report (an executor sandbox, a bluesky or dispatch
+    container, a deployment with no server running) answers
+    :func:`target_kind` from this process's configuration, so every reader
+    names the same kind; with no readable configuration it answers ``real``,
+    the cautious words. Every other target answers from the name table:
+    ``va`` is ``virtual``, ``live`` and anything unknown ``real`` — a report
+    can never make them a rehearsal.
 
     Args:
         target: The control target.
@@ -908,26 +1007,41 @@ def published_machine_kind(
             :func:`osprey_connectors.posture_store.state_dir`.
 
     Returns:
-        ``real``, ``rehearsal`` or ``simulator``. Never raises.
+        ``real``, ``rehearsal`` or ``virtual``. Never raises.
     """
     if target != TARGET_STANDIN:
-        return _MACHINE_KINDS.get(target, "real") if isinstance(target, str) else "real"
+        return _KINDS_BY_NAME.get(target, "real") if isinstance(target, str) else "real"
     try:
         if state_dir is None:
             # Imported here: posture_store imports this module.
             from osprey_connectors import posture_store
 
             state_dir = posture_store.state_dir()
-        if not isinstance(state_dir, str | os.PathLike):
-            # Only a path names a report directory; ``None`` names none.
-            return "real"
-        meta = _published_targets(os.fspath(state_dir)).get(TARGET_STANDIN)
+        meta = (
+            _published_targets(os.fspath(state_dir)).get(TARGET_STANDIN)
+            if isinstance(state_dir, str | os.PathLike)
+            else None
+        )
     except Exception:  # the kind is a word an operator reads; it must not raise
         logger.debug("Could not read the published machine kind", exc_info=True)
+        meta = None
+    if meta is not None:  # the server states the stand-in: its word, or the cautious one
+        if isinstance(meta, dict) and meta.get(_TARGET_KIND_KEY) == _REHEARSAL:
+            return _REHEARSAL
         return "real"
-    if isinstance(meta, dict) and meta.get(_MACHINE_KIND_KEY) == _REHEARSAL:
-        return _REHEARSAL
-    return "real"
+    return _configured_kind(target)
+
+
+def _configured_kind(target: object) -> Literal["real", "rehearsal", "virtual"]:
+    """:func:`target_kind` from this process's configuration; ``real`` without one."""
+    try:
+        # Imported here: config imports this module's package.
+        from osprey_connectors.config import load_config
+
+        return target_kind(load_config(), target) or "real"
+    except Exception:  # no config in this process: the cautious words
+        logger.debug("Could not read the configured target kind", exc_info=True)
+        return "real"
 
 
 # -- Limits posture --

@@ -27,6 +27,7 @@ import numpy as np
 import pytest
 from lume.model import LUMEModel
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.errors import FacilityBuildError
 from osprey_pyorbit import engine
 from osprey_pyorbit.engine import BeamSolveError
@@ -119,7 +120,7 @@ def _gap(tmp_path: Path, amp: float = 50.0) -> Path:
 def _record(address, element=None, *, write=False, calibration=None, **engine_block):
     return {
         "id": address,
-        "address": address,
+        "inputs" if write else "reads": [{"address": address}],
         "element": element,
         "direction": "write" if write else "read",
         "engine": engine_block,
@@ -182,7 +183,7 @@ def test_every_record_is_one_variable_named_by_its_address(tmp_path) -> None:
     model = _build(_magnets(tmp_path))
     assert isinstance(model, LUMEModel)
     variables = model.supported_variables
-    assert set(variables) == {record["address"] for record in _magnet_wiring()}
+    assert set(variables) == {record["address"] for record in wired_channels(_magnet_wiring())}
     writable = {name for name, variable in variables.items() if not variable.read_only}
     assert writable == {"C2:SET", "C1:SET", "Q1:SET"}
     assert variables["ENERGY"].shape == (5,)

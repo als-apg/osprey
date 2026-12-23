@@ -316,11 +316,11 @@ def groups() -> list[dict[str, Any]]:
 
 
 def places() -> list[dict[str, Any]]:
-    """The GTL and LN machine places, in beam order."""
+    """The GTL and LN system places, in beam order."""
     return [
         {
             "id": section,
-            "level": "machine",
+            "level": "system",
             "description": SECTION_TEXT[section][1],
             "names": list(SECTION_TEXT[section][2]),
         }
@@ -339,5 +339,5 @@ def seeds() -> dict[str, dict[str, Any]]:
     for row in rows():
         value = row.nominal_value()
         if value is not None and row.demo_name not in paired:
-            out[row.demo_name] = {"nominal": value}
+            out[row.demo_name] = {"start": value}
     return out

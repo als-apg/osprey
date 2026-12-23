@@ -243,7 +243,7 @@ class TestRuntimeSandbox:
         ("section", "baseline"),
         [({}, "va"), ({"type": "epics"}, "live")],
     )
-    async def test_unstamped_sandbox_names_the_baseline_target(
+    async def test_unstamped_sandbox_names_the_default_target(
         self, recording_factory, monkeypatch, tmp_path, section, baseline
     ):
         """An unstamped sandbox is on the deployment's baseline, as the pool serves it.
@@ -287,7 +287,7 @@ class TestServerContextInProcess:
         return context
 
     @pytest.mark.asyncio
-    async def test_baseline_target_is_named(self, recording_factory):
+    async def test_default_target_is_named(self, recording_factory):
         """A virtual-accelerator deployment's in-process connector says ``va``."""
         context = self._context(
             {"control_system": {"type": "virtual_accelerator", "connector": {}}}
@@ -324,7 +324,7 @@ class TestHealthRuntime:
     @pytest.mark.parametrize(
         ("section", "target"),
         [
-            ({"type": "live_standin", "connector": {}}, "standin"),
+            ({"type": "standin", "connector": {}}, "standin"),
             ({"type": "epics", "connector": {}}, "live"),
         ],
         ids=["configured-baseline", "live-deployment"],
@@ -370,13 +370,13 @@ class TestBlueskyWorker:
         """A ``standin`` lane, the shape a stand-in-baselined render declares."""
         from osprey.services.bluesky_bridge import qserver_startup
 
-        self._patch_lane(monkeypatch, connector_type="live_standin", lane_target="standin")
+        self._patch_lane(monkeypatch, connector_type="standin", lane_target="standin")
 
         connector = await qserver_startup.create_connector()
 
         assert recording_factory.target == "standin"
         assert connector._control_target == "standin"
-        assert connector._connector_type == "live_standin"
+        assert connector._connector_type == "standin"
 
     @pytest.mark.asyncio
     async def test_va_lane_diverges_from_a_live_baseline(self, recording_factory, monkeypatch):

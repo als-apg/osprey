@@ -22,7 +22,7 @@ from osprey.agent_runner.project_paths import claude_project_dir
 from osprey.utils.owner_header import OWNER_HEADER
 from osprey_connectors import control_context
 from osprey_connectors.identity import acting_identity
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 from tests._scoped_stdlib import scoped
 from tests.e2e import _queue_drive, sdk_helpers
 from tests.e2e.sdk_helpers import (
@@ -431,9 +431,29 @@ def test_query_timing_appends_one_record_per_query(tmp_path, monkeypatch):
         "input_tokens": 41_000,
         "output_tokens": 3_200,
         "is_error": False,
+        "tool_calls": 0,
+        "tool_errors": 0,
     }
     assert second["duration_ms"] == 60_000
     assert second["output_tokens"] is None
+
+
+def test_query_timing_counts_tool_calls_and_every_tool_error(tmp_path, monkeypatch):
+    """An error the agent corrected does not fail a run, and is still counted here."""
+    log = tmp_path / "q.jsonl"
+    monkeypatch.setenv("OSPREY_E2E_QUERY_LOG", str(log))
+    workflow = _timed_result()
+    refusal = '{"error": true, "error_type": "validation_error", "error_message": "no such name"}'
+    workflow.tool_traces = [
+        ToolTrace(name="mcp__x__find", input={}, result=refusal, is_error=True),
+        ToolTrace(name="mcp__x__find", input={}, result="{}"),
+        ToolTrace(name="mcp__x__read", input={}, result="boom", is_error=True),
+    ]
+
+    _log_query_timing(workflow, tmp_path)
+
+    record = json.loads(log.read_text())
+    assert (record["tool_calls"], record["tool_errors"]) == (3, 2)
 
 
 def test_query_timing_skips_a_query_without_a_result(tmp_path, monkeypatch):
@@ -689,7 +709,7 @@ def _builds(monkeypatch) -> list[list[str]]:
 
 
 def _baseline() -> str:
-    return baseline_target({"type": "virtual_accelerator"})
+    return default_target({"type": "virtual_accelerator"})
 
 
 def test_set_writes_tier_spells_the_tier_key_once_and_rebuilds(tmp_path, monkeypatch):
@@ -983,6 +1003,39 @@ def test_a_queue_add_names_its_owner_in_the_owner_header(owner):
     assert headers.get(_queue_drive.LAUNCH_TOKEN_HEADER) == "tok"
 
 
+def test_the_posture_wait_holds_until_the_bridge_has_armed_the_queue():
+    """The flag reads unarmed for a while after the environment opens; the wait outlasts that."""
+    flags = iter([False, False, True])
+
+    def answers(_method, _path, _body):
+        return 200, {"status": {"queue_autostart_enabled": next(flags)}, "items": []}
+
+    with _FakeTerminal(answers) as bridge:
+        _queue_drive.wait_for_queue_posture(bridge.base_url, armed=True, poll=0.01)
+
+    assert [path for _m, path, _h, _b in bridge.seen] == ["/queue"] * 3
+
+
+def test_the_posture_wait_names_the_flag_it_never_saw():
+    def answers(_method, _path, _body):
+        return 200, {"status": {"queue_autostart_enabled": False}, "items": []}
+
+    with _FakeTerminal(answers) as bridge, pytest.raises(AssertionError, match="never read True"):
+        _queue_drive.wait_for_queue_posture(bridge.base_url, armed=True, timeout=0.05, poll=0.01)
+
+
+@pytest.mark.parametrize(
+    ("bluesky", "armed"),
+    [({"queue_autostart": True}, True), ({"queue_autostart": "yes"}, False), (None, False)],
+)
+def test_the_configured_posture_is_read_off_the_rendered_config(tmp_path, bluesky, armed):
+    (tmp_path / "build").mkdir()
+    rendered = {} if bluesky is None else {"bluesky": bluesky}
+    (tmp_path / "build" / "config.yml").write_text(yaml.safe_dump(rendered), encoding="utf-8")
+
+    assert _queue_drive.configured_autostart(tmp_path) is armed
+
+
 def test_the_arming_helpers_spell_no_retired_posture_key():
     retired = "writes" + "_enabled"
     for module in (sdk_helpers, _queue_drive):
@@ -1006,3 +1059,47 @@ def test_a_named_block_refuses_a_second_xdist_worker(monkeypatch):
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
     with pytest.raises(RuntimeError, match="single-worker"):
         sdk_helpers.e2e_port_base()
+
+
+_SUBMIT = "mcp__osprey_workspace__submit_response"
+
+
+def _delegation(tool_use_id: str, subagent_type: str) -> ToolTrace:
+    return ToolTrace(name="Agent", input={"subagent_type": subagent_type}, tool_use_id=tool_use_id)
+
+
+def _filing(parent: str, content: str) -> ToolTrace:
+    return ToolTrace(name=_SUBMIT, input={"content": content}, parent_tool_use_id=parent)
+
+
+def test_a_subagents_calls_leave_out_a_sibling_that_filed_last() -> None:
+    """Two subagents delegated in one turn: the other one's later filing is not this one's."""
+    workflow = SDKWorkflowResult(
+        tool_traces=[
+            _delegation("toolu_a", "pyat-specialist"),
+            _delegation("toolu_b", "facility-knowledge"),
+            _filing("toolu_a", "first"),
+            _filing("toolu_a", "tunes"),
+            _filing("toolu_b", "not documented"),
+        ]
+    )
+
+    delegations, calls = sdk_helpers.subagent_tool_calls(workflow, "pyat-specialist", _SUBMIT)
+
+    assert delegations == {"toolu_a"}
+    assert [t.input["content"] for t in calls] == ["first", "tunes"]
+
+
+def test_a_subagent_that_filed_nothing_has_no_calls() -> None:
+    workflow = SDKWorkflowResult(
+        tool_traces=[
+            _delegation("toolu_a", "pyat-specialist"),
+            _delegation("toolu_b", "facility-knowledge"),
+            _filing("toolu_b", "not documented"),
+        ]
+    )
+
+    delegations, calls = sdk_helpers.subagent_tool_calls(workflow, "pyat-specialist", _SUBMIT)
+
+    assert delegations == {"toolu_a"}
+    assert calls == []

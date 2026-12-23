@@ -58,6 +58,7 @@ from tests._builds import (  # noqa: F401 - the session's shared builds
     built_demo_watchdog_on,
     offline_build_env,
 )
+from tests._container_support import lengthen_docker_api_timeout
 from tests._session_database import (  # noqa: F401 - the session's shared Postgres container
     pgvector_container_url,
 )
@@ -957,13 +958,13 @@ def _has_anthropic_api_key() -> bool:
 def _has_any_provider_api_key() -> bool:
     """True if any supported LLM provider key is set.
 
-    Checks ALS_APG_API_KEY, CBORG_API_KEY, AMSC_I2_API_KEY and ANTHROPIC_API_KEY.
+    Checks ALS_APG_API_KEY, CBORG_API_KEY, AMSC_MAG_API_KEY and ANTHROPIC_API_KEY.
     """
     import os as _os
 
     return any(
         _os.environ.get(k)
-        for k in ("ALS_APG_API_KEY", "CBORG_API_KEY", "AMSC_I2_API_KEY", "ANTHROPIC_API_KEY")
+        for k in ("ALS_APG_API_KEY", "CBORG_API_KEY", "AMSC_MAG_API_KEY", "ANTHROPIC_API_KEY")
     )
 
 
@@ -1103,7 +1104,7 @@ _RESOURCE_CHECKS: dict[str, tuple[Callable[[], bool], str | Callable[[], str]]] 
     "requires_api": (
         _has_any_provider_api_key,
         "No LLM provider API key set (ALS_APG_API_KEY / CBORG_API_KEY / "
-        "AMSC_I2_API_KEY / ANTHROPIC_API_KEY)",
+        "AMSC_MAG_API_KEY / ANTHROPIC_API_KEY)",
     ),
     "requires_ollama": (_is_ollama_available, "Ollama not reachable at localhost:11434"),
     "requires_matlab": (
@@ -1177,6 +1178,7 @@ def pytest_configure(config):
     setup, which reads it. See the harness's _run_temp.py.
     """
     _harness.pytest_configure(config)
+    lengthen_docker_api_timeout()
 
     # A shared fixture's temporary directories go when its scope ends, not when
     # the session does. See tests/_scoped_temp.py.

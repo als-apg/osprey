@@ -49,7 +49,7 @@ from osprey.utils.owner_header import OWNER_HEADER
 from osprey_connectors.identity import TERMINAL_USER_ENV
 from osprey_connectors.posture_store import CONTROL_CONTEXT_TREE_ENV_VAR, CONTROL_OWNER_ENV_VAR
 from osprey_connectors.refusals import refusal_phrase
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 from osprey_connectors_tests._harness import (
     isolate_verdict_environment,
     reset_verdict_state,
@@ -112,12 +112,19 @@ def _configure(
     if control_system is not None or writes is not None:
         # No approval hook runs in front of these direct calls, so approval is
         # off and stage 1 asks for no record (test_queue_approval_record.py).
+        # The single lane is wired to the baseline's machine, as the build declares it.
         (tmp_path / "config.yml").write_text(
-            yaml.dump({"control_system": section, "approval": {"enabled": False}})
+            yaml.dump(
+                {
+                    "control_system": section,
+                    "approval": {"enabled": False},
+                    "services": {"bluesky": {"target": default_target(section)}},
+                }
+            )
         )
     if control_system is not None or writes is not None:
         # The record points at the baseline, the target the single lane serves.
-        target = baseline_target(section)
+        target = default_target(section)
         write_control_context(
             tmp_path / "agent_data", target=target, switch={target: "on"} if writes else None
         )
@@ -187,7 +194,12 @@ async def test_queue_status_reads_health_and_relays_the_capability_record(tmp_pa
         result = await _status_fn()()
 
     assert m.call_args.args[0] == "/health"
-    assert extract_response_dict(result) == body
+    # The bridge's record, with the host's facts about the lane put on: the
+    # machine the build wired it to, and that the session is on it.
+    assert extract_response_dict(result) == {
+        **body,
+        "capability": {**_BROWSE_ONLY, "lane_target": "live", "active": True},
+    }
 
 
 async def test_queue_status_does_not_gate_liveness_on_can_execute(tmp_path, monkeypatch):
@@ -221,7 +233,11 @@ async def test_queue_status_executable_deployment_passes_through(tmp_path, monke
         f"{_MOD}._http_get_json", return_value=(200, {"status": "ok", "capability": capability})
     ):
         result = await _status_fn()()
-    assert extract_response_dict(result)["capability"] == capability
+    assert extract_response_dict(result)["capability"] == {
+        **capability,
+        "lane_target": "live",
+        "active": True,
+    }
 
 
 async def test_queue_status_non_200_is_an_error_that_says_treat_as_cannot_execute(
@@ -331,12 +347,17 @@ async def test_queue_add_withholds_the_token_when_writes_are_disabled(tmp_path, 
 
 
 async def test_queue_add_missing_config_fails_closed_and_withholds_the_token(tmp_path, monkeypatch):
-    """No config.yml at all is not "writes enabled" by omission."""
+    """No config.yml at all is not "writes enabled" by omission.
+
+    Nor does it name a machine for the lane, so nothing is sent at all.
+    """
     _configure(tmp_path, monkeypatch, writes=None, token=_TOKEN)
     with patch(f"{_MOD}._http_post_json", return_value=(200, {"run_id": "r1"})) as m:
-        await _add_fn()(draft_revision=3)
+        with assert_raises_error(error_type="control_target_mismatch") as ctx:
+            await _add_fn()(draft_revision=3)
 
-    assert headers_without_owner(m) == {}
+    m.assert_not_called()
+    assert ctx["envelope"]["details"]["capability"]["lane_target"] is None
 
 
 async def test_queue_add_without_a_configured_token_still_composes(tmp_path, monkeypatch):
@@ -727,11 +748,12 @@ async def test_queue_start_missing_config_fails_closed(tmp_path, monkeypatch):
     """No config.yml is not "writes enabled" by omission, token notwithstanding."""
     _configure(tmp_path, monkeypatch, writes=None, token=_TOKEN)
     with patch(f"{_MOD}._http_post_json") as mock_post:
-        with assert_raises_error(error_type="writes_disabled") as ctx:
+        with assert_raises_error(error_type="control_target_mismatch") as ctx:
             await _start_fn()()
     mock_post.assert_not_called()
-    # No config cannot even be read for a section, so the verdict is unreachable.
-    assert ctx["envelope"]["details"]["reason"] == "record_unavailable"
+    # No config names no machine for the lane, so the start is refused before
+    # any verdict is asked.
+    assert ctx["envelope"]["details"]["capability"]["lane_target"] is None
 
 
 async def test_queue_start_without_a_token_asks_the_bridge_and_relays_its_refusal(

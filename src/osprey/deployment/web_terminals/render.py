@@ -44,6 +44,8 @@ from osprey.config_guards import is_positive_int
 from osprey.deployment.compose_generator import (
     DISPATCH_WORKER_SERVICE_PREFIX,
     FIXED_SERVICE_AUDIT_IDENTITIES,
+    LIVE_SWITCHES_CONTAINER_DIR,
+    SETTINGS_CHANGES_CONTAINER_DIR,
     VALUE_SETS_DIR_ENV_VAR,
     WEB_TERMINAL_CHANNEL_SNAPSHOT,
     WRITE_LEDGER_VIEW_CONTAINER_DIR,
@@ -53,11 +55,13 @@ from osprey.deployment.compose_generator import (
     configured_ariel_mirror_path,
     deployed_app_audit_identities,
     guarded_run_relpath,
+    live_switches_relpath,
     repo_identity,
     repo_relative_mount_source,
     resolve_base_registry,
     resolve_project_name,
     resolve_repo_root,
+    settings_changes_relpath,
     simulated_target_configured,
     write_ledger_relpath,
     write_requests_relpath,
@@ -92,6 +96,7 @@ from osprey.deployment.web_terminals.roster import (
     effective_image_source,
     entry_is_shared,
     expand_tier_principals,
+    forwarded_identity_for,
     image_tag_problem,
     is_app_entry,
     resolve_access_principals,
@@ -105,7 +110,9 @@ from osprey.integrations.canopy import CHANNELS_FILE as CANOPY_CHANNELS_FILE
 # The one definition of the session-lifetime default lives in web_auth, which is
 # stdlib-only, so importing it here cannot cycle.
 from osprey.interfaces.design_system.favicon import favicon_data_uri
+from osprey.interfaces.live_switches import STORE_ROOT_ENV as LIVE_SWITCHES_ENV
 from osprey.interfaces.web_auth import DEFAULT_SESSION_LIFETIME
+from osprey.interfaces.web_terminal.signed_in import openers_value
 from osprey.port_layout import _MAX_PORT, default_port, resolve_port_base
 from osprey.services.auth_sidecar.roster_env import (
     HISTORY_ALL,
@@ -122,6 +129,12 @@ from osprey.services.auth_sidecar.roster_env import (
 # A stdlib-only leaf of the sidecar: the throttle's defaults and its one
 # validity predicate, shared with the sidecar that builds the throttle.
 from osprey.services.auth_sidecar.throttle import THROTTLE_DEFAULTS, throttle_problems
+from osprey.settings_changes.store import (
+    ADMINS_ENV,
+    CHANGES_DIR,
+    DECISIONS_DIR,
+    STORE_ROOT_ENV,
+)
 from osprey.utils.workspace import SPOOL_DIR_RELPATH, STATE_DIR_RELPATH
 from osprey_connectors.posture_store import CONTROL_CONTEXT_DIR_ENV_VAR, STATE_DIR_NAME
 from osprey_connectors.workspace import (
@@ -373,7 +386,9 @@ def _session_cookie_name(web_port: int) -> str:
     """
     from osprey.interfaces.common_middleware import session_cookie_name
 
-    return session_cookie_name(web_port)
+    # ``prefix=""``: the render's own environment says nothing about the
+    # container's mount, which is ``/u/<user>`` and scopes no cookie.
+    return session_cookie_name(web_port, prefix="")
 
 
 def _secret_template_path(username: str) -> str:
@@ -913,6 +928,40 @@ def web_stack_service_names(config: Any) -> WebStackServiceNames:
     )
 
 
+def _settings_changes_mounts(login: str, admin: bool) -> list[str]:
+    """One login's binds of the settings-change request store, finished.
+
+    Every login writes only its own ``changes/<login>`` and reads only its own
+    ``decisions/<login>``. An admin reads every login's ``changes/`` and writes
+    the whole ``decisions/`` side; its own ``changes/<login>`` nests read-write
+    inside the read-only side. Source and target come from the same login, so
+    a terminal cannot be given another login's directory.
+    """
+    source = repo_relative_mount_source(settings_changes_relpath())
+    target = SETTINGS_CHANGES_CONTAINER_DIR
+
+    def bind(path: str, read_only: bool) -> str:
+        return f"{source}/{path}:{target}/{path}" + (":ro" if read_only else "")
+
+    own_changes = bind(f"{CHANGES_DIR}/{login}", False)
+    if admin:
+        return [bind(CHANGES_DIR, True), own_changes, bind(DECISIONS_DIR, False)]
+    return [own_changes, bind(f"{DECISIONS_DIR}/{login}", True)]
+
+
+def _live_switches_mounts(login: str, admin: bool) -> list[str]:
+    """One login's bind of the live-switch store, finished.
+
+    An admin binds only its own ``<login>`` directory, read-only, AT the
+    store's container path; every other login binds nothing. The service is
+    the store's one writer, so no terminal is handed a writable path into it.
+    """
+    if not admin:
+        return []
+    source = repo_relative_mount_source(live_switches_relpath())
+    return [f"{source}/{login}:{LIVE_SWITCHES_CONTAINER_DIR}:ro"]
+
+
 def render_web_terminals(
     config: Any,
     auth_env_digest: str | None = None,
@@ -937,6 +986,7 @@ def render_web_terminals(
     facility_name: str = "",
     shared_titles: Mapping[str, str] | None = None,
     agent_record_login_digests: Mapping[str, str] | None = None,
+    settings_admin_renders: set[str] | None = None,
 ) -> dict[str, str]:
     """Render the compose overlay, nginx fragment, and landing page for one facility config.
 
@@ -1036,7 +1086,8 @@ def render_web_terminals(
             any user.
         facility_bundle_gid: Group id of the bundle directory on the host,
             resolved from disk by
-            :func:`osprey.deployment.compose_generator.shared_corpus_gid` and
+            :func:`osprey.deployment.compose_generator.shared_corpus_group_add`
+            (which answers ``None`` under rootless podman) and
             emitted as ``group_add:`` on every entitled service. Setgid decides
             which group new files are OWNED by, not which groups a process
             belongs to, so membership has to be granted separately, and this
@@ -1099,6 +1150,13 @@ def render_web_terminals(
             the renders whose channel directory blocks name a host CA file under
             ``tls.ca_bundle``, mounted as ``archiver_ca_bundle_renders`` mounts
             the archiver's. ``None`` emits no mount.
+        settings_admin_renders: Render names whose rendered config sets
+            ``web.config_panel.enabled``: the admin login's access level. Each
+            login on one is a settings admin — named to every terminal in
+            ``OSPREY_SETTINGS_ADMINS`` and given both sides of the request
+            store (see :func:`_settings_changes_mounts`). Resolved from disk
+            and passed in for the same reason as ``dispatcher_renders``.
+            ``None`` makes no login an admin.
         canopy_renders: Render names whose project shows the CANOPY panel
             (:func:`osprey.deployment.web_terminals.roster.renders_declaring_panel`).
             Each such user's service binds every screen set the deploy config
@@ -1248,8 +1306,31 @@ def render_web_terminals(
     channel_catalog_mounts = _channel_catalog_mounts(root)
     record_digests = dict(agent_record_login_digests or {})
     service_names = web_stack_service_names(root)
+    settings_admins = sorted(
+        entry["name"]
+        for entry in resolved_users
+        if entry["render"] in (settings_admin_renders or set())
+    )
+    # The roster's people as a shared login's container lists them, so the web
+    # terminal can tell the agent which of them opened the session. Each is
+    # keyed by the subject the sidecar forwards for them, which the method
+    # decides; a person it forwards nothing for cannot be recognised and is
+    # left out. Shared logins are not people and are never listed.
+    opener_auth = _auth_tls_context(web_terminals)
+    openers = openers_value(
+        (identity, entry)
+        for entry in resolved_users
+        if not is_app_entry(entry) and not entry_is_shared(entry)
+        if (
+            identity := forwarded_identity_for(
+                entry, method=opener_auth["auth_method"], claim=opener_auth["auth_oidc_claim"]
+            )
+        )
+        is not None
+    )
     services = []
     for entry in resolved_users:
+        not_a_person = is_app_entry(entry) or entry_is_shared(entry)
         user_ports = allocate_ports(base_ports, entry["index"])
         launch_token_env_vars = _launch_token_env_vars(
             entry, launch_token_renders, application_token_renders
@@ -1307,6 +1388,18 @@ def render_web_terminals(
                 # roster name as everything above.
                 "agent_record_login_file": agent_record_credentials.login_file(entry["name"]),
                 "agent_record_login_digest": record_digests.get(entry["name"]),
+                # This login's binds of the settings-change request store.
+                "settings_changes_mounts": _settings_changes_mounts(
+                    entry["name"], entry["name"] in settings_admins
+                ),
+                # An admin's read-only bind of its own live-switch directory,
+                # and where its terminal reads it; neither for any other login.
+                "live_switches_mounts": _live_switches_mounts(
+                    entry["name"], entry["name"] in settings_admins
+                ),
+                "live_switches_dir": (
+                    LIVE_SWITCHES_CONTAINER_DIR if entry["name"] in settings_admins else None
+                ),
                 # The two ends of this user's control-context bind, derived here
                 # for the same reason the spool and state pairs above are: they are one
                 # fact — the directory this terminal writes the record that
@@ -1325,6 +1418,27 @@ def render_web_terminals(
                 # svc.display_name %}` guard false, so no env line is emitted and
                 # the app falls back to config web.app_name.
                 "display_name": entry.get("display_name"),
+                # The person this terminal runs for -> OSPREY_TERMINAL_PERSON,
+                # which the panels-context hook names to the agent at session
+                # start. A run-time fact, because several logins of one tier
+                # share one image. The roster `display_name`, else the login
+                # name. None for a card that is not one person's — a shared
+                # app, or an entry whose `access` admits others. A shared
+                # login's sessions are told who started them from `openers`
+                # below instead.
+                "person": None if not_a_person else entry.get("display_name") or entry["name"],
+                # The roster `description`, one line on who that person is ->
+                # OSPREY_TERMINAL_DESCRIPTION, which the hook adds to the same
+                # line. None beside a None person, and when the roster sets none.
+                "description": (
+                    None if not_a_person else (entry.get("description") or "").strip() or None
+                ),
+                # A shared login's table of the people who may have opened it ->
+                # OSPREY_TERMINAL_OPENERS; None on a person's own card and on an
+                # app, which leaves the template's guard false.
+                "openers": (
+                    openers if entry_is_shared(entry) and not is_app_entry(entry) else None
+                ),
                 # Optional per-user default theme -> OSPREY_WEB_THEME. Same
                 # shape as display_name above: absent (the common case) leaves
                 # the template's `{% if svc.theme %}` guard false, so no env
@@ -1380,7 +1494,14 @@ def render_web_terminals(
                 # would hand a `domain:` card to the whole roster. Empty for an
                 # owner-only entry, and the template then emits no line at all.
                 "access_value": access_wire_value(
-                    expand_tier_principals(resolve_access_principals(entry), resolved_users)
+                    expand_tier_principals(
+                        resolve_access_principals(entry),
+                        resolved_users,
+                        # Bare card names are spelled as the identity
+                        # the sidecar forwards, which the method decides.
+                        method=(access_auth := _auth_tls_context(web_terminals))["auth_method"],
+                        claim=access_auth["auth_oidc_claim"],
+                    )
                 ),
                 # The env-var name that subject is emitted under, resolved HERE
                 # through env_var_suffix() — the single definition of the
@@ -1860,6 +1981,14 @@ def render_web_terminals(
         "write_ledger_view_source": repo_relative_mount_source(write_ledger_relpath()),
         "write_ledger_view_container_dir": WRITE_LEDGER_VIEW_CONTAINER_DIR,
         "write_ledger_view_env": LEDGER_VIEW_DIR_ENV_VAR,
+        # The settings-change request store's root as every terminal sees it,
+        # and the deployment's settings admins, named to every terminal alike.
+        "settings_changes_env": STORE_ROOT_ENV,
+        "settings_changes_container_dir": SETTINGS_CHANGES_CONTAINER_DIR,
+        "settings_admins_env": ADMINS_ENV,
+        "settings_admins": ",".join(settings_admins),
+        # The variable naming an admin terminal's own live-switch directory.
+        "live_switches_env": LIVE_SWITCHES_ENV,
         **auth_tls_ctx,
         # After the spread: the sidecar's image depends on registry.url and the
         # project name, which the auth stanza alone does not carry.
@@ -2682,14 +2811,14 @@ def _user_card(resolved_user: dict[str, Any], token_login_names: frozenset[str])
 
     Args:
         resolved_user: One :func:`osprey.deployment.web_terminals.roster.resolve_cards`
-            entry (``name`` and ``render`` are read).
+            entry (``name``, ``tier`` and ``render`` are read).
         token_login_names: The roster names
             :func:`osprey.deployment.deploy_summary.token_login_users` returned for
             this deployment, membership in which is this card's ``token_login``.
 
     Returns:
         ``{"label", "login_name", "url", "token_login"}``, plus ``"sublabel"``
-        (the tier name) when ``render`` is a non-empty string that differs from
+        (the tier name) when ``tier`` is a non-empty string that differs from
         the user's own name. ``login_name`` is the roster name the landing
         page's ``osprey users login-url`` hint names.
     """
@@ -2702,9 +2831,12 @@ def _user_card(resolved_user: dict[str, Any], token_login_names: frozenset[str])
         "url": f"{url_mount_prefix(name)}/",
         "token_login": name in token_login_names,
     }
-    render = resolved_user.get("render")
-    if isinstance(render, str) and render and render.casefold() != name.casefold():
-        card["sublabel"] = render
+    # The badge names the card's tier, never its render: a card on a derived
+    # group runs a render named by its applications, which no operator reads
+    # as a tier. A hand-built entry without a tier falls back to its render.
+    tier = resolved_user.get("tier") or resolved_user.get("render")
+    if isinstance(tier, str) and tier and tier.casefold() != name.casefold():
+        card["sublabel"] = tier
     return card
 
 

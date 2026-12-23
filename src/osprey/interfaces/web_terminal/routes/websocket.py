@@ -31,6 +31,7 @@ from osprey.interfaces.common_middleware import (
     HTTP_MUTATION_SURFACE,
     read_cookie_candidates,
     session_cookie_name,
+    session_cookie_path,
 )
 from osprey.interfaces.web_auth import get_web_credentials
 from osprey.interfaces.web_terminal import session_handoff
@@ -61,12 +62,14 @@ from osprey.interfaces.web_terminal.operator_session import (
 from osprey.interfaces.web_terminal.routes.watchdog import session_is_live
 from osprey.interfaces.web_terminal.session_discovery import SessionDiscovery
 from osprey.interfaces.web_terminal.session_key import is_posture_key
+from osprey.interfaces.web_terminal.signed_in import signed_in_env
+from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
 from osprey_connectors import control_context, posture_store
 from osprey_connectors.identity import acting_identity
 from osprey_connectors.posture_env import is_readonly_run
 from osprey_connectors.refusals import refusal_phrase
 from osprey_connectors.session_hold import has_no_record, is_held, is_safe_session_key
-from osprey_connectors.types import published_machine_kind
+from osprey_connectors.types import published_target_kind
 from osprey_connectors.write_target import KIND_BANNERS
 
 if TYPE_CHECKING:
@@ -451,6 +454,9 @@ def _build_extra_env(
         extra_env["OSPREY_TELEMETRY_SESSION_ID"] = telemetry_session_id
         extra_env["OSPREY_TELEMETRY_SESSION_START"] = datetime.now(UTC).isoformat()
     add_panel_token(extra_env, get_web_credentials(websocket.app).panel_token)
+    # On a shared login, the roster person this socket's sign-in names, for
+    # the panels-context hook to tell the agent. Any other login stamps nothing.
+    extra_env.update(signed_in_env(websocket.headers))
 
     # The posture ANCHORS — never the posture itself. Keyed on the pool key:
     # ``terminal_ws`` computes ``current_key = claude_session_id or
@@ -1401,7 +1407,7 @@ def _configured_target_names(section: Any) -> tuple[str, ...]:
         return ()
 
 
-def _baseline_target(section: Any) -> str:
+def _default_target(section: Any) -> str:
     """The control target this deployment's own config selects.
 
     ``live`` for a render nobody can classify, which is where every other
@@ -1412,9 +1418,9 @@ def _baseline_target(section: Any) -> str:
     if section is UNREADABLE:
         return "live"
     try:
-        from osprey_connectors.types import baseline_target
+        from osprey_connectors.types import default_target
 
-        return str(baseline_target(section))
+        return str(default_target(section))
     except Exception:  # a render we cannot classify is `live`
         logger.warning("Could not resolve the deployment's baseline control target")
         return "live"
@@ -1568,7 +1574,7 @@ def _target_request_facts(app: Any, config_path: Path | None) -> _TargetRequestF
         config=config,
         config_path=str(config_path) if config_path else None,
         section=section,
-        baseline=_baseline_target(section),
+        baseline=_default_target(section),
         in_flight=in_flight,
         reports=_live_reports(),
         kernel_names=_notebook_names(app, in_flight),
@@ -1631,7 +1637,8 @@ def _switch_mutation(
     read a hop earlier. The order is the switch tool's, deliberately — the two
     surfaces answer one gesture and must not answer it differently:
 
-    1. **Already there.** ``wanted == record.target`` is a success and not
+    1. **Already there.** ``wanted == record.target`` on a target the login
+       may be on is a success and not
        ``already_active``: nothing is written, no generation is minted, and the
        chip resolves against the generation the fleet is already on. A mint for
        a switch that did not happen would refuse every write pinned to the old
@@ -1645,8 +1652,11 @@ def _switch_mutation(
        and mints the next generation.
     """
     from osprey.mcp_server.control_system import target_eligibility
+    from osprey.mcp_server.control_system.login_start import login_permits
 
-    if wanted == record.target:
+    # A target outside the login's own list is not "already there" even when
+    # the record sits on it: the gate refuses it as not_login_target.
+    if wanted == record.target and login_permits(facts.config, wanted):
         return Mutation.unchanged(
             _SwitchOutcome(
                 status=control_context.SWITCH_APPLIED,
@@ -2278,12 +2288,12 @@ async def set_terminal_posture(body: PostureRequest, request: Request):
 #: an operator has to read off the chip is the consequence, and on a stand-in
 #: deployment the name and the consequence disagree by design.
 SHORT_LIVE = "LIVE"
-SHORT_STANDIN = "STAND-IN"
+SHORT_REHEARSAL = "REHEARSAL"
 SHORT_VIRTUAL = "VIRTUAL"
 
 #: The short word per published machine kind (C-KIND). The kind is the one value
 #: every surface reads, so the chip's word can never disagree with the verdict's.
-_SHORT_BY_KIND = {"real": SHORT_LIVE, "rehearsal": SHORT_STANDIN, "simulator": SHORT_VIRTUAL}
+_SHORT_BY_KIND = {"real": SHORT_LIVE, "rehearsal": SHORT_REHEARSAL, "virtual": SHORT_VIRTUAL}
 
 #: The two reachability states the prober never publishes, because both are
 #: read-time verdicts: ``unknown`` is the absence of a row (no live server has
@@ -2339,15 +2349,15 @@ def _aged(block: Any) -> dict[str, Any] | None:
     return {**block, "age_s": _age_seconds(block.get("at") or block.get("requested_at"))}
 
 
-def _short_label(machine_kind: str) -> str:
-    """The chip's short word for a row of *machine_kind* (C-KIND).
+def _short_label(target_kind: str) -> str:
+    """The chip's short word for a row of *target_kind* (C-KIND).
 
     Read off the published kind and nothing else — never the label's shape nor
     the target name. Only the controls server can vouch that a ``standin`` is
     this deployment's live stand-in; any kind this table does not know reads as
     the real machine, the direction this stack must fail in.
     """
-    return _SHORT_BY_KIND.get(machine_kind, SHORT_LIVE)
+    return _SHORT_BY_KIND.get(target_kind, SHORT_LIVE)
 
 
 def _probe_staleness_threshold_s(config: Any) -> float | None:
@@ -2739,7 +2749,7 @@ def _target_display(
     *,
     config_path: str | None,
 ) -> dict[str, dict[str, Any]]:
-    """Per-target ``label`` / ``endpoint`` / ``real_machine``, published first.
+    """Per-target ``label`` / ``endpoint`` / ``target_kind``, published first.
 
     The controls servers mint these for the targets they are actually running,
     and every reader renders what it was handed. So a published row wins
@@ -2798,9 +2808,10 @@ def _target_display(
     for target, row in published.items():
         if isinstance(row, dict) and row.get("label"):
             # MERGED over the derivation, never substituted for it. A writer
-            # from an older build publishes a label and no ``real_machine``,
-            # and losing the derived key would render a stand-in as a muted
-            # simulator on the one surface whose job is write safety.
+            # from an older build publishes a label and no ``target_kind``,
+            # and losing the derived key would render the real machine as a
+            # muted virtual accelerator on the one surface whose job is write
+            # safety.
             # Published fields still win where they exist.
             meta[str(target)] = {**(meta.get(str(target)) or {}), **row}
     return meta
@@ -2951,10 +2962,18 @@ def _posture_view(
     reports = _live_reports()
     login = acting_identity()
 
-    baseline = _baseline_target(section)
+    baseline = _default_target(section)
     control_target = record.target if record is not None else baseline
 
-    configured = list(_configured_target_names(section))
+    # A login with its own targets is offered only those, and a login whose
+    # record sits outside them has no control target: the chip says so instead
+    # of naming the machine the record still holds.
+    from osprey.mcp_server.control_system.login_start import login_permits, no_control_target
+
+    configured = [
+        target for target in _configured_target_names(section) if login_permits(config, target)
+    ]
+    no_target = no_control_target(config, record)
     programs, requests_waiting = _programs(record)
     # Resolved BEFORE the render, and exactly once. The display metadata names
     # one gateway per target, and WHICH gateway depends on the same verdict the
@@ -2974,9 +2993,14 @@ def _posture_view(
         allowed = verdict.allowed
         # C-KIND: the verdict's kind, which is the published report's. A target
         # the verdict could not resolve still names a kind from the same reader.
-        kind = verdict.kind or published_machine_kind(target)
+        kind = verdict.kind or published_target_kind(target)
         available_now, reason, reason_detail = _row_availability(
-            config, target, control_target, baseline, allowed, config_path=derive_path
+            config,
+            target,
+            control_target or NO_TARGET_WORD,
+            baseline,
+            allowed,
+            config_path=derive_path,
         )
         rows.append(
             {
@@ -2986,9 +3010,8 @@ def _posture_view(
                 "label": KIND_BANNERS.get(kind, KIND_BANNERS["real"]),
                 "display_name": str(meta.get("display_name") or ""),
                 "short_label": _short_label(kind),
-                "machine_kind": kind,
+                "target_kind": kind,
                 "endpoint": str(meta.get("endpoint") or ""),
-                "real_machine": bool(meta.get("real_machine")),
                 "active": target == control_target,
                 "is_baseline": target == baseline,
                 "available_now": available_now,
@@ -3046,6 +3069,7 @@ def _posture_view(
         "held": _session_held(app, session_id),
         "last_switch": _aged(None if record is None else record.last_switch),
         "last_posture_realign": _fleet_realign(reports),
+        "no_target": None if no_target is None else no_target.as_dict(),
         "targets": rows,
     }
 
@@ -3062,17 +3086,16 @@ async def get_terminal_posture(request: Request, session_id: str | None = None):
     One row per configured control target, each answering the whole of what the
     operator needs about that machine:
 
-    * ``label`` / ``display_name`` / ``short_label`` / ``machine_kind`` /
-      ``endpoint`` / ``real_machine`` — what to call it and what it is. The
+    * ``label`` / ``display_name`` / ``short_label`` / ``target_kind`` /
+      ``endpoint`` — what to call it and what it is. The
       label is the one a running controls server published for the target it
       is on, or the one this render derives where no server has published one;
       ``display_name`` is the operator-facing name minted beside it
       (``control_system.target_display_names`` renames it per deployment).
-      ``machine_kind`` (``real`` | ``rehearsal`` | ``simulator``) is the write
+      ``target_kind`` (``real`` | ``rehearsal`` | ``virtual``) is the write
       verdict's kind, read from the controls server's published report
-      (C-KIND), and ``short_label`` follows it — never the label's shape or
-      the target name, so a stand-in no server vouched for reads as the real
-      machine.
+      (C-KIND) or, where no server runs, from the configuration, and
+      ``short_label`` follows it — never the label's shape or the target name.
     * ``program_hold`` / ``programs`` — whether a program's write
       authorization of this login is in force on the machine, and each one's
       ``{id, holder, label, steps, used, expires_in_s, self_issued}``; ``used``
@@ -3253,7 +3276,7 @@ async def logout_terminal(request: Request, response: Response):
     # No ``Secure``: a delete must be able to land on the plain-http shape too.
     response.headers.append(
         "set-cookie",
-        f"{cookie_name}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax",
+        f"{cookie_name}=; Max-Age=0; Path={session_cookie_path()}; HttpOnly; SameSite=Lax",
     )
 
     pty_registry = request.app.state.pty_registry
@@ -3305,6 +3328,7 @@ async def operator_ws(websocket: WebSocket):
             session_key=operator_key,
             app=websocket.app,
             posture_source=POSTURE_SOURCE_SPAWN,
+            headers=websocket.headers,
         )
         session = await registry.create_session(operator_key, cwd=cwd, env=env)
     except Exception as exc:

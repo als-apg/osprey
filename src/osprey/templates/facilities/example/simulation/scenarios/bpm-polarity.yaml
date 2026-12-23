@@ -1,10 +1,11 @@
 # Bundled with OSPREY: the example facility. Delete this line to make the file yours.
-description: BPM 17's horizontal and vertical readbacks have an inverted polarity (wiring/cabling fault).
+description: BPM 17's horizontal and vertical readbacks have an inverted polarity (a wiring or cabling error).
   The closed orbit itself is unaffected -- only that BPM's reported sign is flipped -- so there is no telemetry symptom
-  on individual channels; the fault only shows up as an orbit-correction feedback that cannot converge.
-  Physics fault applies at VA boot (real ORM measurement resolves the affected BPM).
-faults:
-  SR:
+  on individual channels; the error only shows up as an orbit-correction feedback that cannot converge.
+  The error is in the model as soon as the scenario is applied; an orbit response measurement
+  resolves the affected BPM.
+errors:
+  channels:
     SR:DIAG:BPM:17:POSITION:X:
       polarity: -1
     SR:DIAG:BPM:17:POSITION:Y:

@@ -327,8 +327,10 @@ _FRAMEWORK_AGENT_EXPECTED: dict[str, dict[str, list[str]]] = {
             "mcp__ariel__browse",
             "mcp__ariel__filter_options",
             "mcp__ariel__entry_get",
+            "mcp__ariel__entry_screen_record",
             "mcp__ariel__capabilities",
             "mcp__ariel__attachment_view",
+            "mcp__osprey_workspace__facility_description",
             "mcp__osprey_workspace__submit_response",
         ],
         "disallowedTools": [
@@ -354,10 +356,12 @@ _FRAMEWORK_AGENT_EXPECTED: dict[str, dict[str, list[str]]] = {
             "mcp__ariel__browse",
             "mcp__ariel__filter_options",
             "mcp__ariel__entry_get",
+            "mcp__ariel__entry_screen_record",
             "mcp__ariel__capabilities",
             "mcp__ariel__sql_query",
             "mcp__ariel__entries_by_ids",
             "mcp__ariel__attachment_view",
+            "mcp__osprey_workspace__facility_description",
             "mcp__osprey_workspace__submit_response",
         ],
         "disallowedTools": [
@@ -502,7 +506,6 @@ def test_narrowed_skill_selection_renders_only_the_selected_skills(tmp_path):
         context={"channel_finder_mode": "hierarchical"},
         artifacts={
             "hooks": ["memory-guard"],
-            "rules": ["safety", "timezone"],
             "skills": ["session-report"],
             "output_styles": ["control-operator"],
             "web_panels": ["ariel"],
@@ -512,7 +515,9 @@ def test_narrowed_skill_selection_renders_only_the_selected_skills(tmp_path):
 
     skills_dir = project / ".claude" / "skills"
     rendered = sorted(p.name for p in skills_dir.iterdir()) if skills_dir.exists() else []
-    assert rendered == ["session-report"]
+    # `artifacts`, `diagnose` and (controls on) `control-system-connections`
+    # ship with the always-on rules that name them.
+    assert rendered == ["artifacts", "control-system-connections", "diagnose", "session-report"]
 
 
 # ---------------------------------------------------------------------------
@@ -757,6 +762,8 @@ def test_hook_config_with_no_enabled_servers(tmp_path):
         # The tools the write switch's position decides for; with every server
         # off there is none.
         "governed_tools": [],
+        # No framework server runs, so the hooks read no tool as the framework's.
+        "framework_prefixes": [],
         "mixed_read_write_tools": [],
         # Not a per-server list: it names the tools the writes-check hook leaves
         # to their own lane gate, and renders whether or not any server is on.
@@ -1077,9 +1084,10 @@ def test_build_command_fails_on_violation(tmp_path, caplog):
     # The validator's diagnostic is logged, so it reaches the operator on
     # stderr rather than stdout. click's Result.output mixes both streams and
     # cannot distinguish them, so assert on the record itself.
-    assert "bogus" in caplog.text or "phantom_tool" in caplog.text, (
-        f"build should name the violation; got records:\n"
-        f"{[record.getMessage()[:120] for record in caplog.records]}"
+    # Agent and tool in ONE record: other records may name the agent's file.
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("bogus" in m and "mcp__nonexistent__phantom_tool" in m for m in messages), (
+        f"build should name the violation; got records:\n{[m[:120] for m in messages]}"
     )
 
 
@@ -1636,7 +1644,7 @@ def test_admin_render_lifts_the_setup_patch_deny(tier_floor_projects):
 def test_tier_floor_web_keys_render_into_config(tier_floor_projects):
     """The browser-side half of the floor lands in the rendered config.yml.
 
-    The web tier reads these two keys at runtime, so a profile that pins them
+    The web tier reads these keys at runtime, so a profile that pins them
     is only as good as the config.yml the build writes. Both renders are
     asserted in one place because the pair is the contract: the base off, the
     admin tier on, from the same base preset.
@@ -1647,11 +1655,11 @@ def test_tier_floor_web_keys_render_into_config(tier_floor_projects):
     """
     base_web = _rendered_config(tier_floor_projects["base"])["web"]
     assert base_web["config_panel"]["enabled"] is False
-    assert base_web["scaffold_gallery"]["write_enabled"] is False
+    assert base_web["terminal"] is False
 
     admin_web = _rendered_config(tier_floor_projects["admin"])["web"]
     assert admin_web["config_panel"]["enabled"] is True
-    assert admin_web["scaffold_gallery"]["write_enabled"] is True
+    assert admin_web["terminal"] is True
 
 
 # Hook helper files: shipped with the hooks that need them, wired nowhere
@@ -1686,7 +1694,6 @@ def test_hook_helper_files_ship_with_their_hooks_but_are_never_wired(tmp_path):
             # matches `Write` refuses to build at all, and a test that pins
             # copied-vs-wired needs a profile that builds.
             "hooks": ["approval", "memory-guard"],
-            "rules": ["safety"],
         },
         repo_root=bundle_source_root("demo"),
     )
@@ -2033,7 +2040,7 @@ def test_rendered_prompts_name_only_registered_workspace_tools(built_demo_projec
 @pytest.mark.parametrize(
     "template",
     [
-        "CLAUDE.md.j2",
+        "claude/rules/logbook-assistant.md",
         "claude/rules/artifacts.md",
         "claude/agents/data-visualizer.md.j2",
         "claude/skills/session-report/SKILL.md",
@@ -2044,10 +2051,20 @@ def test_artifact_prompts_call_only_registered_workspace_tools(template):
     """Bare backticked artifact calls in the prompt templates are registered tools.
 
     The ariel-gated CLAUDE.md lines do not render on the preset, so the
-    template source is scanned directly.
+    template source is scanned directly; a rule that is a head piece with
+    parts is scanned as the head and every part.
     """
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
     root = Path(__file__).parents[2] / "src" / "osprey" / "templates" / "claude_code"
-    text = (root / template).read_text(encoding="utf-8")
+    sources = [template]
+    if template == "claude/rules/logbook-assistant.md":
+        pieces = instruction_pieces()
+        assert pieces.get("logbook-assistant").source == template
+        parts = [p.source for p in pieces.all() if p.name.startswith("logbook-assistant-")]
+        assert parts, "the logbook-assistant rule has no parts"
+        sources += parts
+    text = "\n".join((root / source).read_text(encoding="utf-8") for source in sources)
     calls = {name for name in _BACKTICKED_CALL.findall(text) if name.startswith("artifact_")}
     # Bare backticked names too, minus the id parameters (`artifact_id`, `artifact_ids`).
     calls |= {

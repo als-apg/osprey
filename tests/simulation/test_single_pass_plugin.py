@@ -29,6 +29,7 @@ from osprey.simulation.engines.pyat_model import (
     TUNES,
 )
 from osprey.simulation.engines.pyat_single_pass import SinglePassSimulator
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
 
@@ -72,7 +73,7 @@ def _monitor(cell: int, axis: str) -> dict[str, Any]:
     address = f"BPM_{cell}:{axis.upper()}"
     return {
         "id": f"{MODEL}/{address}",
-        "address": address,
+        "reads": [{"address": address}],
         "direction": "read",
         "element": f"BPM_{cell}",
         "engine": {"axis": axis},
@@ -84,7 +85,7 @@ WIRING: list[dict[str, Any]] = [
     *(_monitor(cell, axis) for cell in CELLS for axis in ("x", "y")),
     {
         "id": f"{MODEL}/{KICK}",
-        "address": KICK,
+        "inputs": [{"address": KICK}],
         "direction": "write",
         "element": "COR_1",
         "engine": {"attribute": "KickAngle", "index": 0},
@@ -93,7 +94,7 @@ WIRING: list[dict[str, Any]] = [
     },
     {
         "id": f"{MODEL}/{QUAD}",
-        "address": QUAD,
+        "inputs": [{"address": QUAD}],
         "direction": "write",
         "element": "QF_2",
         "engine": {"attribute": "PolynomB", "index": 1},
@@ -101,7 +102,7 @@ WIRING: list[dict[str, Any]] = [
     },
 ]
 
-MONITORS = [record["address"] for record in WIRING if record["direction"] == "read"]
+MONITORS = [record["reads"][0]["address"] for record in WIRING if "reads" in record]
 
 
 def _build(deck: Path, settings: Any = SETTINGS, wiring: Any = WIRING) -> Any:
@@ -165,7 +166,7 @@ class TestBuild:
     def test_a_tune_record_on_a_single_pass_model_is_refused(self, deck: Path):
         tune = {
             "id": f"{MODEL}/TUNE:X",
-            "address": "TUNE:X",
+            "reads": [{"address": "TUNE:X"}],
             "direction": "read",
             "engine": {"attribute": "tune", "axis": "x"},
         }
@@ -335,7 +336,9 @@ def _demo_line_build(demo_line: dict[str, Any]) -> Any:
 
 
 def _demo_line_entry(demo_line: dict[str, Any], address: str) -> dict[str, Any]:
-    (found,) = [entry for entry in demo_line["wiring"] if entry["address"] == address]
+    (found,) = [
+        entry for entry in wired_channels(demo_line["wiring"]) if entry["address"] == address
+    ]
     return found
 
 
@@ -343,7 +346,7 @@ def _demo_line_monitors(demo_line: dict[str, Any]) -> list[dict[str, Any]]:
     """The wiring's monitor readings, one per plane of each monitor element."""
     return [
         entry
-        for entry in demo_line["wiring"]
+        for entry in wired_channels(demo_line["wiring"])
         if "axis" in entry["engine"] and "attribute" not in entry["engine"]
     ]
 

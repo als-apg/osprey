@@ -3,6 +3,8 @@ Installation
 
 Get OSPREY running in six steps; the last one, a container runtime, is optional. The
 whole process takes about 10 minutes.
+To size a machine for a shared deployment, see
+:doc:`/how-to/deploy-project/sizing`.
 
 .. dropdown:: **What you'll have when done**
    :color: info
@@ -65,9 +67,12 @@ Verify:
 Step 2: Install Claude Code
 -----------------------------
 
+Claude Code is the agent harness. The model behind it can be Claude or an open
+model you host yourself (:doc:`/how-to/llm-providers/run-open-models`).
+
 .. code-block:: bash
 
-   npm install -g @anthropic-ai/claude-code@2.1.322
+   npm install -g @anthropic-ai/claude-code@2.1.355
 
 The pinned version is the one OSPREY's generated projects run. Installing it
 exactly — rather than whatever was published most recently — means a brand-new
@@ -92,14 +97,14 @@ in a project, set it under ``config:`` in ``profile.yml`` and run
 .. code-block:: yaml
 
    config:
-     claude_code.cli_version: "2.1.322"   # one exact version
+     claude_code.cli_version: "2.1.355"   # one exact version
 
 Then install that same version, so the ``claude`` on your machine matches the
 project:
 
 .. code-block:: bash
 
-   npm install -g @anthropic-ai/claude-code@2.1.322
+   npm install -g @anthropic-ai/claude-code@2.1.355
 
 ``osprey health`` tells you whether the two agree.
 
@@ -355,7 +360,7 @@ Troubleshooting
    :icon: alert
 
    **"claude: command not found"**
-      Install Claude Code: ``npm install -g @anthropic-ai/claude-code@2.1.322``
+      Install Claude Code: ``npm install -g @anthropic-ai/claude-code@2.1.355``
 
    **"osprey: command not found"**
       If you installed via ``uv tool install osprey-framework``, make sure uv's

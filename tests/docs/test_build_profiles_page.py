@@ -23,7 +23,6 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from osprey.agent_runner.build_artifacts.catalog import DEFAULT_CLAUDE_MD_TEMPLATE
 from osprey.cli.build_cmd import build
 from osprey.cli.build_profile_merge import _LOGIN_OWNED_KEYS
 from osprey.cli.init_cmd import init
@@ -210,7 +209,7 @@ def test_lists_own_bullet_names_every_login_owned_key() -> None:
     bullet = _lists_own_bullet()
     missing = [key for key in _LOGIN_OWNED_KEYS if f"``{key}``" not in bullet]
     assert not missing, f"the lists: own bullet does not name {missing}"
-    assert f"``{DEFAULT_CLAUDE_MD_TEMPLATE}``" in bullet
+    assert "claude_md_template" not in bullet
 
 
 def test_build_options_table_names_every_build_option() -> None:

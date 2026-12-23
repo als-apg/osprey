@@ -1,0 +1,1 @@
+The agent can correct the tune or the chromaticity through pyAML: `pyaml_correct` computes the setpoint changes and the predicted result without writing, and `pyaml_apply` writes them as one approved batch.

@@ -66,7 +66,8 @@ import {
   contextWritable,
   displayName,
   isPosition,
-  machineKind,
+  noTargetReading,
+  targetKind,
   programQualifier,
   reasonPhrase,
   resolvePendingSwitch,
@@ -83,15 +84,14 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  * @property {string} target  the config name (`live` / `va` / `standin`) — a
  *   state key, never display text
  * @property {string} label  what the controls server calls that machine
- * @property {string} short_label  the chip's word: LIVE / STAND-IN / VIRTUAL,
- *   derived server-side from `machine_kind`
- * @property {'real'|'rehearsal'|'simulator'} machine_kind  the write verdict's
- *   kind, read from the controls server's published report (C-KIND) — a
- *   stand-in no live server vouched for is `real`
+ * @property {string} short_label  the chip's word: LIVE / REHEARSAL / VIRTUAL,
+ *   derived server-side from `target_kind`
+ * @property {'real'|'rehearsal'|'virtual'} target_kind  the write verdict's
+ *   kind the controls server publishes (C-KIND), or the configuration's
+ *   where no server runs — a stand-in is `rehearsal` only where it is the
+ *   deployment's own
  * @property {string} [display_name]  the deployment's configured name, or `''`
  * @property {string} endpoint
- * @property {boolean} real_machine  true for the facility's own machine AND
- *   for a stand-in. Nothing here keys on it: the kind is `machine_kind`'s
  * @property {boolean} active  the target the deployment stands on
  * @property {boolean} is_baseline
  * @property {boolean} available_now  whether a Switch is offered
@@ -157,6 +157,8 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  *             age_s: number|null}[]} execution_in_flight
  * @property {LastSwitch|null} last_switch
  * @property {{state: string, at?: string}|null} last_posture_realign
+ * @property {{start: string|null, start_refused: string|null, detail: string}|null} [no_target]
+ *   set while the login has no control target (its record is outside its own targets)
  * @property {string|null} switch_epoch  the login's switch epoch as read, a
  *   decimal string kept opaque (nanoseconds exceed a JS number's exact range);
  *   a turn-on carries it back unchanged so a stop that landed since refuses it
@@ -979,11 +981,13 @@ export function getChipElement() {
  * the deployment would stand on and is the route's own answer when
  * nothing has been published; the first row is a last resort for a roster whose
  * shape this module did not anticipate. Both are better than an empty chip,
- * which would read as "no control system here".
- * @param {PostureView} state
+ * which would read as "no control system here". A login with no control
+ * target stands on none of its rows, and no fallback is spoken for.
+ * @param {PostureView|null} state
  * @returns {TargetRow|null}
  */
 function activeRow(state) {
+  if (!state || state.no_target) return null;
   const rows = Array.isArray(state.targets) ? state.targets : [];
   if (!rows.length) return null;
   return (
@@ -995,13 +999,13 @@ function activeRow(state) {
 }
 
 /**
- * The `data-target-kind` value for one row: its `machine_kind`, exactly as GET
+ * The `data-target-kind` value for one row: its `target_kind`, exactly as GET
  * published it.
  *
  * The route already made this decision from the controls server's report
- * (C-KIND) — never from the target name or the label's shape — so a `standin`
- * no live server vouched for arrives as `real` and renders as the real
- * machine. A row with no recognised `machine_kind` reads as `real` too: the
+ * (C-KIND), or from the configuration where no server runs — never from the
+ * target name or the label's shape — so a `standin` that is not the
+ * deployment's own arrives as `real` and renders as the real machine. A row with no recognised `target_kind` reads as `real` too: the
  * loud answer is the direction this stack must fail in.
  *
  * Exported for the popover, which keys each ROW's dot and tints on the same
@@ -1011,7 +1015,7 @@ function activeRow(state) {
  * @returns {string}
  */
 export function kindAttr(row) {
-  return machineKind(row);
+  return targetKind(row);
 }
 
 /**
@@ -1044,8 +1048,8 @@ export function stateWord(row) {
 }
 
 /**
- * The kind of machine the deployment stands on — `real`, `rehearsal` or
- * `simulator` — or `null` while nothing has been read yet.
+ * The kind of control target the deployment stands on — `real`, `rehearsal`
+ * or `virtual` — or `null` while nothing has been read yet.
  *
  * The chip's own two steps, the row it speaks for and that row's kind, handed
  * out as one answer. A consumer that phrases what a read or a write MEANS here
@@ -1059,9 +1063,7 @@ export function stateWord(row) {
  * @returns {string|null}
  */
 export function activeKind() {
-  const state = getState();
-  if (!state) return null;
-  const row = activeRow(state);
+  const row = activeRow(getState());
   return row ? kindAttr(row) : null;
 }
 
@@ -1075,8 +1077,8 @@ export function activeKind() {
  */
 export function targetReading() {
   const state = getState();
-  const row = state ? activeRow(state) : null;
-  if (!row) return null;
+  const row = activeRow(state);
+  if (!row) return state?.no_target ? noTargetReading(state.no_target) : null;
   const kind = kindAttr(row);
   const word = stateWord(row);
   return {
@@ -1099,8 +1101,8 @@ function render() {
   const state = getState();
   if (chip && shortEl && stateEl) {
     const reading = targetReading();
-    const row = state ? activeRow(state) : null;
-    if (!state || !row || !reading) {
+    const row = activeRow(state);
+    if (!state || !reading) {
       // The ANCHOR is what hides: hiding the chip alone would leave an empty
       // positioning context holding its host's layout open.
       if (anchor) anchor.hidden = true;
@@ -1111,7 +1113,7 @@ function render() {
       chip.hidden = false;
       chip.dataset.targetKind = reading.kind;
       chip.dataset.state = reading.word;
-      chip.dataset.program = String(row.program_hold === true);
+      chip.dataset.program = String(row?.program_hold === true);
       const held = state.held === true;
       chip.dataset.held = String(held);
       // A question about the CONTEXT, not about the switch: whether a target
@@ -1135,7 +1137,7 @@ function render() {
       // answered, whatever the switch says.
       const phrase = held ? 'held' : reading.state;
       paintState(stateEl, pending ? reading.state : phrase);
-      chip.title = row.label || row.target;
+      chip.title = row ? row.label || row.target : String(state.no_target?.detail ?? '');
       chip.setAttribute(
         'aria-label',
         `Control target: ${reading.name} · ${pending ? 'switching' : phrase}`

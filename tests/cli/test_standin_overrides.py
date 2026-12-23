@@ -1,0 +1,372 @@
+"""``virtual_accelerator.standin:`` and the rendered config it derives.
+
+The stand-in is a control target of its own — ``standin``, served by the EPICS
+connector out of ``control_system.connector.standin`` — so what these tests
+pin is not that some keys were written, it is that the build says exactly two
+things and no more:
+
+* the stand-in's own block dials it, on loopback, at the port the profile named,
+  with the port written out (``EPICSConnector`` has no ``fill_gateway_ports``,
+  so an omitted port is the EPICS default rather than the stand-in's) — and the
+  *sandbox* VA's gateway rows still carry no port, because those really are
+  default-filled and a written one would state the same fact twice;
+* that block carries the same probe channel the VA block proves, since a target
+  without one is never switched to and a rehearsal you cannot switch into
+  rehearses nothing.
+
+Everything else about the deployment is the profile's. The facility's authored
+``epics`` block is ``live`` and the build never writes a key there; limits
+checking, write posture and the operator acknowledgment describe how the
+deployment is *run* rather than where one of its targets lives, so they are not
+derived and not refused. A profile that spells one of the stand-in's own leaves
+is refused, because that block is the one thing the build does own.
+
+The off-state matters as much: with no ``standin`` key nothing is derived at
+all. What a whole build renders, both ways, is ``test_standin_render.py``'s.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+import pytest
+from ruamel.yaml import YAML
+
+from osprey.cli.build_profile_schema import VAConfig
+from osprey.cli.build_profile_standin import (
+    PROBE_CHANNEL_KEY,
+    STANDIN_DERIVED_KEYS,
+    VA_PROBE_CHANNEL_KEY,
+    standin_config_overrides,
+    standin_duplicate_key_errors,
+)
+from tests.cli._lifecycle_build import invoke_build_in
+
+#: The port the stand-in is reserved on throughout the codebase — both config
+#: templates' gateway examples read 5094 rather than this, on purpose, so an
+#: override written there cannot collide with a stand-in.
+STANDIN_PORT = 5074
+
+#: What the Demo template's VA block proves, and therefore what
+#: the stand-in must prove too.
+VA_PROBE_CHANNEL = "SR:VAC:GAUGE:SR01:PRESSURE:RB"
+
+#: The rendered subtree the ``standin`` target is configured from.
+STANDIN_PREFIX = "control_system.connector.standin"
+
+
+def _va(standin: int | None) -> VAConfig:
+    return VAConfig(port=5064, standin=standin)
+
+
+def _rendered_with_probe(channel: str | None) -> dict[str, Any]:
+    """A rendered config shaped like the template's, VA probe channel set or not."""
+    va_block: dict[str, Any] = {"timeout_s": 5.0}
+    if channel is not None:
+        va_block["probe_channel"] = channel
+    return {"control_system": {"connector": {"virtual_accelerator": va_block}}}
+
+
+# ── The overrides the block derives ──────────────────────────────────────────
+
+
+def test_standin_overrides_are_empty_without_the_key() -> None:
+    """No stand-in asked for, nothing derived — there is no third target."""
+    assert standin_config_overrides(_va(None), {}, _rendered_with_probe(VA_PROBE_CHANNEL)) == {}
+    assert standin_config_overrides(None, {}, _rendered_with_probe(VA_PROBE_CHANNEL)) == {}
+
+
+def test_standin_overrides_point_the_standin_target_at_the_stand_in() -> None:
+    """Both gateway lanes on loopback at the named port, probe carried over."""
+    overrides = standin_config_overrides(
+        _va(STANDIN_PORT), {}, _rendered_with_probe(VA_PROBE_CHANNEL)
+    )
+    assert overrides == {
+        "control_system.connector.standin.gateways.read_only.address": "localhost",
+        "control_system.connector.standin.gateways.read_only.port": STANDIN_PORT,
+        "control_system.connector.standin.gateways.read_only.use_name_server": True,
+        "control_system.connector.standin.gateways.write_access.address": "localhost",
+        "control_system.connector.standin.gateways.write_access.port": STANDIN_PORT,
+        "control_system.connector.standin.gateways.write_access.use_name_server": True,
+        "control_system.connector.standin.probe_channel": VA_PROBE_CHANNEL,
+    }
+    assert set(overrides) == set(STANDIN_DERIVED_KEYS)
+
+
+def test_standin_overrides_write_nothing_outside_the_stand_ins_own_block() -> None:
+    """Seven leaves under one prefix — no ``epics``, no limits, no acknowledgment.
+
+    Stated as a claim about the whole returned mapping rather than as three
+    absences, so a key derived for some future reason has to be added here on
+    purpose. The stand-in is a target, and a target's config is where it is and
+    what proves it reachable; how the deployment is run is the profile's.
+    """
+    overrides = standin_config_overrides(
+        _va(STANDIN_PORT), {}, _rendered_with_probe(VA_PROBE_CHANNEL)
+    )
+
+    assert len(STANDIN_DERIVED_KEYS) == 7
+    assert all(key.startswith(f"{STANDIN_PREFIX}.") for key in overrides), overrides
+    assert not [key for key in overrides if "connector.epics" in key]
+    assert not [key for key in overrides if "limits_checking" in key]
+    assert not [key for key in overrides if "target_switch" in key]
+
+
+def test_standin_overrides_take_the_probe_channel_the_profile_spells() -> None:
+    """A profile that names its own VA probe channel is the one the render will show."""
+    for spelling in (
+        {VA_PROBE_CHANNEL_KEY: "MY:OWN:CHANNEL"},
+        {"control_system.connector.virtual_accelerator": {"probe_channel": "MY:OWN:CHANNEL"}},
+        {
+            "control_system": {
+                "connector": {"virtual_accelerator": {"probe_channel": "MY:OWN:CHANNEL"}}
+            }
+        },
+    ):
+        overrides = standin_config_overrides(
+            _va(STANDIN_PORT), spelling, _rendered_with_probe(VA_PROBE_CHANNEL)
+        )
+        assert overrides[PROBE_CHANNEL_KEY] == "MY:OWN:CHANNEL", spelling
+
+
+def test_standin_overrides_fall_back_to_the_rendered_probe_channel() -> None:
+    """Profile silent: what the template rendered is what the VA block will say."""
+    overrides = standin_config_overrides(
+        _va(STANDIN_PORT), {}, _rendered_with_probe(VA_PROBE_CHANNEL)
+    )
+    assert overrides[PROBE_CHANNEL_KEY] == VA_PROBE_CHANNEL
+
+
+def test_standin_overrides_omit_the_probe_channel_when_there_is_none() -> None:
+    """No channel proves the VA, so none proves the stand-in — and that is honest.
+
+    A target with no probe channel is never switched to, which is the correct
+    state for a deployment that has not named one: better an unswitchable
+    rehearsal than a switch proved by an invented channel.
+    """
+    overrides = standin_config_overrides(_va(STANDIN_PORT), {}, _rendered_with_probe(None))
+    assert PROBE_CHANNEL_KEY not in overrides
+    assert len(overrides) == len(STANDIN_DERIVED_KEYS) - 1
+
+
+# ── One fact, two homes ──────────────────────────────────────────────────────
+
+
+def test_standin_overrides_refuse_a_dotted_duplicate() -> None:
+    """A dotted stand-in gateway key beside the stand-in is refused."""
+    errors = standin_duplicate_key_errors(
+        _va(STANDIN_PORT),
+        {f"{STANDIN_PREFIX}.gateways.read_only.port": 5064},
+    )
+    assert len(errors) == 1
+    assert f"{STANDIN_PREFIX}.gateways.read_only.port" in errors[0]
+    assert "The stand-in owns that key" in errors[0]
+
+
+def test_standin_overrides_refuse_a_nested_duplicate() -> None:
+    """Spelling-independent: a nested subtree reaches the same leaf and is refused too."""
+    errors = standin_duplicate_key_errors(
+        _va(STANDIN_PORT),
+        {
+            "control_system": {
+                "connector": {"standin": {"gateways": {"read_only": {"address": "gw.example.org"}}}}
+            }
+        },
+    )
+    assert len(errors) == 1
+    assert f"{STANDIN_PREFIX}.gateways.read_only.address" in errors[0]
+
+
+def test_standin_overrides_accumulate_every_duplicate_at_once() -> None:
+    """Every offending key in one report, so a profile is fixed in one pass."""
+    errors = standin_duplicate_key_errors(
+        _va(STANDIN_PORT),
+        {
+            f"{STANDIN_PREFIX}.gateways.read_only.port": 5064,
+            f"{STANDIN_PREFIX}.gateways.write_access.address": "gw.example.org",
+            f"{STANDIN_PREFIX}.probe_channel": "SOME:CHANNEL",
+        },
+    )
+    assert len(errors) == 3
+
+
+def test_standin_overrides_point_an_author_at_the_facilitys_own_block() -> None:
+    """The way out is the ``epics`` block, not deleting the stand-in.
+
+    The refusal that shipped with the second-target design told an author to
+    stop asking for a stand-in, because the stand-in *was* ``live``. It is a
+    third target now: an author who wants to address a machine addresses the one
+    their facility runs, and keeps the rehearsal.
+    """
+    errors = standin_duplicate_key_errors(
+        _va(STANDIN_PORT), {f"{STANDIN_PREFIX}.gateways.read_only.address": "gw.example.org"}
+    )
+
+    assert "control_system.connector.epics" in errors[0]
+    assert "never touches it" in errors[0]
+    assert "Going live" not in errors[0]
+    assert "delete `virtual_accelerator.standin`" not in errors[0]
+
+
+def test_standin_overrides_do_not_refuse_the_facilitys_epics_block() -> None:
+    """``live`` is the profile's to spell, stand-in or no stand-in.
+
+    The sharpest statement of the third-target model: a facility already pointed
+    at its own machine can stand a rehearsal up beside it without moving a line
+    of its own configuration.
+    """
+    authored = {
+        "control_system.connector.epics.gateways.read_only.address": "cagw.example.org",
+        "control_system.connector.epics.gateways.read_only.port": 5064,
+        "control_system.connector.epics.gateways.write_access.address": "cagw.example.org",
+        "control_system.connector.epics.gateways.write_access.port": 5084,
+        "control_system.connector.epics.probe_channel": "SR:VAC:GAUGE:SR01:PRESSURE:RB",
+    }
+    assert standin_duplicate_key_errors(_va(STANDIN_PORT), authored) == []
+    assert (
+        standin_duplicate_key_errors(
+            _va(STANDIN_PORT),
+            {
+                "control_system": {
+                    "connector": {"epics": {"gateways": {"read_only": {"port": 5064}}}}
+                }
+            },
+        )
+        == []
+    )
+
+
+def test_standin_overrides_do_not_refuse_the_deployments_own_posture() -> None:
+    """Limits checking and the acknowledgment are the profile's, not the build's.
+
+    They were derived — and therefore refused — while the stand-in was a rewrite
+    of ``live``. Nothing derives them now, so refusing them would take a key
+    away from a profile and give it to nobody.
+    """
+    assert (
+        standin_duplicate_key_errors(
+            _va(STANDIN_PORT),
+            {
+                "control_system.limits_checking.enabled": True,
+                "control_system.limits_checking.mode": "exclusive",
+                "control_system.target_switch.live_gateway_acknowledged": "cagw.example.org:5064",
+            },
+        )
+        == []
+    )
+
+
+def test_standin_overrides_do_not_refuse_the_render_write_posture() -> None:
+    """``standin.writes_enabled`` is the read-only render's own key.
+
+    The refusal is a LEAF allowlist, never a prefix over the stand-in's block:
+    where the stand-in is and what proves it reachable are the build's; whether
+    a given login may write to it is the render's.
+    """
+    assert (
+        standin_duplicate_key_errors(_va(STANDIN_PORT), {f"{STANDIN_PREFIX}.writes_enabled": False})
+        == []
+    )
+    assert (
+        standin_duplicate_key_errors(
+            _va(STANDIN_PORT),
+            {"control_system": {"connector": {"standin": {"writes_enabled": False}}}},
+        )
+        == []
+    )
+
+
+def test_standin_overrides_do_not_refuse_the_source_probe_channel() -> None:
+    """The VA block's own probe channel is where the derived one comes from."""
+    assert standin_duplicate_key_errors(_va(STANDIN_PORT), {VA_PROBE_CHANNEL_KEY: "X:Y:Z"}) == []
+
+
+def test_standin_overrides_refuse_nothing_without_the_key() -> None:
+    """With no stand-in there is no block to own, so nothing is reserved."""
+    spelled = dict.fromkeys(STANDIN_DERIVED_KEYS, "anything")
+    assert standin_duplicate_key_errors(_va(None), spelled) == []
+    assert standin_duplicate_key_errors(None, spelled) == []
+
+
+# ── The whole build ──────────────────────────────────────────────────────────
+
+_ruamel = YAML(typ="rt")
+
+
+def _set_standin(repo: Path, port: int | None) -> None:
+    """Set or clear ``virtual_accelerator.standin`` in the repo's profile.
+
+    Written through ruamel rather than by string surgery so the fixture keeps
+    working whichever way the shipped preset spells the block once it carries a
+    stand-in by default.
+    """
+    profile_path = repo / "profile.yml"
+    profile = _ruamel.load(profile_path)
+    block = profile["virtual_accelerator"]
+    if port is None:
+        block.pop("standin", None)
+    else:
+        block["standin"] = port
+    _ruamel.dump(profile, profile_path)
+
+
+def _add_config_entry(repo: Path, key: str, value: Any) -> None:
+    """Add one dotted entry to the repo profile's own ``config:`` block."""
+    profile_path = repo / "profile.yml"
+    profile = _ruamel.load(profile_path)
+    profile["config"][key] = value
+    _ruamel.dump(profile, profile_path)
+
+
+@pytest.mark.slow
+class TestTheBuildRefusesAContradictoryStandIn:
+    """The refusals are reached by a real build, not only by their units."""
+
+    def test_standin_overrides_refuse_a_baseline_with_no_stand_in(
+        self, lifecycle_repo, caplog
+    ) -> None:
+        """A baseline on the stand-in with no stand-in built names a machine nobody serves.
+
+        A profile that starts every session on the stand-in makes
+        ``standin`` both a connector block and a baseline, and the two are
+        one decision. The exemplar opens on the sandbox simulator, so the
+        baseline is set here by hand. Removing the port without moving that
+        baseline is the incoherent middle state, and it is refused naming both
+        keys rather than built into a deployment whose every session dials a
+        dead port.
+        """
+        _set_standin(lifecycle_repo, None)
+        _add_config_entry(lifecycle_repo, "control_system.type", "standin")
+
+        with caplog.at_level(logging.ERROR):
+            result = invoke_build_in(lifecycle_repo)
+
+        assert result.exit_code != 0
+        assert "control_system.type: standin with no" in caplog.text
+        assert "virtual_accelerator.standin" in caplog.text
+        assert not (lifecycle_repo / "build" / "config.yml").exists()
+
+    def test_standin_overrides_refuse_a_duplicate_at_build_time(
+        self, lifecycle_repo, caplog
+    ) -> None:
+        """The refusal is reached by a real build, not only by its unit.
+
+        Before anything is written: the render aborts on the profile, so a repo
+        with a duplicated stand-in gateway key never gets a ``build/`` at all.
+        """
+        _set_standin(lifecycle_repo, STANDIN_PORT)
+        _add_config_entry(
+            lifecycle_repo,
+            f"{STANDIN_PREFIX}.gateways.read_only.address",
+            "gw.example.org",
+        )
+
+        with caplog.at_level(logging.ERROR):
+            result = invoke_build_in(lifecycle_repo)
+
+        assert result.exit_code != 0
+        assert "The stand-in owns that key" in caplog.text
+        assert f"{STANDIN_PREFIX}.gateways.read_only.address" in caplog.text
+        assert not (lifecycle_repo / "build" / "config.yml").exists()

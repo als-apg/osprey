@@ -1,11 +1,11 @@
 """Served models: a simulated line's channels, read fresh as the single-pass tables.
 
 A served model has no deck to compute from. Its analyses are what the simulator serves
-right now, read through a connector to the deployment's baseline target, which must be
+right now, read through a connector to the deployment's default target, which must be
 the virtual accelerator. Nothing is cached: every answer is a fresh read, stamped with
 its ``read_at`` time.
 
-A read never fails the request. Whatever stops it (another baseline target, a model the
+A read never fails the request. Whatever stops it (another default target, a model the
 simulator no longer serves, a connector that refuses, fails or hangs) is an answer with
 ``status: unavailable`` and a ``reason``, given within :data:`DEADLINE_S`: one deadline
 covers the connect and every read, and the channels are read concurrently.
@@ -29,7 +29,7 @@ from osprey_connectors.config import get_config_value
 from osprey_connectors.factory import ConnectorFactory, register_builtin_connectors
 from osprey_connectors.simulation.engines import curve_from_record, evaluate
 from osprey_connectors.simulation.view import SimulatorView
-from osprey_connectors.types import TARGET_VA, baseline_target, resolve_target
+from osprey_connectors.types import TARGET_VA, default_target, resolve_target
 from osprey_connectors.workspace import resolve_config_path
 
 #: How long one served answer may take, connect and every read together. Well under
@@ -86,7 +86,7 @@ def _section() -> dict[str, Any]:
 
 def baseline() -> str:
     """The deployment's baseline control target."""
-    return str(baseline_target(_section()))
+    return str(default_target(_section()))
 
 
 async def build_connector(target: str) -> Any:
@@ -98,7 +98,7 @@ async def build_connector(target: str) -> Any:
     section = _section()
     kind = resolve_target(section, target)
     config = {**section, "type": kind}
-    if os.environ.get("EPICS_CA_NAME_SERVERS") and target == baseline_target(section):
+    if os.environ.get("EPICS_CA_NAME_SERVERS") and target == default_target(section):
         connectors = dict(section.get("connector") or {})
         block = {k: v for k, v in (connectors.get(kind) or {}).items() if k != "gateways"}
         config["connector"] = {**connectors, kind: block}
@@ -113,7 +113,7 @@ def view_wiring(model: str) -> dict[str, Wire]:
         LookupError: The simulator does not serve *model*.
     """
     view = SimulatorView.of_render(Path(resolve_config_path()).parent)
-    if model not in view.served():
+    if model not in view.simulated():
         raise LookupError(f"the simulator does not serve {model}")
     wires: dict[str, Wire] = {}
     for binding in view.model(model).bindings:
@@ -165,7 +165,7 @@ def _waveform(value: Any, curve: Any) -> list[float]:
 
 
 class ServedReader:
-    """Reads served models' tables through one connector to the baseline target."""
+    """Reads served models' tables through one connector to the default target."""
 
     def __init__(
         self,
@@ -211,12 +211,12 @@ class ServedReader:
             await asyncio.wait_for(connector.disconnect(), self._deadline_s)
 
     async def _read(self, addresses: list[str]) -> dict[str, Any]:
-        """Every address's value, read concurrently on the baseline target."""
+        """Every address's value, read concurrently on the default target."""
         target = self._target()
         if target != TARGET_VA:
             raise Unavailable(
                 "a served model is read on the virtual accelerator, and this deployment's "
-                f"baseline target is {target}"
+                f"default target is {target}"
             )
         connector = await self._connected(target)
         values = await asyncio.gather(*(connector.read_channel(a) for a in addresses))

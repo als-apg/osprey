@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import VIEW_RELPATH, SimulatorView
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -53,14 +54,16 @@ def _read_yaml(path: Path) -> dict:
 def _scenario_reversed_horizontal_elements() -> set[str]:
     """The deck elements of the scenario's horizontal ``polarity: -1`` addresses."""
     scenario = _read_yaml(EXAMPLE / "simulation" / "scenarios" / f"{plots.SCENARIO}.yaml")
-    models = {model["name"]: model for model in _read_yaml(EXAMPLE / "simulation" / "models.yaml")}
+    wiring = {
+        record["address"]: record
+        for model in _read_yaml(EXAMPLE / "simulation" / "models.yaml")
+        for record in wired_channels(model["wiring"])
+    }
     elements = set()
-    for model, addresses in scenario["faults"].items():
-        wiring = {record["address"]: record for record in models[model]["wiring"]}
-        for address, fault in addresses.items():
-            record = wiring[address]
-            if fault.get("polarity") == -1 and record.get("engine", {}).get("axis") == "x":
-                elements.add(record["element"])
+    for address, error in scenario["errors"]["channels"].items():
+        record = wiring[address]
+        if error.get("polarity") == -1 and record.get("engine", {}).get("axis") == "x":
+            elements.add(record["element"])
     return elements
 
 

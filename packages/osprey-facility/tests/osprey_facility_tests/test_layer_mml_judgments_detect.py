@@ -61,6 +61,70 @@ class TestIdentity:
             pending.rows_beyond[0].index = 0
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        # A list exactly as long as the family asks nothing.
+        pytest.param(
+            {"DeviceList": _rows(3), "Monitor": {"ChannelNames": ["A", None, "C"]}},
+            id="blank_slots_inside_a_full_length_list_are_not_rows",
+        ),
+        # A broadcast field alongside a 2-row list on 3 devices asks nothing.
+        pytest.param(
+            {
+                "DeviceList": _rows(3),
+                "Monitor": {"ChannelNames": ["A", "B"]},
+                "Setpoint": {"ChannelNames": ["S"]},
+            },
+            id="a_broadcast_field_reaches_every_device",
+        ),
+        # One 2-row and one 1-row list on 3 devices asks nothing.
+        pytest.param(
+            {
+                "DeviceList": _rows(3),
+                "Monitor": {"ChannelNames": ["A", "B"], "TangoNames": ["T"]},
+            },
+            id="a_broadcast_key_of_one_field_reaches_every_device",
+        ),
+        # A family whose lists are empty or blank has no unbound device.
+        pytest.param(
+            {
+                "DeviceList": _rows(3),
+                "Monitor": {"ChannelNames": []},
+                "Setpoint": {"ChannelNames": [None, None]},
+            },
+            id="a_zero_channel_family_asks_nothing",
+        ),
+        # Devices with no field at all are not unbound devices.
+        pytest.param({"DeviceList": _rows(3)}, id="a_family_without_fields_asks_nothing"),
+        # One PV in two fields, once each, binds one device twice, not two devices.
+        pytest.param(
+            {
+                "DeviceList": _rows(2),
+                "Monitor": {"ChannelNames": ["P", "Q"]},
+                "Setpoint": {"ChannelNames": ["P", "R"]},
+            },
+            id="a_pv_repeated_across_fields_is_not_a_group",
+        ),
+        # A 1-row list reaching every device is a rule, not a judgment.
+        pytest.param(
+            {"DeviceList": _rows(3), "Monitor": {"ChannelNames": ["P"]}},
+            id="a_broadcast_list_is_not_a_group",
+        ),
+        # Lists of different lengths ask nothing without a stated device count.
+        pytest.param(
+            {
+                "Monitor": {"ChannelNames": ["A", "B", "C"]},
+                "Setpoint": {"ChannelNames": ["D", "E"]},
+            },
+            id="a_shorter_list_pends_nothing",
+        ),
+    ],
+)
+def test_a_family_a_rule_answers_pends_nothing(body):
+    assert _pending(body).is_empty
+
+
 class TestRowsBeyondDevices:
     """Non-blank slots at or past ``n_devices`` of an over-long list."""
 
@@ -90,64 +154,60 @@ class TestRowsBeyondDevices:
         assert pending.rows_beyond == (PendingRow("Monitor", ("ChannelNames",), 1, "B"),)
         assert pending.groups == ()
 
-    def test_blank_slots_beyond_devices_are_not_rows(self):
-        """A blank slot past the devices asks nothing."""
-        pending = _pending(
-            {
-                "DeviceList": [[1, 1]],
-                "Monitor": {"ChannelNames": ["A", None, "  ", "B"]},
-            }
-        )
-        assert pending.rows_beyond == (PendingRow("Monitor", ("ChannelNames",), 3, "B"),)
+    @pytest.mark.parametrize(
+        ("fields", "rows_beyond"),
+        [
+            # A blank slot past the devices asks nothing.
+            pytest.param(
+                {"Monitor": {"ChannelNames": ["A", None, "  ", "B"]}},
+                (PendingRow("Monitor", ("ChannelNames",), 3, "B"),),
+                id="blank_slots_beyond_devices_are_not_rows",
+            ),
+            # A dual-key row carrying one string is one question on both keys.
+            pytest.param(
+                {"Monitor": {"ChannelNames": ["A", "B"], "TangoNames": ["A", "B"]}},
+                (PendingRow("Monitor", ("ChannelNames", "TangoNames"), 1, "B"),),
+                id="one_string_on_both_keys_is_one_row",
+            ),
+            # A dual-key row whose keys differ is one question per string.
+            pytest.param(
+                {"Monitor": {"ChannelNames": ["A", "B"], "TangoNames": ["A", "T"]}},
+                (
+                    PendingRow("Monitor", ("ChannelNames",), 1, "B"),
+                    PendingRow("Monitor", ("TangoNames",), 1, "T"),
+                ),
+                id="two_strings_on_one_row_are_two_rows",
+            ),
+            # Fields are asked separately; the signal keys the question inside one.
+            pytest.param(
+                {"Monitor": {"ChannelNames": ["A", "B"]}, "Setpoint": {"ChannelNames": ["A", "B"]}},
+                (
+                    PendingRow("Monitor", ("ChannelNames",), 1, "B"),
+                    PendingRow("Setpoint", ("ChannelNames",), 1, "B"),
+                ),
+                id="the_same_string_in_two_fields_is_one_row_per_field",
+            ),
+        ],
+    )
+    def test_one_device_pends_one_row_per_field_and_string(self, fields, rows_beyond):
+        assert _pending({"DeviceList": [[1, 1]], **fields}).rows_beyond == rows_beyond
 
-    def test_blank_slots_inside_a_full_length_list_are_not_rows(self):
-        """A list exactly as long as the family asks nothing."""
-        pending = _pending(
-            {
-                "DeviceList": _rows(3),
-                "Monitor": {"ChannelNames": ["A", None, "C"]},
-            }
-        )
-        assert pending.is_empty
-
-    def test_one_string_on_both_keys_is_one_row(self):
-        """A dual-key row carrying one string is one question on both keys."""
-        pending = _pending(
-            {
-                "DeviceList": [[1, 1]],
-                "Monitor": {"ChannelNames": ["A", "B"], "TangoNames": ["A", "B"]},
-            }
-        )
-        assert pending.rows_beyond == (
-            PendingRow("Monitor", ("ChannelNames", "TangoNames"), 1, "B"),
-        )
-
-    def test_two_strings_on_one_row_are_two_rows(self):
-        """A dual-key row whose keys differ is one question per string."""
-        pending = _pending(
-            {
-                "DeviceList": [[1, 1]],
-                "Monitor": {"ChannelNames": ["A", "B"], "TangoNames": ["A", "T"]},
-            }
-        )
-        assert pending.rows_beyond == (
-            PendingRow("Monitor", ("ChannelNames",), 1, "B"),
-            PendingRow("Monitor", ("TangoNames",), 1, "T"),
-        )
-
-    def test_the_same_string_in_two_fields_is_one_row_per_field(self):
-        """Fields are asked separately; the signal keys the question inside one."""
-        pending = _pending(
-            {
-                "DeviceList": [[1, 1]],
-                "Monitor": {"ChannelNames": ["A", "B"]},
-                "Setpoint": {"ChannelNames": ["A", "B"]},
-            }
-        )
-        assert pending.rows_beyond == (
-            PendingRow("Monitor", ("ChannelNames",), 1, "B"),
-            PendingRow("Setpoint", ("ChannelNames",), 1, "B"),
-        )
+    @pytest.mark.parametrize(
+        ("names", "signal"),
+        [
+            # A list longer than the family reaches every device.
+            pytest.param(
+                ["A", "B", "C"], "C", id="rows_beyond_devices_do_not_leave_devices_unbound"
+            ),
+            # Only indices below ``n_devices`` are counted.
+            pytest.param(["A", "P", "P"], "P", id="a_repetition_beyond_the_devices_is_not_a_group"),
+        ],
+    )
+    def test_a_row_beyond_two_devices_is_the_only_question(self, names, signal):
+        pending = _pending({"DeviceList": _rows(2), "Monitor": {"ChannelNames": names}})
+        assert pending.unbound_devices == ()
+        assert pending.groups == ()
+        assert pending.rows_beyond == (PendingRow("Monitor", ("ChannelNames",), 2, signal),)
 
 
 class TestUnboundDevices:
@@ -174,53 +234,6 @@ class TestUnboundDevices:
             }
         )
         assert pending.unbound_devices == (3, 4)
-
-    def test_a_broadcast_field_reaches_every_device(self):
-        """A broadcast field alongside a 2-row list on 3 devices asks nothing."""
-        pending = _pending(
-            {
-                "DeviceList": _rows(3),
-                "Monitor": {"ChannelNames": ["A", "B"]},
-                "Setpoint": {"ChannelNames": ["S"]},
-            }
-        )
-        assert pending.is_empty
-
-    def test_a_broadcast_key_of_one_field_reaches_every_device(self):
-        """One 2-row and one 1-row list on 3 devices asks nothing."""
-        pending = _pending(
-            {
-                "DeviceList": _rows(3),
-                "Monitor": {"ChannelNames": ["A", "B"], "TangoNames": ["T"]},
-            }
-        )
-        assert pending.is_empty
-
-    def test_a_zero_channel_family_asks_nothing(self):
-        """A family whose lists are empty or blank has no unbound device."""
-        pending = _pending(
-            {
-                "DeviceList": _rows(3),
-                "Monitor": {"ChannelNames": []},
-                "Setpoint": {"ChannelNames": [None, None]},
-            }
-        )
-        assert pending.is_empty
-
-    def test_a_family_without_fields_asks_nothing(self):
-        """Devices with no field at all are not unbound devices."""
-        assert _pending({"DeviceList": _rows(3)}).is_empty
-
-    def test_rows_beyond_devices_do_not_leave_devices_unbound(self):
-        """A list longer than the family reaches every device."""
-        pending = _pending(
-            {
-                "DeviceList": _rows(2),
-                "Monitor": {"ChannelNames": ["A", "B", "C"]},
-            }
-        )
-        assert pending.unbound_devices == ()
-        assert pending.rows_beyond == (PendingRow("Monitor", ("ChannelNames",), 2, "C"),)
 
 
 class TestSharedPVs:
@@ -259,38 +272,6 @@ class TestSharedPVs:
         assert [group.lowest for group in pending.groups] == [1, 2]
         assert [group.pvs for group in pending.groups] == [("P",), ("S",)]
 
-    def test_a_pv_repeated_across_fields_is_not_a_group(self):
-        """One PV in two fields, once each, binds one device twice, not two devices."""
-        pending = _pending(
-            {
-                "DeviceList": _rows(2),
-                "Monitor": {"ChannelNames": ["P", "Q"]},
-                "Setpoint": {"ChannelNames": ["P", "R"]},
-            }
-        )
-        assert pending.is_empty
-
-    def test_a_broadcast_list_is_not_a_group(self):
-        """A 1-row list reaching every device is a rule, not a judgment."""
-        pending = _pending(
-            {
-                "DeviceList": _rows(3),
-                "Monitor": {"ChannelNames": ["P"]},
-            }
-        )
-        assert pending.is_empty
-
-    def test_a_repetition_beyond_the_devices_is_not_a_group(self):
-        """Only indices below ``n_devices`` are counted."""
-        pending = _pending(
-            {
-                "DeviceList": _rows(2),
-                "Monitor": {"ChannelNames": ["A", "P", "P"]},
-            }
-        )
-        assert pending.groups == ()
-        assert pending.rows_beyond == (PendingRow("Monitor", ("ChannelNames",), 2, "P"),)
-
     def test_device_rows_are_none_when_the_family_states_none(self):
         """A family counted by its longest list has no DeviceList rows to print."""
         pending = _pending({"Monitor": {"ChannelNames": ["P", "P", "Q"]}})
@@ -300,51 +281,33 @@ class TestSharedPVs:
 class TestGroupOnlyMembers:
     """Members whose every channel belongs to the group."""
 
-    def test_every_member_is_group_only(self):
-        """Two devices bound by the group's PVs alone."""
+    @pytest.mark.parametrize(
+        ("setpoint", "pvs", "group_only_members"),
+        [
+            # Two devices bound by the group's PVs alone.
+            pytest.param(["Q", "Q"], ("P", "Q"), 2, id="every_member_is_group_only"),
+            # A device carrying one channel of its own leaves the count at one.
+            pytest.param(
+                ["Q", None], ("P",), 1, id="a_member_with_its_own_channel_is_not_group_only"
+            ),
+            # Both devices carrying a channel of their own leave the count at zero.
+            pytest.param(["Q", "R"], ("P",), 0, id="no_member_is_group_only"),
+            # A broadcast field binds every member to a PV the group does not own.
+            pytest.param(["S"], ("P",), 0, id="a_broadcast_channel_counts_as_outside_the_group"),
+        ],
+    )
+    def test_the_members_bound_by_the_group_alone_are_counted(
+        self, setpoint, pvs, group_only_members
+    ):
         pending = _pending(
             {
                 "DeviceList": _rows(2),
                 "Monitor": {"ChannelNames": ["P", "P"]},
-                "Setpoint": {"ChannelNames": ["Q", "Q"]},
+                "Setpoint": {"ChannelNames": setpoint},
             }
         )
-        assert pending.groups[0].pvs == ("P", "Q")
-        assert pending.groups[0].group_only_members == 2
-
-    def test_a_member_with_its_own_channel_is_not_group_only(self):
-        """A device carrying one channel of its own leaves the count at one."""
-        pending = _pending(
-            {
-                "DeviceList": _rows(2),
-                "Monitor": {"ChannelNames": ["P", "P"]},
-                "Setpoint": {"ChannelNames": ["Q", None]},
-            }
-        )
-        assert pending.groups[0].pvs == ("P",)
-        assert pending.groups[0].group_only_members == 1
-
-    def test_no_member_is_group_only(self):
-        """Both devices carrying a channel of their own leave the count at zero."""
-        pending = _pending(
-            {
-                "DeviceList": _rows(2),
-                "Monitor": {"ChannelNames": ["P", "P"]},
-                "Setpoint": {"ChannelNames": ["Q", "R"]},
-            }
-        )
-        assert pending.groups[0].group_only_members == 0
-
-    def test_a_broadcast_channel_counts_as_outside_the_group(self):
-        """A broadcast field binds every member to a PV the group does not own."""
-        pending = _pending(
-            {
-                "DeviceList": _rows(2),
-                "Monitor": {"ChannelNames": ["P", "P"]},
-                "Setpoint": {"ChannelNames": ["S"]},
-            }
-        )
-        assert pending.groups[0].group_only_members == 0
+        assert pending.groups[0].pvs == pvs
+        assert pending.groups[0].group_only_members == group_only_members
 
 
 class TestFallbackFamilies:
@@ -357,16 +320,6 @@ class TestFallbackFamilies:
         assert pending.rows_beyond == ()
         assert pending.unbound_devices == ()
         assert pending.groups[0].ordinals == (1, 2)
-
-    def test_a_shorter_list_pends_nothing(self):
-        """Lists of different lengths ask nothing without a stated device count."""
-        pending = _pending(
-            {
-                "Monitor": {"ChannelNames": ["A", "B", "C"]},
-                "Setpoint": {"ChannelNames": ["D", "E"]},
-            }
-        )
-        assert pending.is_empty
 
 
 class TestCount:

@@ -41,6 +41,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from osprey_connectors.simulation.engines import wired_channels
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._mml_built import FIXTURES, export_files
 
@@ -87,8 +88,8 @@ VIEW_FILES: dict[str, tuple[str, ...]] = {
         "simulator/decks/StorageRing.json",
         "simulator/follows.json",
         "simulator/scenarios.json",
-        "simulator/seeds.json",
-        "simulator/served_models.json",
+        "simulator/behaviours.json",
+        "simulator/simulated_models.json",
         "simulator/variables.json",
     ),
     "limits": ("channel_limits.json",),
@@ -388,10 +389,10 @@ class TestTheViews:
     def test_the_simulator_serves_both_models_from_their_own_decks(self, chain: Chain) -> None:
         """Each model is served, over the bytes of the deck its export filed."""
         variables = chain.view("simulator/variables.json")
-        served = {str(model["name"]) for model in variables["models"] if model["served"]}
+        served = {str(model["name"]) for model in variables["models"] if model["simulated"]}
 
         assert set(MODELS) <= served
-        assert set(MODELS) <= set(chain.view("simulator/served_models.json")["models"])
+        assert set(MODELS) <= set(chain.view("simulator/simulated_models.json")["models"])
         rendered = chain.passes[-1].rendered
         for name, model in _physics(chain.document).items():
             deck = (chain.facility / str(model["deck"])).read_bytes()
@@ -402,7 +403,9 @@ class TestTheViews:
         variables = chain.view("simulator/variables.json")
         owner = {str(channel["address"]): channel["owner"] for channel in variables["channels"]}
         wired = {
-            str(model["name"]): {str(record["address"]) for record in model["wiring"]}
+            str(model["name"]): {
+                str(record["address"]) for record in wired_channels(model["wiring"])
+            }
             for model in variables["models"]
             if model["name"] in MODELS
         }

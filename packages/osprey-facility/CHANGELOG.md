@@ -18,6 +18,42 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.5] - 2026-12-19
+
+### Changed
+
+- The package requires `osprey-connectors` 2026.12.4 or newer, the floor the framework states.
+
+### Added
+
+- A seed may state `alarm_limits`, the `warning` and `alarm` limits of a float
+  channel, each `[low, high]` with either side null. The build checks their shape
+  and carries them into the simulator view.
+- A seed may state `stream` on a waveform channel (`rate_hz`, and optionally the
+  bool channel `enable`) and `counts` on an int channel. The build refuses a
+  `rate_hz` above 2 on a waveform of more than 100,000 elements.
+
+## [2026.12.4] - 2026-12-17
+
+### Added
+
+- A pyaml layer reads a pyAML configuration through pyAML's own loader and
+  writes its magnets, BPMs, RF plant, tune monitor, arrays and measurement tools
+  as facility sources; it needs the new `pyaml` extra.
+- A waveform channel may state `element_type`, the type of its elements: one of
+  `float64` (the type of a channel that states none), `float32`, `uint8`, `int8`,
+  `uint16`, `int16`, `uint32` and `int32`. Its `nominal_file` may name a NumPy
+  array file (`.npy`), whose header the validator reads without NumPy and never
+  unpickles: the array must have the channel's shape, or one dimension of as
+  many elements, and its element type, in C order and the machine's byte order.
+  An inline `nominal` or a text file on an integer type must hold whole numbers
+  inside the type's range, and `pulse` on an integer waveform is refused.
+
+### Changed
+
+- The package requires `osprey-connectors` 2026.12.3 or newer, the floor the framework states.
+- A view writer can give `ViewContext.matrix_rank`, which supersedes `matrix_drives_a_correction`, and `ViewSection.notes` carries why a kind left out a tune or chromaticity correction.
+
 ## [2026.12.3] - 2026-12-12
 
 ### Added

@@ -582,8 +582,73 @@ jobs:
 
     - *capture-diagnostics
 
+  osprey-dt4acc:
+    # The engine package with dt4acc-lib and without the framework: its suite, where every test that
+    # solves must find the library, then the machine fixture's cases with the framework beside it.
+    # The package is not published; its wheel is an artifact.
+    name: dt4acc Engine Package Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # A test that needs dt4acc-lib fails instead of skipping when the library is absent.
+      OSPREY_DT4ACC_REQUIRE_LIB: "1"
+    steps:
+    - *checkout-full-history
+
+    - *install-uv
+
+    - name: Install the engine package alone with its library
+      # `lib` is a dependency group, not an extra: the GPL library never enters the wheel's metadata.
+      run: uv sync --locked --package osprey-dt4acc --group lib
+
+    - name: Refuse an environment that holds the framework
+      # The connectors and the facility package are the engine's dependencies; the framework is not.
+      run: >-
+        uv run --no-sync python -c "import importlib.metadata as m, importlib.util as u, sys;
+        held = [n for n in ('osprey',) if u.find_spec(n)]
+        + [d.name for d in m.distributions()
+        if d.name.lower() in ('osprey', 'osprey-framework')];
+        sys.exit(f'installed: {held}' if held else 0)"
+
+    - name: Run the engine suite
+      # `-c` makes the package the rootdir, so the framework's conftest never loads.
+      run: >-
+        uv run --no-sync pytest -c packages/osprey-dt4acc/pyproject.toml
+        packages/osprey-dt4acc/tests -n 4 --dist loadgroup
+        --timeout=600 --timeout-method=signal
+
+    - name: Build and check the engine distributions
+      # The sdist, then the wheel from it; the only place they are built.
+      run: |
+        uv build --package osprey-dt4acc --out-dir dist/
+        wheels=(dist/osprey_dt4acc-*.whl) sdists=(dist/osprey_dt4acc-*.tar.gz)
+        [ "${#wheels[@]}" -eq 1 ] && [ -f "${wheels[0]}" ] || { echo "want one wheel: ${wheels[*]}"; exit 1; }
+        [ "${#sdists[@]}" -eq 1 ] && [ -f "${sdists[0]}" ] || { echo "want one sdist: ${sdists[*]}"; exit 1; }
+        uvx twine check "${sdists[0]}" "${wheels[0]}"
+
+    - name: Upload the engine wheel
+      # What a deployment's engine declaration names as its `wheel:`.
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: osprey-dt4acc-wheel
+        path: dist/osprey_dt4acc-*.whl
+        if-no-files-found: error
+        retention-days: 7
+
+    - name: Install every package with the library
+      run: uv sync --locked --all-packages --group lib --extra dev
+
+    - name: Run the machine fixture's cases
+      # Building the fixture's facility solves its ring with dt4acc-lib, under the repository's config.
+      run: >-
+        uv run --locked --all-packages --group lib --extra dev
+        pytest tests/facility/test_dt4acc_machine_fixture.py
+        --timeout=600 --timeout-method=signal
+
+    - *capture-diagnostics
+
   # Lane A holds HEAD connectors to every supported framework release; Lane B holds HEAD framework to
-  # its connectors floor. Both stand down until data lifts them (scripts/ci/compat_matrix.py).
+  # its connectors floor. Each stands down while its data says it does not apply (scripts/ci/compat_matrix.py).
   connectors-compat-plan:
     name: Plan the connectors compatibility lanes
     runs-on: ubuntu-latest
@@ -592,6 +657,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       floor: ${{ steps.plan.outputs.floor }}
       floor-applicable: ${{ steps.plan.outputs.floor-applicable }}
+      floor-reason: ${{ steps.plan.outputs.floor-reason }}
     steps:
     - *checkout-full-history
 
@@ -661,7 +727,7 @@ jobs:
     timeout-minutes: 60
     env:
       # scripts/check_connectors_v1_freeze.py V1_CONTRACT_TAG.
-      CONTRACT_TAG: osprey-connectors-v2026.12.1
+      CONTRACT_TAG: osprey-connectors-v2026.12.4
       # The tag's checkout, beside HEAD's rather than inside it.
       CONTRACT_DIR: contract
     steps:
@@ -687,9 +753,6 @@ jobs:
 
     - name: Run the V1 contract tests
       # The guard holds the connectors to the venv's site-packages, never the tag's source tree.
-      # The deselected test pins the tag's exact set of built-in types, which the OPC UA
-      # connector (#3328) grew by `opcua`. Remove the deselect when CONTRACT_TAG moves to the
-      # first release that carries it.
       run: >-
         python3 scripts/ci/compat_lane.py --package connectors pytest
         --python "$CONTRACT_DIR/.venv/bin/python" --cwd "$CONTRACT_DIR"
@@ -698,7 +761,6 @@ jobs:
         packages/osprey-connectors/tests/osprey_connectors_tests/contract_v1
         -m "not wallclock" -n 4 --dist loadgroup
         --timeout=600 --timeout-method=signal
-        --deselect tests/osprey_connectors_tests/contract_v1/test_connector_factory.py::test_the_builtin_table_names_each_builtin_and_loads_its_class
 
     - *capture-diagnostics
 
@@ -712,12 +774,13 @@ jobs:
     # sources a `uv pip install` refuses, and the optimizer is not on PyPI.
     env:
       FLOOR: ${{ needs.connectors-compat-plan.outputs.floor }}
+      FLOOR_REASON: ${{ needs.connectors-compat-plan.outputs.floor-reason }}
     steps:
-    - name: Stand down while the floor predates the independent releases
+    - name: Stand down while the floor does not apply
       if: needs.connectors-compat-plan.outputs.floor-applicable != 'true'
       run: |
-        echo "not applicable yet: the connectors floor $FLOOR predates the first independent"
-        echo "osprey-connectors release (FIRST_INDEPENDENT_CONNECTORS in scripts/ci/compat_matrix.py)"
+        echo "not applicable: $FLOOR_REASON"
+        echo "(scripts/ci/compat_matrix.py --package connectors)"
 
     - name: Checkout repository
       if: needs.connectors-compat-plan.outputs.floor-applicable == 'true'
@@ -762,8 +825,8 @@ jobs:
         --timeout=600 --timeout-method=signal
 
   # Lane A holds HEAD facility to every supported framework release; Lane B holds HEAD framework to its
-  # facility floor. Both stand down green until data lifts them: the window is empty, and the root lists
-  # osprey-facility with no floor (scripts/ci/compat_matrix.py --package facility).
+  # facility floor. Lane A stands down green while the window is empty (scripts/ci/compat_matrix.py
+  # --package facility).
   facility-compat-plan:
     name: Plan the facility compatibility lanes
     runs-on: ubuntu-latest
@@ -772,6 +835,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       floor: ${{ steps.plan.outputs.floor }}
       floor-applicable: ${{ steps.plan.outputs.floor-applicable }}
+      floor-reason: ${{ steps.plan.outputs.floor-reason }}
     steps:
     - *checkout-full-history
 
@@ -841,12 +905,13 @@ jobs:
     env:
       FLOOR: ${{ needs.facility-compat-plan.outputs.floor }}
       CONNECTORS_FLOOR: ${{ needs.connectors-compat-plan.outputs.floor }}
+      FLOOR_REASON: ${{ needs.facility-compat-plan.outputs.floor-reason }}
     steps:
-    - name: Stand down while no facility floor is declared
+    - name: Stand down while the floor does not apply
       if: needs.facility-compat-plan.outputs.floor-applicable != 'true'
       run: |
-        echo "not applicable yet: the root pyproject.toml lists osprey-facility with no '>=' floor"
-        echo "(scripts/ci/compat_matrix.py --package facility floor), so there is no floor to hold"
+        echo "not applicable: $FLOOR_REASON"
+        echo "(scripts/ci/compat_matrix.py --package facility)"
 
     - name: Checkout repository
       if: needs.facility-compat-plan.outputs.floor-applicable == 'true'
@@ -911,7 +976,7 @@ jobs:
 
     - name: Run ruff, import boundaries, tracked-ignored, mypy and actionlint
       # One call: check.py runs every check it names, whatever the earlier ones did.
-      run: uv run python scripts/check.py run ruff ruff-format import-contracts private-imports tracked-ignored mypy actionlint facility-public-names panels-public-names pyorbit-public-names
+      run: uv run python scripts/check.py run ruff ruff-format import-contracts private-imports tracked-ignored mypy actionlint facility-public-names panels-public-names pyorbit-public-names dt4acc-public-names
 
     - name: Run changelog-fragment guard
       # `!cancelled()` here and below: an earlier failure must not hide this one. The base reaches the
@@ -1024,7 +1089,7 @@ jobs:
       run: uv run pytest tests/integration/test_preset_static.py tests/integration/test_preset_build.py -v --tb=short
 
     - name: Set up Node
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
       with:
         node-version-file: .nvmrc
 
@@ -1131,15 +1196,18 @@ jobs:
         key: ${{ steps.playwright-key.outputs.key }}
 
     # `loadfile`: a file's tests share module fixtures. Every browser-marked module but those
-    # visual-theming-agent runs.
+    # visual-theming-agent runs. The slowest test takes about a minute and the step 14 to 18: a test
+    # stuck far past that fails at --timeout with its name and every thread's stack (`signal`, as in
+    # the unit lane), and the step cap ends anything else stuck before the runner is lost.
     - name: Run behavioral theming suite
+      timeout-minutes: 30
       run: |
         uv run pytest -n 4 --dist loadfile -m browser tests/interfaces tests/docs/screenshots \
           --ignore=tests/interfaces/test_watchdog_e2e.py \
           --ignore=tests/interfaces/web_terminal/test_auth_login_browser.py \
           --ignore=tests/interfaces/web_terminal/test_ariel_embedded_agent_browser.py \
           --ignore=tests/interfaces/design_system/test_visual.py \
-          -v --tb=short
+          -v --tb=short --timeout=600 --timeout-method=signal
 
   visual-theming-agent:
     # Playwright.
@@ -1289,7 +1357,7 @@ jobs:
     - *checkout-full-history
 
     - name: Set up Node
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
       with:
         node-version-file: .nvmrc
         cache: 'npm'
@@ -2724,7 +2792,7 @@ jobs:
         - group: target-switch
           suites: >-
             tests/va/e2e/test_target_switch.py tests/va/e2e/test_bench_ioc_live.py
-            tests/va/e2e/test_live_standin.py tests/va/e2e/test_per_target_posture.py
+            tests/va/e2e/test_standin.py tests/va/e2e/test_per_target_posture.py
             tests/va/e2e/test_model_status_va.py tests/va/e2e/test_ca_loop_exit.py
             tests/va/e2e/test_instance_scenarios.py
           als_lane: false
@@ -2937,7 +3005,7 @@ jobs:
   all-checks-passed:
     name: All CI Checks Passed
     # qmd-cache-warmup stays out: it runs on main pushes only, whose own run it already turns red.
-    needs: [test, serial-suites, dependency-floor, connectors-standalone, osprey-facility-standalone, osprey-panels-standalone, osprey-pyorbit, connectors-compat-plan, connectors-compat, connectors-v1-contract, framework-at-connectors-floor, facility-compat-plan, facility-compat, framework-at-facility-floor, optimizer, lint, docs, package, static-checks, visual-theming, visual-theming-agent, visual-baselines-push, frontend-js, build-boot-smoke, e2e-tests, e2e-no-model, agent-record-e2e, deploy-e2e, dispatch-stack-e2e, stack-e2e, orm-roundtrip-e2e, nextcloud-talk-bridge-e2e, gchat-bridge-e2e, teams-slack-bridge-e2e, dockerfile-e2e, dockerfile-agent-e2e, privilege-split-e2e, agentic-per-preset, multi-user-deploy-lifecycle-e2e, full-chain-auth-e2e, two-shape-boot-e2e, qmd-sidecar-e2e, target-switch-agentic-e2e, va-live-e2e, plugin-smoke, canopy-contract]
+    needs: [test, serial-suites, dependency-floor, connectors-standalone, osprey-facility-standalone, osprey-panels-standalone, osprey-pyorbit, osprey-dt4acc, connectors-compat-plan, connectors-compat, connectors-v1-contract, framework-at-connectors-floor, facility-compat-plan, facility-compat, framework-at-facility-floor, optimizer, lint, docs, package, static-checks, visual-theming, visual-theming-agent, visual-baselines-push, frontend-js, build-boot-smoke, e2e-tests, e2e-no-model, agent-record-e2e, deploy-e2e, dispatch-stack-e2e, stack-e2e, orm-roundtrip-e2e, nextcloud-talk-bridge-e2e, gchat-bridge-e2e, teams-slack-bridge-e2e, dockerfile-e2e, dockerfile-agent-e2e, privilege-split-e2e, agentic-per-preset, multi-user-deploy-lifecycle-e2e, full-chain-auth-e2e, two-shape-boot-e2e, qmd-sidecar-e2e, target-switch-agentic-e2e, va-live-e2e, plugin-smoke, canopy-contract]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Not on cancel: a superseded run must not leave a red gate on the same sha.

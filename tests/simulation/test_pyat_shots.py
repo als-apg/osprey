@@ -78,7 +78,7 @@ def _settings(demo: dict[str, Any]) -> dict[str, Any]:
 def _record(signal: str, address: str, *, element: str | None = None, write: bool = False):
     record: dict[str, Any] = {
         "id": f"{MODEL}/{address}",
-        "address": address,
+        "inputs" if write else "reads": [{"address": address}],
         "engine": {"signal": signal},
         "direction": "write" if write else "read",
     }
@@ -325,8 +325,9 @@ def _beam_ring(demo: dict[str, Any], active: dict[str, Any] | None = None, **blo
     # The facility build states each record's default: a mismatch starts at the block's.
     stated = block.get("mismatch", {})
     for record in records:
-        if record["address"] in (MISMATCH_X, MISMATCH_Y):
-            record["default"] = stated.get("x" if record["address"] == MISMATCH_X else "y", 1.0)
+        for entry in record.get("inputs", ()):
+            if entry["address"] in (MISMATCH_X, MISMATCH_Y):
+                entry["default"] = stated.get("x" if entry["address"] == MISMATCH_X else "y", 1.0)
     model = engine.build(MODEL, records, demo["deck"], settings, active or {})
     engine.advance(model, 0.0)
     return model
@@ -797,11 +798,13 @@ class TestElementApertures:
 
 POSITION_X_1 = "SR:DIAG:BPM:01:POSITION:X"
 POSITION_Y_1 = "SR:DIAG:BPM:01:POSITION:Y"
+#: The roll of monitor BPM01, keyed by the monitor element.
+ROLL_1 = "BPM01/roll"
 MM = 1.0e-3
 
 
-class TestReadoutFaultsOnTurnArrays:
-    """A fault on a monitor's orbit reading acts on that monitor's turn arrays alike."""
+class TestReadoutErrorsOnTurnArrays:
+    """An error on a monitor's orbit reading or its roll acts on that monitor's turn arrays alike."""
 
     @staticmethod
     def _shot(demo: dict[str, Any], faults: dict[str, float], *, shot: float = 11.0):
@@ -845,7 +848,7 @@ class TestReadoutFaultsOnTurnArrays:
         _, x_read, y_read, _ = self._shot(
             demo,
             {
-                f"{POSITION_X_1}/roll": 0.05,
+                ROLL_1: 0.05,
                 f"{POSITION_X_1}/offset": 0.5,
                 f"{POSITION_X_1}/gain": 1.05,
                 f"{POSITION_Y_1}/offset": -0.2,
@@ -872,9 +875,7 @@ class TestReadoutFaultsOnTurnArrays:
 
     def test_where_no_beam_is_seen_the_arrays_read_the_floor_noise_alone(self, demo):
         _, x, y, _ = self._shot(demo, {})
-        _, x_off, y_off, _ = self._shot(
-            demo, {f"{POSITION_X_1}/offset": 0.5, f"{POSITION_X_1}/roll": 0.05}
-        )
+        _, x_off, y_off, _ = self._shot(demo, {f"{POSITION_X_1}/offset": 0.5, ROLL_1: 0.05})
         assert np.any(x[:TRIGGER] != 0.0)
         np.testing.assert_array_equal(x_off[:TRIGGER], x[:TRIGGER])
         np.testing.assert_array_equal(y_off[:TRIGGER], y[:TRIGGER])
@@ -924,7 +925,7 @@ class TestAMonitorsSumGain:
         return {name: np.asarray(_value(model, name)) for name in (X_1, Y_1, SUM_1, X_2, SUM_2)}
 
     def test_the_roster_declares_one_gain_per_sum_record_on_its_monitor(self, demo):
-        roster = engine.fault_variables(self._wiring(demo), _settings(demo))
+        roster = engine.error_variables(self._wiring(demo), _settings(demo))
         slot = roster[f"{SUM_1}/gain"]
         assert (slot.address, slot.field, slot.element) == (SUM_1, "gain", "BPM01")
         assert slot.value_range == (0.1, 10.0)
@@ -932,17 +933,17 @@ class TestAMonitorsSumGain:
         assert [name for name in roster if name.startswith(f"{SUM_1}/")] == [f"{SUM_1}/gain"]
         assert not [name for name in roster if name.startswith((f"{X_1}/", f"{Y_1}/"))]
 
-    def test_the_model_declares_the_faults_the_roster_names(self, demo):
+    def test_the_model_declares_the_errors_the_roster_names(self, demo):
         from osprey.simulation.engines import pyat_faults
 
         model = self._ring(demo, {})
         declared = {
-            name for name in model.supported_variables if pyat_faults.FAULT_SEPARATOR in name
+            name for name in model.supported_variables if pyat_faults.ERROR_SEPARATOR in name
         }
         roster = {
             name
-            for name, slot in engine.fault_variables(self._wiring(demo), _settings(demo)).items()
-            if slot.scope == pyat_faults.ADDRESS_SCOPE
+            for name, slot in engine.error_variables(self._wiring(demo), _settings(demo)).items()
+            if slot.scope in (pyat_faults.ADDRESS_SCOPE, pyat_faults.MONITOR_SCOPE)
         }
         assert declared == roster
         assert _value(model, f"{SUM_1}/gain") == 1.0
@@ -1045,7 +1046,7 @@ class TestAMonitorsPickup:
         return settings
 
     def test_the_roster_declares_one_gain_per_button_on_the_sum_record(self, demo):
-        roster = engine.fault_variables(self._wiring(demo), self._with(demo, pickup=PICKUP))
+        roster = engine.error_variables(self._wiring(demo), self._with(demo, pickup=PICKUP))
         for address, element in ((SUM_1, "BPM01"), (SUM_2, "BPM02")):
             assert [name for name in roster if name.startswith(f"{address}/")] == [
                 f"{address}/button_1",
@@ -1063,7 +1064,7 @@ class TestAMonitorsPickup:
         two = {**PICKUP, "buttons": [0.0, 180.0], "y": {"plus": [1], "minus": [2], "scale": 1.0}}
         two["x"] = {"plus": [1], "minus": [2]}
         settings = self._with(demo, pickups=[{"elements": ["BPM02"], **two}])
-        roster = engine.fault_variables(self._wiring(demo), settings)
+        roster = engine.error_variables(self._wiring(demo), settings)
         assert [name for name in roster if name.startswith(f"{SUM_2}/")] == [
             f"{SUM_2}/button_1",
             f"{SUM_2}/button_2",
@@ -1074,19 +1075,19 @@ class TestAMonitorsPickup:
         assert _value(model, f"{SUM_2}/button_2") == 0.9
         assert f"{SUM_1}/button_1" not in model.supported_variables
 
-    def test_the_model_declares_the_faults_the_roster_names(self, demo):
+    def test_the_model_declares_the_errors_the_roster_names(self, demo):
         from osprey.simulation.engines import pyat_faults
 
         model = self._ring(demo, {}, pickup=PICKUP)
         declared = {
-            name for name in model.supported_variables if pyat_faults.FAULT_SEPARATOR in name
+            name for name in model.supported_variables if pyat_faults.ERROR_SEPARATOR in name
         }
         roster = {
             name
-            for name, slot in engine.fault_variables(
+            for name, slot in engine.error_variables(
                 self._wiring(demo), self._with(demo, pickup=PICKUP)
             ).items()
-            if slot.scope == pyat_faults.ADDRESS_SCOPE
+            if slot.scope in (pyat_faults.ADDRESS_SCOPE, pyat_faults.MONITOR_SCOPE)
         }
         assert declared == roster
         assert _value(model, f"{SUM_1}/button_4") == 1.0
@@ -1148,13 +1149,13 @@ class TestAMonitorsPickup:
     def test_the_position_faults_act_on_top_of_the_buttons(self, demo):
         from osprey.simulation.engines import pyat_faults
 
-        roster = engine.fault_variables(self._wiring(demo), self._with(demo, pickup=PICKUP))
+        roster = engine.error_variables(self._wiring(demo), self._with(demo, pickup=PICKUP))
         (offset,) = [
             name
             for name, slot in roster.items()
             if slot.element == "BPM01" and slot.field == "offset" and name.endswith(":X/offset")
         ]
-        assert pyat_faults.FAULT_SEPARATOR in offset
+        assert pyat_faults.ERROR_SEPARATOR in offset
         weak = {f"{SUM_1}/button_1": 0.95}
         plain = self._shoot(self._ring(demo, weak, **self.QUIET))
         shifted = self._shoot(self._ring(demo, {**weak, offset: 0.2}, **self.QUIET))
@@ -1272,7 +1273,7 @@ class TestAMonitorsLevel:
         levels = [{"elements": ["BPM01"], "sum": 0.8, "buttons": 0.9}]
         settings = self._with(demo, pickup=PICKUP, levels=levels)
         plain = self._with(demo, pickup=PICKUP)
-        assert engine.fault_variables(self._wiring(demo), settings) == engine.fault_variables(
+        assert engine.error_variables(self._wiring(demo), settings) == engine.error_variables(
             self._wiring(demo), plain
         )
         model = self._ring(demo, {}, pickup=PICKUP, levels=levels)

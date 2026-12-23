@@ -62,7 +62,7 @@ CHIP_JS = (
     "control-target-lab-bar.js",
 )
 
-KINDS = ("real", "rehearsal", "simulator")
+KINDS = ("real", "rehearsal", "virtual")
 
 
 def _import_hook(name: str) -> ModuleType:
@@ -152,7 +152,7 @@ def test_the_table_classes_each_word_once():
 
 def test_the_banner_source_names_every_kind():
     assert tuple(write_target.KIND_BANNERS) == KINDS
-    assert write_target.KIND_BANNERS["simulator"] == "Simulator — nothing moves"
+    assert write_target.KIND_BANNERS["virtual"] == "Virtual — nothing moves"
     assert all("LIVE MACHINE" not in words for words in write_target.KIND_BANNERS.values())
 
 
@@ -435,7 +435,7 @@ FORBIDDEN: dict[str, tuple[re.Pattern[str], ...]] = {
         ),
         re.compile(
             r"\b(?:control_system|writes_enabled|write_tools|login_tiers|remove_deny"
-            r"|live_standin|writes_tier)\b"
+            r"|standin|writes_tier)\b"
         ),
     ),
     "file": (
@@ -563,7 +563,7 @@ def _approval_surface(monkeypatch) -> list[str]:
                 "endpoint": "gw:5064",
                 "probe_channel": "SR:PROBE",
             },
-            published_machine_kind=lambda target, hook_input=None, k=kind: k,
+            published_target_kind=lambda target, hook_input=None, k=kind: k,
         )
         monkeypatch.setattr(approval, "_target_state", fake)
         record = {"target": "live"}

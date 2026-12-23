@@ -428,3 +428,76 @@ def test_shell_entry_refuses_an_unknown_argument_as_a_usage_error(tmp_path: Path
     assert result.returncode == 2
     assert result.stdout == ""
     assert "--bogus" in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# runtime_is_rootless: asked of podman only, and only "true" means rootless
+# ---------------------------------------------------------------------------
+
+
+def _rootless_probe(monkeypatch, runtime: str, answer):
+    """Resolve *runtime* and answer its info probe with *answer*; return the asked argvs."""
+    asked: list[list[str]] = []
+
+    def _answer(argv, **_kwargs):
+        asked.append(list(argv))
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    runtime_helper.reset_runtime_cache()
+    monkeypatch.setattr(runtime_helper, "get_runtime_command", lambda _c=None: [runtime, "compose"])
+    monkeypatch.setattr(runtime_helper, "_await_runtime_answer", _answer)
+    return asked
+
+
+def test_rootless_podman_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = _rootless_probe(monkeypatch, "podman", completed(0, stdout="true\n"))
+
+    assert runtime_helper.runtime_is_rootless({}) is True
+    assert asked == [["podman", "info", "--format", "{{.Host.Security.Rootless}}"]]
+
+
+def test_rootful_podman_is_not_rootless(monkeypatch: pytest.MonkeyPatch) -> None:
+    _rootless_probe(monkeypatch, "podman", completed(0, stdout="false\n"))
+
+    assert runtime_helper.runtime_is_rootless({}) is False
+
+
+def test_docker_is_never_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = _rootless_probe(monkeypatch, "docker", completed(0, stdout="true\n"))
+
+    assert runtime_helper.runtime_is_rootless({}) is False
+    assert asked == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        completed(125, stderr="cannot connect"),
+        subprocess.TimeoutExpired(["podman", "info"], 1),
+        OSError("no such file"),
+    ],
+)
+def test_a_probe_with_no_answer_reads_as_not_rootless(monkeypatch, answer) -> None:
+    _rootless_probe(monkeypatch, "podman", answer)
+
+    assert runtime_helper.runtime_is_rootless({}) is False
+
+
+def test_no_runtime_reads_as_not_rootless(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _none(_config=None):
+        raise RuntimeError("no container runtime")
+
+    runtime_helper.reset_runtime_cache()
+    monkeypatch.setattr(runtime_helper, "get_runtime_command", _none)
+
+    assert runtime_helper.runtime_is_rootless({}) is False
+
+
+def test_the_rootless_answer_is_asked_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = _rootless_probe(monkeypatch, "podman", completed(0, stdout="true\n"))
+
+    assert runtime_helper.runtime_is_rootless({}) is True
+    assert runtime_helper.runtime_is_rootless({}) is True
+    assert len(asked) == 1

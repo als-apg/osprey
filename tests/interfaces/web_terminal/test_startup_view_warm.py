@@ -156,13 +156,19 @@ def _write_view(project: Path, *, variables_schema: str = VARIABLES_SCHEMA) -> P
     }
     wiring = {
         "id": "w1",
-        "address": ADDRESS,
+        "inputs": [{"address": ADDRESS}],
         "direction": "write",
         "engine_role": "setpoint",
         "plane": "x",
         "refresh": "pass",
     }
-    model = {"name": "RING", "engine": "pyat", "served": True, "settings": {}, "wiring": [wiring]}
+    model = {
+        "name": "RING",
+        "engine": "pyat",
+        "simulated": True,
+        "settings": {},
+        "wiring": [wiring],
+    }
     documents = {
         ADDRESSES_FILE: {
             "schema": ADDRESSES_SCHEMA,

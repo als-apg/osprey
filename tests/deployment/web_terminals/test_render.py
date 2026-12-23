@@ -1530,6 +1530,59 @@ def test_display_name_with_double_quote_is_escaped_and_round_trips() -> None:
 
 
 # ---------------------------------------------------------------------------
+# OSPREY_TERMINAL_PERSON: the person a terminal runs for, from the roster
+# ---------------------------------------------------------------------------
+
+
+def test_each_person_terminal_names_its_own_person() -> None:
+    """Two logins of one tier share one image; each container names its own person.
+
+    The value is the roster `display_name`, else the login name, so a person
+    without one is still a person.
+    """
+    # Arrange
+    config = _config([{"name": "alovelace", "index": 0, "display_name": "Ada Lovelace"}, "bob"])
+
+    # Act
+    compose = _compose(config)
+
+    # Assert
+    assert _service_env(compose, "web-alovelace")["OSPREY_TERMINAL_PERSON"] == "Ada Lovelace"
+    assert _service_env(compose, "web-bob")["OSPREY_TERMINAL_PERSON"] == "bob"
+
+
+def test_a_shared_card_names_no_person() -> None:
+    """A card anyone on the roster may open is not a person: no line at all."""
+    # Arrange
+    config = _config(
+        ["alice", {"name": "ops-review", "index": 1, "access": "any", "display_name": "Ops"}]
+    )
+
+    # Act
+    compose = _compose(config)
+
+    # Assert
+    assert "OSPREY_TERMINAL_PERSON" not in _service_env(compose, "web-ops-review")
+    assert _service_env(compose, "web-alice")["OSPREY_TERMINAL_PERSON"] == "alice"
+
+
+def test_a_shared_app_names_no_person() -> None:
+    """A derived app card (`shared:`) is not a person either."""
+    # Arrange
+    config = _config(["alice"])
+    web_terminals = config["modules"]["web_terminals"]
+    web_terminals["shared"] = ["logbook"]
+    web_terminals["renders"]["logbook"] = tier_render("logbook", "dls_controls-logbook")
+
+    # Act
+    compose = _compose(config)
+
+    # Assert
+    assert "OSPREY_TERMINAL_PERSON" not in _service_env(compose, "web-logbook")
+    assert _service_env(compose, "web-alice")["OSPREY_TERMINAL_PERSON"] == "alice"
+
+
+# ---------------------------------------------------------------------------
 # Landing page: design-system token values baked from web.theme
 # ---------------------------------------------------------------------------
 
@@ -1828,6 +1881,8 @@ def test_render_extra_mounts_render_as_extra_per_user_volume_lines() -> None:
         "./var/canopy_value_sets:/app/dls-gui/var/canopy_value_sets",
         "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
         "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
+        "./var/settings_changes/changes/bob:/opt/osprey/settings_changes/changes/bob",
+        "./var/settings_changes/decisions/bob:/opt/osprey/settings_changes/decisions/bob:ro",
         "/opt/site-data:/app/site-data:ro",
         "shared-cache:/app/cache",
     ]
@@ -1848,6 +1903,8 @@ def test_render_extra_mounts_render_as_extra_per_user_volume_lines() -> None:
         "./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets",
         "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
         "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
+        "./var/settings_changes/changes/alice:/opt/osprey/settings_changes/changes/alice",
+        "./var/settings_changes/decisions/alice:/opt/osprey/settings_changes/decisions/alice:ro",
     ]
 
 
@@ -1882,6 +1939,11 @@ def test_no_extra_mounts_leaves_only_the_default_volume_lines() -> None:
             "./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets",
             "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
             "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
+            f"./var/settings_changes/changes/{user}:/opt/osprey/settings_changes/changes/{user}",
+            (
+                f"./var/settings_changes/decisions/{user}"
+                f":/opt/osprey/settings_changes/decisions/{user}:ro"
+            ),
         ]
 
 

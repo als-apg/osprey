@@ -38,6 +38,12 @@
 #                  this provider's OpenAI route (the one the translation proxy
 #                  calls). Absent, the provider's adapter decides; local model
 #                  servers and entries with no adapter take none.
+#   context_window
+#                  optional — a positive whole number: the context window, in
+#                  tokens, of the model this provider serves (vLLM's
+#                  --max-model-len). Claude Code compacts the conversation
+#                  against it. Absent, Claude Code assumes 200,000 tokens for a
+#                  model it does not know; it ignores the key for Claude models.
 #
 # Add your own gateway by appending an entry; the keys above are the whole
 # contract. A copy of this file beside profile.yml replaces the packaged
@@ -59,14 +65,25 @@ providers:
       - claude-haiku-4-5
     # The free tier allows 20 requests a minute per key; raise or delete on a paid tier.
     requests_per_minute: 18
-  amsc-i2:
-    api_key: ${AMSC_I2_API_KEY}
-    base_url: https://api.i2-core.american-science-cloud.org/v1
-    default_model: claude-sonnet
+  amsc-mag:
+    api_key: ${AMSC_MAG_API_KEY}
+    # American Science Cloud Model Access Gateway. A bare id leaves the
+    # upstream cloud to MAG; append @amazon, @google, @microsoft or @openai
+    # (e.g. claude-sonnet-5-5@amazon) to pin one. Models hosted at LBL use
+    # @cborg. Your project must hold an allocation for a pinned cloud, or MAG
+    # answers 403.
+    base_url: https://mag.genesis.americansciencecloud.org/v1
+    default_model: claude-sonnet-5-5
+    health_model: claude-haiku-5-5
     models:
-      - claude-haiku
-      - claude-sonnet
-      - claude-opus
+      - claude-fable-5-2
+      - claude-opus-5-5
+      - claude-sonnet-5-5
+      - claude-haiku-5-5
+      - gpt-6-sol
+      - gpt-6-luna
+      - gpt-6-astra
+      - gemini-3.8-flash
   stanford:
     api_key: ${STANFORD_API_KEY}
     base_url: https://aiapi-prod.stanford.edu/v1
@@ -106,8 +123,9 @@ providers:
   ollama:
     api_key: ollama
     base_url: ${OLLAMA_HOST:-http://localhost:11434}
-    default_model: gpt-oss:20b
+    default_model: qwen4:35b-a3b
     models:                        # Local models — `ollama pull` each one before use
+      - qwen4:35b-a3b
       - mistral:7b
       - gpt-oss:20b
       - gpt-oss:120b
@@ -161,6 +179,8 @@ providers:
       - kolibri-1
     # The served model takes images? Enable them on this route:
     # supports_images: true
+    # The served --max-model-len, so the agent compacts before it overflows:
+    # context_window: 131072
   # OpenRouter — one key, models from many vendors, spelled <vendor>/<model>.
   openrouter:
     api_key: ${OPENROUTER_API_KEY}

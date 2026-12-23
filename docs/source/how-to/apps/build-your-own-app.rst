@@ -112,16 +112,16 @@ of the stack. ``osprey health`` lists it beside the other services.
 Open a terminal and look at the sidebar: under **Apps** there is a
 **Scaffold** row — the label is ``panel.label`` in ``app.yml``, which
 ``osprey app new`` leaves for you to change to *Corrector trim*. Click it: the
-panel shows the channel's name, its readback and the machine the readback came
-from — the one on your :ref:`control-target chip
-<web-terminal-session-posture>`. Switch the chip to another machine and the
+panel shows the channel's name, its readback and the control target the
+readback came from — the one on your :ref:`control-target chip
+<web-terminal-session-posture>`. Switch the chip to another target and the
 panel follows at its next refresh.
 
 Then ask the agent: *what is corrector HCM01 set to?* It calls
 ``mcp__corrector-trim__read_channel`` and answers from the same backend. Ask
 it to *set the corrector-trim channel to 0.5 A*:
 
-- with the switch for that machine *off*, the call is refused and the agent
+- with the write switch for that target *off*, the call is refused and the agent
   says to arm the switch from the chip;
 - at *asked*, an approval card appears in the chat: the app, the tool, the
   machine, and the line *Set SR:MAG:HCM:01:CURRENT:SP to 0.5, now 0.32* —
@@ -209,13 +209,13 @@ because your own routes will do the same:
 
 **It answers for the login that asked.** The terminal passes the login's name
 to the backend; ``owner_from_header`` reads it and ``owner_target`` turns it
-into that login's control target, the machine its chip points at. The backend
-never chooses a machine itself, and the same route answers two operators from
-two machines when their chips differ. Two Channel Access machines are the
+into that login's control target, the one its chip points at. The backend
+never chooses a target itself, and the same route answers two operators from
+two targets when their chips differ. Two Channel Access targets are the
 exception: a process has one Channel Access context, so ``build_connector``
 refuses a second until the backend restarts. A backend that must serve both at
 once takes its connectors from a ``ConnectorHostPool``, which runs each
-machine's connector in a process of its own.
+target's connector in a process of its own.
 
 **It writes through the connector, under that login.** ``build_connector``
 asks OSPREY for a connector to the target; ``bind_owner`` names whose write it
@@ -225,7 +225,7 @@ your code does none of that. A refusal arrives as ``ChannelWriteBlockedError``
 and the backend passes its sentence on.
 
 A backend connects once and then answers for every login, so it has no one
-login's switch to ask when it connects. Where a target states a read gateway
+login's write switch to ask when it connects. Where a target states a read gateway
 and a write gateway, its connector takes the write gateway when the
 deployment's tier allows writes to that target, and the read gateway
 otherwise. The choice allows no write: each one is still decided for the login
@@ -675,47 +675,93 @@ concerns the draft store of the terminal that calls, because two stores can
 each hold a draft with the same id. ``id``, ``label`` and ``path`` follow the
 rules above.
 
+.. _how-to-apps-logins:
+
 Logins
 ======
 
-``profile.yml`` says which apps the deployment runs. Each login's file under
-``tiers/`` says which of them its card shows, and its tier says whether it may
-write with them:
-
-- a login shows every listed app unless its file says otherwise; under
-  ``lists: own`` it shows none it does not name (:doc:`/how-to/build-profiles`);
-- a login **arms** an app when it shows it and its tier is ``asked`` or
-  ``allowed``. On an armed login the agent gets the write routes and the
-  panel's launch token; on any other login the agent gets the read routes
-  only and the terminal refuses the panel's write requests;
-- a **shared** login (``logbook``, ``knowledge``, ``channel-finder`` in the
-  preset) arms nothing, whatever its file says.
-
-A login's ``apps.<name>.access`` says who on that login sees and opens the
-panel, in the words a shared roster card uses (``self``, ``roster``,
-``user:``, ``domain:``, ``tier:``); without it, every user of the login does.
-A user it does not admit does not see the panel in the list and is answered
-as for an unpublished one, and the build refuses a set no browser user can
-match. The agent is judged by the login alone, so the login keeps the app's
-tools and skill. The key never decides a write.
-
-Hide an app from one login in that login's file:
+``profile.yml`` says which apps the deployment runs and, in each app's
+``shown`` line, who sees it. Each login's tier says whether it may write with
+the apps it shows.
 
 .. code-block:: yaml
 
-   # tiers/readonly.yml
+   # profile.yml
    apps:
-     corrector-trim: {shown: false}
+     corrector-trim:
+       shown: [host, tier:readwrite, alice]
 
-A login can also show an app and keep its panel off the sidebar: the agent
-has the tools and the skill, and the panel is one "+ Add panel" away rather
-than a tab at login.
+The host, every readwrite card and alice's card show the app; no other card
+does. A line names any of:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Member
+     - Selects
+   * - ``host``
+     - The host render, ``build/``: the deployment's own profile, with no
+       login. A deployment without web terminals has only this render.
+   * - ``roster``
+     - Every person card. Never the host, never a shared login.
+   * - ``tier:<tier>``
+     - Every person card the build gives that tier: its ``tier:``, its
+       ``role:``'s tier, or ``default_tier``.
+   * - a card name
+     - That card: a person on the roster or a shared login. A shared login is
+       selected only by its name.
+   * - ``user:<id>``
+     - The person card whose identity is ``<id>``.
+
+With no ``shown`` line the app is shown on the host and on every login whose
+file says ``lists: add`` (the default), and hidden under ``lists: own``. A
+written line is the whole list: without ``host`` the app is off the host
+render, and ``shown: []`` shows it to nobody. A login file carries no
+``apps:``; ``osprey init --revalidate`` moves an older one onto the app's line.
+
+A card whose apps differ from the rest of its tier gets a render and an image
+of its own, named after the tier and the app: if alice runs ``readonly``, hers
+is ``readonly-corrector-trim``. The tier's other cards keep its render and its
+name. ``osprey profile renders`` lists every render a build makes.
+
+A login **arms** an app when it shows it and its tier is ``asked`` or
+``allowed``. On an armed login the agent gets the write routes and the panel's
+launch token; on any other login the agent gets the read routes only and the
+terminal refuses the panel's write requests. A **shared** login
+(``logbook``, ``knowledge``, ``channel-finder`` in the preset) arms nothing.
+
+``panel_hidden`` and ``access`` are keyed by the same members:
 
 .. code-block:: yaml
 
-   # tiers/readonly.yml
+   # profile.yml
    apps:
-     corrector-trim: {shown: true, panel_hidden: true}
+     corrector-trim:
+       shown: [host, roster, controls]
+       panel_hidden: {tier:readonly: true}
+       access: {controls: [tier:admin]}
+
+Every person card and the shared ``controls`` card show the app, readonly
+cards keep its panel off the sidebar, and on ``controls`` only the admins see
+the panel.
+
+- ``panel_hidden: true`` keeps the panel off the sidebar: the agent has the
+  tools and the skill, and the panel is one "+ Add panel" away rather than a
+  tab at login.
+- ``access`` says who opens the panel, in the words a shared card's ``access``
+  uses (:ref:`multi-user-shared-card`); without it, every user of the card
+  does. A user it does not admit does not see the panel in the list and is
+  answered as for an unpublished one, and the build refuses a set no browser
+  user can match. The agent is judged by the login alone, so the login keeps
+  the app's tools and skill. The key never decides a write.
+
+For ``panel_hidden`` and ``access``, where several members select one card,
+the most specific wins: a card name or ``user:``, then ``tier:``, then
+``roster``; two of the same rank must agree.
+An ``extends:`` base or a variant overlay replaces the ``shown`` line below it
+rather than adding to it, and merges ``panel_hidden`` and ``access`` member by
+member.
 
 Per-deployment container settings
 =================================
@@ -967,7 +1013,7 @@ ceiling. The backend's own ``control_system.writes`` is the highest tier in
 that map, in a deployment and under ``serve`` alike: the root render's tier
 is the root agent's and does not hold a backend back. So the owner of a backend served on a login at ``asked`` or
 ``allowed`` may write, with no configuration written by the test;
-``served.tiers`` is the map. A write also needs the owner's switch for the
+``served.tiers`` is the map. A write also needs the owner's write switch for the
 target at ``asked`` or ``allowed``. The position is in the owner's record,
 ``served.record_path(owner)``; with no record there it is ``off``, as in a
 deployment.

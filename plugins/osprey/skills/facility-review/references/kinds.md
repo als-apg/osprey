@@ -23,7 +23,7 @@ ruling is written. File formats are in `decision-files.md`.
   `fix-computed`, `fix-authored`, `fix-referenced`
 - [A source file is malformed](#a-source-file-is-malformed): `source-invalid`
 - [Vocabulary and values](#vocabulary-and-values): `class-unknown`, `pair-invalid`,
-  `value-invalid`, `limit-invalid`, `seed-invalid`, `seed-missing`
+  `value-invalid`, `limit-invalid`, `behaviour-invalid`, `behaviour-missing`
 - [Models, wiring and views](#models-wiring-and-views): `wiring-conflict`,
   `model-conflict`, `engine-missing`, `engine-invalid`, `view-unsupported`
 - [Profile and machine root](#profile-and-machine-root): `profile-invalid`,
@@ -67,7 +67,7 @@ is right: leave it.
 ### layer-duplicate
 
 One layer states the same record twice. The detail names both files. For the authored
-layer this also covers a seed stated in both a channel record and `simulation/seeds.yaml`, or a
+layer this also covers a seed stated in both a channel record and `simulation/behaviours.yaml`, or a
 measurement stated in both a model record and `simulation/measurement/<model>.yaml`.
 
 Look at: both statements. Identical duplicates are noise; differing ones are a real
@@ -319,14 +319,14 @@ The remedy names the two ways out: use a vocabulary name, or add the name to
 Ask which, grouped by name: is `Quad` the vocabulary's quadrupole under a local
 spelling, or a facility-specific class worth declaring. Looks-like is not is.
 
-### pair-invalid, value-invalid, limit-invalid, seed-invalid, seed-missing
+### pair-invalid, value-invalid, limit-invalid, behaviour-invalid, behaviour-missing
 
 A stated value, a setpoint and readback pair, a limit or a simulation seed is
 inconsistent or absent. The detail is specific and the remedy names the file.
 
 Look at: the record, and the sibling records of the same family for the same slip.
 
-These are usually authoring slips with one right answer, in `limits.yaml`, `simulation/seeds.yaml`,
+These are usually authoring slips with one right answer, in `limits.yaml`, `simulation/behaviours.yaml`,
 a channel record or a scenario. Group by family and confirm the diff. Where the value is
 a physical quantity (a limit, a tolerance), the number comes from the person, never from
 a neighbour's value.

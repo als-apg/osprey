@@ -1,11 +1,12 @@
-"""Tests for the demo-ui skill and its 4-point framework wiring.
+"""The 4-point framework wiring of three shipped skills, and the demo-ui skill's prose.
 
-Mirrors ``test_operating_bluesky_plans_skill_install.py``'s registry/template/
-preset/manifest pattern, plus a real ``TemplateManager.create_project`` build so
-a missed registration cannot leave the SKILL.md in the template tree but absent
-from a built project.
+The wiring table covers registry, template, preset and manifest, plus one real
+``TemplateManager.create_project`` build so a missed registration cannot leave a
+SKILL.md in the template tree but absent from a built project. The other two
+skills' prose is pinned in ``test_operating_bluesky_plans_skill_install.py`` and
+``test_writing_bluesky_plans_skill_install.py``.
 
-The content assertions pin the demo's run surface: the workspace panel tools it
+The demo-ui content assertions pin the demo's run surface: the workspace panel tools it
 choreographs must be the ones the workspace MCP server actually exposes, and the
 two disciplines that make a demo repeatable in front of an audience -- reading
 the live panel inventory instead of guessing IDs, and restoring the starting
@@ -26,45 +27,63 @@ from tests._preset_data import create_project_as_built
 TEMPLATE_ROOT = Path(__file__).parent.parent.parent / "src" / "osprey" / "templates" / "claude_code"
 PRESETS_DIR = Path(__file__).parent.parent.parent / "src" / "osprey" / "profiles" / "presets"
 
-SKILL_REL = "claude/skills/demo-ui/SKILL.md"
-OUTPUT_REL = ".claude/skills/demo-ui/SKILL.md"
 SKILL_PATH = TEMPLATE_ROOT / "claude" / "skills" / "demo-ui" / "SKILL.md"
 
 
-class TestDemoUiRegistry:
-    """Wiring point 1: BuildArtifactCatalog registration."""
+@pytest.fixture(scope="module")
+def demo_project(tmp_path_factory):
+    """One demo project, installed via the standard build path."""
+    return create_project_as_built(
+        TemplateManager(),
+        project_name="skill-install-test",
+        output_dir=tmp_path_factory.mktemp("skill-install"),
+        data_bundle="demo",
+        context={"channel_finder_mode": "hierarchical"},
+    )
 
-    @pytest.fixture()
-    def registry(self):
-        return BuildArtifactCatalog.default()
 
-    def test_registered(self, registry):
-        art = registry.get("skills/demo-ui")
+@pytest.mark.parametrize("skill", ["demo-ui", "operating-bluesky-plans", "writing-bluesky-plans"])
+class TestSkillWiring:
+    """Each wiring point names the skill, and the skill lands on disk.
+
+    ``templates/claude_code/claude/skills/`` artifacts are installed by ``osprey
+    build`` / ``TemplateManager.create_project`` (BuildArtifactCatalog + preset
+    artifact resolution), not by the ``osprey`` plugin marketplace, which only
+    serves the separate ``plugins/osprey/skills/`` family.
+    """
+
+    def test_registered(self, skill):
+        """Wiring point 1: BuildArtifactCatalog registration."""
+        art = BuildArtifactCatalog.default().get(f"skills/{skill}")
         assert art is not None
-        assert art.output_path == OUTPUT_REL
-        assert art.template_path == SKILL_REL
+        assert art.output_path == f".claude/skills/{skill}/SKILL.md"
+        assert art.template_path == f"claude/skills/{skill}/SKILL.md"
 
+    def test_has_frontmatter(self, skill):
+        """Wiring point 2: the skill bundle template file itself."""
+        path = TEMPLATE_ROOT / "claude" / "skills" / skill / "SKILL.md"
+        skill_text = path.read_text(encoding="utf-8")
+        assert skill_text.startswith("---")
+        assert f"name: {skill}" in skill_text
 
-class TestDemoUiTemplateExists:
-    """Wiring point 2: the skill bundle template file itself."""
-
-    def test_skill_file_exists(self):
-        assert SKILL_PATH.exists(), f"SKILL.md not found at {SKILL_PATH}"
-
-
-class TestDemoUiPresetWiring:
-    """Wiring point 3: the preset's ``skills:`` directive."""
-
-    def test_demo_lists_the_skill(self):
+    def test_demo_lists_the_skill(self, skill):
+        """Wiring point 3: the preset's ``skills:`` directive."""
         profile = yaml.safe_load((PRESETS_DIR / "demo.yml").read_text(encoding="utf-8"))
-        assert "demo-ui" in profile["skills"]
+        assert skill in profile["skills"]
 
+    def test_in_regen_tracked_files(self, skill):
+        """Wiring point 4: the regen-tracked-files fallback list."""
+        assert f".claude/skills/{skill}/SKILL.md" in manifest.REGEN_TRACKED_FILES
 
-class TestDemoUiManifestWiring:
-    """Wiring point 4: the regen-tracked-files fallback list."""
+    def test_demo_build_installs_the_skill(self, demo_project, skill):
+        installed = demo_project / ".claude" / "skills" / skill / "SKILL.md"
+        assert installed.exists(), f"Skill not installed at {installed}"
+        template = TEMPLATE_ROOT / "claude" / "skills" / skill / "SKILL.md"
+        assert installed.read_text(encoding="utf-8") == template.read_text(encoding="utf-8")
 
-    def test_in_regen_tracked_files(self):
-        assert OUTPUT_REL in manifest.REGEN_TRACKED_FILES
+    def test_resolve_manifest_outputs_includes_the_skill(self, skill):
+        outputs = manifest.resolve_manifest_outputs({"artifacts": {"skills": [skill]}})
+        assert f".claude/skills/{skill}/SKILL.md" in outputs
 
 
 class TestDemoUiSkillStructure:
@@ -73,10 +92,6 @@ class TestDemoUiSkillStructure:
     @pytest.fixture()
     def skill_text(self):
         return SKILL_PATH.read_text(encoding="utf-8")
-
-    def test_has_frontmatter(self, skill_text):
-        assert skill_text.startswith("---")
-        assert "name: demo-ui" in skill_text
 
     def test_choreographs_the_panel_tools(self, skill_text):
         """These are the workspace MCP tools the demo drives -- a rename in
@@ -128,26 +143,3 @@ class TestDemoUiSkillStructure:
 
     def test_defers_wide_artifact_spread_to_demo_gallery(self, skill_text):
         assert "demo-gallery" in skill_text
-
-
-class TestDemoUiInstall:
-    """End-to-end: the skill must actually land on disk via the standard build path."""
-
-    def test_demo_build_installs_the_skill(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = create_project_as_built(
-            manager,
-            project_name="demo-ui-install-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-        )
-
-        installed = project_dir / ".claude" / "skills" / "demo-ui" / "SKILL.md"
-        assert installed.exists(), f"Skill not installed at {installed}"
-        assert installed.read_text(encoding="utf-8") == SKILL_PATH.read_text(encoding="utf-8")
-
-    def test_resolve_manifest_outputs_includes_the_skill(self):
-        mf = {"artifacts": {"skills": ["demo-ui"]}}
-        outputs = manifest.resolve_manifest_outputs(mf)
-        assert OUTPUT_REL in outputs

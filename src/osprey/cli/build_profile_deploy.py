@@ -21,7 +21,7 @@ consume it want exactly one import.
 from __future__ import annotations
 
 import difflib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,20 +30,25 @@ from osprey.cli.build_profile_document import RETIRED_CATALOG_KEY, RETIRED_DEFAU
 from osprey_connectors.connection import ENV_NAME_RE
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import (
+    CONTAINER,
     IN_PROCESS,
     LIMITS_CHECKING_LEAF,
     LIMITS_LEAVES,
     LIMITS_MODES,
     RETIRED_CONTROL_SYSTEM_TYPES,
     SERVING_KEY,
+    SERVING_LEAF,
     SERVING_MODES,
     SET_CONTROL_SYSTEM_TYPES,
+    STANDIN,
     VIRTUAL_ACCELERATOR,
     retired_type_message,
+    serving_value_error,
 )
 
 if TYPE_CHECKING:
     from osprey.agent_record.config import AgentRecordConfig
+    from osprey.deployment.web_terminals.render_groups import RenderGroup
 
 #: CI platforms with a shipped pipeline template. ``deploy.ci`` selects one of
 #: these by name; the scaffolding verbs key their template lookup off the same
@@ -88,6 +93,9 @@ _ENV_CHANNEL_KEYS: tuple[str, ...] = ("env", "environment")
 _CONTROL_SYSTEM_KEY = "control_system"
 _CONNECTOR_SEGMENTS: tuple[str, ...] = (_CONTROL_SYSTEM_KEY, "connector")
 _CONNECTOR_PREFIX = ".".join(_CONNECTOR_SEGMENTS)
+#: The simulator settings only the simulator in process reads: one in a
+#: container would be read by nothing.
+IN_PROCESS_ONLY_LEAVES = ("evolve", "response_delay_ms")
 
 #: The rendered-config subtree the multi-user web stack reads at deploy time.
 #: ``deploy.image_source`` is propagated into it at build time, which is what
@@ -445,11 +453,42 @@ def profile_dispatch_tier(profile: Any) -> str | None:
     return tier if isinstance(tier, str) and tier else None
 
 
+def deployment_render_groups(repo_root: Path) -> tuple[RenderGroup, ...]:
+    """The render groups a build of *repo_root* makes, as every lint caller passes them.
+
+    The deployment's profiles resolved as the build resolves them (this host's
+    variant included,
+    :func:`~osprey.deployment.web_terminals.render_groups.deployment_profiles`)
+    and grouped by
+    :func:`~osprey.deployment.web_terminals.render_groups.derive_render_groups`,
+    so ``osprey validate`` and the build's own lint judge the catalog the build
+    writes.
+
+    Args:
+        repo_root: The deployment root, the directory holding ``profile.yml``.
+
+    Returns:
+        The groups, base groups first per tier file.
+
+    Raises:
+        BuildProfileError: A profile does not resolve, or a line or a group
+            name is refused.
+    """
+    from osprey.deployment.web_terminals.render_groups import (
+        deployment_profiles,
+        derive_render_groups,
+    )
+
+    host, tiers = deployment_profiles(repo_root)
+    return derive_render_groups(host, tiers)
+
+
 def build_lint_view(
     deploy: DeployConfig | None,
     config: Any,
     project_name: str | None,
     *,
+    groups: Iterable[RenderGroup],
     profile_root: Path | None = None,
     dispatch_tier: str | None = None,
     provider: str | None = None,
@@ -472,8 +511,8 @@ def build_lint_view(
     - the web tier's registry and tag, where they follow the stack-wide image
       axes (:func:`web_image_axis_overrides`);
     - the render projection ``modules.web_terminals.renders`` — one entry per
-      login file under *profile_root*, its ``project`` /
-      ``project_path`` derived from ``project_name``
+      render group in *groups*, its ``project`` / ``project_path`` derived
+      from ``project_name``
       (:func:`~osprey.deployment.web_terminals.render_naming.derived_renders`);
     - ``project_name`` itself, at the root, where the rendered config carries
       it — so the rules that compare a render's project with the deployment's
@@ -502,8 +541,10 @@ def build_lint_view(
         config: The profile's ``config:`` block.
         project_name: The profile's top-level ``project_name:``, or ``None``
             when it states none (nothing is derived from an absent name).
-        profile_root: The deployment repo whose ``tiers/`` and ``apps/`` the
-            projection lists; ``None`` projects no render.
+        groups: The deployment's render groups (:func:`deployment_render_groups`),
+            the renders the projection lists; ``()`` projects no render.
+        profile_root: The deployment repo whose tier files the groups render
+            from; ``None`` projects no render.
         dispatch_tier: The profile's ``dispatch.tier``, or ``None`` when it
             sets none (nothing is written then, as the build writes nothing).
         provider: The profile's ``provider:``.
@@ -527,7 +568,9 @@ def build_lint_view(
         from osprey.deployment.web_terminals.render_naming import derived_renders
 
         view.update(
-            derived_renders(config, project_name, profile_root, dispatch_tier=dispatch_tier)
+            derived_renders(
+                config, project_name, profile_root, groups=groups, dispatch_tier=dispatch_tier
+            )
         )
         view["project_name"] = project_name
     if provider:
@@ -546,6 +589,7 @@ def deploy_aware_config_errors(
     deploy: DeployConfig | None,
     config: Any,
     *,
+    groups: Iterable[RenderGroup],
     profile_root: Path | None = None,
     project_name: str | None = None,
     dispatch_tier: str | None = None,
@@ -584,8 +628,12 @@ def deploy_aware_config_errors(
     Args:
         deploy: The profile's parsed ``deploy:`` block, or ``None``.
         config: The profile's ``config:`` block.
+        groups: The deployment's render groups (:func:`deployment_render_groups`):
+            the renders the projection lists, so a caller with a deployment
+            that passes ``()`` gets a lint that sees no render. ``()`` only
+            where there is no deployment to derive them from.
         profile_root: The directory the profile being linted lives in. Its
-            ``tiers/`` and ``apps/`` are the renders the projection lists, so
+            ``tiers/`` and ``apps/`` are the files the renders are made from, so
             a caller that omits it gets a lint that sees no render — and would
             pass a roster the profile gate exists to refuse. Every command
             surface passes it.
@@ -613,7 +661,12 @@ def deploy_aware_config_errors(
     from .build_profile_schema import login_tiers_key_errors
 
     view = build_lint_view(
-        deploy, config, project_name, profile_root=profile_root, dispatch_tier=dispatch_tier
+        deploy,
+        config,
+        project_name,
+        groups=groups,
+        profile_root=profile_root,
+        dispatch_tier=dispatch_tier,
     )
     nested = _nest_dotted(view)
     return [
@@ -630,6 +683,7 @@ def deploy_aware_config_warnings(
     deploy: DeployConfig | None,
     config: Any,
     *,
+    groups: Iterable[RenderGroup],
     profile_root: Path | None = None,
     project_name: str | None = None,
     dispatch_tier: str | None = None,
@@ -649,7 +703,12 @@ def deploy_aware_config_warnings(
     from osprey.deployment.web_terminals.lint import _nest_dotted, profile_config_warnings
 
     view = build_lint_view(
-        deploy, config, project_name, profile_root=profile_root, dispatch_tier=dispatch_tier
+        deploy,
+        config,
+        project_name,
+        groups=groups,
+        profile_root=profile_root,
+        dispatch_tier=dispatch_tier,
     )
     nested = _nest_dotted(view)
     return [
@@ -928,14 +987,20 @@ def limits_block_errors(config: Mapping[str, Any]) -> list[str]:
 def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
     """Refuse a retired type name, and a ``serving`` value no reader accepts.
 
-    Four refusals, each naming the line to change:
+    Six refusals, each naming the line to change:
 
     * a ``control_system.type`` value in the retired table — the message is the
       one every refusal of it quotes, naming the new spelling;
     * any ``control_system.connector.<retired>`` block. A leftover block would
       otherwise count as a real machine when ``live`` is derived, and beside
       the facility's own block it makes ``live`` ambiguous;
-    * a ``serving`` value outside the two venues;
+    * a ``serving`` value outside the two venues; a retired one (``served``)
+      is named with the value that replaces it;
+    * a ``serving`` leaf under the stand-in's connector block. The stand-in
+      always runs in its container, so the leaf would be read by nothing;
+    * ``evolve`` or ``response_delay_ms``, which the simulator in process
+      alone reads, on a deployment whose stated type runs ``va`` in its
+      container, or under the stand-in's block;
     * ``serving: in_process`` on a deployment whose stated type is another
       type. A host child for ``va`` on such a deployment states its own type,
       and the leaf would otherwise flip the container ``va`` names into the
@@ -976,7 +1041,31 @@ def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
         if value not in SERVING_MODES:
             errors.append(
                 f"The profile's config: block writes `{spelling}` as {value!r}. "
-                f"`{SERVING_KEY}` is {' | '.join(SERVING_MODES)}."
+                f"{serving_value_error(value)}"
+            )
+    standin_serving = f"{_CONNECTOR_PREFIX}.{STANDIN}.{SERVING_LEAF}"
+    for spelling, _value in spelled_values(config, standin_serving):
+        errors.append(
+            f"The profile's config: block writes `{spelling}`. The stand-in always runs "
+            f"in its container ({CONTAINER}); remove `{standin_serving}`."
+        )
+    in_process = any(value == IN_PROCESS for _spelling, value in servings)
+    for leaf in IN_PROCESS_ONLY_LEAVES:
+        if types_stated and not in_process:
+            path = f"{_CONNECTOR_PREFIX}.{VIRTUAL_ACCELERATOR}.{leaf}"
+            for spelling, _value in spelled_values(config, path):
+                errors.append(
+                    f"The profile's config: block writes `{spelling}`. `{path}` is read by "
+                    f"the simulator in process only, and this deployment runs `va` in its "
+                    f"container ({CONTAINER}); remove it, or write "
+                    f"`{SERVING_KEY}: {IN_PROCESS}`."
+                )
+        path = f"{_CONNECTOR_PREFIX}.{STANDIN}.{leaf}"
+        for spelling, _value in spelled_values(config, path):
+            errors.append(
+                f"The profile's config: block writes `{spelling}`. The stand-in always runs "
+                f"in its container ({CONTAINER}), and `{leaf}` is read by the simulator in "
+                f"process only; remove `{path}`."
             )
     foreign = sorted(
         {
@@ -990,7 +1079,7 @@ def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
             f"The profile's config: block writes `{SERVING_KEY}: {IN_PROCESS}` on a "
             f"deployment whose control_system.type is {', '.join(repr(t) for t in foreign)}: "
             f"the simulator runs in process only on a deployment whose own type is "
-            f"`{VIRTUAL_ACCELERATOR}`; on this deployment `va` is the served container."
+            f"`{VIRTUAL_ACCELERATOR}`; on this deployment `va` runs in its container."
         )
     return errors
 
@@ -1451,6 +1540,6 @@ def declared_engine_serving_errors(
             f"{DECLARATION_FILE}, and control target {', '.join(in_process)} runs the simulator "
             "in process, in the agent's own Python, where a declared engine never runs.\n"
             "        Serve the virtual accelerator: deploy it (a `virtual_accelerator:` block) "
-            f"and set `{SERVING_KEY}: served`, or leave the model out of `simulation.models`."
+            f"and set `{SERVING_KEY}: {CONTAINER}`, or leave the model out of `simulation.models`."
         )
     return errors

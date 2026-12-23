@@ -26,10 +26,8 @@ from tests._simulator_view import write_scenarios_view
 from tests.cli._lifecycle_build import STUB_CONFIG, stub_build
 
 ONE_INSTANCE = STUB_CONFIG + "deployed_services:\n  - virtual_accelerator\n"
-TWO_INSTANCES = ONE_INSTANCE + "  - live_standin\n"
-STANDIN_IS_OWN = (
-    TWO_INSTANCES + "control_system:\n  type: live_standin\n  connector:\n    live_standin: {}\n"
-)
+TWO_INSTANCES = ONE_INSTANCE + "  - standin\n"
+STANDIN_IS_OWN = TWO_INSTANCES + "control_system:\n  type: standin\n  connector:\n    standin: {}\n"
 
 SCENARIOS = {"nominal": {}, "warm": {"description": "Warm."}, "cold": {"description": "Cold."}}
 
@@ -105,19 +103,36 @@ def test_the_default_target_is_the_deployments_own(lifecycle_repo: Path) -> None
     assert active_scenarios(config, lifecycle_repo, "standin") == ["cold"]
 
 
-def test_a_standin_baseline_that_runs_no_standin_here_acts_on_va(lifecycle_repo: Path) -> None:
-    """The deployment's own target is the stand-in, served elsewhere: the one set here is va's."""
+@pytest.mark.parametrize("verb", [("apply", "--yes", "--no-seed", "warm"), ("list",)])
+def test_a_standin_default_target_that_runs_no_standin_here_is_refused(
+    lifecycle_repo: Path, verb: tuple[str, ...]
+) -> None:
+    """The default target is the stand-in, served elsewhere: naming no target is refused."""
     config = _deployment(
         lifecycle_repo,
-        ONE_INSTANCE
-        + "control_system:\n  type: live_standin\n  connector:\n    live_standin: {}\n",
+        ONE_INSTANCE + "control_system:\n  type: standin\n  connector:\n    standin: {}\n",
     )
 
-    result = _apply(lifecycle_repo, "warm")
+    result = _sim(lifecycle_repo, *verb)
+
+    assert result.exit_code == 1, result.output
+    assert "default target is the stand-in" in result.output
+    assert "--target va" in result.output
+    assert active_scenarios(config, lifecycle_repo, "va") == []
+    assert active_scenarios(config, lifecycle_repo, "standin") == []
+
+
+def test_a_standin_default_target_that_runs_no_standin_here_takes_va_by_name(
+    lifecycle_repo: Path,
+) -> None:
+    config = _deployment(
+        lifecycle_repo,
+        ONE_INSTANCE + "control_system:\n  type: standin\n  connector:\n    standin: {}\n",
+    )
+
+    result = _apply(lifecycle_repo, "--target", "va", "warm")
 
     assert result.exit_code == 0, result.output
-    assert "✓ Active scenarios: nominal, warm" in result.output.splitlines()
-    assert "telemetry only" not in result.output
     assert active_scenarios(config, lifecycle_repo, "va") == ["warm"]
 
 
@@ -133,6 +148,47 @@ def test_the_standin_set_is_refused_where_no_standin_runs(
     assert "runs no live stand-in" in result.output
     assert "--target va" in result.output
     assert active_scenarios(config, lifecycle_repo, "standin") == []
+
+
+def _session_seeds(repo: Path) -> list[Path]:
+    from osprey.simulation.apply import SCENARIO_SESSIONS_FILENAME
+
+    return sorted(repo.rglob(SCENARIO_SESSIONS_FILENAME))
+
+
+#: A build stamps the host identity, the one every deployment gives a sidebar history.
+WITH_HOST = ONE_INSTANCE + "deployment:\n  host_identity: deployer\n"
+
+
+def test_apply_on_va_replaces_the_past_sessions_and_says_so(lifecycle_repo: Path) -> None:
+    _deployment(lifecycle_repo, WITH_HOST)
+
+    result = _sim(
+        lifecycle_repo, "apply", "--yes", "--no-seed-logbook", "--no-seed-archiver", "warm"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert _session_seeds(lifecycle_repo)
+    assert any(line.startswith("✓ Past sessions:") for line in result.output.splitlines())
+
+
+def test_no_seed_leaves_the_past_sessions_alone(lifecycle_repo: Path) -> None:
+    _deployment(lifecycle_repo, WITH_HOST)
+
+    result = _apply(lifecycle_repo, "warm")
+
+    assert result.exit_code == 0, result.output
+    assert _session_seeds(lifecycle_repo) == []
+    assert "(past sessions unchanged)" in [line.strip() for line in result.output.splitlines()]
+
+
+def test_apply_to_the_standin_leaves_the_past_sessions_alone(lifecycle_repo: Path) -> None:
+    _deployment(lifecycle_repo, TWO_INSTANCES + "deployment:\n  host_identity: deployer\n")
+
+    result = _sim(lifecycle_repo, "apply", "--yes", "--target", "standin", "cold")
+
+    assert result.exit_code == 0, result.output
+    assert _session_seeds(lifecycle_repo) == []
 
 
 def test_an_unknown_target_is_a_usage_error(lifecycle_repo: Path) -> None:
@@ -187,8 +243,8 @@ def _render_compose(repo: Path, standin_state: str) -> None:
     """Write the simulator's compose file with the stand-in on *standin_state*."""
     document = {
         "services": {
-            "live-standin": {
-                "environment": {"VA_INSTANCE": "live_standin"},
+            "standin": {
+                "environment": {"VA_INSTANCE": "standin"},
                 "volumes": [f"{standin_state}:/state/simulation:ro"],
             }
         }

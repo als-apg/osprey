@@ -1,0 +1,6 @@
+- Reads only: a pyAML write in `execute` is refused (`OspreyWriteRefused: pyAML writes run only inside pyaml_measure or pyaml_apply`).
+- A named array: `sr.live.magnet.get_array("<array>")`, `sr.live.diagnostic.bpm.get_array("<array>")`. One element by name: `sr.live.magnet.get("<name>")`, `sr.live.diagnostic.bpm.get("<name>")`. `get` with an array's name raises; the plural holders (`magnets`, `bpms`) no longer exist.
+- Array values: `.strength.get()`, `.position.get()`; element names in order: `.names()`.
+- The RF plant: `sr.live.rf.get("DEFAULT_RF_PLANT").frequency.get()`.
+- The tunes: `sr.live.diagnostic.get("BETATRON_TUNE").tune.get()`.
+- pyAML values are SI; a channel reference's `[unit]` suffix names the unit the control system serves.

@@ -82,6 +82,21 @@ def test_the_tagged_tree_itself_passes(repo: Path) -> None:
     assert _changed(repo) == []
 
 
+def test_the_tag_is_read_without_a_branch_another_run_could_hold(repo: Path) -> None:
+    """Branches are shared by every worktree of a clone, so two guard runs at once (two
+    test workers, two worktrees) must not each need a branch named after the tag."""
+    _git(repo, "branch", "griffe-" + TAG.replace(".", "-"))
+    _git(repo, "branch", "griffe-" + TAG)
+    assert _changed(repo) == []
+    branches = subprocess.run(
+        ["git", "-C", str(repo), "branch", "--list", "griffe-*"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert sorted(branches) == sorted(["griffe-" + TAG.replace(".", "-"), "griffe-" + TAG])
+
+
 def test_a_private_change_passes(repo: Path) -> None:
     _write(
         repo,
@@ -162,6 +177,19 @@ def test_new_public_api_fails_at_its_outermost_object(repo: Path) -> None:
     ]
 
 
+def test_the_v2_package_is_no_departure(repo: Path) -> None:
+    _write(
+        repo,
+        {
+            "v2/__init__.py": "",
+            "v2/record.py": '__all__ = ["Record"]\nclass Record:\n    pass\n',
+        },
+    )
+    assert _changed(repo) == []
+    _write(repo, {"v2x.py": "def new():\n    pass\n"})
+    assert _changed(repo) == ["osprey_connectors.v2x: new public API"]
+
+
 def test_an_accepted_name_passes_and_brings_nothing_else(repo: Path, monkeypatch) -> None:
     monkeypatch.setattr(guard, "ACCEPTED_NAMES", frozenset({"osprey_connectors.factory.Other"}))
     _write(
@@ -174,48 +202,84 @@ def test_an_accepted_name_passes_and_brings_nothing_else(repo: Path, monkeypatch
     assert _changed(repo) == ["osprey_connectors.factory.More: new public API"]
 
 
-KINDS = {"factory.py": FROZEN["factory.py"] + 'KINDS = ["a", "b"]\n'}
+def test_an_accepted_change_passes_and_any_other_change_at_its_path_fails(
+    repo: Path, monkeypatch
+) -> None:
+    was, now = (f"[positional or keyword] timeout: None = {value}" for value in ("1.0", "5.0"))
+    change = f"Parameter default was changed: {was} -> {now}"
+    monkeypatch.setattr(guard, "ACCEPTED_CHANGES", {"osprey_connectors.factory.build": (change,)})
+    _write(repo, {"factory.py": FROZEN["factory.py"].replace("timeout=1.0", "timeout=5.0")})
+    assert _changed(repo) == []
+
+    _write(repo, {"factory.py": FROZEN["factory.py"].replace("timeout=1.0", "timeout=9.0")})
+    assert _changed(repo) == [f"osprey_connectors.factory.build: {change.replace('5.0', '9.0')}"]
 
 
-@pytest.fixture()
-def repo_with_a_value(tmp_path: Path) -> Path:
-    """A repository whose ``TAG`` holds a public list, ``factory.KINDS``."""
-    _write(
-        tmp_path,
-        FROZEN | {"factory.py": KINDS["factory.py"].replace('"Thing"]', '"Thing", "KINDS"]')},
+def test_every_accepted_change_is_a_change_of_the_tree(monkeypatch) -> None:
+    """An exception the tree no longer makes is stale and is taken out."""
+    if not guard.has_tag(guard.REPO_ROOT, guard.V1_CONTRACT_TAG):
+        pytest.skip("the clone lacks the V1 contract tag")
+    accepted = dict(guard.ACCEPTED_CHANGES)
+    monkeypatch.setattr(guard, "ACCEPTED_CHANGES", {})
+    found = guard.departures(guard.REPO_ROOT, guard.V1_CONTRACT_TAG)
+    assert found is not None
+    assert {path: found.get(path) for path in accepted} == {
+        path: list(changes) for path, changes in accepted.items()
+    }
+
+
+def test_every_accepted_name_is_public_api_of_the_tree() -> None:
+    """An exception that names nothing in the tree is stale and is taken out."""
+    tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
+    assert guard.ACCEPTED_NAMES <= tree, sorted(guard.ACCEPTED_NAMES - tree)
+
+
+def test_the_changes_the_guard_cannot_see_are_recorded() -> None:
+    """The guard does not report a value changed inside a ``Literal`` annotation, nor a
+    refusal added to a reader, so each is recorded by hand: the behaviours document's
+    file name and its refusal of the retired spellings; the composite's start-state
+    reset and its refusal of an out-of-band client write; and a control-context
+    record's target widened to name no target. Each is named, and each is public API
+    of the tree."""
+    behaviours = {
+        "osprey_connectors.simulation.view.SimulatorView",
+        "osprey_connectors.simulation.view.SimulatorView.document",
+        "osprey_connectors.simulation.texture.TextureModel",
+    }
+    composite = {
+        "osprey_connectors.simulation.composite.Composite.reset",
+        "osprey_connectors.simulation.composite.Composite.set",
+        "osprey_connectors.simulation.composite.Composite.write",
+    }
+    no_target = {"osprey_connectors.control_context.ControlContext.target"}
+    assert set(guard.ACCEPTED_UNSEEN_CHANGES) == behaviours | composite | no_target
+    assert "str | None" in guard.ACCEPTED_UNSEEN_CHANGES[next(iter(no_target))]
+    assert all("behaviours" in guard.ACCEPTED_UNSEEN_CHANGES[path] for path in behaviours)
+    assert (
+        "rebuilds"
+        in guard.ACCEPTED_UNSEEN_CHANGES["osprey_connectors.simulation.composite.Composite.reset"]
     )
-    _git(tmp_path, "init", "-q")
-    _git(tmp_path, "add", "-A")
-    _git(tmp_path, "commit", "-q", "-m", "release")
-    _git(tmp_path, "tag", TAG)
-    return tmp_path
+    assert all(
+        "value_range" in guard.ACCEPTED_UNSEEN_CHANGES[path]
+        for path in composite - {"osprey_connectors.simulation.composite.Composite.reset"}
+    )
+    tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
+    assert set(guard.ACCEPTED_UNSEEN_CHANGES) <= tree
 
 
-def _with_kinds(repo: Path, value: str) -> None:
-    text = (repo / PACKAGE / "factory.py").read_text(encoding="utf-8")
-    _write(repo, {"factory.py": text.replace('KINDS = ["a", "b"]', f"KINDS = {value}")})
+def test_an_accepted_removal_passes_and_any_other_removal_fails(repo: Path, monkeypatch) -> None:
+    monkeypatch.setattr(guard, "ACCEPTED_REMOVALS", frozenset({"osprey_connectors.factory.Thing"}))
+    _write(repo, {"factory.py": FROZEN["factory.py"].replace('"Thing"]', "]")})
+    assert _changed(repo) == []
+
+    monkeypatch.setattr(guard, "ACCEPTED_REMOVALS", frozenset())
+    assert _changed(repo) == ["osprey_connectors.factory.Thing: no longer public API"]
 
 
-def test_a_value_that_grew_by_its_accepted_insertion_passes(
-    repo_with_a_value: Path, monkeypatch
-) -> None:
-    monkeypatch.setattr(guard, "ACCEPTED_INSERTIONS", {"osprey_connectors.factory.KINDS": ", 'c'"})
-    _with_kinds(repo_with_a_value, '["a", "b", "c"]')
-    assert _changed(repo_with_a_value) == []
-
-
-@pytest.mark.parametrize(
-    "value",
-    ['["a", "b", "c", "d"]', '["a", "c"]', '["a", "b", "c", "c"]'],
-    ids=["one-more", "one-replaced", "inserted-twice"],
-)
-def test_any_other_change_to_that_value_still_fails(
-    repo_with_a_value: Path, monkeypatch, value: str
-) -> None:
-    monkeypatch.setattr(guard, "ACCEPTED_INSERTIONS", {"osprey_connectors.factory.KINDS": ", 'c'"})
-    _with_kinds(repo_with_a_value, value)
-    [line] = _changed(repo_with_a_value)
-    assert line.startswith("osprey_connectors.factory.KINDS: Attribute value was changed")
+def test_every_accepted_removal_is_gone_from_the_tree() -> None:
+    """A removal the tree still has public is stale and is taken out."""
+    tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
+    assert not guard.ACCEPTED_REMOVALS & tree, sorted(guard.ACCEPTED_REMOVALS & tree)
 
 
 def test_the_guard_stands_down_without_the_tag(repo: Path) -> None:

@@ -294,7 +294,7 @@ def test_overview_drawn_fails_the_take_when_the_overview_never_draws(page) -> No
 
 
 def test_the_code_review_video_shows_the_rule_before_the_mark_and_the_prompt() -> None:
-    """Channels, ⌘K to the rules, spotlit, then the drawer closes before the arm."""
+    """Channels, ⌘K to Settings, Checks, code review's rules spotlit, then the drawer closes."""
     beats = [b.name for b in video_named("code-review").storyboard]
     opening = [
         "palette",
@@ -303,15 +303,11 @@ def test_the_code_review_video_shows_the_rule_before_the_mark_and_the_prompt() -
         "rest",
         "reveal",
         "settings-open",
+        "checks",
+        "code-review",
         "rules-shown",
     ]
     assert beats[: len(opening)] == opening
     order = ["rule", "close", "settings-closed", "arm", "ask"]
     order += ["review", "blocked", "resubmit", "verdict", "allow", "ran", "result"]
     assert [beats.index(name) for name in order] == sorted(beats.index(name) for name in order)
-
-
-def test_the_code_review_warning_is_acknowledged_before_recording() -> None:
-    from docs.screenshots.video_code_review import acknowledge_settings
-
-    assert video_named("code-review").before_record is acknowledge_settings

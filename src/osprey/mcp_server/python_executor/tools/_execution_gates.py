@@ -50,7 +50,7 @@ from osprey.mcp_server.http import notify_agent_activity_async
 from osprey.mcp_server.python_executor import executor
 from osprey.utils.session_hold_api import execution_verdict
 from osprey_connectors.posture_store import WriteVerdict
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 
 if TYPE_CHECKING:
     from osprey.mcp_server.python_executor.executor import ExecutionResult
@@ -185,7 +185,7 @@ def _launch_target(section: Any) -> str | None:
     the launch drops it, so a gate that honoured it would answer for a machine
     the run is never pointed at. With no record the run is unstamped and builds
     the deployment's baseline connector, so the question is about
-    :func:`~osprey_connectors.types.baseline_target` — and with no record, every
+    :func:`~osprey_connectors.types.default_target` — and with no record, every
     switch is off.
 
     A record naming a target this deployment cannot build is answered for that
@@ -194,13 +194,15 @@ def _launch_target(section: Any) -> str | None:
 
     ``None`` (the verdict's ``target_unknown``) when not even the baseline can
     be named: a ``control_system`` section that names no serving the
-    deployment knows. The record's own reader never raises.
+    deployment knows, or a record that names no target, which
+    :func:`enforce_posture_clamp` refuses as ``no_control_target`` before it
+    asks. The record's own reader never raises.
     """
     record = executor._control_context_record()
     if record is not None:
-        return str(record.target)
+        return record.target
     try:
-        return baseline_target(section)
+        return default_target(section)
     except ValueError:  # an unnameable target is refused by the verdict, never granted
         logger.warning("Could not name the run's control target; refusing writes", exc_info=True)
         return None
@@ -305,6 +307,27 @@ def _record_posture_clamp(tool: str, verdict: WriteVerdict) -> None:
         logger.warning("Could not record the posture refusal", exc_info=True)
 
 
+def _refuse_without_a_target(tool: str) -> None:
+    """Refuse with ``no_control_target`` when the record names no target.
+
+    A run launched now would be declined at its stamp in the start's own words
+    (:func:`~osprey.mcp_server.python_executor.executor._apply_target_stamp`),
+    so the admission gate says the same thing rather than asking the write
+    verdict about a target that does not exist.
+    """
+    record = executor._control_context_record()
+    if record is None or record.target is not None:
+        return
+
+    from osprey.mcp_server.control_system.login_start import NoControlTarget, from_record
+    from osprey.mcp_server.control_system.target_banner import raise_no_control_target
+
+    no_target = from_record(record) or NoControlTarget(
+        on=None, targets=(), start=None, reason=None, detail=None
+    )
+    raise_no_control_target(no_target, subject=f"The {tool} run")
+
+
 def enforce_posture_clamp(execution_mode: str, *, tool: str) -> None:
     """Raise ``ToolError`` (safety_error) on readwrite runs the write verdict refuses.
 
@@ -336,6 +359,7 @@ def enforce_posture_clamp(execution_mode: str, *, tool: str) -> None:
     """
     if execution_mode != "readwrite":
         return
+    _refuse_without_a_target(tool)
     verdict = _launch_verdict()
     if verdict.allowed:
         return

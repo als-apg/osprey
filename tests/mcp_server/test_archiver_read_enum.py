@@ -347,9 +347,9 @@ class TestTheInProcessArchiver:
                 MODE: {
                     "value_type": "enum",
                     "options": MODES,
-                    "simulation": {"nominal": "User operation"},
+                    "simulation": {"start": "User operation"},
                 },
-                DCCT: {"simulation": {"nominal": 500.0, "noise": {"absolute": 1.0}}},
+                DCCT: {"simulation": {"start": 500.0, "noise": {"absolute": 1.0}}},
             },
         ).parent.parent
         monkeypatch.chdir(project)

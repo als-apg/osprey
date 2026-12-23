@@ -18,6 +18,7 @@ import pytest
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.records import FacilityRecords
 
 MODEL = "SR"
@@ -46,7 +47,7 @@ def _lattice_ordered_monitors(deck: Path, wiring: list[dict[str, Any]]) -> list[
     """Every wired monitor readback, by (element lattice index, x before y)."""
     lattice = at.load_lattice(str(deck))
     index = {element.FamName: position for position, element in enumerate(lattice)}
-    records = [record for record in wiring if _is_monitor(record)]
+    records = [record for record in wired_channels(wiring) if _is_monitor(record)]
     records.sort(key=lambda record: (index[record["element"]], record["engine"]["axis"]))
     return [record["address"] for record in records]
 
@@ -79,7 +80,7 @@ class TestRows:
 
         result = _matrix(demo, [CORRECTOR_X], 0.5, wiring=wiring)
 
-        assert dropped["address"] not in result.rows
+        assert not set(record_addresses(dropped)) & set(result.rows)
         assert result.matrix.shape == (SR_MONITORS - 1, 1)
 
     def test_columns_follow_the_corrector_order(self, demo):
@@ -108,7 +109,9 @@ class TestPositions:
     def test_every_orbit_row_carries_its_monitor_elements_lattice_index(self, demo):
         result = _matrix(demo, [CORRECTOR_X], 0.5)
         index = _lattice_index(demo["deck"])
-        element = {record["address"]: record.get("element") for record in demo["wiring"]}
+        element = {
+            record["address"]: record.get("element") for record in wired_channels(demo["wiring"])
+        }
 
         assert result.row_positions == [index[element[row]] for row in result.rows]
         assert result.row_positions == sorted(result.row_positions)
@@ -116,7 +119,9 @@ class TestPositions:
     def test_every_orbit_column_carries_its_corrector_elements_lattice_index(self, demo):
         result = _matrix(demo, [CORRECTOR_Y, CORRECTOR_X], 0.5)
         index = _lattice_index(demo["deck"])
-        element = {record["address"]: record.get("element") for record in demo["wiring"]}
+        element = {
+            record["address"]: record.get("element") for record in wired_channels(demo["wiring"])
+        }
 
         assert result.column_positions == [index[element[column]] for column in result.columns]
 
@@ -148,7 +153,7 @@ class TestCalibration:
             if _is_monitor(record):
                 # The hardware reading is monitor_gain times metres.
                 scaled["calibration"] = _linear(1.0 / monitor_gain, 0.0)
-            elif record["address"] == CORRECTOR_X:
+            elif CORRECTOR_X in record_addresses(record):
                 # The hardware setting is corrector_gain times radians.
                 scaled["calibration"] = _linear(1.0 / corrector_gain, 0.0)
             calibrated.append(scaled)
@@ -279,7 +284,7 @@ LINE_WIRING: list[dict[str, Any]] = [
     *(
         {
             "id": f"LINE/BPM_{cell}:{axis.upper()}",
-            "address": f"BPM_{cell}:{axis.upper()}",
+            "reads": [{"address": f"BPM_{cell}:{axis.upper()}"}],
             "direction": "read",
             "element": f"BPM_{cell}",
             "engine": {"axis": axis},
@@ -289,7 +294,7 @@ LINE_WIRING: list[dict[str, Any]] = [
     ),
     {
         "id": f"LINE/{LINE_KICK}",
-        "address": LINE_KICK,
+        "inputs": [{"address": LINE_KICK}],
         "direction": "write",
         "element": "COR_1",
         "engine": {"attribute": "KickAngle", "index": 0},
@@ -327,7 +332,7 @@ class TestAMagnetsOwnFactor:
     def test_the_response_is_taken_on_the_deck_as_its_magnets_deliver_it(self, line, tmp_path):
         focusing = {
             "id": "LINE/QF_2:SP",
-            "address": "QF_2:SP",
+            "inputs": [{"address": "QF_2:SP"}],
             "direction": "write",
             "slices": [{"element": "QF_2", "weight": 1.0, "factor": 1.3}],
             "engine": {"attribute": "PolynomB", "index": 1},
@@ -370,7 +375,7 @@ def _turn_record(element: str, plane: str) -> dict[str, Any]:
     """A monitor's turn-buffer record, as a turn-by-turn ring wires it."""
     return {
         "id": f"{element}:TBT:{plane.upper()}",
-        "address": f"{element}:TBT:{plane.upper()}",
+        "reads": [{"address": f"{element}:TBT:{plane.upper()}"}],
         "element": element,
         "direction": "read",
         "engine": {"signal": f"turn_{plane}"},
@@ -389,7 +394,8 @@ def _turn_wiring(demo: dict[str, Any], leave_out: tuple[str, ...] = ()) -> list[
     records = [
         _turn_record(element, plane) for element in _monitor_elements(demo) for plane in ("y", "x")
     ]
-    return [*demo["wiring"], *(record for record in records if record["address"] not in leave_out)]
+    kept = (r for r in records if not set(record_addresses(r)) & set(leave_out))
+    return [*demo["wiring"], *kept]
 
 
 def _trajectory(
@@ -438,7 +444,7 @@ def _first_turn(
 
     lattice = at.load_lattice(str(demo["deck"]))
     simulator = PyATSimulator(lattice)
-    by_address = {record["address"]: record for record in demo["wiring"]}
+    by_address = {record["address"]: record for record in wired_channels(demo["wiring"])}
     for address, kick in kicks.items():
         variable = variable_from_wiring(
             by_address[address], deck_energy_gev=float(lattice.energy) / EV_PER_GEV
@@ -529,7 +535,9 @@ class TestTrajectory:
 
     def test_column_positions_count_from_the_injection_element(self, demo):
         index = _lattice_index(demo["deck"])
-        element = {record["address"]: record.get("element") for record in demo["wiring"]}
+        element = {
+            record["address"]: record.get("element") for record in wired_channels(demo["wiring"])
+        }
         monitors = _monitor_elements(demo)
         start = monitors[len(monitors) // 2]
 
@@ -711,7 +719,7 @@ def _kick_record(**words: Any) -> dict[str, Any]:
     """A pulsed magnet's setting on a corrector element of the demo deck."""
     return {
         "id": f"SR/{KICK}",
-        "address": KICK,
+        "inputs": [{"address": KICK}],
         "element": KICKER,
         "direction": "write",
         "engine": {"signal": "pulsed_kick", "plane": "x", "scale": KICK_SCALE, **words},

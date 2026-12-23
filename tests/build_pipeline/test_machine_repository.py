@@ -10,15 +10,19 @@ The shapes the docs describe hold on every PR:
 - ``osprey validate`` passes the repository's own ``extends: hello-world``
   profile, and a fresh ``git clone`` of the repository builds;
 - that standalone build and builds mounted at two paths write byte-equal
-  facility files and decks, and every render starts the scenarios the machine
-  marks ``start: true``;
+  facility files and decks, and every render starts the scenario its profile
+  states under ``simulation.default_scenarios``;
 - the repository's own top (``.git``, ``profile.yml``, ``build/``, ``var/``,
   ``.env``) reaches neither a render nor the staged image sources, and editing
   it moves neither the facility digest nor the profile hash, while a limit edit
   moves both;
-- ``osprey facility validate`` stops on a deployment file restating a machine
-  record and on a mount that holds no machine (an uninitialised submodule), and
-  a standalone profile that states a start set beside the marks is refused.
+- ``osprey facility validate`` passes a submodule's machine, and stops on a
+  deployment file restating one of its records and on a mount that holds no
+  machine (an uninitialised submodule).
+
+``tests/cli/test_facility_cmd_machine_root.py`` holds the first two for a machine
+that is no submodule, and ``tests/cli/test_build_machine_root.py`` that a machine
+scenario still marked ``start: true`` stops the build.
 
 Every repository here is ``git init``-ed, so its root holds ``.git`` the way a
 real one does.
@@ -42,8 +46,8 @@ from osprey_facility.render import FACILITY_FILE, facility_digest
 from tests.cli._lifecycle_build import invoke_build, profile_hash
 from tests.fixtures.machine_repository import (
     FACILITY_PATH,
-    MARKED_SCENARIO,
     REPOSITORY_FILES,
+    START_SCENARIO,
     add_repository_files,
     commit_all,
     git,
@@ -99,7 +103,9 @@ def _deployment(parent: Path, name: str, source: Path, mount: str, *, submodule:
         "extends: hello-world\n"
         "name: Mounted Deployment\n"
         f"project_name: {name}\n"
-        f"machine: {mount}/{FACILITY_PATH}\n",
+        f"machine: {mount}/{FACILITY_PATH}\n"
+        "config:\n"
+        f"  {DEFAULT_SCENARIOS_KEY}: [{START_SCENARIO}]\n",
         encoding="utf-8",
     )
     git_init(repo)
@@ -112,13 +118,6 @@ def _deployment(parent: Path, name: str, source: Path, mount: str, *, submodule:
         shutil.copytree(source, repo / mount, symlinks=True)
         commit_all(repo, "the deployment")
     return repo
-
-
-def _edit_config(repo: Path, key: str, value: Any) -> None:
-    profile = repo / PROFILE_FILENAME
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data.setdefault("config", {})[key] = value
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
 
 def _facility_validate(repo: Path) -> Result:
@@ -227,14 +226,14 @@ def test_the_decks_are_byte_equal_standalone_and_mounted(
             assert _files(root / "data" / "simulator" / "decks") == simulator, (name, root)
 
 
-def test_every_render_starts_the_marked_scenario(built: dict[str, Path]) -> None:
+def test_every_render_starts_the_stated_scenario(built: dict[str, Path]) -> None:
     starts = {
         f"{name}:{root.relative_to(repo)}": _start_set(root)
         for name, repo in built.items()
         for root in _render_roots(repo)
     }
 
-    assert starts == dict.fromkeys(starts, [MARKED_SCENARIO])
+    assert starts == dict.fromkeys(starts, [START_SCENARIO])
 
 
 @pytest.mark.parametrize("mount", [CLONE_MOUNT, SUBMODULE_MOUNT])
@@ -346,16 +345,17 @@ def test_an_edit_at_the_repository_top_moves_neither(mounted: tuple[Path, str], 
 # --- stops ----------------------------------------------------------------------------
 
 
-def test_a_mounted_deployment_validates(mounted: tuple[Path, str]) -> None:
-    repo, _mount = mounted
+def test_a_submodule_mount_validates(machine_source: Path, tmp_path: Path) -> None:
+    repo = _deployment(tmp_path, "deployment", machine_source, SUBMODULE_MOUNT, submodule=True)
 
     result = _facility_validate(repo)
 
     assert result.exit_code == 0, result.output
 
 
-def test_a_restated_record_stops_validate(mounted: tuple[Path, str]) -> None:
-    repo, mount = mounted
+def test_a_restated_record_stops_validate(machine_source: Path, tmp_path: Path) -> None:
+    mount = SUBMODULE_MOUNT
+    repo = _deployment(tmp_path, "deployment", machine_source, mount, submodule=True)
     record = Path("records") / "channels.yaml"
     restated = repo / FACILITY_PATH / record
     restated.parent.mkdir(parents=True)
@@ -384,18 +384,3 @@ def test_an_uninitialised_submodule_stops_validate(machine_source: Path, tmp_pat
         f"facility: machine-missing: path {SUBMODULE_MOUNT}/{FACILITY_PATH}/identity.yaml — "
     )
     assert "git submodule update --init" in result.stderr
-
-
-def test_a_stated_start_set_in_the_standalone_profile_is_refused(
-    machine_source: Path, tmp_path: Path
-) -> None:
-    clone = _clone(machine_source, tmp_path / "example-machine")
-    _edit_config(clone, DEFAULT_SCENARIOS_KEY, ["nominal"])
-
-    result = _facility_validate(clone)
-
-    assert result.exit_code == 1, result.output
-    last = result.stderr.splitlines()[-1]
-    assert last.startswith(f"facility: profile-invalid: path {DEFAULT_SCENARIOS_KEY} — ")
-    assert MARKED_SCENARIO in last
-    assert "start: true" in last

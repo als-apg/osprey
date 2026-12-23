@@ -38,19 +38,19 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 from pathlib import Path
 
 import pytest
 import yaml
 
-from osprey import repo_layout
+from osprey.cli.templates.claude_code import EVERYONE_MARKER
 from osprey.cli.templates.manager import TemplateManager
 from tests._builds import BuiltProject
 from tests._preset_data import create_project_as_built
 from tests._vocabulary import hardcoded_vocabulary_hits
 from tests.cli._lifecycle_build import invoke_build
 from tests.cli._template_projects import graph_permission_entries
+from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -206,9 +206,11 @@ def test_the_rendered_agent_carries_no_hardcoded_vocabulary(built_store_project)
     returns zero rows rather than an error, which is the failure mode this very
     prompt spends a section warning about.
     """
-    text = (built_store_project / ".claude" / "agents" / "facility-knowledge-graph.md").read_text(
-        encoding="utf-8"
-    )
+    rendered = (
+        built_store_project / ".claude" / "agents" / "facility-knowledge-graph.md"
+    ).read_text(encoding="utf-8")
+    # The text after the marker is the one every reader is given, not this prompt's.
+    text = rendered.split(EVERYONE_MARKER, 1)[0]
 
     assert hardcoded_vocabulary_hits(text) == [], (
         "the rendered facility-knowledge-graph agent hard-codes facility "
@@ -263,55 +265,6 @@ def test_a_project_without_a_store_renders_no_graph_surface_at_all(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def _write_profile(repo: Path, config: dict | None = None) -> Path:
-    """A minimal deployment repo that builds the demo template.
-
-    Extends the ``demo`` preset rather than materializing it, so
-    the profile spells only what is under test — the build verb's own
-    render-then-validate pass. The preset's roster and ``dispatch.tier`` name
-    the bundled tiers and apps, which a repo carries as files, so they are
-    copied in verbatim the way ``osprey init`` lays them down.
-    """
-    repo.mkdir(parents=True)
-    (repo / "profile.yml").write_text(
-        yaml.dump(
-            {
-                "name": "Graph Surface",
-                "project_name": repo.name,
-                # The preset carries the posture floor and names the bundle.
-                "extends": "demo",
-                "provider": "anthropic",
-                "model": "claude-haiku-4-5",
-                "channel_finder_mode": "hierarchical",
-                # The preset deploys a virtual accelerator, which serves the
-                # project's own channels and refuses a build whose data tree
-                # stages none. This repo ships the source zone only, and the
-                # accelerator is not what these tests are about.
-                "virtual_accelerator": None,
-                "config": {
-                    "control_system.type": "virtual_accelerator",
-                    "control_system.connector.virtual_accelerator.serving": "in_process",
-                    **(config or {}),
-                },
-            },
-            default_flow_style=False,
-        ),
-        encoding="utf-8",
-    )
-    # The facility data tree `osprey init` lays down beside the profile. Copied
-    # whole rather than stubbed: the Reach Contract refuses a render whose
-    # source zone is not there, and the limits validator reads
-    # `channel_limits.json` out of the same tree.
-    from tests._preset_data import bundle_source_root
-
-    shutil.copytree(bundle_source_root(), repo, dirs_exist_ok=True)
-    (repo / repo_layout.entry("facility").path / "knowledge").mkdir(parents=True, exist_ok=True)
-    from osprey.cli.build_profile_presets import _presets_dir
-
-    shutil.copytree(_presets_dir() / "tiers", repo / "tiers")
-    return repo
-
-
 def test_osprey_build_ships_the_graph_tools_to_the_graph_subagent_only(
     built_demo_hierarchical: BuiltProject,
 ):
@@ -324,10 +277,7 @@ def test_osprey_build_ships_the_graph_tools_to_the_graph_subagent_only(
     surface would satisfy the channel-finder assertion on its own.
 
     The build read is the session's shared build of the demo preset in the
-    hierarchical paradigm (``built_demo_hierarchical``), not the hand-written
-    ``extends: demo`` profile of :func:`_write_profile`. The ``extends:`` path
-    with the graph server off is still driven through the build by the test
-    below.
+    hierarchical paradigm (``built_demo_hierarchical``).
     """
     project = built_demo_hierarchical.build_dir
     _assert_graph_session_surface(project)
@@ -353,7 +303,11 @@ def test_osprey_build_completes_with_the_graph_server_switched_off(tmp_path):
     ``validate_agent_tools_against_permissions`` pass would abort with a
     ``BuildProfileError`` — turning a cheap benchmark toggle into a broken build.
     """
-    repo = _write_profile(tmp_path / "graph-off", {"claude_code.servers.graph.enabled": False})
+    repo = build_exemplar_repo(tmp_path / EXEMPLAR_DIRNAME)
+    profile = yaml.safe_load((repo / "profile.yml").read_text(encoding="utf-8"))
+    profile["channel_finder_mode"] = "hierarchical"
+    profile["config"]["claude_code.servers.graph.enabled"] = False
+    (repo / "profile.yml").write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
 
     result = invoke_build(repo)
     assert result.exit_code == 0, result.output

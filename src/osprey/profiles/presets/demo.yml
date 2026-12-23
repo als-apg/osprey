@@ -64,20 +64,9 @@ hooks:
   - control-context   # Tell the agent the active control target and each target's write state
   - turn-state        # Tell the web terminal when a turn starts and ends
 
-rules:
-  - safety              # Core safety rules: never write without approval
-  - error-handling      # Standard error handling and retry guidance
-  - artifacts           # Rules for saving diagnostic and tuning artifacts
-  - facility            # Facility-level conventions (naming, units, logbook)
-  - workflows           # Approved workflow patterns (scan, ramp, restore)
-  - timezone            # Always localise timestamps to facility timezone
-  - python-execution    # Rules governing Python executor sandbox usage
-  - data-visualization  # Rules for producing control-room-ready plots
-  - control-system-safety  # EPICS PV safety: alarm limits, soft-IOC guards
-  - test-ioc-safety     # Test-IOC port isolation (EPICS-family control systems only)
-
 skills:
   - diagnose        # Run a structured fault-diagnosis workflow
+  - control-system-connections  # Per-connection read/write detail (needs the controls server)
   # setup-mode is left out on purpose: it can edit config.yml and .mcp.json,
   # which is admin work. The `admin` tier in tiers/ adds it back,
   # which is where an admin-facing profile of your own should start too.
@@ -143,7 +132,7 @@ virtual_accelerator:
   # A second copy of the simulator, with no errors of its own, stood up as
   # this deployment's own third control target: `standin`. From
   # this key alone the build derives the target's connector block,
-  # `control_system.connector.live_standin` — seven leaves, nothing else.
+  # `control_system.connector.standin` — seven leaves, nothing else.
   # `control_target_set standin` points a session at it, and what an operator
   # meets there is a real machine's behaviour — the write switch, approval
   # prompts, limit refusals — under the "Rehearsal — nothing moves" banner,
@@ -162,7 +151,7 @@ virtual_accelerator:
   # `true` serves the stand-in on this deployment's own stand-in port, so two
   # deployments on one host never collide over it. Write a Channel Access port
   # number instead only to pin it somewhere specific.
-  live_standin: true
+  standin: true
 
 # The block's presence is the switch, and its only key — `port:` — comes from
 # this deployment's port block, so there is nothing to write inside it.
@@ -258,7 +247,7 @@ config:
   # ── Control system ─────────────────────────────────────────────────────────
   # Which machine a session starts on. "virtual_accelerator" is the sandbox
   # simulator, and this deployment's baseline: it is the one machine here where
-  # a write is harmless, while "live_standin", the stand-in declared above, is
+  # a write is harmless, while "standin", the stand-in declared above, is
   # a target the operator switches to on purpose. "epics" is your own control
   # system. "doocs", "tango" and "opcua" reach those control systems in place
   # of Channel Access. Those five are every type `osprey init` will materialize;
@@ -284,10 +273,10 @@ config:
   # login's own switch for each machine decides, so a ceiling arms nothing.
   control_system.writes: asked
   # Operator-facing names for the control targets on the web terminal's
-  # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".
+  # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".
   # control_system.target_display_names.live: Live
   # control_system.target_display_names.standin: Rehearsal
-  # control_system.target_display_names.va: Simulator
+  # control_system.target_display_names.va: Virtual
   # Limits are optional. `enabled: false` = no limits at all. `mode:
   # exclusive` = only channels in the limits file can be written. `mode:
   # optional` = channels in the file are held to their limits, every other
@@ -318,9 +307,9 @@ config:
   #
   # Channel Access timeout in seconds.
   control_system.connector.virtual_accelerator.timeout_s: 5.0
-  # Where the simulator runs: `served` is its container over Channel Access; `in_process` is inside this process, with no container.
-  # control_system.connector.virtual_accelerator.serving: served
-  # Milliseconds each read and write takes when the simulator is served in process; unread when served.
+  # Where the virtual accelerator runs: `container` runs it in its own container, over Channel Access; `in_process` runs it inside this process, with no container.
+  # control_system.connector.virtual_accelerator.serving: container
+  # Milliseconds each read and write takes when the virtual accelerator runs in process; unread in its container.
   # control_system.connector.virtual_accelerator.response_delay_ms: 10
   # The build derives `probe_channel`, the channel the target switch reads, from
   # the facility file; a stated line is an override checked against it.
@@ -421,8 +410,9 @@ config:
   # The store's coordinates (`archiver.mongodb_archiver.*`) are derived from
   # that block, so they are not written here. The alternatives are
   # "mock_archiver" (synthesized history), "epics_archiver" (an Archiver
-  # Appliance, configured below), "doocs_archiver" (DOOCS local history) and
-  # "mya_archiver" (MYA over the myquery HTTP service).
+  # Appliance, configured below), "doocs_archiver" (DOOCS local history),
+  # "mya_archiver" (MYA over the myquery HTTP service) and "no_archiver" (this
+  # deployment keeps no history).
   archiver.type: mongodb_archiver
   # When a read names no bin size, the bin is chosen so a continuously archived
   # channel returns about this many points. The agent is told which bin it got.
@@ -431,6 +421,10 @@ config:
   # view the simulator serves; it takes no file setting.
   # archiver.type: mock_archiver
   # archiver.settings.sample_rate_hz: 1.0
+  # No archive at all: nothing is stored and nothing is invented, and every
+  # reader is told there is no history. It takes no settings. Drop the
+  # `va_archiver:` block with it; the build refuses the two together.
+  # archiver.type: no_archiver
   # EPICS Archiver Appliance: ships unconfigured on purpose, for the same
   # reason as the `epics` gateways. Authoring it travels with the flip to
   # `archiver.type: epics_archiver`.
@@ -804,14 +798,10 @@ config:
   # via `remove_deny`, which is the direction a floor has to work in.
   claude_code.permissions.deny:
     - mcp__osprey_workspace__setup_patch
-  # The web Config panel edits the running deployment's configuration from the
-  # browser. Same reasoning as the tool above: administration, so it is off
-  # here and turned back on by the admin tier alone.
+  # Marks the admin login, which shows and changes the safety switches and
+  # reads the audit list: administration, so it is off here and turned back
+  # on by the admin tier alone.
   web.config_panel.enabled: false
-  # The scaffold gallery stays READABLE at every tier — browsing the prompt and
-  # skill library is ordinary work. What this turns off is writing to it: the
-  # gallery's edit, create and delete surfaces are shared deployment state.
-  web.scaffold_gallery.write_enabled: false
   # The raw terminal beside the chat is a shell next to the agent, so it is a
   # privilege too: off here, on in the admin tier.
   web.terminal: false
@@ -1180,11 +1170,10 @@ config:
         tier: readonly
         display_name: "Read-Only View (Bob)"
         password: bob
-      # The one login that can change this deployment's configuration — the web
-      # Config panel, the scaffold gallery's editors, and the agent's own setup
-      # tool. Behind the login wall like every other person on this page: an
-      # admin card without one would hand deployment edits to anyone who opens
-      # it.
+      # The one login that can change this deployment — the agent's own setup
+      # tool, the raw terminal and the admin's safety switches. Behind the
+      # login wall like every other person on this page: an admin card without
+      # one would hand deployment edits to anyone who opens it.
       - name: carol
         index: 2
         tier: admin

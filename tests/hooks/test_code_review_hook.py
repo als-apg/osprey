@@ -378,6 +378,25 @@ def test_a_review_switched_off_lets_the_edit_land_and_records_the_skip(env, leve
     )
 
 
+def test_a_review_switched_off_until_a_later_day_names_the_end_and_the_reason(env):
+    env.config({"enabled": True, "level": "block"})
+    env.stub("block")
+    until = time.time() + 3 * 86400
+    env.switched_off = ReviewSwitchedOff(
+        off_by="alice", off_at=1700000000.0, until=until, reason="beam study"
+    )
+
+    output = env.run(env.notebook())
+
+    at = time.strftime("%Y-%m-%d %H:%M", time.localtime(1700000000.0))
+    end = time.strftime("%Y-%m-%d %H:%M", time.localtime(until))
+    assert "permissionDecision" not in output, "the edit lands"
+    assert output["additionalContext"] == (
+        f"The code review was skipped: switched off in this terminal by alice at {at} "
+        f"until {end} (reason: beam study). The code proceeded unreviewed."
+    )
+
+
 def test_back_on_the_next_edit_is_reviewed_again(env):
     env.config({"enabled": True, "level": "block"})
     runner = env.stub("block")

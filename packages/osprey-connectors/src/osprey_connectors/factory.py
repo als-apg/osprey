@@ -674,11 +674,11 @@ BUILTIN_CONNECTORS: tuple[BuiltinConnector, ...] = (
     # it — but it registers under its own name rather than sharing 'epics'.
     # The registry key is what build_control_system_connector() stamps onto
     # the instance as its connector type, and that stamp is what selects the
-    # connector block ('control_system.connector.live_standin') and the write
+    # connector block ('control_system.connector.standin') and the write
     # posture read from it. Registering the stand-in as 'epics' would give it
     # the facility's authored block and the facility's arming.
     BuiltinConnector(
-        types.LIVE_STANDIN,
+        types.STANDIN,
         "control_system",
         "osprey_connectors.control_system._epics_connector",
         "EPICSConnector",
@@ -720,6 +720,13 @@ BUILTIN_CONNECTORS: tuple[BuiltinConnector, ...] = (
         "MYAArchiverConnector",
         "MYA archiver connector, read over the myquery HTTP service "
         "(requires jlab-archiver-client)",
+    ),
+    BuiltinConnector(
+        types.NO_ARCHIVER,
+        "archiver",
+        "osprey_connectors.archiver._no_archiver_connector",
+        "NoArchiverConnector",
+        "The archiver of a deployment that keeps no history: every read is empty",
     ),
 )
 

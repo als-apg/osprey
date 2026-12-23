@@ -460,9 +460,9 @@ def standin_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Itera
         deployment.mkdir()
         endpoint = {"address": "127.0.0.1", "port": ioc.port, "use_name_server": False}
         section = {
-            "type": "live_standin",
+            "type": "standin",
             "writes": "allowed",
-            "connector": {"live_standin": {"timeout_s": 5.0, "gateways": {"read_only": endpoint}}},
+            "connector": {"standin": {"timeout_s": 5.0, "gateways": {"read_only": endpoint}}},
         }
         (deployment / "config.yml").write_text(yaml.safe_dump({"control_system": section}))
         yield deployment

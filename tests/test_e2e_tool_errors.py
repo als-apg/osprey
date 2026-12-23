@@ -1,0 +1,118 @@
+"""The shared tool-error check of the agentic e2e tests, on hand-built traces.
+
+``tests/e2e/tool_errors.py`` fails a run on a fault of the stack and counts,
+without failing it, what a working tool answers to the request it was handed.
+The envelopes below are the ones :func:`osprey.mcp_server.errors.make_error`
+raises.
+"""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastmcp.exceptions import ToolError
+
+from osprey.mcp_server.errors import make_error
+from tests.e2e.tool_errors import (
+    assert_no_tool_errors,
+    error_type,
+    tool_answer,
+    tool_error_count,
+)
+
+TOOL = "mcp__channel-finder__get_options"
+OTHER = "mcp__controls__channel_read"
+
+
+def _envelope(kind: str) -> str:
+    """The text a tool answers with when it raises the *kind* envelope."""
+    with pytest.raises(ToolError) as raised:
+        make_error(kind, f"a {kind}", ["try again"])
+    return str(raised.value)
+
+
+def _trace(name: str = TOOL, *, result: str | None = "{}", **fields: Any) -> SimpleNamespace:
+    base = {"input": {}, "parent_tool_use_id": None, "is_error": False}
+    return SimpleNamespace(name=name, result=result, **{**base, **fields})
+
+
+def _refused(name: str = TOOL, **fields: Any) -> SimpleNamespace:
+    return _trace(name, result=_envelope("validation_error"), is_error=True, **fields)
+
+
+def _run(*traces: SimpleNamespace) -> SimpleNamespace:
+    return SimpleNamespace(tool_traces=list(traces))
+
+
+def test_a_run_without_errors_passes():
+    assert_no_tool_errors(_run(_trace(), _trace(OTHER)))
+
+
+def test_the_error_type_is_read_from_the_envelope():
+    assert error_type(_envelope("validation_error")) == "validation_error"
+    assert error_type("Error: " + _envelope("internal_error")) == "internal_error"
+    assert error_type(json.dumps({"error_type": "validation_error"})) is None
+    for no_envelope in (None, "", "Connection closed", "{not json", "[1, 2]"):
+        assert error_type(no_envelope) is None
+
+
+@pytest.mark.parametrize("kind", ["validation_error", "not_found"])
+def test_what_a_working_tool_answers_does_not_fail_a_run(kind):
+    """Refused input and a lookup that finds nothing, corrected later or not."""
+    answered = _trace(result=_envelope(kind), is_error=True)
+
+    assert tool_answer(answered)
+    for run in (_run(answered, _trace()), _run(_trace(), answered), _run(answered, answered)):
+        assert_no_tool_errors(run)
+
+
+def test_the_place_of_a_refusal_among_parallel_calls_decides_nothing():
+    """One refused call in a batch passes wherever the batch lists it."""
+    batch = [_trace(), _trace(), _refused()]
+
+    for rotation in range(len(batch)):
+        assert_no_tool_errors(_run(*batch[rotation:], *batch[:rotation]))
+
+
+def test_a_tool_answer_is_still_counted_as_a_tool_error():
+    run = _run(_refused(), _refused(), _trace(), _trace(OTHER))
+
+    assert_no_tool_errors(run)
+    assert tool_error_count(run) == 2
+
+
+@pytest.mark.parametrize(
+    "kind", ["internal_error", "service_unavailable", "gallery_unreachable", "unreachable"]
+)
+def test_a_fault_of_the_stack_fails_even_when_a_call_succeeds_later(kind):
+    erred = _trace(result=_envelope(kind), is_error=True)
+
+    assert not tool_answer(erred)
+    with pytest.raises(AssertionError, match=kind):
+        assert_no_tool_errors(_run(erred, _trace()))
+
+
+@pytest.mark.parametrize(
+    "text", [None, "MCP error -32000: Connection closed", "Traceback (most recent call last)"]
+)
+def test_an_error_that_is_no_envelope_fails(text):
+    erred = _trace(result=text, is_error=True)
+
+    assert not tool_answer(erred)
+    with pytest.raises(AssertionError, match=r"1 tool error\(s\)"):
+        assert_no_tool_errors(_run(erred, _trace()))
+
+
+def test_an_envelope_not_marked_as_an_error_is_no_tool_answer():
+    assert not tool_answer(_trace(result=_envelope("validation_error")))
+
+
+def test_an_exempt_trace_is_not_counted():
+    erred = _trace(OTHER, result=_envelope("service_unavailable"), is_error=True)
+
+    assert_no_tool_errors(_run(erred), exempt=lambda trace: trace.name == OTHER)
+    with pytest.raises(AssertionError):
+        assert_no_tool_errors(_run(erred), exempt=lambda trace: False)

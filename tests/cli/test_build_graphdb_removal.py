@@ -13,8 +13,9 @@ input, so a deployment that runs no graph store simply does not spell one: no
 ``services.graphdb.*`` keys, no ``graphdb`` in ``deployed_services``. There is
 nothing left to subtract, and the subtraction step is gone with it.
 
-These tests build real projects from the ``demo`` preset — the one
-that does ship the store — and pin the three halves of the new contract:
+These tests build real projects from the exemplar, the profile ``osprey init
+--preset demo`` writes — the one that does ship the store — and pin the three
+halves of the new contract:
 
 * **Deleting the keys removes the store.** The render carries no
   ``services.graphdb`` block, no ``graphdb`` in ``deployed_services``, no
@@ -37,19 +38,16 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+from typing import Any, NamedTuple
 
 import pytest
-import yaml
-from click.testing import CliRunner, Result
+from click.testing import Result
 
 from osprey.cli.build_profile import load_profile
-from osprey.cli.init_cmd import init
 from osprey_connectors.errors import BuildProfileError
-from tests._builds import BuiltProject
+from tests._builds import Restorable
 from tests.cli._lifecycle_build import invoke_build, rendered_config
-
-#: The preset that ships the graph store. Every project here starts from it.
-PRESET = "demo"
+from tests.fixtures.lifecycle_repo import build_exemplar_repo
 
 #: Non-graph paradigm, so the mode never supplies the store the tests remove.
 #: The graph mode gets its own project, in :class:`TestGraphModeNeedsAStore`.
@@ -62,23 +60,24 @@ GRAPHDB_DEPLOYED_ENTRY = "    - graphdb"
 
 
 def _init_project(root: Path, name: str, mode: str) -> Path:
-    """Materialize an explicit profile from the preset, as an operator would.
+    """The exemplar, whose profile spells the store, in one channel-finder mode.
 
     Args:
         root: Directory to create the project directory in.
         name: Project directory name.
-        mode: ``channel_finder_mode`` to init with.
+        mode: The profile's ``channel_finder_mode``.
 
     Returns:
         Path of the created project directory.
     """
-    project = root / name
-    result = CliRunner().invoke(
-        init,
-        [str(project), "--preset", PRESET, "--no-git", "--set", f"channel_finder_mode={mode}"],
+    project = build_exemplar_repo(root / name)
+    profile = project / "profile.yml"
+    text = profile.read_text(encoding="utf-8")
+    assert text.count("\nchannel_finder_mode: graph") == 1
+    profile.write_text(
+        text.replace("\nchannel_finder_mode: graph", f"\nchannel_finder_mode: {mode}"),
+        encoding="utf-8",
     )
-    assert result.exit_code == 0, result.output
-    assert (project / "profile.yml").exists()
     return project
 
 
@@ -147,28 +146,36 @@ def _mcp_servers(project: Path) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-@pytest.fixture(scope="module")
-def baseline_render(built_demo_hierarchical: BuiltProject) -> Path:
-    """The preset built untouched — the store this feature lets a profile omit.
+class _Baseline(NamedTuple):
+    """What the comparison reads of the untouched build."""
 
-    The session's shared build of the preset in :data:`MODE`, read only. It is
-    built with ``--repo`` and the lifecycle on, where :func:`storeless_render`
-    builds from the working directory with ``--skip-lifecycle``. The comparison
+    config: dict[str, Any]
+    mcp_servers: dict
+    fragment_bundled: bool
+
+
+@pytest.fixture(scope="module")
+def baseline_render(_stock_built_exemplar: Restorable) -> _Baseline:
+    """The exemplar built untouched — the store this feature lets a profile omit.
+
+    Read off the worker's shared build, straight away, since that tree is
+    restored per test for its other users. It is in ``graph`` mode, which cannot
+    omit the store; :func:`storeless_render` is in :data:`MODE`. The comparison
     in :class:`TestDeletingTheKeysRemovesTheStore` reads only the names of
-    services, ``deployed_services`` and MCP servers, which neither difference
-    reaches: the repo's name and path appear in none of them, and the demo's
-    one lifecycle step, ``canopy-payload``, runs before the render and writes
-    nothing it reads.
+    services, ``deployed_services`` and MCP servers, which are the same in both
+    modes.
     """
-    project = built_demo_hierarchical.repo
-    profile = yaml.safe_load((project / "profile.yml").read_text(encoding="utf-8"))
-    assert profile["channel_finder_mode"] == MODE
-    return project
+    project = _stock_built_exemplar.restore()
+    return _Baseline(
+        rendered_config(project),
+        _mcp_servers(project),
+        (project / "build" / "services" / "graphdb").is_dir(),
+    )
 
 
 @pytest.fixture(scope="module")
 def storeless_render(tmp_path_factory, monkeypatch_module) -> tuple[Path, Result]:
-    """The same preset with the store's keys, and the app reading it, deleted."""
+    """The same profile with the store's keys, and the app reading it, deleted."""
     project = _init_project(tmp_path_factory.mktemp("storeless"), "storeless", MODE)
     _delete_graphdb_keys(project / "profile.yml")
     _remove_graph_app(project)
@@ -184,15 +191,15 @@ def monkeypatch_module():
 
 
 class TestBaselineShipsTheStore:
-    """Guard against the removal tests passing vacuously: the untouched preset
+    """Guard against the removal tests passing vacuously: the untouched exemplar
     must really render everything the removal then takes away."""
 
-    def test_render_carries_every_trace_of_the_store(self, baseline_render: Path):
-        config = rendered_config(baseline_render)
+    def test_render_carries_every_trace_of_the_store(self, baseline_render: _Baseline):
+        config = baseline_render.config
         assert "graphdb" in config["services"]
         assert "graphdb" in [str(s) for s in config["deployed_services"]]
-        assert (baseline_render / "build" / "services" / "graphdb").is_dir()
-        assert "graph" in _mcp_servers(baseline_render)
+        assert baseline_render.fragment_bundled
+        assert "graph" in baseline_render.mcp_servers
 
 
 class TestDeletingTheKeysRemovesTheStore:
@@ -224,18 +231,18 @@ class TestDeletingTheKeysRemovesTheStore:
         assert "graph" not in _mcp_servers(project)
 
     def test_the_rest_of_the_render_is_untouched(
-        self, storeless_render: tuple[Path, Result], baseline_render: Path
+        self, storeless_render: tuple[Path, Result], baseline_render: _Baseline
     ):
         """Deleting the store's keys removes the store and nothing else."""
         project, result = storeless_render
         assert result.exit_code == 0, result.output
         storeless = rendered_config(project)
-        baseline = rendered_config(baseline_render)
+        baseline = baseline_render.config
         assert set(baseline["services"]) - set(storeless["services"]) == {"graphdb"}
         assert [s for s in baseline["deployed_services"] if s != "graphdb"] == list(
             storeless["deployed_services"]
         )
-        assert set(_mcp_servers(baseline_render)) - set(_mcp_servers(project)) == {"graph"}
+        assert set(baseline_render.mcp_servers) - set(_mcp_servers(project)) == {"graph"}
 
 
 class TestGraphModeNeedsAStore:

@@ -11,6 +11,7 @@ import io
 import logging
 import subprocess
 import sys
+import threading
 
 import pytest
 from rich.console import Console
@@ -121,14 +122,20 @@ def _render_logging(root, body: str):
 
 
 class _Collected(logging.Handler):
-    """Keeps every record it is handed."""
+    """Keeps every record logged on the thread that made it.
+
+    ``configure_logging()`` warns on its caller's thread. An earlier test's background
+    thread may still log to the root, such as a server launcher waiting for a held port.
+    """
 
     def __init__(self) -> None:
         super().__init__()
         self.records: list[logging.LogRecord] = []
+        self._thread = threading.get_ident()
 
     def emit(self, record: logging.LogRecord) -> None:
-        self.records.append(record)
+        if record.thread == self._thread:
+            self.records.append(record)
 
 
 class TestLoggingSettingsFollowTheConfig:

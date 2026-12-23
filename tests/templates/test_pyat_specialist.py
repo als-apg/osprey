@@ -2,12 +2,13 @@
 
 ``config_derived_context`` names the render's served decks as ``served_decks``:
 one ``{model, path, periodic}`` for each model the agent facts list as served
-with engine ``pyat`` whose facility-file record names a deck, ``path`` being
-the file the simulator view writes for it and ``periodic`` the facts' word on
-whether its path closes. A single-pass entry also carries ``twiss_in`` exactly
-as the engine's ``prepare`` normalises it. A model of any other engine, such as
-a ``pyorbit`` line, is never listed: the agent loads decks with pyAT. The
-agent's registry entry is conditioned on that list, so a render serving none of
+whose engine states its deck a pyAT lattice (``deck_format: pyat``) and whose
+facility-file record names a deck, ``path`` being the file the simulator view
+writes for it and ``periodic`` the facts' word on whether its path closes. A
+single-pass entry also carries ``twiss_in`` exactly as the engine's ``prepare``
+normalises it. A model whose engine states no such deck, such as a ``pyorbit``
+line, is never listed: the agent loads decks with pyAT. The agent's registry
+entry is conditioned on that list, so a render serving none of
 them renders no agent file and a CLAUDE.md that never names the agent. On a
 render that serves one, the agent loads each such deck by that path and reads
 channel wiring from the simulator view's variables file. Every path the agent
@@ -26,6 +27,7 @@ from typing import NamedTuple
 import pytest
 from tests._builds import BuiltProject
 from tests._facility_file import write_facility_v4, write_facility_views
+from tests._helper_text import helper_text
 from tests._preset_data import bundle_source_root
 
 import osprey
@@ -49,8 +51,19 @@ SHORT_TWISS = {
 }
 
 
+#: The ``deck_format`` each engine of these tests states; any other states none.
+DECK_FORMATS = {"pyat": "pyat", "dt4acc": "pyat"}
+
+
 def _model(name: str, engine: str, served: bool, periodic: bool | None = True) -> dict:
-    return {"name": name, "engine": engine, "served": served, "solve": None, "periodic": periodic}
+    return {
+        "name": name,
+        "engine": engine,
+        "simulated": served,
+        "solve": None,
+        "periodic": periodic,
+        "deck_format": DECK_FORMATS.get(engine),
+    }
 
 
 def _write_render(root: Path, models: list[dict], facility_models: list[dict]) -> None:
@@ -146,14 +159,41 @@ def test_a_pyorbit_only_render_serves_no_deck(tmp_path: Path) -> None:
     assert config_derived_context({}, tmp_path)["served_decks"] == []
 
 
+def test_a_ring_on_another_engine_with_a_pyat_deck_is_a_deck_the_agent_loads(
+    tmp_path: Path,
+) -> None:
+    _write_render(
+        tmp_path,
+        [_model("SR", "dt4acc", True)],
+        [{"name": "SR", "engine": "dt4acc", "deck": "simulation/decks/SR.json"}],
+    )
+    context = config_derived_context({}, tmp_path)
+    context["enabled_agents"] = {"pyat-specialist"}
+
+    assert context["served_decks"] == [
+        {"model": "SR", "path": "build/data/simulator/decks/SR.json", "periodic": True}
+    ]
+    text = _render_agent(context)
+    assert 'at.load_lattice("build/data/simulator/decks/SR.json")' in text
+    assert "pyAT cannot load" not in text
+
+
+def test_a_model_whose_engine_states_no_deck_format_is_not_loaded(tmp_path: Path) -> None:
+    model = _model("SR", "pyat", True)
+    model["deck_format"] = None
+    _write_render(
+        tmp_path,
+        [model],
+        [{"name": "SR", "engine": "pyat", "deck": "simulation/decks/SR.json"}],
+    )
+
+    assert config_derived_context({}, tmp_path)["served_decks"] == []
+
+
 def _render_agent(context: dict) -> str:
     from osprey.cli.templates.manager import TemplateManager
 
-    return (
-        TemplateManager()
-        .jinja_env.get_template("claude_code/claude/agents/pyat-specialist.md.j2")
-        .render(**context)
-    )
+    return helper_text(TemplateManager().jinja_env, "pyat-specialist", context)
 
 
 def test_a_pyorbit_line_beside_a_ring_lists_only_the_ring_deck(tmp_path: Path) -> None:
@@ -176,11 +216,7 @@ def test_a_pyorbit_line_beside_a_ring_lists_only_the_ring_deck(tmp_path: Path) -
     assert context["served_decks"] == [
         {"model": "SR", "path": "build/data/simulator/decks/SR.json", "periodic": True}
     ]
-    text = (
-        TemplateManager()
-        .jinja_env.get_template("claude_code/claude/agents/pyat-specialist.md.j2")
-        .render(**context)
-    )
+    text = helper_text(TemplateManager().jinja_env, "pyat-specialist", context)
     assert 'at.load_lattice("build/data/simulator/decks/SR.json")' in text
     assert ".xdxf" not in text
     assert 'at.load_lattice("build/data/simulator/decks/LINAC' not in text
@@ -276,11 +312,7 @@ def test_the_agent_loads_a_mat_deck_by_the_file_the_view_writes(tmp_path: Path) 
     context = config_derived_context({}, tmp_path)
     context["enabled_agents"] = {"pyat-specialist"}
 
-    text = (
-        TemplateManager()
-        .jinja_env.get_template("claude_code/claude/agents/pyat-specialist.md.j2")
-        .render(**context)
-    )
+    text = helper_text(TemplateManager().jinja_env, "pyat-specialist", context)
 
     assert "- `SR`: `build/data/simulator/decks/SR.mat`" in text
     assert 'at.load_lattice("build/data/simulator/decks/SR.mat")' in text
@@ -419,7 +451,7 @@ def test_a_texture_only_render_lists_the_deck_model_as_not_served(
     texture_only_render: Path,
 ) -> None:
     facts = json.loads((texture_only_render / "data" / FACTS_FILE).read_text(encoding="utf-8"))
-    served = {model["name"]: model["served"] for model in facts["models"]}
+    served = {model["name"]: model["simulated"] for model in facts["models"]}
     assert served == {"BR": False, "BTS": False, "LTB": False, "SR": False, TEXTURE: True}
 
 

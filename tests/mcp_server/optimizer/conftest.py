@@ -44,6 +44,6 @@ def optimizer(monkeypatch) -> StubOptimizer:
     monkeypatch.setattr(
         server_context,
         "resolve_target_situation",
-        lambda: TargetSituation(control_target=SESSION_TARGET, baseline_target="va"),
+        lambda: TargetSituation(control_target=SESSION_TARGET, default_target="va"),
     )
     return stub

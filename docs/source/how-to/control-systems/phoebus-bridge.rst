@@ -265,7 +265,7 @@ Under ``read_write``, every drive:
 - passes the write verdict (:ref:`write-safety-config`) and then the approval
   prompt;
 - is refused while the control target is switched away from the deployment's
-  baseline (:doc:`switch-control-target`);
+  default target (:doc:`switch-control-target`);
 - is audited as a tool call.
 
 The key is all or nothing, because a panel runs whatever its widgets are wired

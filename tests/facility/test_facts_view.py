@@ -40,7 +40,7 @@ from osprey_facility.errors import FacilityFileError
 from osprey_facility.records import FacilityRecords
 from osprey_facility.validate import FACILITY_HEADER, vocabulary
 from tests._builds import FRAMEWORK_CHECKS
-from tests._facility_file import FACILITY_V4, write_facility_document, write_facility_v4
+from tests._facility_file import FACILITY_V6, write_facility_document, write_facility_v4
 from tests.facility._pyaml_trees import measured_tree
 from tests.facility._synthetic_trees import BPM, QUAD, plain_tree, write_tree
 
@@ -54,7 +54,14 @@ PAGE = f"data/{FACTS_PAGE}"
 NO_CHANNELS = "The facility file holds no channels yet."
 
 ZERO_MODELS = [
-    {"name": TEXTURE, "engine": TEXTURE, "served": True, "solve": None, "periodic": None}
+    {
+        "name": TEXTURE,
+        "engine": TEXTURE,
+        "simulated": True,
+        "solve": None,
+        "periodic": None,
+        "deck_format": None,
+    }
 ]
 
 
@@ -102,7 +109,7 @@ def test_every_render_writes_the_facts_and_their_page(
             "unplaced_devices",
             "vocabulary",
         ]
-        assert FACTS_SCHEMA == "osprey.facility.facility_facts/4"
+        assert FACTS_SCHEMA == "osprey.facility.facility_facts/5"
         assert facts["schema"] == FACTS_SCHEMA
         page = outputs.files[PAGE].decode("utf-8")
         assert page == render_facts_page(facts)
@@ -120,31 +127,21 @@ def test_the_facts_are_the_facility_files(built_demo: BuiltProject) -> None:
         "description": facility["identity"]["description"],
     }
     assert facts["identity"]["description"]
-    assert facts["place_levels"] == ["building", "machine", "row", "sector", "girder", "rack"]
-    assert facts["hierarchy_levels"] == ["machine", "sector"]
+    assert facts["place_levels"] == ["building", "system", "row", "sector", "girder", "rack"]
+    assert facts["hierarchy_levels"] == ["system", "sector"]
     assert facts["channel_count"] == len(facility["channels"])
     assert list(facts["measurement_models"]) == ["BR", "BTS", "LTB", "SR"]
     for model, record in facts["measurement_models"].items():
         assert record["path"] == f"data/pyaml/{model}/configuration.yaml"
     assert facts["snapshot"] is None
+    ring = {"engine": "pyat", "simulated": True, "solve": "periodic", "periodic": True}
+    line = {"engine": "pyat", "simulated": True, "solve": "single_pass", "periodic": False}
     assert facts["models"] == [
-        {"name": "BR", "engine": "pyat", "served": True, "solve": "periodic", "periodic": True},
-        {
-            "name": "BTS",
-            "engine": "pyat",
-            "served": True,
-            "solve": "single_pass",
-            "periodic": False,
-        },
-        {
-            "name": "LTB",
-            "engine": "pyat",
-            "served": True,
-            "solve": "single_pass",
-            "periodic": False,
-        },
-        {"name": "SR", "engine": "pyat", "served": True, "solve": "periodic", "periodic": True},
-        {"name": TEXTURE, "engine": TEXTURE, "served": True, "solve": None, "periodic": None},
+        {"name": "BR", **ring, "deck_format": "pyat"},
+        {"name": "BTS", **line, "deck_format": "pyat"},
+        {"name": "LTB", **line, "deck_format": "pyat"},
+        {"name": "SR", **ring, "deck_format": "pyat"},
+        *ZERO_MODELS,
     ]
     assert sorted(facts["served_quantities"]) == ["BTS", "LTB"]
     devices = {device["id"]: device for device in facility["devices"]}
@@ -198,8 +195,8 @@ def _page_models(facts: dict[str, Any]) -> str:
 
 def test_the_page_shows_the_path_only_when_a_served_model_is_single_pass() -> None:
     facts = zero_source_facts({"code": "lab", "name": "lab", "description": None})
-    ring = {"engine": "pyat", "served": True, "solve": None, "periodic": True}
-    line = {"engine": "pyat", "served": True, "solve": "single_pass", "periodic": False}
+    ring = {"engine": "pyat", "simulated": True, "solve": None, "periodic": True}
+    line = {"engine": "pyat", "simulated": True, "solve": "single_pass", "periodic": False}
 
     facts["models"] = [{"name": "SR", **ring}, *ZERO_MODELS]
     ring_only = _page_models(facts)
@@ -212,7 +209,7 @@ def test_the_page_shows_the_path_only_when_a_served_model_is_single_pass() -> No
         "\n"
     )
 
-    facts["models"] = [{"name": "SR", **ring}, {"name": "LINE", **line, "served": False}]
+    facts["models"] = [{"name": "SR", **ring}, {"name": "LINE", **line, "simulated": False}]
     assert _page_models(facts) == (
         "## Models\n\n"
         "| Model | Engine | Served | Solve |\n"
@@ -444,7 +441,7 @@ def test_two_renders_differing_in_served_models_write_different_facts(
             built_demo.facility_dir,
         )
         facts = json.loads((render_dir / FACTS).read_bytes())
-        served[name] = {model["name"]: model["served"] for model in facts["models"]}
+        served[name] = {model["name"]: model["simulated"] for model in facts["models"]}
 
     assert served == {
         "all": {"BR": True, "BTS": True, "LTB": True, "SR": True, TEXTURE: True},
@@ -717,7 +714,7 @@ def test_the_shared_parse_refuses_a_v3_document(tmp_path: Path) -> None:
         parsed_facility_file(path)
 
     assert str(raised.value) == (
-        f"{path} is {V3}; this reader reads {FACILITY_V4} -- rebuild with osprey build"
+        f"{path} is {V3}; this reader reads {FACILITY_V6} -- rebuild with osprey build"
     )
 
 
@@ -740,7 +737,7 @@ def test_the_shared_parse_refuses_a_header_less_document(tmp_path: Path) -> None
 
     assert str(raised.value) == (
         f"{path} is a document without a schema header; this reader reads "
-        f"{FACILITY_V4} -- rebuild with osprey build"
+        f"{FACILITY_V6} -- rebuild with osprey build"
     )
 
 
@@ -760,7 +757,7 @@ def test_the_shared_parse_reads_a_v4_document_as_before(tmp_path: Path) -> None:
     document = {"identity": {"code": "lab"}, "channels": [{"id": "A:SP"}]}
     path = write_facility_v4(tmp_path, document)
 
-    assert parsed_facility_file(path) == {**document, "schema": FACILITY_V4}
+    assert parsed_facility_file(path) == {**document, "schema": FACILITY_V6}
 
 
 def test_the_shared_parse_lets_absence_through(tmp_path: Path) -> None:

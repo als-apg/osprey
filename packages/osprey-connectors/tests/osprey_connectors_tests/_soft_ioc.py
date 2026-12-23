@@ -62,6 +62,9 @@ STARTUP_BUDGET_S = 5.0
 
 _READY_LINE = "IOC Running"
 
+#: What RSRV prints, ahead of "IOC Running", when its configured CA TCP port is taken.
+_CA_PORT_TAKEN = "Configured TCP port was unavailable"
+
 
 class SoftIOCError(RuntimeError):
     """The soft IOC did not start, or was used in a state it is not in."""
@@ -368,6 +371,14 @@ class SoftIOC:
                 raise SoftIOCError(
                     f"soft IOC {reason} after {elapsed:.1f}s; output:\n{self.output}"
                 )
+        # RSRV binds its CA port before iocInit returns. Where the port is taken it
+        # serves on a dynamic one and still reaches "IOC Running", so a client of
+        # ports.ca_server would be refused while the IOC reports ready.
+        if _CA_PORT_TAKEN in self.output:
+            self._discard()
+            raise SoftIOCError(
+                f"soft IOC is not on its CA port {self.ports.ca_server}; output:\n{self.output}"
+            )
         return self
 
     def _drain(self, proc: subprocess.Popen[str]) -> None:

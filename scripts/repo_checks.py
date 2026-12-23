@@ -165,7 +165,13 @@ TEST_MIRRORS: tuple[tuple[str, str], ...] = (
 )
 
 #: The test directories of the ``rest-a`` shard.
-_REST_A = ("tests/facility", "tests/deployment")
+_REST_A = (
+    "tests/facility",
+    "tests/deployment",
+    "tests/scripts",
+    "tests/apps",
+    "tests/build_pipeline",
+)
 
 #: The test directories of the ``rest-c`` shard. None of them uses a session
 #: container another shard uses (agent_record's ClickHouse is its own; the
@@ -174,7 +180,6 @@ _REST_A = ("tests/facility", "tests/deployment")
 _REST_C = (
     "tests/interfaces",
     "tests/mcp_server",
-    "tests/scripts",
     "tests/hooks",
     "tests/agent_record",
     "tests/infrastructure",
@@ -347,6 +352,7 @@ _MACOS_RUNS = (
     # Real children signalled, killed or reaped: process groups, signal delivery,
     # fork, ptys and the event loop's child watcher.
     "packages/osprey-connectors/tests/osprey_connectors_tests/process/test_process.py",
+    "packages/osprey-connectors/tests/osprey_connectors_tests/test_run_lock.py",
     "tests/cli/test_agent_record_cmd.py::test_a_clickhouse_project_with_no_stack_is_refused_naming_the_fix",
     "tests/cli/test_agent_record_cmd.py::test_export_on_a_no_stack_project_runs_catch_up_and_leaves_no_process",
     "tests/cli/test_agent_record_cmd.py::test_health_on_a_no_stack_project_answers_from_the_record_and_leaves_no_process",
@@ -427,7 +433,6 @@ _MACOS_RUNS = (
     "tests/mcp_server/test_switch_lifecycle.py::TestSuccessfulSwitch::test_a_reconcile_with_no_child_adopts_and_spawns_nothing",
     "tests/mcp_server/test_switch_lifecycle.py::TestSuccessfulSwitch::test_the_new_child_serves_reads_on_its_own_target",
     "tests/mcp_server/test_switch_lifecycle.py::TestSuccessfulSwitch::test_the_previous_child_process_actually_exits",
-    "tests/pyaml_cs_osprey/test_run_tool.py::TestRunLock::test_a_second_run_on_the_target_is_busy_and_never_calls_the_tool",
     "tests/pyaml_cs_osprey/test_run_tool.py::TestSigintAbort::test_sigint_abort_stops_script",
     "tests/pyaml_cs_osprey/test_run_tool.py::TestSigintAbort::test_sigint_during_span_aborts",
     "tests/pyaml_cs_osprey/test_run_tool.py::TestSigintAbort::test_sigint_in_nested_run_aborts_outer",
@@ -583,21 +588,6 @@ _MACOS_RUNS = (
     "tests/interfaces/test_session_store.py::test_unwritable_directory_warns_once_and_never_raises",
     "tests/interfaces/web_terminal/test_chat_attachments.py::test_the_sweep_does_not_follow_a_symlink",
     "tests/interfaces/web_terminal/test_files_route_concealment.py::TestContentReturns404::test_case_variant_spellings_cannot_bypass_the_guard",
-    "tests/interfaces/web_terminal/test_protected_writes_integration.py::TestTheGateIsDiscriminating::test_a_knowledge_page_linked_into_the_facility_tree_is_refused",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestCreateArtifact::test_create_artifact_hook_executable",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestLinkedWritesAreJudgedOnTheResolvedFile::test_a_link_onto_a_reserved_file_is_shown_read_only",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestLinkedWritesAreJudgedOnTheResolvedFile::test_create_artifact_refuses_a_link_that_lands_on_a_reserved_file",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestRestoreRefusesBodiesThatEscapeTheStore::test_a_body_reached_through_a_symlinked_directory_is_not_restored",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestRestoreRefusesBodiesThatEscapeTheStore::test_a_fifo_body_is_refused_under_its_own_reason",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestRestoreRefusesBodiesThatEscapeTheStore::test_a_hard_linked_body_is_refused",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestRestoreRefusesBodiesThatEscapeTheStore::test_a_symlinked_body_is_not_restored",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestRestoreRefusesReservedRecords::test_restore_reserved_skips_a_record_resolving_onto_a_reserved_file",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestScanUntrackedJudgesTheResolvedFile::test_a_link_onto_an_ordinary_file_is_still_listed",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestScanUntrackedJudgesTheResolvedFile::test_an_entry_linked_onto_a_reserved_file_is_not_listed",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestUnclaimDeletesTheStoredPath::test_a_stored_path_in_the_protected_set_is_refused",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestUnoverrideFrameworkRestore::test_a_restore_that_fails_keeps_the_release_and_says_so",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestVolumeMode::test_concurrent_claims_do_not_lose_records",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestWritesThatLeaveTheProjectAreRefused::test_delete_untracked_refuses_a_link_that_lands_outside_the_project",
     "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_accepts_a_file_url_from_the_caller",
     "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_follows_a_symlinked_display_mount",
     "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_matches_a_config_relative_registration",
@@ -639,14 +629,16 @@ _MACOS_RUNS = (
 
 #: The sweep's roots. An explicit path replaces testpaths, so each package's own
 #: suite runs only where it is named; the ``rest-b`` shard takes what the other
-#: shards leave of them. The engine package's tests that need PyORBIT3 skip here,
-#: naming why, and run in the package's test image (the ``osprey-pyorbit`` job).
+#: shards leave of them. The engine packages' tests that need their engine skip
+#: here, naming why: PyORBIT3's run in the package's test image (the
+#: ``osprey-pyorbit`` job), dt4acc-lib's in the ``osprey-dt4acc`` job.
 _SWEEP_ROOTS = (
     "tests/",
     "packages/osprey-connectors/tests",
     "packages/osprey-facility/tests",
     "packages/osprey-panels/tests",
     "packages/osprey-pyorbit/tests",
+    "packages/osprey-dt4acc/tests",
 )
 
 UNIT_SELECTION = UnitSelection(
@@ -658,10 +650,11 @@ UNIT_SELECTION = UnitSelection(
         ("tests/va/test_timed_passes_live.py", "live-ca"),
         ("tests/va/test_injection_live.py", "live-ca"),
         ("tests/va/test_turn_by_turn_live.py", "live-ca"),
-        ("tests/va/test_stopped_servers_live.py", "live-ca"),
+        ("tests/va/test_unreachable_channels_live.py", "live-ca"),
         ("tests/va/test_server_fleet_live.py", "live-ca"),
         ("tests/va/test_put_kinds_live.py", "live-ca"),
         ("tests/va/test_put_record_live.py", "live-ca"),
+        ("tests/va/test_waveform_stream_live.py", "live-ca"),
         ("tests/integration/test_build_boot.py", "build-boot-smoke"),
         ("tests/integration/test_preset_static.py", "static-checks"),
         ("tests/integration/test_preset_build.py", "static-checks"),
@@ -2075,10 +2068,11 @@ CHECKS: tuple[Check, ...] = (
             "tests/va/test_timed_passes_live.py",
             "tests/va/test_injection_live.py",
             "tests/va/test_turn_by_turn_live.py",
-            "tests/va/test_stopped_servers_live.py",
+            "tests/va/test_unreachable_channels_live.py",
             "tests/va/test_server_fleet_live.py",
             "tests/va/test_put_kinds_live.py",
             "tests/va/test_put_record_live.py",
+            "tests/va/test_waveform_stream_live.py",
             "scripts/va/live_ca/**",
             "src/osprey/services/virtual_accelerator/**",
         ),
@@ -2348,6 +2342,8 @@ LANES: tuple[Lane, ...] = (
             "tests/e2e/test_single_pass_views.py",
             "tests/fixtures/pyorbit_machine/**",
             "packages/osprey-pyorbit/**",
+            "tests/fixtures/dt4acc_machine/**",
+            "packages/osprey-dt4acc/**",
         ),
     ),
     *(
@@ -2487,7 +2483,7 @@ LANES: tuple[Lane, ...] = (
         "test_bluesky_lanes.py",
         "test_target_switch.py",
         "test_bench_ioc_live.py",
-        "test_live_standin.py",
+        "test_standin.py",
         "test_per_target_posture.py",
         "test_model_status_va.py",
         "test_ca_loop_exit.py",
@@ -2516,6 +2512,12 @@ E2E_OFF_CI: dict[str, str] = {
     "tests/e2e/test_watchdog_live.py": "spends a direct-route key per call; run by hand",
     "tests/e2e/tier2/test_chart_value_reading.py": "deploys a full stack; benchmark board only",
     "tests/e2e/tier2/test_channel_directory_agentic.py": "deploys a full stack; benchmark board only",
+    "tests/e2e/browser/test_screen_record_tools.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
+    "tests/e2e/browser/test_screen_log.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
 }
 
 

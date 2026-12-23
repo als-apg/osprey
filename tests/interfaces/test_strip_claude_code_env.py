@@ -56,6 +56,15 @@ def test_strips_internal_session_markers():
     assert result["PATH"] == "/usr/bin"
 
 
+def test_preserves_the_nonessential_traffic_switch():
+    """The images set ``CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`` so a site
+    without internet access sees no outbound calls beyond the model API. It is
+    configuration, not a session marker, so it survives the strip on every
+    launch path; dropped here, the PTY child would dial out again."""
+    result = strip_claude_code_env({"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+    assert result == {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+
+
 def test_preserves_every_telemetry_switch():
     """Every prefixed telemetry switch survives; session markers do not."""
     switches = {
@@ -250,7 +259,7 @@ def test_pty_child_gets_the_panel_token_and_never_the_operator_secret(announced)
     credentials = get_web_credentials(app)
 
     extra_env = _build_extra_env(
-        SimpleNamespace(app=app), claude_session_id=None, telemetry_session_id=None
+        SimpleNamespace(app=app, headers={}), claude_session_id=None, telemetry_session_id=None
     )
     env = build_pty_env(extra_env)
 

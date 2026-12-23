@@ -214,7 +214,7 @@ def test_the_header_rule(relative: str, content: bytes, problem: str | None) -> 
         ("data/graph/facility.ttl", True),
         ("data/simulator/decks/SR.json", True),
         ("facility.json", False),
-        ("data/simulator/served_models.json", False),
+        ("data/simulator/simulated_models.json", False),
     ],
 )
 def test_the_exemptions(relative: str, exempt: bool) -> None:

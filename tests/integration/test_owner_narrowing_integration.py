@@ -89,7 +89,7 @@ UNMAPPED_OWNER = "carol"
 #: term passes and the rows reach the owner and the switch.
 _TARGET = "va"
 #: The machine kind :func:`refusal_phrase` names for :data:`_TARGET`.
-_KIND = "simulator"
+_KIND = "virtual"
 _CHANNEL = "SR:QUAD:STRENGTH"
 _DEVICE_NAME = "quadrupole"
 _PLAN_NAME = "two_step_write_plan"

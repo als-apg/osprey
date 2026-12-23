@@ -6,7 +6,7 @@ opened through :class:`~osprey_connectors.simulation.view.SimulatorView`:
 one :class:`~osprey_connectors.simulation.composite.Composite` over the view,
 served on Channel Access and PVAccess by one
 :class:`~osprey.services.virtual_accelerator.serving.runner.ModelRunner`,
-which also answers the model RPC. The calling thread is handed to the runner,
+which also answers the model RPC; ``VA_TRANSPORTS`` can leave PVAccess out. The calling thread is handed to the runner,
 which blocks serving until the process is signalled.
 
 Run contract (see docker/virtual-accelerator/README.md for the full version)::
@@ -29,17 +29,23 @@ Environment:
     The directory holding the ``active_scenarios`` file ``osprey sim apply``
     writes; the composite re-reads it when it changes. Unset serves
     ``nominal`` alone.
-``VA_POLL_INTERVAL_S``
+``VA_TICK_S``
     The pause between the runner's periodic passes, in seconds, greater than
     zero;
     :data:`~osprey_connectors.simulation.DEFAULT_TICK_S` when unset.
-``VA_FAST_INTERVAL_S``
+``VA_FAST_TICK_S``
     The fast period of the runner's timed passes between ticks, in seconds,
     greater than zero;
     :data:`~osprey_connectors.simulation.DEFAULT_FAST_TICK_S` when unset.
 ``VA_MODEL_WRITE_TOKEN``
     The secret a model RPC write must present. Unset refuses every model
     write.
+``VA_TRANSPORTS``
+    The transports this process serves, comma-separated: ``ca,pva``, the
+    default when unset, or ``ca``. ``ca`` serves Channel Access alone: no
+    PVAccess server is created, the process opens no PVAccess socket, and the
+    model RPC, which PVAccess alone carries, is not served. Channel Access is
+    always served; any other value refuses the boot.
 ``VA_PUT_RECORD``
     A file every Channel Access put is recorded in, on its arrival and again
     with its verdict
@@ -63,17 +69,19 @@ both are imported by :func:`main`.
 from __future__ import annotations
 
 import contextlib
+import inspect
 import json
 import logging
 import os
 import signal
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
-    SERVED_MODELS_FILE,
+    SIMULATED_MODELS_FILE,
     VARIABLES_FILE,
     VIEW_RELPATH,
     NoSimulatorView,
@@ -85,8 +93,8 @@ from osprey_connectors.simulation.view import (
 DEFAULT_DATA_DIR = "/data"
 
 #: The instances a process may serve as; the composite's own list names one
-#: more, ``inprocess``, which is never a served instance.
-VA_INSTANCES = ("virtual_accelerator", "live_standin")
+#: more, ``in_process``, which is never a served instance.
+VA_INSTANCES = ("virtual_accelerator", "standin")
 
 #: The directory the model logs are appended in: the mount target of every
 #: virtual accelerator compose block, whose host side is ``var/simulator/`` for
@@ -125,6 +133,11 @@ def _resolve_instance() -> str:
         SystemExit: The variable is unset, empty or names no served instance.
     """
     raw = os.environ.get("VA_INSTANCE", "").strip()
+    if raw == "live_standin":
+        raise SystemExit(
+            "FATAL: VA_INSTANCE=live_standin is now VA_INSTANCE=standin. The compose "
+            "file was rendered before the rename; rebuild it with `osprey build`."
+        )
     if raw not in VA_INSTANCES:
         raise SystemExit(
             f"FATAL: VA_INSTANCE={raw!r} names no instance. Set it to one of "
@@ -134,7 +147,7 @@ def _resolve_instance() -> str:
 
 
 def _resolve_tick_interval() -> float:
-    """Read ``VA_POLL_INTERVAL_S`` as seconds greater than zero.
+    """Read ``VA_TICK_S`` as seconds greater than zero.
 
     Returns:
         The stated period, or
@@ -142,15 +155,17 @@ def _resolve_tick_interval() -> float:
         is unset or empty.
 
     Raises:
-        SystemExit: The value is not a number, or is zero or below.
+        SystemExit: The value is not a number, or is zero or below, or the
+            retired ``VA_POLL_INTERVAL_S`` is set.
     """
     from osprey_connectors.simulation import DEFAULT_TICK_S
 
-    return _resolve_seconds("VA_POLL_INTERVAL_S", DEFAULT_TICK_S)
+    _refuse_retired("VA_POLL_INTERVAL_S", "VA_TICK_S")
+    return _resolve_seconds("VA_TICK_S", DEFAULT_TICK_S)
 
 
 def _resolve_fast_interval() -> float:
-    """Read ``VA_FAST_INTERVAL_S`` as seconds greater than zero.
+    """Read ``VA_FAST_TICK_S`` as seconds greater than zero.
 
     Returns:
         The stated fast period, or
@@ -158,11 +173,22 @@ def _resolve_fast_interval() -> float:
         variable is unset or empty.
 
     Raises:
-        SystemExit: The value is not a number, or is zero or below.
+        SystemExit: The value is not a number, or is zero or below, or the
+            retired ``VA_FAST_INTERVAL_S`` is set.
     """
     from osprey_connectors.simulation import DEFAULT_FAST_TICK_S
 
-    return _resolve_seconds("VA_FAST_INTERVAL_S", DEFAULT_FAST_TICK_S)
+    _refuse_retired("VA_FAST_INTERVAL_S", "VA_FAST_TICK_S")
+    return _resolve_seconds("VA_FAST_TICK_S", DEFAULT_FAST_TICK_S)
+
+
+def _refuse_retired(retired: str, current: str) -> None:
+    """Refuse the boot when the environment sets ``retired``, the old name of ``current``."""
+    if retired in os.environ:
+        raise SystemExit(
+            f"FATAL: {retired} is now {current}. The compose file was rendered "
+            "before the rename; rebuild it with `osprey build`."
+        )
 
 
 def _resolve_seconds(variable: str, default: float) -> float:
@@ -207,6 +233,28 @@ def _resolve_model_write_token() -> str | None:
     return raw if raw.strip() else None
 
 
+def _resolve_pvaccess() -> bool:
+    """Read ``VA_TRANSPORTS``: whether PVAccess is served beside Channel Access.
+
+    Unset or empty serves both transports. Channel Access carries the whole
+    namespace and is always served, so the value names it alone or with
+    PVAccess; anything else refuses the boot, as a mistyped transport must
+    not leave a socket open, or closed, that the deployment did not ask for.
+    """
+    raw = os.environ.get("VA_TRANSPORTS", "").strip()
+    if not raw:
+        return True
+    transports = {part.strip().lower() for part in raw.split(",")}
+    if transports == {"ca"}:
+        return False
+    if transports == {"ca", "pva"}:
+        return True
+    raise SystemExit(
+        f"FATAL: VA_TRANSPORTS={raw!r} names no served set of transports. Set it to "
+        f"'ca,pva' for Channel Access and PVAccess, or to 'ca' for Channel Access alone."
+    )
+
+
 def _open_put_record() -> Any:
     """Open the put record ``VA_PUT_RECORD`` names; ``None`` when unset or empty.
 
@@ -243,7 +291,7 @@ def _open_view(path: Path) -> SimulatorView:
     current = path / ADDRESSES_FILE
     try:
         view = SimulatorView.open(path)
-        for name in (SERVED_MODELS_FILE, VARIABLES_FILE):
+        for name in (SIMULATED_MODELS_FILE, VARIABLES_FILE):
             current = path / name
             view.document(name)
         view.models()
@@ -280,6 +328,18 @@ def _install_shutdown_signals() -> None:
     signal.signal(signal.SIGTERM, _raise_keyboard_interrupt)
 
 
+def _model_surface_line(pvaccess: bool, writes_armed: bool) -> str:
+    """The start-up line that says whether the model RPC is served and takes writes.
+
+    It is told whether writes are armed, never the token that arms them.
+    """
+    if not pvaccess:
+        return "Model RPC off: VA_TRANSPORTS=ca serves Channel Access alone, no PVAccess server"
+    if writes_armed:
+        return "Model writes armed: VA_MODEL_WRITE_TOKEN set"
+    return "Model writes disabled: VA_MODEL_WRITE_TOKEN unset"
+
+
 def _configure_logging() -> None:
     """Give the records this process drives a handler on stderr."""
     from osprey_connectors.logger import configure_logging
@@ -296,8 +356,9 @@ def main() -> None:
     fast_interval_s = _resolve_fast_interval()
     state_dir = _resolve_state_dir()
     model_write_token = _resolve_model_write_token()
+    pvaccess = _resolve_pvaccess()
     view = _open_view(view_dir())
-    served_models = view.served()
+    served_models = view.simulated()
     put_record = _open_put_record()
 
     print(f"Instance: {instance}", flush=True)
@@ -312,12 +373,8 @@ def main() -> None:
     # Whether the model RPC will accept a write is operational state, and an
     # operator reads it out of these lines. The token behind it is a secret
     # and never joins them.
-    print(
-        "Model writes armed: VA_MODEL_WRITE_TOKEN set"
-        if model_write_token
-        else "Model writes disabled: VA_MODEL_WRITE_TOKEN unset",
-        flush=True,
-    )
+    writes_armed = bool(model_write_token)
+    print(_model_surface_line(pvaccess, writes_armed), flush=True)
 
     from osprey.services.virtual_accelerator.serving.step_clock import StepClock
     from osprey_connectors.simulation.composite import Composite
@@ -329,8 +386,11 @@ def main() -> None:
     step_clock = StepClock(step_s=tick_interval_s)
 
     # The served machine evolves: the runner's timed passes advance it between
-    # ticks at the fast period.
-    composite = Composite(
+    # ticks at the fast period, and post each waveform whose seed states a
+    # stream at its rate. An osprey-connectors whose composite takes no
+    # ``streams`` posts none.
+    build = partial(
+        Composite,
         view,
         state_dir=state_dir,
         instance=instance,
@@ -338,6 +398,8 @@ def main() -> None:
         evolve=True,
         read_clock=step_clock,
     )
+    posts_streams = "streams" in inspect.signature(Composite).parameters
+    composite = build(streams=True) if posts_streams else build()
     step_clock.follow(composite, view.scenarios(), state_dir=state_dir)
 
     # The runner module reaches the Channel Access server extension at import.
@@ -354,6 +416,7 @@ def main() -> None:
         health_file=HEALTH_FILE,
         put_record=put_record,
         step_clock=step_clock,
+        pvaccess=pvaccess,
     )
 
     # The first publishing pass runs here, on the thread that runs the loop,

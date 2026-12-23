@@ -32,14 +32,18 @@ travelling on as a URL.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import json
 import math
 import os
-import queue
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -78,6 +82,10 @@ class Cell:
     # from *this* var (CBORG_API_KEY, STANFORD_API_KEY, ...). None when keyless.
     sut_key_env: str | None = None
     judge_key_env: str | None = None
+    # Facts about the served model that belong in the provider's catalog entry
+    # (CATALOG_FACTS), as sorted (key, value) pairs. Every project the cell
+    # builds carries them in its providers.yml.
+    catalog: tuple[tuple[str, Any], ...] = ()
 
     @property
     def route(self) -> str:
@@ -161,6 +169,44 @@ def _model_field(model: dict[str, Any], defaults: dict[str, Any], key: str, fall
     return fallback
 
 
+#: Keys a provider entry or a model row may carry that describe the served model
+#: rather than the route to it. They are catalog facts: the cell's projects get
+#: them in the provider's ``providers.yml`` entry, the same place a deployment
+#: serving that model states them.
+CATALOG_FACTS = ("context_window", "supports_images")
+
+
+def catalog_facts(model: dict[str, Any], pconf: dict[str, Any]) -> tuple[tuple[str, Any], ...]:
+    """The catalog facts one cell declares: the model row's, else its provider's.
+
+    A row wins because one provider name can serve models that differ in them
+    (two vLLM models with different ``--max-model-len``). Each value is checked
+    by the catalog's own rule, so a bad one stops the run at the plan and not
+    at the first project build of a cell.
+
+    Raises:
+        ValueError: when a declared fact is not a value the catalog accepts.
+    """
+    from osprey.profiles.providers import is_context_window
+
+    facts: dict[str, Any] = {}
+    for key in CATALOG_FACTS:
+        source = model if key in model else pconf
+        if key in source:
+            facts[key] = source[key]
+    where = f"model '{model.get('id')}' (provider '{model.get('provider')}')"
+    if "context_window" in facts and not is_context_window(facts["context_window"]):
+        raise ValueError(
+            f"{where}: context_window must be a positive whole number of tokens, "
+            f"got {facts['context_window']!r}"
+        )
+    if "supports_images" in facts and not isinstance(facts["supports_images"], bool):
+        raise ValueError(
+            f"{where}: supports_images must be true or false, got {facts['supports_images']!r}"
+        )
+    return tuple(sorted(facts.items()))
+
+
 def build_cell(cfg: MatrixConfig, model: dict[str, Any], seed: int) -> Cell:
     """Resolve one model row + seed into a fully-wired :class:`Cell`."""
     provider = model["provider"]
@@ -202,6 +248,7 @@ def build_cell(cfg: MatrixConfig, model: dict[str, Any], seed: int) -> Cell:
         key=resolve_key(pconf),
         sut_key_env=provider_key_env(provider, pconf),
         judge_key_env=provider_key_env(judge_via, judge_pconf),
+        catalog=catalog_facts(model, pconf),
     )
 
 
@@ -252,6 +299,34 @@ def expand_grid(
 CELL_PORT_BLOCKS = (24000, 25000, 29000, 30000, 31000)
 MAX_PARALLEL = len(CELL_PORT_BLOCKS)
 
+#: One lock file per port block. A running cell holds its block's lock, so two
+#: matrix.py runs on one host (two lanes, two checkouts) never share a block. The
+#: kernel drops the lock when its holder dies, so a killed run frees its blocks.
+PORT_LOCK_DIR = Path(tempfile.gettempdir()) / "osprey-bench-port-blocks"
+
+#: How often a claim looks again while every block is held.
+PORT_CLAIM_POLL_S = 5.0
+
+
+@contextlib.contextmanager
+def claim_port_block(poll_s: float = PORT_CLAIM_POLL_S) -> Iterator[int]:
+    """Hold the first port block no cell on this host holds, for the ``with`` body."""
+    PORT_LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    while True:
+        for block in CELL_PORT_BLOCKS:
+            fh = open(PORT_LOCK_DIR / f"{block}.lock", "a")  # noqa: SIM115 - held past this loop
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                fh.close()
+                continue
+            try:
+                yield block
+            finally:
+                fh.close()  # closing the file releases its lock
+            return
+        time.sleep(poll_s)
+
 
 def cell_is_done(summary: Path) -> bool:
     """Whether a cell has a result. A cell its provider refused has none, so it runs again."""
@@ -289,6 +364,14 @@ def cell_env(cell: Cell) -> dict[str, str]:
         # proxy for an Anthropic-direct cell. conftest treats "" as "no proxy".
         env["OSPREY_E2E_PROXY_UPSTREAM"] = ""
         env["OSPREY_E2E_PROXY_KEY"] = ""
+
+    # --- catalog facts about the served model ------------------------------
+    # tests/e2e/provider.py writes them into the provider entry of every
+    # project the cell builds. Blank when the cell declares none, so a stale
+    # overlay in the ambient env cannot describe this cell's model.
+    env["OSPREY_E2E_CATALOG_OVERLAY"] = (
+        json.dumps(dict(cell.catalog), sort_keys=True) if cell.catalog else ""
+    )
 
     # --- LLM judge (tests/e2e/judge.py reads these three) -----------------
     env["ALS_APG_BASE_URL"] = cell.judge_base_url
@@ -401,16 +484,26 @@ def run_cell(cell: Cell, results_dir: Path, log_path: Path, extra_env: dict[str,
     env.update(extra_env)
     env.update(cell_env(cell))
     env["OSPREY_BENCH_RESULTS_DIR"] = str(results_dir.resolve())
+    # A red pytest run keeps its temporary root, and a cell is red whenever the
+    # model misses a test. Each cell's pytest runs make their roots under a
+    # directory of the cell's own, removed when the cell ends however it ends.
+    cell_temp = Path(tempfile.mkdtemp(prefix="osprey-cell-", dir=env.get("PYTEST_DEBUG_TEMPROOT")))
+    env["PYTEST_DEBUG_TEMPROOT"] = str(cell_temp)
     run_log = results_dir / f"{cell.safe}__seed{cell.seed}.run.log"
     _log(log_path, start_marker(cell, time.strftime("%H:%M:%S")))
-    with open(run_log, "w") as out:
-        rc = subprocess.call(
-            ["bash", str(WORKER), cell.model, str(cell.seed)],
-            cwd=str(REPO_ROOT),
-            env=env,
-            stdout=out,
-            stderr=subprocess.STDOUT,
-        )
+    try:
+        with open(run_log, "w") as out:
+            rc = subprocess.call(
+                ["bash", str(WORKER), cell.model, str(cell.seed)],
+                cwd=str(REPO_ROOT),
+                env=env,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+            )
+    finally:
+        shutil.rmtree(cell_temp, ignore_errors=True)
+        if cell_temp.exists():
+            _log(log_path, f"{cell.model} seed{cell.seed}: could not remove {cell_temp}")
     _log(log_path, end_marker(cell, rc, time.strftime("%H:%M:%S")))
     return rc
 
@@ -462,21 +555,16 @@ def drive(
 
     # Each running cell builds its projects in a port block of its own: cells are
     # separate pytest runs, and two on one block share an artifact gallery, so one
-    # cell's tool calls reach the other's gallery and are refused (HTTP 401).
+    # cell's tool calls reach the other's gallery and are refused (HTTP 401). The
+    # blocks are claimed host-wide, so a second matrix.py run takes other blocks.
     if parallel > MAX_PARALLEL:
         raise SystemExit(f"--parallel {parallel}: at most {MAX_PARALLEL} cells have a port block")
-    free_blocks: queue.SimpleQueue[int] = queue.SimpleQueue()
-    for block in CELL_PORT_BLOCKS[: max(1, parallel)]:
-        free_blocks.put(block)
 
     def _work(cell: Cell) -> None:
-        block = free_blocks.get()
-        try:
+        with claim_port_block() as block:
             rc = run_cell(
                 cell, results_dir, log_path, {**extra_env, "OSPREY_E2E_PORT_BASE": str(block)}
             )
-        finally:
-            free_blocks.put(block)
         with lock:
             rcs[f"{cell.safe}__seed{cell.seed}"] = rc
 
@@ -510,6 +598,7 @@ def plan_lines(cfg: MatrixConfig, only: str | None, providers: set[str] | None =
             f"route={cell.route:<6} protocol={cell.protocol:<9} "
             f"budget_scale={_fmt_scale(cell.budget_scale)} "
             f"judge={cell.judge_model}@{cell.judge_base_url} sut={keymark}"
+            + "".join(f" {key}={value}" for key, value in cell.catalog)
         )
     return lines
 

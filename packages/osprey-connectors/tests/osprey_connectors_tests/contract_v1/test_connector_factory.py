@@ -31,14 +31,13 @@ from .facility import FacilityArchiver, FacilityConnector, FacilityDirectory
 # Registrations made here stay for the process (V1 has no public unregister); each
 # name is unique to this package, and registering it again is a no-op.
 
-# ``opcua`` is an addition the maintainer accepted into V1 after the contract tag.
 BUILTIN_CONTROL_SYSTEMS = {
     "epics",
     "virtual_accelerator",
     "doocs",
     "tango",
     "opcua",
-    "live_standin",
+    "standin",
 }
 BUILTIN_ARCHIVERS = {
     "mock_archiver",
@@ -46,6 +45,7 @@ BUILTIN_ARCHIVERS = {
     "mongodb_archiver",
     "doocs_archiver",
     "mya_archiver",
+    "no_archiver",
 }
 
 
@@ -83,7 +83,7 @@ def test_the_builtin_table_names_each_builtin_and_loads_its_class() -> None:
     ("section", "transport"),
     [
         ({"type": "epics"}, types.TRANSPORT_CA),
-        ({"type": "live_standin"}, types.TRANSPORT_CA),
+        ({"type": "standin"}, types.TRANSPORT_CA),
         ({"type": "virtual_accelerator"}, types.TRANSPORT_CA),
         (
             {
@@ -94,7 +94,7 @@ def test_the_builtin_table_names_each_builtin_and_loads_its_class() -> None:
         ),
         ({}, types.TRANSPORT_IN_PROCESS),
     ],
-    ids=["epics", "live_standin", "va-served", "va-in-process", "no-type"],
+    ids=["epics", "standin", "va-served", "va-in-process", "no-type"],
 )
 def test_a_build_stamps_the_wire_it_speaks_without_connecting(
     section: dict[str, object], transport: str

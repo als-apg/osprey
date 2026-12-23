@@ -664,6 +664,44 @@ def _build_env_production_subset(
     return subset
 
 
+def render_runtime_subset(render_config: dict, dotenv: dict[str, str]) -> dict[str, str]:
+    """The :func:`_build_env_production_subset` one render's own container is entitled to.
+
+    The single-render form of what :func:`ensure_env_production` computes over a
+    whole roster: the provider auth secret and gateway endpoint variables are
+    resolved from ``render_config`` alone (its ``claude_code.provider`` and
+    ``llm.provider``), and every module predicate reads that same config. Each
+    entry is copied only when ``dotenv`` sets it; whether an absent one is an
+    error is the caller's decision.
+
+    :param render_config: One render's rendered ``config.yml``.
+    :param dotenv: The merged env chain.
+    :return: The subset, in :func:`_build_env_production_subset` order.
+    """
+    from osprey.agent_runner.provider_env import provider_auth_secret_env
+
+    secret_vars: dict[str, str] = {}
+    provider = (render_config.get("claude_code") or {}).get("provider")
+    if isinstance(provider, str) and provider:
+        api_providers = (render_config.get("api") or {}).get("providers")
+        var = provider_auth_secret_env(
+            provider, api_providers if isinstance(api_providers, dict) else None
+        )
+        if var:
+            secret_vars[var] = f"claude_code.provider {provider!r}"
+
+    endpoint_vars: dict[str, str] = {}
+    for field in ("claude_code", "llm"):
+        named = (render_config.get(field) or {}).get("provider")
+        if not isinstance(named, str) or not named:
+            continue
+        resolved = _provider_endpoint_var(render_config, named)
+        if resolved is not None:
+            endpoint_vars.setdefault(resolved[0], f"{field}.provider {named!r}")
+
+    return _build_env_production_subset(render_config, dotenv, secret_vars, endpoint_vars)
+
+
 @dataclass(frozen=True)
 class _MissingRequiredVars:
     """Variables the web terminals cannot run without that the env chain does not set.

@@ -1,0 +1,6 @@
+- `browse` — List recent entries with optional filters
+- `filter_options` — Discover available authors and source systems
+- `entry_get` — Fetch full entry details by ID
+- `entry_screen_record` — Read a screen record of an entry (`record_count` in its result): the channels, values and writes of a logged screen
+- `entries_by_ids` — Batch fetch multiple entries by ID
+- `capabilities` — Check available search modes and modules

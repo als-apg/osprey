@@ -21,21 +21,18 @@ from __future__ import annotations
 
 import math
 import queue
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
 
-from osprey.services.virtual_accelerator.serving.runner_config import (
-    pass_readback,
-    periodic_addresses,
-    setting_records,
-    write_records,
-)
 from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 from osprey_connectors.simulation.composite import Composite
-from osprey_connectors.simulation.view import SEEDS_FILE, SimulatorView
+from osprey_connectors.simulation.passes import PassRoster
+from osprey_connectors.simulation.passes import readback as pass_readback
+from osprey_connectors.simulation.view import BEHAVIOURS_FILE, SimulatorView
 
 if TYPE_CHECKING:
     from tests._builds import BuiltProject
@@ -47,6 +44,20 @@ T0 = 1_760_000_000.0
 CORRECTOR = "SR:MAG:HCM:01:CURRENT:SP"
 CORRECTOR_READBACK = "SR:MAG:HCM:01:CURRENT:RB"
 MONITOR = "SR:DIAG:BPM:01:POSITION:X"
+
+
+def periodic_addresses(view: SimulatorView) -> frozenset[str]:
+    return PassRoster.of(view).periodic
+
+
+def setting_records(view: SimulatorView) -> Mapping[str, frozenset[str]]:
+    return PassRoster.of(view).writes
+
+
+def write_records(
+    view: SimulatorView, reach: Mapping[str, frozenset[str]]
+) -> Mapping[str, frozenset[str]]:
+    return PassRoster.of(view, reach).writes
 
 
 @pytest.fixture
@@ -170,8 +181,8 @@ def test_a_tick_after_the_stated_time_reads_the_status_idle(
 ) -> None:
     now = [T0]
     composite = Composite(view, state_dir=tmp_path / "state", clock=lambda: now[0], model_log=False)
-    seed = view.document(SEEDS_FILE)["seeds"][status]
-    idle, act = seed["nominal"], seed["responds"]["value"]
+    seed = view.document(BEHAVIOURS_FILE)["behaviours"][status]
+    idle, act = seed["start"], seed["responds"]["value"]
 
     composite.write({command: "TRUE"})
     acting = composite.get(status)

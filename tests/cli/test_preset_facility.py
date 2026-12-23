@@ -174,7 +174,7 @@ def test_the_example_facility_states_its_display_name() -> None:
     identity = yaml.safe_load((FACILITIES / "example" / "identity.yaml").read_text())
 
     assert identity["name"] == "Example Research Facility"
-    assert identity["code"] == "ca"
+    assert identity["code"] == "erf"
     assert identity["description"]
 
 

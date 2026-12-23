@@ -57,6 +57,8 @@ from osprey_facility.errors import FacilityBuildError
 
 deckless_start_values = True
 
+deck_format = "pyat"
+
 
 class Refused(ValueError):
     """A refusal that is also a ValueError."""
@@ -109,7 +111,7 @@ def build(model, wiring, deck, settings, active=None):
     raise Diverged("no closed orbit")
 
 
-def fault_variables(*args):
+def error_variables(*args):
     raise ValueError("plain value error")
 
 
@@ -196,6 +198,7 @@ def test_a_declared_engine_is_a_module_stating_exactly_the_inventory_names(
     assert {n for n in vars(engine) if not n.startswith("_")} == set(names)
     assert getattr(engine, "response_matrix", None) is None
     assert engine.deckless_start_values is True
+    assert engine.deck_format == "pyat"
     assert engine.REFUSAL_ERRORS == (_RemoteRefusal,)
     assert engine.SOLVE_ERRORS == (_RemoteSolveError,)
 
@@ -262,13 +265,13 @@ def test_a_refusal_that_is_a_value_error_is_caught_by_except_value_error(engine:
 
 def test_a_plain_value_error_is_an_engine_host_error_and_a_value_error(engine: Any) -> None:
     with pytest.raises(ValueError, match="plain value error") as caught:
-        engine.fault_variables("deck")
+        engine.error_variables("deck")
 
     error = caught.value
     assert isinstance(error, _EngineHostError)
     assert isinstance(error, RuntimeError)
     assert not isinstance(error, _RemoteRefusal | _RemoteSolveError | FacilityDefectError)
-    assert "Traceback" in str(error) and "in fault_variables" in str(error)
+    assert "Traceback" in str(error) and "in error_variables" in str(error)
 
 
 def test_a_solve_failure_is_the_proxy_solve_error(engine: Any) -> None:

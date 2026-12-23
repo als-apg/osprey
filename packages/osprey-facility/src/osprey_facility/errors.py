@@ -45,6 +45,7 @@ __all__ = [
     "MappingProblems",
     "PASTE_HEADER",
     "RetiredLayoutRefused",
+    "RetiredWiringRefused",
     "exact_number",
     "quoted_slots",
     "refusal_ending",
@@ -68,8 +69,8 @@ KINDS: tuple[str, ...] = (
     "command-invalid",
     "detector-invalid",
     "value-invalid",
-    "seed-invalid",
-    "seed-missing",
+    "behaviour-invalid",
+    "behaviour-missing",
     "limit-invalid",
     "place-conflict",
     "span-invalid",
@@ -224,18 +225,21 @@ class LayerSourceInvalid(FacilityError):
 
 
 class ImportStop(FacilityError):
-    """An importer stop: ``import mml: <problem>: <what>``, one line per finding.
+    """An importer stop: ``import <layer>: <problem>: <what>``, one line per finding.
 
     Args:
         problem: The stop's word: ``mapping-draft``, ``mapping-undecided``,
-            ``mapping-invalid``, ``export-invalid`` or ``reference-missing``.
+            ``mapping-invalid``, ``export-invalid`` or ``reference-missing``
+            for the mml layer; ``configuration-invalid`` or ``not-expressed``
+            for the pyaml layer.
         lines: What stopped the import, one entry per printed line.
+        layer: The importing layer, which opens each line.
     """
 
-    def __init__(self, problem: str, lines: list[str]) -> None:
+    def __init__(self, problem: str, lines: list[str], *, layer: str = "mml") -> None:
         self.problem = problem
         self.lines = tuple(lines)
-        super().__init__("\n".join(f"import mml: {problem}: {line}" for line in lines))
+        super().__init__("\n".join(f"import {layer}: {problem}: {line}" for line in lines))
 
 
 class MappingProblems(FacilityError):
@@ -303,7 +307,7 @@ def refusal_ending(script: Sequence[str], repo: Path, *, finishes: bool) -> list
 
 
 class RetiredLayoutRefused(FacilityError):
-    """A facility tree still holds sources at retired paths, so nothing is read.
+    """A facility tree still holds sources at retired paths or under retired keys, so nothing is read.
 
     The message is ``# `` comment lines, then *script* (shell lines that run
     from any working directory), then one comment per clash, then
@@ -337,7 +341,12 @@ class RetiredLayoutRefused(FacilityError):
         if content_dir is not None and content_dir != machine_dir:
             where += f" (content at {content_dir})"
         finishes = not layout.clashes
-        lines = [f"{where} still holds sources at retired paths; nothing was read."]
+        held = (
+            "states behaviour keys under retired names"
+            if not (layout.moves or layout.deck_edits or layout.clashes)
+            else "holds sources at retired paths"
+        )
+        lines = [f"{where} still {held}; nothing was read."]
         if self.script:
             lines.append(PASTE_HEADER if finishes else MOVE_HEADER)
             lines.extend(self.script)
@@ -347,6 +356,34 @@ class RetiredLayoutRefused(FacilityError):
             for clash in layout.clashes
         )
         lines.extend(refusal_ending(self.script, repo, finishes=finishes))
+        super().__init__("\n".join(lines))
+
+
+class RetiredWiringRefused(FacilityError):
+    """A facility tree still states wiring one record per address, so nothing is read.
+
+    The message names each file that states the retired form and ends with
+    :func:`_revalidate_command` for *repo*, which rewrites them.
+
+    Args:
+        facility_dir: The facility directory, resolved.
+        files: The files that state the retired form, relative to it.
+        repo: The deployment repo the closing command migrates.
+    """
+
+    def __init__(self, facility_dir: Path, files: Sequence[str], repo: Path) -> None:
+        self.facility_dir = facility_dir
+        self.files = tuple(files)
+        self.repo = repo
+        lines = [
+            f"# The facility tree at {facility_dir} still states wiring one record per "
+            "address; nothing was read.",
+            "# A wiring record is now one quantity of a device or place, with its channels "
+            "under `inputs` and `reads`.",
+            *(f"#   {facility_dir / name}" for name in self.files),
+            "# This rewrites the files, keeping their comments and order:",
+            _revalidate_command(repo),
+        ]
         super().__init__("\n".join(lines))
 
 

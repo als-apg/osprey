@@ -47,8 +47,16 @@ the check below names those directories in every verdict. The exceptions are
 `packages/osprey-connectors/` and `packages/osprey-facility/`, which release on
 their own `osprey-connectors-v*` and `osprey-facility-v*` tags and keep their
 own changelogs: a change to what ships in one of their wheels needs a fragment in
-that package's `changelog.d/` instead (see the README there). To check before
-pushing:
+that package's `changelog.d/` instead (see the README there).
+
+A dependency update needs no fragment. The release writes one entry for all of
+them (`scripts/dependency_changes.py`), from what the previous release tag
+carried: the Python packages `pyproject.toml` requires at their `uv.lock`
+versions, and the `osprey app check` toolchain in
+`src/osprey/apps/js_check/package.json`. So a pull request that changes only
+that manifest and its lockfile passes the check without one.
+
+To check before pushing:
 
 ```bash
 uv run python scripts/changelog_fragments.py check --base origin/main

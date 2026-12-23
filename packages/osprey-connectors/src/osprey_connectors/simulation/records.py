@@ -24,6 +24,7 @@ from typing import Literal, NotRequired, Required, TypedDict
 
 __all__ = [
     "AddressesDocument",
+    "AlarmLimitsRecord",
     "ArchiverEvent",
     "ChannelRecord",
     "CouplingTerm",
@@ -38,9 +39,10 @@ __all__ = [
     "RespondsRecord",
     "ScenarioRecord",
     "ScenariosDocument",
-    "SeedRecord",
-    "SeedsDocument",
-    "ServedModelsDocument",
+    "BehaviourRecord",
+    "BehavioursDocument",
+    "SimulatedModelsDocument",
+    "StreamRecord",
     "TopoffRecord",
     "VariablesDocument",
     "WiringRecord",
@@ -104,6 +106,13 @@ class PulseRecord(TypedDict):
     enable: str
 
 
+class StreamRecord(TypedDict):
+    """A ``stream`` seed: the posts per second of a waveform, and the channel that switches them."""
+
+    rate_hz: float
+    enable: NotRequired[str]
+
+
 class LinearTerm(TypedDict):
     """One input of a ``linear`` seed stated as a record."""
 
@@ -126,21 +135,38 @@ class RespondsRecord(TypedDict):
 
 
 class MomentaryRecord(TypedDict):
-    """A ``momentary`` seed: the seconds a command reads a written value before its nominal."""
+    """A ``momentary`` seed: the seconds a command reads a written value before its start value."""
 
     for_s: float
 
 
-class SeedRecord(TypedDict, total=False):
-    """One channel's seed in ``seeds.json``."""
+class AlarmLimitsRecord(TypedDict, total=False):
+    """An ``alarm_limits`` seed: the ``[low, high]`` of each band, a null side open."""
 
-    nominal: object
+    warning: Sequence[float | None]
+    alarm: Sequence[float | None]
+
+
+class BehaviourRecord(TypedDict, total=False):
+    """One channel's behaviour in ``behaviours.json``.
+
+    A waveform's start value is ``start``, a list, or ``start_array``, the
+    path under the view of a NumPy array file; a behaviour states at most one.
+    ``stream`` is on a waveform that is posted at a rate, and ``counts`` on the
+    int channel that counts the posts of the waveform it names.
+    """
+
+    start: object
+    start_array: str
     noise: NoiseRecord
     drift: _WanderRecord
     clamp: Sequence[float | None]
+    alarm_limits: AlarmLimitsRecord
     linear: Mapping[str, float | LinearTerm]
     gate: GateRecord
     pulse: PulseRecord
+    stream: StreamRecord
+    counts: str
     topoff: TopoffRecord
     topoff_lifetime: _LifetimeRecord
     responds: RespondsRecord
@@ -153,7 +179,8 @@ class ChannelRecord(TypedDict):
     ``value_range`` is ``[min, max]`` when the channel's limits record states
     both, else ``None``. ``started_by`` names the command whose write moves a
     setpoint's readback to the setpoint's held value; only a setpoint the
-    texture serves states it.
+    texture serves states it. ``element_type`` is the type of a waveform's
+    elements, stated unless it is ``float64``.
     """
 
     address: str
@@ -170,6 +197,7 @@ class ChannelRecord(TypedDict):
     shape: NotRequired[Sequence[int]]
     precision: NotRequired[int]
     started_by: NotRequired[str]
+    element_type: NotRequired[str]
 
 
 class WiringRecord(TypedDict, total=False):
@@ -192,7 +220,7 @@ class ModelEntry(TypedDict):
 
     name: str
     engine: str | None
-    served: bool
+    simulated: bool
     settings: Mapping[str, object]
     deck: str | None
     wiring: Sequence[WiringRecord]
@@ -263,15 +291,39 @@ class _ArchiverEntry(TypedDict):
     events: NotRequired[Sequence[ArchiverEvent]]
 
 
-class _FaultRecord(TypedDict):
-    """One model's fault in a scenario's ``faults`` block."""
+class _ErrorRecord(TypedDict):
+    """One model's errors in a scenario's ``errors`` block.
 
-    writes: Mapping[str, object]
+    ``targets`` maps each error target, a record address, an element name or
+    ``lattice``, to its fields; ``stated`` names where the scenario stated
+    them; ``inactive`` says why they have no effect, as on a model the deployment does
+    not simulate.
+    """
+
+    targets: Mapping[str, Mapping[str, float]]
+    stated: Sequence[str]
     inactive: NotRequired[str]
 
 
+class _InactiveChannelFault(TypedDict):
+    """A scenario's channel fault that has no effect, and why.
+
+    ``fault`` is the fault word; ``inactive`` says why it has no effect, as on
+    a channel of a model the deployment does not simulate; ``model`` names
+    that model.
+    """
+
+    fault: str
+    inactive: str
+    model: str
+
+
 class ScenarioRecord(TypedDict, total=False):
-    """One scenario of ``scenarios.json``."""
+    """One scenario of ``scenarios.json``.
+
+    ``channel_faults`` holds the faults the simulator applies;
+    ``inactive_channel_faults`` those it does not, by address.
+    """
 
     name: Required[str]
     description: str
@@ -283,13 +335,13 @@ class ScenarioRecord(TypedDict, total=False):
     couple: Mapping[str, Sequence[CouplingTerm]]
     noise: Mapping[str, NoiseRecord]
     channel_faults: Mapping[str, str]
-    stopped_servers: Sequence[str]
+    inactive_channel_faults: Mapping[str, _InactiveChannelFault]
     still: Sequence[str]
-    faults: Mapping[str, _FaultRecord]
+    errors: Mapping[str, _ErrorRecord]
 
 
-class ServedModelsDocument(TypedDict):
-    """``served_models.json``: the models the render serves, in serving order."""
+class SimulatedModelsDocument(TypedDict):
+    """``simulated_models.json``: the models the render serves, in serving order."""
 
     schema: str
     models: Sequence[str]
@@ -299,16 +351,14 @@ class AddressesDocument(TypedDict):
     """``addresses.json``: every channel address, sorted, and the simulator's own addresses.
 
     ``status`` lists each served physics model's status address and
-    ``server_health`` each served model's server health addresses.
-    ``ioc_health`` is the key that list was first written under, read when a
-    document has no ``server_health``; a build that wrote neither lists none.
+    ``server_health`` each served model's server health addresses; a build
+    that wrote none lists none.
     """
 
     schema: str
     channels: Sequence[str]
     status: Sequence[str]
     server_health: NotRequired[Sequence[str]]
-    ioc_health: NotRequired[Sequence[str]]
 
 
 class VariablesDocument(TypedDict):
@@ -320,11 +370,11 @@ class VariablesDocument(TypedDict):
     channels: Sequence[ChannelRecord]
 
 
-class SeedsDocument(TypedDict):
-    """``seeds.json``: each seeded channel's seed, by address."""
+class BehavioursDocument(TypedDict):
+    """``behaviours.json``: each simulated channel's behaviour, by address."""
 
     schema: str
-    seeds: Mapping[str, SeedRecord]
+    behaviours: Mapping[str, BehaviourRecord]
 
 
 class ScenariosDocument(TypedDict):

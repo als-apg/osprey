@@ -122,6 +122,7 @@ _CASES = (
     _Case("login-throttle", _LOGIN, "forget_after_s: 300"),
     _Case("login-published-password", _LOGIN, "password: alice"),
     _Case("index-landing-notices", _MULTI_USER, "web/landing/working-safely.md"),
+    _Case("index-signed-in", _MULTI_USER, "description: accelerator physicist, injector lead"),
     _Case(
         "index-history-scope",
         _MULTI_USER,
@@ -186,6 +187,7 @@ def _lint(profile: dict[str, Any], repo: Path, extra_logins: tuple[str, ...] = (
         build_profile.project_name,
         profile_root=repo,
         dispatch_tier=profile_dispatch_tier(build_profile),
+        groups=(),
     )
     nested = _nest_dotted(view)
     codes = [finding.code for finding in lint_profile_config(view, profile_root=repo)]

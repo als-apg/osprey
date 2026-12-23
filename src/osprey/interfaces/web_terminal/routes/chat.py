@@ -337,6 +337,7 @@ async def _acquire_chat_turn(request: Request, chat_id: str) -> tuple[OperatorSe
                     if is_posture_key(spawn_request.key)
                     else POSTURE_SOURCE_PROCESS
                 ),
+                headers=request.headers,
             ),
             resume_id=spawn_request.resume_id,
         )

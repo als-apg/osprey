@@ -39,11 +39,6 @@ from osprey_connectors.errors import BuildProfileError
 from tests._builds import BuiltProject
 
 
-def test_no_bluesky_web_validates(tmp_path: Path) -> None:
-    """A profile with no bluesky_web block validates without raising."""
-    BuildProfile(name="x").validate(tmp_path)
-
-
 def test_bluesky_web_ids_validate_without_url_when_bluesky_web_present(
     tmp_path: Path,
 ) -> None:
@@ -100,7 +95,7 @@ def test_bluesky_web_default_port() -> None:
 
 def test_bluesky_web_not_a_mapping_raises() -> None:
     """A non-mapping 'bluesky_web' block raises during parsing."""
-    with pytest.raises(BuildProfileError, match="bluesky_web"):
+    with pytest.raises(BuildProfileError, match="'bluesky_web' must be a mapping"):
         _parse_profile({"name": "x", "bluesky_web": "not-a-mapping"})
 
 
@@ -128,11 +123,6 @@ def test_a_stated_image_platform_parses() -> None:
     _parse_profile(raw)
     assert config_image_platform(raw["config"]) == "linux/amd64"
     assert config_image_platform({}) is None and config_image_platform(None) is None
-
-
-def test_bluesky_web_is_known_key() -> None:
-    """'bluesky_web' is a recognized top-level profile key (no unknown-key warning)."""
-    assert "bluesky_web" in bp._KNOWN_PROFILE_KEYS
 
 
 def test_bluesky_web_parse_round_trip() -> None:
@@ -505,10 +495,6 @@ class TestEnvironmentSchema:
         assert profile.environment.inherit_exclude == []
         profile.validate(tmp_path)  # must not raise
 
-    def test_environment_is_known_key(self) -> None:
-        """'environment' is a recognized top-level profile key."""
-        assert "environment" in bp._KNOWN_PROFILE_KEYS
-
     def test_environment_parse_round_trip(self, venv_interpreter: Path) -> None:
         """All three fields round-trip through the raw-profile loader."""
         raw = {
@@ -779,11 +765,11 @@ class TestEnvironmentValidation:
 
 # ── config: claude_code.permissions — refused shapes and spellings ────
 #
-# The build composes these lists in three places (the settings.json render,
-# `build_cmd._profile_setup_patch_capable`, and
-# `profile_conventions.is_setup_patch_capable`), and a value that is not a list
-# of strings makes them disagree in BOTH directions at once. So the profile is
-# refused rather than guessed at, and each reader may then assume a list.
+# The build composes these lists in more than one place (the settings.json
+# render and `profile_conventions.is_setup_patch_capable`), and a value that is
+# not a list of strings makes them disagree in BOTH directions at once. So the
+# profile is refused rather than guessed at, and each reader may then assume a
+# list.
 
 
 SETUP_PATCH = "mcp__osprey_workspace__setup_patch"
@@ -852,7 +838,11 @@ def test_the_nested_spellings_are_refused_equally(config: dict) -> None:
 
 
 def test_a_well_shaped_permission_list_parses() -> None:
-    """The refusal is about shape alone — a list of strings is untouched."""
+    """The refusal is about shape alone — a list of strings is untouched.
+
+    Nor are sibling keys a collision: only a PREFIX pair is ambiguous — leaves
+    side by side render together.
+    """
     profile = _parse_profile(
         _profile_with_config(
             {
@@ -866,13 +856,13 @@ def test_a_well_shaped_permission_list_parses() -> None:
 
 
 def test_a_config_block_spelling_claude_code_both_ways_is_refused() -> None:
-    """The privilege bug this closes.
+    """One profile, two verdicts, refused.
 
     `config_update_fields` sets each dotted path verbatim, so a bare
     `claude_code` key applied after a dotted one REPLACES the whole subtree: this
     profile renders a config.yml carrying the deny and NO remove_deny — its
-    settings.json denies the tool — while `_profile_setup_patch_capable` unions
-    both spellings, reads the lift, and chowns build/config.yml to the agent.
+    settings.json denies the tool — while a reader that unions both spellings
+    reads the lift and calls the render capable.
     """
     with pytest.raises(BuildProfileError) as excinfo:
         _parse_profile(
@@ -932,19 +922,6 @@ def test_a_middle_split_key_beside_a_dotted_one_is_refused() -> None:
     assert "discarded silently" in message
 
 
-def test_sibling_claude_code_keys_are_not_a_collision() -> None:
-    """Only a PREFIX pair is ambiguous — two leaves side by side render both."""
-    profile = _parse_profile(
-        _profile_with_config(
-            {
-                "claude_code.permissions.deny": [SETUP_PATCH],
-                "claude_code.permissions.allow": ["Read"],
-            }
-        )
-    )
-    assert profile.config["claude_code.permissions.deny"] == [SETUP_PATCH]
-
-
 def test_either_claude_code_spelling_alone_is_fine() -> None:
     """Only the MIX is ambiguous. Both spellings remain individually valid —
     the presets write dotted keys, and nothing forbids a nested block."""
@@ -966,7 +943,11 @@ def test_the_shipped_preset_listings_are_not_empty() -> None:
 @pytest.mark.parametrize("preset", list_presets())
 def test_the_shipped_presets_pass_both_refusals(preset: str) -> None:
     """The refusals must not cost anything the project already ships. Resolved
-    through the real path, so an `extends` parent's spelling counts too."""
+    through the real path, so an `extends` parent's spelling counts too.
+
+    The same resolution holds the shipped presets to the unknown-key refusals,
+    at the top level and inside the ``bluesky:`` block.
+    """
     profile, _ = bp.resolve_build_profile(None, preset=preset)
     assert profile.name
 

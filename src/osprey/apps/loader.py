@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -20,7 +20,6 @@ from osprey.apps.origin import (
     origin_of,
 )
 from osprey.apps.rules import (
-    AppSelection,
     LoginSelection,
     Reserved,
     check_pins,
@@ -35,6 +34,7 @@ from osprey.utils.workspace import APPS_DIRNAME, PROFILE_FILENAME
 
 if TYPE_CHECKING:
     from osprey.cli.build_profile_model import BuildProfile
+    from osprey.deployment.web_terminals.render_groups import RenderGroup
 
 APPS_DIR = "apps"
 
@@ -49,8 +49,11 @@ class DeploymentApps:
 
     Attributes:
         manifests: The applications the profile's ``apps:`` block names.
-        logins: Each render's selection: :data:`ROOT_LOGIN` for the root, the
-            file's stem for a login.
+        groups: Every render group of the tier files
+            (:func:`~osprey.deployment.web_terminals.render_groups.derive_render_groups`).
+        selections: Each render's selection: :data:`ROOT_LOGIN` for the host,
+            the group's name for a group.
+        card_render: Each roster card's group name, by card name.
         unnamed: The ``apps/<name>/`` directories the block does not name: reported,
             neither built nor installed, and read only for a package's name.
         agents: Each application's checked subagents, by application name, in the
@@ -58,7 +61,9 @@ class DeploymentApps:
     """
 
     manifests: tuple[AppManifest, ...] = ()
-    logins: Mapping[str, LoginSelection] = field(default_factory=dict)
+    groups: tuple[RenderGroup, ...] = ()
+    selections: Mapping[str, LoginSelection] = field(default_factory=dict)
+    card_render: Mapping[str, str] = field(default_factory=dict)
     unnamed: tuple[str, ...] = ()
     agents: Mapping[str, tuple[AppAgent, ...]] = field(default_factory=dict)
 
@@ -215,29 +220,22 @@ def check_deployment(root: Path) -> DeploymentApps:
         BuildProfileError: The profile or a login file does not resolve.
     """
     from osprey.cli.application_material import application_dirs
-    from osprey.cli.build_profile import resolve_build_document
-    from osprey.cli.profile_root import layer_files
-    from osprey.cli.variant_selection import resolve_variant_selection
+    from osprey.deployment.web_terminals.render_groups import (
+        deployment_profiles,
+        render_selections,
+    )
 
-    variant = resolve_variant_selection(root)
-    overlays = (variant.path,) if variant.path is not None else ()
-    host = resolve_build_document(root / PROFILE_FILENAME, None, overlays).profile
+    host, tiers = deployment_profiles(root)
     installed = installed_apps()
     manifests = tuple(load(root, host.apps, installed=installed))
-    profiles: dict[str, BuildProfile] = {ROOT_LOGIN: host}
-    for _kind, layer in layer_files(root):
-        profiles[layer.stem] = resolve_build_document(layer, None, overlays).profile
-    logins: dict[str, LoginSelection] = {}
+    profiles: dict[str, BuildProfile] = {ROOT_LOGIN: host, **tiers}
+    groups, selections = render_selections(host, tiers)
+    card_render = {card: g.name for g in groups for card in g.cards}
     if manifests:
-        cards = _shared_cards(host)
-        access = _access_resolver(host)
-        logins = {
-            login: _login_selection(
-                profile, manifests, cards.get(login, ()), login=login, access=access
-            )
-            for login, profile in profiles.items()
-        }
-        validate(manifests, logins=logins, reserved=_reserved(host, profiles.values(), installed))
+        validate(
+            manifests, logins=selections, reserved=_reserved(host, profiles.values(), installed)
+        )
+    _refuse_unshown_panels(root, host, tiers, groups, selections)
     _refuse_projected_keys(manifests, profiles)
     if manifests:
         _refuse_unbuildable_services(root, manifests, host)
@@ -256,146 +254,65 @@ def check_deployment(root: Path) -> DeploymentApps:
     )
     return DeploymentApps(
         manifests=manifests,
-        logins=logins,
+        groups=groups,
+        selections=selections,
+        card_render=card_render,
         agents=agents,
         unnamed=tuple(d.name for d in application_dirs(root) if d.name not in host.apps),
     )
 
 
-def _login_selection(
-    profile: BuildProfile,
-    manifests: Iterable[AppManifest],
-    shared_cards: Iterable[str],
-    *,
-    login: str,
-    access: Callable[[Any, str, str], str],
-) -> LoginSelection:
-    """One render's selection, read from its merged profile.
+def _refuse_unshown_panels(
+    root: Path,
+    host: BuildProfile,
+    tiers: Mapping[str, BuildProfile],
+    groups: Iterable[RenderGroup],
+    selections: Mapping[str, LoginSelection],
+) -> None:
+    """Refuse a ``default_panel`` or ``panel_presets`` tab one render does not show.
 
-    *access* (:func:`_access_resolver`) resolves an entry's authored ``access:``
-    for *login*; an entry that spells none is every user of the login and
-    carries ``None``.
-    """
-    from osprey.cli.build_profile_merge import _rendered_control_system
-    from osprey_connectors.types import tier_writes
-
-    cards = tuple(shared_cards)
-    entries = {m.name: profile.apps.get(m.name) for m in manifests}
-    return LoginSelection(
-        audience="shared" if cards else "person",
-        apps={
-            name: AppSelection(
-                shown=profile.app_shown(name),
-                access=None
-                if entry is None or entry.access is None
-                else access(entry.access, login, name),
-                panel_hidden=profile.app_panel_hidden(name),
-            )
-            for name, entry in entries.items()
-        },
-        tier=tier_writes(_rendered_control_system(profile.config)),
-        shared_cards=cards,
-    )
-
-
-def _access_resolver(host: BuildProfile) -> Callable[[Any, str, str], str]:
-    """How an ``apps.<name>.access`` value resolves for a login, at build.
-
-    Exactly as a shared card's set is expanded at render: parsed by the roster's
-    one parser, then every ``self``, ``roster`` and ``tier:`` member spelled out
-    to the identities the sidecar forwards, in their canonical spelling
-    (:func:`~osprey.deployment.web_terminals.roster.expand_login_principals`),
-    so the terminal compares a forwarded identity against ``user:`` and
-    ``domain:`` members alone and keeps no roster. A set no browser caller can
-    match is refused
-    (:func:`~osprey.deployment.web_terminals.roster.app_access_refusal`, the
-    predicate lint reports).
-
-    Returns:
-        ``(authored, login, app) -> wire value`` of the resolved set.
+    Checked per render, against that render's selection: the host against the
+    root profile, each group against its tier file. A tab is shown when the
+    profile selects it, it is universal, or it is the panel of an application
+    the render shows. ``BuildProfile.validate`` takes any listed application's
+    panel as known; which render shows it is only decided here.
 
     Raises:
-        BuildProfileError: From the returned callable, when the set admits no
-            browser caller.
+        BuildProfileError: Naming each render and the tab it does not show.
     """
-    from osprey.cli.build_profile_emit import effective_web_terminals
-    from osprey.deployment.web_terminals.render import _auth_tls_context
-    from osprey.deployment.web_terminals.roster import (
-        APP_ENTRY_KIND,
-        access_wire_value,
-        app_access_refusal,
-        expand_login_principals,
-        resolve_access_principals,
-        resolve_cards,
-    )
+    from osprey.cli.build_profile_model import panel_preset_errors
+    from osprey.profiles.web_panels import UNIVERSAL_PANELS
     from osprey_connectors.errors import BuildProfileError
 
-    web_terminals = effective_web_terminals(host.config)
-    enabled = bool(web_terminals.get("enabled"))
-    cards = resolve_cards(web_terminals, {}, strict=False) if enabled else []
-    try:
-        context = _auth_tls_context(web_terminals) if enabled else None
-    except ValueError:
-        context = None
-    method = context["auth_method"] if context is not None else None
-    claim = context["auth_oidc_claim"] if context is not None else None
-
-    def resolve(authored: Any, login: str, app: str) -> str:
-        principals = resolve_access_principals(
-            {"kind": APP_ENTRY_KIND, "name": app, "login": login, "access": authored}
-        )
-        resolved = expand_login_principals(
-            principals, cards, login=login, method=method, claim=claim
-        )
-        refusal = app_access_refusal(resolved, login=login, app=app, method=method)
-        if refusal is not None:
-            raise BuildProfileError(refusal[1])
-        return access_wire_value(resolved)
-
-    return resolve
-
-
-def _shared_cards(host: BuildProfile) -> dict[str, list[str]]:
-    """The roster cards that make each login's audience shared, by login.
-
-    A login named by ``shared:`` is its own card; a person card counts for the
-    login it resolves to when it admits anyone beyond its owner, however it got
-    there. A card whose login is decided at sign-in, or that resolves to none, is
-    no build fact.
-    """
-    from osprey.cli.build_profile_emit import effective_web_terminals
-    from osprey.cli.build_profile_merge import shared_login_names
-    from osprey.deployment.web_terminals.roster import (
-        UnresolvedRoleError,
-        authored_people,
-        effective_tier,
-        entry_is_shared,
-        resolve_authorization_roles,
-        sign_in_decides_tier,
-    )
-
-    web_terminals = effective_web_terminals(host.config)
-    if not web_terminals.get("enabled"):
-        return {}
-    cards: dict[str, list[str]] = {
-        name: [name] for name in sorted(shared_login_names({"config": host.config}))
-    }
-    try:
-        roles = resolve_authorization_roles(web_terminals)
-    except ValueError:
-        roles = {}
-    for entry in authored_people(web_terminals):
-        if not isinstance(entry, Mapping) or not entry_is_shared(dict(entry)):
+    renders = [(ROOT_LOGIN, ROOT_LOGIN, host)] + [
+        (g.name, f"tiers/{g.tier_file}.yml", tiers[g.tier_file]) for g in groups
+    ]
+    errors: list[str] = []
+    for name, source, profile in renders:
+        if profile.default_panel is None and not profile.panel_presets:
             continue
-        if sign_in_decides_tier(entry, web_terminals):
-            continue
-        try:
-            login = effective_tier(entry, roles, web_terminals.get("default_tier"), strict=True)
-        except UnresolvedRoleError:
-            continue
-        if login:
-            cards.setdefault(login, []).append(str(entry.get("name")))
-    return cards
+        panels = {
+            pid
+            for pid, (_app, _label, door_only) in host.shown_app_panels(
+                root, selections[name]
+            ).items()
+            if not door_only
+        }
+
+        def known(pid: str, profile: BuildProfile = profile, panels: set[str] = panels) -> bool:
+            return profile._is_known_panel_id(pid, panels)
+
+        where = f"render {name!r} ({source})"
+        if profile.default_panel is not None and not known(profile.default_panel):
+            errors.append(
+                f"{where}: default_panel {profile.default_panel!r} is not a tab this render "
+                f"shows: not in web_panels, not universal ({sorted(UNIVERSAL_PANELS)}) and "
+                "not the panel of an application its apps.<name>.shown line selects for it"
+            )
+        for preset, layout in profile.panel_presets.items():
+            errors.extend(f"{where}: {e}" for e in panel_preset_errors(preset, layout, known))
+    if errors:
+        raise BuildProfileError("; ".join(errors))
 
 
 def _reserved(
@@ -463,8 +380,8 @@ def _refuse_projected_keys(
                             app,
                             f"config.{path}",
                             "app_agent_override",
-                            "an app's agent is on where the app is shown; set "
-                            f"`apps.{app}.shown: false` instead of this key",
+                            "an app's agent is on where the app is shown; drop the member "
+                            f"from `apps.{app}.shown`, or set it to `[]`, instead of this key",
                             source=source,
                         ),
                     )

@@ -1,0 +1,92 @@
+/* OSPREY Web Terminal — Settings panel: the search field above the tree and its answers.
+ *
+ * The panel's one search field. Type, spacing and colours follow the approved
+ * two-pane sketch: the field at the tree's name size, the answers one step
+ * below it, their group heads and details at the caption size. */
+
+/* The field stays at the top of the tree pane while the rows or answers scroll under it. */
+#settings-drawer .settings-find {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--space-2) var(--space-2) 6px;
+  background: var(--bg-primary);
+}
+
+#settings-drawer .settings-find .osprey-search {
+  display: flex;
+  margin: 0;
+}
+
+#settings-drawer .settings-find .osprey-search input {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-lg);
+}
+
+/* The answers stand in for the rows: a quiet group head, then one answer a row. */
+#settings-drawer .settings-find-answers {
+  padding: 0 0 var(--space-4);
+}
+
+#settings-drawer .settings-find-answers .fhead {
+  padding: 10px 10px 2px;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--text-muted);
+}
+
+#settings-drawer .settings-find-answers .fnone {
+  padding: var(--space-1) 10px;
+  font-size: var(--text-md);
+  color: var(--text-muted);
+}
+
+#settings-drawer .settings-find-answers .fans {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: var(--space-1) 10px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-md);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+#settings-drawer .settings-find-answers .fans:hover {
+  background: var(--surface-hover);
+}
+
+#settings-drawer .settings-find-answers .fans:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+
+/* A title is one line; its tooltip is the whole of it. */
+#settings-drawer .settings-find-answers .ft {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#settings-drawer .settings-find-answers .fd {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+#settings-drawer .settings-find-answers .fd.warn {
+  color: var(--color-warning);
+}
+
+/* Inline code in an answer's heading reads as code, never as backticks. */
+#settings-drawer .settings-find-answers .ft .ic {
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+}

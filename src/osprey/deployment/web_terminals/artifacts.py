@@ -44,6 +44,7 @@ from osprey.deployment.web_terminals.render import (
     render_web_terminals,
 )
 from osprey.deployment.web_terminals.roster import (
+    CONFIG_PANEL_KEY,
     as_dict,
     config_code_panels,
     launch_token_writes_key,
@@ -1154,6 +1155,30 @@ def _terminal_secrets(config: Any, root: Path) -> dict[str, str] | None:
     return secrets or None
 
 
+def config_is_settings_admin(render_config: Any) -> bool:
+    """Whether a rendered config turns on :data:`~.roster.CONFIG_PANEL_KEY`, the admin login's flag.
+
+    Read the way the terminal reads its own flag
+    (:func:`osprey.interfaces.web_terminal.config_view.coerce_config_flag`,
+    default off).
+    """
+    from osprey.interfaces.web_terminal.config_view import coerce_config_flag
+
+    value: Any = render_config
+    for part in CONFIG_PANEL_KEY.split("."):
+        value = value.get(part) if isinstance(value, Mapping) else None
+    return coerce_config_flag(CONFIG_PANEL_KEY, value, False)
+
+
+def settings_admin_renders(config: Any, root: Path) -> set[str]:
+    """Renders whose rendered config is a settings admin's (:func:`config_is_settings_admin`)."""
+    return {
+        name
+        for name, document in rendered_configs(config, root).items()
+        if config_is_settings_admin(document)
+    }
+
+
 def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
     """Every disk-derived input the deploy hands :func:`render_web_terminals`.
 
@@ -1206,7 +1231,7 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
     from osprey.deployment.compose_generator import (
         resolve_ariel_mirror_dir,
         resolve_facility_bundle_dir,
-        shared_corpus_gid,
+        shared_corpus_group_add,
     )
     from osprey.integrations.canopy import PANEL_ID as CANOPY_PANEL
     from osprey.utils.facility import facility_name
@@ -1241,19 +1266,25 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
         # The renders that show the screen viewer: each binds the declared
         # screen sets into its library.
         "canopy_renders": renders_declaring_panel(config, root, CANOPY_PANEL),
+        # The admin login's access levels: each login on one is a settings
+        # admin, named to every terminal and given both sides of the store.
+        "settings_admin_renders": settings_admin_renders(config, root),
         # A pure read, like every other disk-derived input here: the deploy path
         # provisions the bundle directory before this render (see
         # deploy_up_web_terminals), and this asks what group it ended up with so
         # each entitled service can join it. An unprovisioned directory answers
         # None and emits no `group_add` — the honest render, since joining a
-        # group that was never established would be a guess.
-        "facility_bundle_gid": shared_corpus_gid(resolve_facility_bundle_dir(config, root)),
+        # group that was never established would be a guess. So does a rootless
+        # runtime, where the host gid names another group inside the container.
+        "facility_bundle_gid": shared_corpus_group_add(
+            resolve_facility_bundle_dir(config, root), config
+        ),
         # The ARIEL mirror: the same pure read, for the same reason, of a
         # directory the deploy provisioned before this render. The per-user
         # spool and state subdirectories read back no gid here — their group is joined
         # inside the container by the entrypoint, off the mounted directory.
         "ariel_mirror_renders": renders_needing_ariel_mirror(config, root),
-        "ariel_mirror_gid": shared_corpus_gid(resolve_ariel_mirror_dir(config, root)),
+        "ariel_mirror_gid": shared_corpus_group_add(resolve_ariel_mirror_dir(config, root), config),
         # A pure read of each render's rendered config, like the grants above.
         "phoebus_handle_renders": renders_needing_phoebus_handles(config, root),
         "stop_grace_renders": render_stop_grace(config, root),
@@ -1360,6 +1391,13 @@ def write_web_terminal_artifacts(config: Any, repo_root: Path | str | None = Non
 
     ensure_agent_record_credentials(root, config, reader_keys=False)
     artifacts = render_web_terminals(config, **inputs)
+    # Every admin terminal the overlay binds its own live-switch directory
+    # into has that directory, and its lock file, before the overlay exists:
+    # up and every roster verb that re-renders come through here, so a newly
+    # added admin never meets a bind source the runtime creates root-owned.
+    from osprey.deployment.compose_generator import provision_live_switches
+
+    provision_live_switches(config, root)
     dest = web_artifacts_dir(root)
     # Before the first write, never after: a render that raised above must not
     # have removed the snippets the currently-deployed stack is still reading,

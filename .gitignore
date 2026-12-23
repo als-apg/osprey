@@ -150,8 +150,8 @@ _agent_data/*
 .agents/plugins/*
 !.agents/plugins/marketplace.json
 
-# Local coding-agent guidance (kept out of git; see /CLAUDE.md below)
-AGENTS.md
+# A developer's own agent notes; the shared ones are AGENTS.md, which CLAUDE.md imports
+CLAUDE.local.md
 
 # Sample logbook data (large JSONL files)
 logbook_*.jsonl
@@ -166,7 +166,6 @@ docs/build/
 # Development services and applications (keep locally but not in git)
 /.claude
 _ISSUES
-/CLAUDE.md
 .mcp.json
 
 # Git worktrees
@@ -216,6 +215,7 @@ packages/osprey-facility/src/osprey_facility/_version.py
 packages/osprey-optimizer/src/osprey_optimizer/_version.py
 packages/osprey-panels/src/osprey_panels/_version.py
 packages/osprey-pyorbit/src/osprey_pyorbit/_version.py
+packages/osprey-dt4acc/src/osprey_dt4acc/_version.py
 packages/pyaml-cs-osprey/src/pyaml_cs_osprey/_version.py
 
 # feature-scaffolding logs (not committed)

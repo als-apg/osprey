@@ -170,55 +170,48 @@ def test_a_stated_probe_the_file_holds_passes(tmp_path: Path, key: str) -> None:
 STOP_DOCUMENT: dict[str, Any] = {
     "channels": [{"id": "A:RB"}, {"id": "T:RB"}],
     "models": [
-        {"name": "M", "engine": "stub", "wiring": [{"address": "A:RB", "direction": "read"}]}
+        {
+            "name": "M",
+            "engine": "stub",
+            "wiring": [{"reads": [{"address": "A:RB"}], "direction": "read"}],
+        }
     ],
-    "scenarios": [{"name": "m-down", "stopped_servers": ["sim-M"]}],
+    "scenarios": [{"name": "a-gone", "channel_faults": {"unreachable": ["A:RB"]}}],
 }
 
 
 @pytest.mark.parametrize("key", SERVED_PROBE_KEYS)
-def test_a_stated_probe_a_scenario_stops_the_ioc_of_is_refused(tmp_path: Path, key: str) -> None:
+def test_a_stated_probe_a_scenario_makes_unreachable_is_refused(tmp_path: Path, key: str) -> None:
     with pytest.raises(FacilityBuildError) as stop:
         _fill(_tree(tmp_path), {key: "A:RB"}, STOP_DOCUMENT)
 
     assert stop.value.kind == "profile-invalid"
     assert stop.value.record_id == key
-    assert "`A:RB` is served by `sim-M`" in stop.value.detail
-    assert "`m-down`" in stop.value.detail
-    assert "`stopped_servers`" in stop.value.remedy
+    assert "`A:RB` is unreachable in scenario `a-gone`" in stop.value.detail
+    assert "`channel_faults.unreachable`" in stop.value.remedy
 
 
-def test_a_derived_probe_a_scenario_stops_the_ioc_of_is_refused(tmp_path: Path) -> None:
+def test_a_derived_probe_a_scenario_makes_unreachable_is_refused(tmp_path: Path) -> None:
     profile = {"control_system.connector.virtual_accelerator.timeout": 5}
 
     with pytest.raises(FacilityBuildError) as stop:
         _fill(_tree(tmp_path), profile, STOP_DOCUMENT)
 
     assert stop.value.record_id == SERVED_PROBE_KEYS[0]
-    assert "`A:RB` is served by `sim-M`" in stop.value.detail
+    assert "`A:RB` is unreachable" in stop.value.detail
 
 
-def test_a_probe_on_an_ioc_no_scenario_stops_passes(tmp_path: Path) -> None:
+def test_a_probe_no_scenario_makes_unreachable_passes(tmp_path: Path) -> None:
     assert _fill(_tree(tmp_path), {SERVED_PROBE_KEYS[0]: "T:RB"}, STOP_DOCUMENT) == {}
 
 
-def test_a_probe_on_the_texture_ioc_a_scenario_stops_is_refused(tmp_path: Path) -> None:
+def test_a_probe_another_word_faults_passes(tmp_path: Path) -> None:
     document = {
         **STOP_DOCUMENT,
-        "scenarios": [{"name": "t-down", "stopped_servers": ["sim-texture"]}],
+        "scenarios": [{"name": "a-frozen", "channel_faults": {"frozen": ["A:RB"]}}],
     }
 
-    with pytest.raises(FacilityBuildError) as stop:
-        _fill(_tree(tmp_path), {SERVED_PROBE_KEYS[0]: "T:RB"}, document)
-
-    assert "`T:RB` is served by `sim-texture`" in stop.value.detail
-
-
-def test_a_probe_on_an_unserved_models_channel_is_the_texture_iocs(tmp_path: Path) -> None:
-    # Unserved, ``M`` is no IOC: its channel is the texture's, which ``m-down`` leaves running.
-    profile = {SERVED_PROBE_KEYS[0]: "A:RB", "simulation.models": []}
-
-    assert _fill(_tree(tmp_path), profile, STOP_DOCUMENT) == {}
+    assert _fill(_tree(tmp_path), {SERVED_PROBE_KEYS[0]: "A:RB"}, document) == {}
 
 
 def test_a_stated_freshness_channel_the_file_does_not_hold_is_refused(tmp_path: Path) -> None:

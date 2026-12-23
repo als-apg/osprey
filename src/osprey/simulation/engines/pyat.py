@@ -23,7 +23,8 @@ These functions read a deck -- a lattice file pyAT loads with
   response -- or, on a turn-by-turn ring, the first-turn trajectory
   response -- at the wired monitors, naming each corrector whose step has no
   solve;
-* :func:`polynomial_kicks` copies a deck so named kick elements carry their
+* :data:`deck_format` says the deck is a pyAT lattice file, and
+  :func:`polynomial_kicks` copies a deck so named kick elements carry their
   kicks as dipole polynomials;
 * :func:`error_text` gives the one line a failed build or solve reports;
 * :func:`undefined` says why a built model has no solve as it stands, and
@@ -32,7 +33,7 @@ These functions read a deck -- a lattice file pyAT loads with
   reports;
 * :func:`served_settings` names the files a model's settings state beside
   the deck, so a served view carries them with its copy of the deck.
-* :func:`fault_variables` names every fault a model built from a wiring and
+* :func:`error_variables` names every error a model built from a wiring and
   its settings declares, without building it.
 
 A wiring record is read by key or by attribute: ``id``, ``address``,
@@ -65,11 +66,11 @@ from osprey.simulation.engines.pyat_faults import (
     CIRCUMFERENCE_ERROR,
     ELEMENT_SCOPE,
     ERROR_ELEMENTS_KEY,
-    FAULT_SEPARATOR,
+    ERROR_SEPARATOR,
     MULTIPOLE_PREFIXES,
-    FaultSlot,
+    ErrorSlot,
     error_elements,
-    fault_variables,
+    error_variables,
     lengthen,
     multipole_attribute,
     multipole_field,
@@ -81,8 +82,11 @@ from osprey_connectors.simulation.engines import (
     field,
     to_hardware,
     to_physics,
+    wired_channels,
 )
+from osprey_facility import PYAT_DECK
 from osprey_facility.errors import FacilityBuildError
+from osprey_facility.wiring_records import described_channel
 
 if TYPE_CHECKING:
     import numpy as np
@@ -98,10 +102,11 @@ __all__ = [
     "advance",
     "build",
     "client_write",
+    "deck_format",
     "deck_length",
     "element_index",
     "error_text",
-    "fault_variables",
+    "error_variables",
     "describe",
     "describe_input",
     "emitted",
@@ -116,6 +121,9 @@ __all__ = [
     "take_inputs",
     "undefined",
 ]
+
+#: The deck is a lattice file ``at.load_lattice`` reads.
+deck_format = PYAT_DECK
 
 #: The ``pyat`` settings key that makes the model's copy of the deck radiate.
 RADIATION_KEY = "radiation"
@@ -201,8 +209,8 @@ _ATTRIBUTE_KINDS: dict[str, str] = {
     "TimeLag": "rf",
 }
 
-#: The kind :func:`describe` gives a sum's input: a written record naming no
-#: element, no engine attribute and no signal.
+#: The kind :func:`describe` gives a held input: a further input of a record,
+#: a written channel that names no element, no engine attribute and no signal.
 INPUT_KIND = "input"
 
 Deck = str | os.PathLike[str]
@@ -899,7 +907,7 @@ def start_values(
     the simulation does not follow the pair) takes it through the setpoint's
     (a readback of a deck property takes that setpoint's start value itself).
     A waveform readback wired to a whole optics output starts as one zero per
-    plane. A sum's input (a record some record's ``sum`` names, naming no
+    plane. A held input (a further input of some record, naming no
     element, no engine attribute and no signal) starts at 0. Any other record
     that names no element has no start value in the deck and is left out.
 
@@ -946,7 +954,7 @@ def start_values(
     """
     readbacks = readbacks or {}
     value_types = value_types or {}
-    records = list(wiring)
+    records = wired_channels(wiring)
     turn_records = [record for record in records if turn_settings.signal_of(record) is not None]
     records = [record for record in records if turn_settings.signal_of(record) is None]
     _check_turn_types(deck, turn_records, settings, value_types)
@@ -1216,7 +1224,7 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
 
     A setpoint naming no element, no engine attribute and no signal is the
     input of a sum: its kind is ``input`` and it has no plane. A record's
-    ``sum`` is no part of its description.
+    further inputs are no part of its description.
 
     A setpoint or readback has a plane only when it steers one: ``KickAngle``
     index 0 is ``x`` and index 1 is ``y``. A chromaticity output refreshes
@@ -1243,6 +1251,7 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
             rules describes, or a turn-by-turn record wired against its
             signal's rules.
     """
+    wiring_record = described_channel(wiring_record)
     if turn_settings.signal_of(wiring_record) is not None:
         return turn_settings.describe_signal(wiring_record)
     block = field(wiring_record, "engine")
@@ -1553,18 +1562,12 @@ def _sums_on_its_elements(record: Any) -> bool:
 
 
 def _summed(records: Iterable[Any]) -> frozenset[str]:
-    """Every address a record's ``sum`` names, as an input or as an address weight."""
-    named: set[str] = set()
-    for record in records:
-        for entry in field(record, "sum") or ():
-            for value in (field(entry, "address"), field(entry, "weight")):
-                if isinstance(value, str):
-                    named.add(value)
-    return frozenset(named)
+    """Every held input: a written channel a record sums or weighs by, that sets no quantity itself."""
+    return frozenset(str(field(record, "address")) for record in records if field(record, "held"))
 
 
 def _is_input(record: Any) -> bool:
-    """Whether a record is a sum's input: naming no element, no engine attribute and no signal."""
+    """Whether a record is a held input: naming no element, no engine attribute and no signal."""
     return (
         not _names_element(record)
         and field(field(record, "engine"), "attribute") is None
@@ -1666,10 +1669,11 @@ def build(
       unless its attribute is a deck property such as ``energy``; a
       ``value_type: waveform`` record names neither and reads the whole
       output, read-only, its ``shape`` the deck's number of planes;
-    * a setpoint stating ``sum`` is a sum input: its elements take its own
-      value plus each term's input times its weight, and the readback paired
-      with it reads that sum; a written record a ``sum`` names that names no
-      element, no engine attribute and no signal is a held input
+    * a setpoint's elements take the weighted sum of its record's inputs,
+      each times its weight (1 where it states none);
+      a read of the record reads that sum, and the setpoint itself
+      what was written to it; a further input of a record, which names no
+      element, no engine attribute and no signal, is a held input
       (:class:`~osprey.simulation.engines.pyat_variables.InputVariable`),
       starting at its ``default``;
     * the ring's RF switch (``signal: rf_switch``, a setpoint on a
@@ -1698,10 +1702,10 @@ def build(
 
     The model drives its own copy of the deck, so the deck a later call loads
     is never the one a model has written to. Every other key of ``active``
-    is a fault seed, ``<address>/<field>``, written onto its element before the
+    is an error, ``<address>/<field>``, written onto its element before the
     model adopts the variables, or an element error, ``<element>/<field>``,
     on an element the wiring binds or the settings' ``error_elements`` declare
-    (:func:`~osprey.simulation.engines.pyat_faults.fault_variables`): a
+    (:func:`~osprey.simulation.engines.pyat_faults.error_variables`): a
     misalignment (``dx``, ``dy``, ``roll``) becomes the element's entrance and
     exit transforms, a multipole error (``dB<n>``, ``dA<n>``) is added to the
     element's polynomial coefficient and held there across every later write
@@ -1719,7 +1723,7 @@ def build(
         deck: The lattice file.
         settings: The model's settings, ``{pyat: {...}}``, or ``None``.
         active: The active scenario's writes: setpoint address -> hardware
-            value, and fault name -> seed.
+            value, and error name -> stated value.
 
     Returns:
         The model, at the active scenario.
@@ -1733,7 +1737,7 @@ def build(
             a setpoint's elements with weights other than that setpoint's, a
             default or an
             active value lies outside its ``value_range``, a key of
-            ``active`` names no setpoint and no fault of the model, an
+            ``active`` names no setpoint and no error of the model, an
             element error or the ring-length error lies outside its bounds
             or is not finite, the ring-length error is seeded on a deck
             with no drift, an
@@ -1747,7 +1751,7 @@ def build(
             states its own calibration with an ``energy_scaling`` other than
             ``none``, or a readback's own calibration has no way back to its
             unit.
-        pydantic.ValidationError: a fault seed lies outside its bounds.
+        pydantic.ValidationError: an error's stated value lies outside its bounds.
         UnknownElementError: an element error names an element the deck does
             not hold exactly once, or a multipole error one with no such
             polynomial.
@@ -1778,7 +1782,8 @@ def build(
         radiate(lattice)
     deck_energy_gev = float(lattice.energy) / EV_PER_GEV
     planes = tune_planes(lattice)
-    entries = list(wiring)
+    records = list(wiring)
+    entries = wired_channels(records)
 
     writes = {str(entry["address"]) for entry in entries if entry.get("direction") == "write"}
     setpoints: dict[tuple[Any, ...], list[Any]] = {}
@@ -1790,10 +1795,11 @@ def build(
     channels: list[Any] = []
     for entry in entries:
         address = str(entry["address"])
-        if entry.get("sum") and not _sums_on_its_elements(entry):
+        several = entry.get("mixed") or len(entry.get("inputs") or ()) > 1
+        if several and not _sums_on_its_elements(entry):
             raise ValueError(
-                f"model {model}: {address} states a sum; only a setpoint on an element or "
-                "slices sums inputs"
+                f"model {model}: {address} states several inputs; only a setpoint on an "
+                "element or slices sums inputs"
             )
         if address in summed and address in writes and _is_input(entry):
             channels.append(InputVariable.from_wiring(entry, **_setting_overrides(entry, active)))
@@ -1867,7 +1873,7 @@ def build(
             channels.append(variable)
 
     faults = {name: float(value) for name, value in active.items() if name not in writes}
-    slots = fault_variables(entries, settings)
+    slots = error_variables(records, settings)
     element_slots = {name: slot for name, slot in slots.items() if slot.scope == ELEMENT_SCOPE}
     errors = {name: faults.pop(name) for name in sorted(faults) if name in element_slots}
     misalignments, multipoles = _element_errors(errors, element_slots)
@@ -1911,7 +1917,7 @@ def build(
 
 
 def _element_errors(
-    errors: Mapping[str, float], slots: Mapping[str, FaultSlot]
+    errors: Mapping[str, float], slots: Mapping[str, ErrorSlot]
 ) -> tuple[dict[str, dict[str, float]], dict[str, dict[tuple[str, int], float]]]:
     """Split element errors into misalignments and multipole deltas, each held to its bounds.
 
@@ -1935,7 +1941,7 @@ def _element_errors(
     return misalignments, multipoles
 
 
-def _check_seed(name: str, value: float, slot: FaultSlot) -> None:
+def _check_seed(name: str, value: float, slot: ErrorSlot) -> None:
     """Hold one element or lattice error to its slot.
 
     Raises:
@@ -2007,7 +2013,7 @@ def _seed_multipoles(
 
 def _seeded_failure(model: str, exc: BaseException, errors: Mapping[str, float]) -> str:
     """The solve failure of a model built with element errors, naming them."""
-    elements = sorted({name.split(FAULT_SEPARATOR, 1)[0] for name in errors})
+    elements = sorted({name.split(ERROR_SEPARATOR, 1)[0] for name in errors})
     shown = ", ".join(elements[:5]) + (
         f" and {len(elements) - 5} more" if len(elements) > 5 else ""
     )
@@ -2115,7 +2121,7 @@ def response_matrix(
     if prepared.radiation:
         radiate(lattice)
     deck_energy_gev = float(lattice.energy) / EV_PER_GEV
-    records = list(wiring)
+    records = wired_channels(wiring)
     _deliver_factors(loaded, lattice, deck, records)
 
     origin = turns.injection_index if trajectory and turns is not None else 0
@@ -2164,11 +2170,9 @@ def response_matrix(
     }
     columns: list[tuple[CalibratedSetpoint, float]] = []
     for address in correctors:
-        record = setpoints.get(address)
+        wired = setpoints.get(address)
         variable = (
-            None
-            if record is None
-            else variable_from_wiring(record, deck_energy_gev=deck_energy_gev)
+            None if wired is None else variable_from_wiring(wired, deck_energy_gev=deck_energy_gev)
         )
         if not isinstance(variable, CalibratedSetpoint):
             raise RequestRefused(f"corrector {address} is not a wired setpoint on an element")
@@ -2398,41 +2402,13 @@ def _loss_text(
     )
 
 
-#: The pass method of an element that applies its ``KickAngle`` and no polynomial.
-_KICK_PASS = "CorrectorPass"  # noqa: S105 -- names a tracking pass method, holds no secret
-
-#: The attributes a kick element's polynomial replacement does not carry over.
-_KICK_ONLY_ATTRIBUTES = frozenset(
-    {"FamName", "Length", "PassMethod", "KickAngle", "PolynomA", "PolynomB", "MaxOrder"}
-)
-
-
 # Stand-in until pyAML reads a dipole kick held in KickAngle; polynomial_kicks and its EnginePlugin row go with it.
 def polynomial_kicks(deck: Deck, elements: Iterable[str]) -> str:
     """Copy a deck so each named element carries its kick as its dipole polynomials.
 
-    A reader that takes a corrector's strength as ``PolynomB[0]`` (horizontal,
-    the kick's negative) and ``PolynomA[0]`` (vertical) times the element's
-    length, or as the terms themselves for a zero-length element, reads
-    nothing off an element that kicks by ``KickAngle``. The convention is the
-    one pyAT's passes apply: a zero-length element's dipole terms are its
-    integrated kick. In the copy each named element holding a ``KickAngle``
-    carries the same integrated kick as polynomials, so stepping them moves
-    the orbit the deck's kick moves:
-
-    * an element that applies its kick alone becomes a multipole of the same
-      length with ``PolynomB = [-KickAngle[0] / L]`` and
-      ``PolynomA = [KickAngle[1] / L]``; one of zero length becomes a thin
-      multipole with ``PolynomB = [-KickAngle[0]]`` and
-      ``PolynomA = [KickAngle[1]]``;
-    * an element whose pass applies its polynomials and adds its kick to them
-      (``sin(KickAngle)``, over its length when it has one) has the kick
-      folded into ``PolynomB[0]`` and ``PolynomA[0]`` and its ``KickAngle``
-      zeroed.
-
-    Every element keeps the deck's length and place. An element the deck does
-    not hold, or one holding no ``KickAngle``, is copied as it is. The deck's
-    file is never written to.
+    The copy is :func:`osprey_facility.layers.pyaml.kicks.polynomial_kicks`
+    of the deck's lattice, elements named by ``FamName``. The deck's file is
+    never written to.
 
     Args:
         deck: The lattice file.
@@ -2442,77 +2418,9 @@ def polynomial_kicks(deck: Deck, elements: Iterable[str]) -> str:
         The copy as pyAT's JSON, two-space indented, without pyAT's version
         key, ending in a newline.
     """
-    import at
-    import numpy as np
+    from osprey_facility.layers.pyaml.kicks import polynomial_kicks as carry_kicks
 
-    lattice = _load(deck).lattice.deepcopy()
-    wanted = set(elements)
-    for index in range(len(lattice)):
-        element = lattice[index]
-        name = str(element.FamName)
-        kick = getattr(element, "KickAngle", None)
-        if name not in wanted or kick is None:
-            continue
-        horizontal, vertical = (float(value) for value in np.ravel(kick)[:2])
-        length = float(element.Length)
-        if element.PassMethod != _KICK_PASS:
-            _fold_kick(element, horizontal, vertical, length or 1.0)
-        elif length == 0.0:
-            kept = {
-                key: value
-                for key, value in vars(element).items()
-                if key not in _KICK_ONLY_ATTRIBUTES
-            }
-            lattice[index] = at.ThinMultipole(name, [vertical], [-horizontal], **kept)
-        else:
-            lattice[index] = _polynomial_kick(element, horizontal, vertical, length)
-    return _json_text(lattice)
-
-
-def _polynomial_kick(element: Any, horizontal: float, vertical: float, length: float) -> Any:
-    """A multipole of ``length`` applying ``element``'s kick, its other attributes kept."""
-    import at
-
-    kept = {key: value for key, value in vars(element).items() if key not in _KICK_ONLY_ATTRIBUTES}
-    return at.Multipole(
-        element.FamName, length, [vertical / length], [-horizontal / length], **kept
-    )
-
-
-def _fold_kick(element: Any, horizontal: float, vertical: float, length: float) -> None:
-    """Move a multipole's ``KickAngle`` into its dipole polynomial terms, as its pass adds it.
-
-    ``length`` is the element's length, or 1 for a zero-length element, whose
-    terms are the integrated kick its thin pass applies.
-    """
-    import numpy as np
-
-    for name, term in (
-        ("PolynomB", -math.sin(horizontal) / length),
-        ("PolynomA", math.sin(vertical) / length),
-    ):
-        polynomial = np.array(getattr(element, name, np.zeros(1)), dtype=float, copy=True)
-        if polynomial.size == 0:
-            polynomial = np.zeros(1)
-        polynomial[0] += term
-        setattr(element, name, polynomial)
-    element.KickAngle = np.zeros(2)
-
-
-def _json_text(lattice: Any) -> str:
-    """``lattice`` as pyAT's JSON without its version key, so equal decks give equal text."""
-    import contextlib
-    import io
-    import json
-
-    import at
-
-    rendered = io.StringIO()
-    with contextlib.redirect_stdout(rendered):
-        at.save_json(lattice)
-    document = json.loads(rendered.getvalue())
-    document.pop("at_version", None)
-    return json.dumps(document, indent=2) + "\n"
+    return carry_kicks(_load(deck).lattice, elements)
 
 
 def error_text(exc: BaseException) -> str:

@@ -165,6 +165,7 @@ from tests.e2e import _facility_select, _orm_stack, _queue_drive
 from tests.e2e._deploy_diagnostics import dead_container_logs, queue_stack_logs
 from tests.e2e._deploy_support import (
     checkout_revision,
+    host_deploy_gate,
     host_stack_lock,
     images_built_for,
     record_images_built,
@@ -172,7 +173,7 @@ from tests.e2e._deploy_support import (
 )
 from tests.e2e._volumes import remove_project_volumes
 from tests.e2e.judge import LLMJudge, WorkflowResult
-from tests.e2e.provider import forced_model
+from tests.e2e.provider import E2E_MODEL, forced_model
 from tests.e2e.sdk_helpers import (
     HAS_SDK,
     SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
@@ -3430,9 +3431,11 @@ def deployed_scan_stack(
     The provider is pinned explicitly rather than left to the preset's own
     default — this project has no default provider, and an omitted one would
     silently run the agent under whatever the demo preset happens
-    to declare. The MODEL is deliberately not pinned at build time: each live
-    test chooses its own at ``run_sdk_query``, and the profile's tier map (what
-    ``sdk_helpers._default_opus_model`` reads) is written regardless.
+    to declare. The model is pinned the same way, at the suite's
+    :data:`~tests.e2e.provider.E2E_MODEL`: the Tier 1 tests run on the build's
+    own model, and the provider's catalog default is not Haiku. The Tier 2 test
+    asks for the opus tier at ``run_sdk_query`` from the profile's tier map
+    (``sdk_helpers._default_opus_model``).
     """
     base = tmp_path_factory.mktemp("scan_stack_agentic_build")
 
@@ -3447,6 +3450,7 @@ def deployed_scan_stack(
         port_base=21800,
         timeout=BUILD_TIMEOUT_SEC,
         provider=JUDGE_PROVIDER,
+        model=E2E_MODEL,
         extra_config=_EXTRA_CONFIG,
         pre_build=_describe_queue_deployment,
     )
@@ -3479,11 +3483,12 @@ def deployed_scan_stack(
     osprey_bin = _orm_stack.find_osprey_console_script()
     try:
         try:
-            up = _run(
-                [str(osprey_bin), "up", "-d", "--dev"],
-                cwd=repo,
-                timeout=DEPLOY_UP_TIMEOUT_SEC,
-            )
+            with host_deploy_gate():
+                up = _run(
+                    [str(osprey_bin), "up", "-d", "--dev"],
+                    cwd=repo,
+                    timeout=DEPLOY_UP_TIMEOUT_SEC,
+                )
         except subprocess.TimeoutExpired as exc:
             # The likeliest failure on a cold cache (see DEPLOY_UP_TIMEOUT_SEC),
             # and the one that used to report nothing but the deadline. What was
@@ -3547,7 +3552,8 @@ def deployed_scan_stack(
         # out" for a run that actually failed on a health timeout, hiding the
         # real cause. So every teardown failure is reported and swallowed.
         try:
-            down = _run([str(osprey_bin), "down"], cwd=repo, timeout=DOWN_TIMEOUT_SEC)
+            with host_deploy_gate():
+                down = _run([str(osprey_bin), "down"], cwd=repo, timeout=DOWN_TIMEOUT_SEC)
             if down.returncode != 0:
                 print(  # surface teardown issues in CI logs
                     f"osprey down rc={down.returncode}\n{down.stdout}\n{down.stderr}"
@@ -3605,11 +3611,11 @@ def clean_queue(request: pytest.FixtureRequest) -> None:
     that Redis lives in a compose NAMED VOLUME keyed on the project name that
     outlives every test in this module (the deploy fixture drops it only at
     module teardown) — so a rerun inherits whatever the previous attempt left
-    queued. And these tests are agentic: a rerun (each live test carries
-    ``flaky``) follows an attempt that may have left a run mid-flight. An agent
-    that then queues its own work and arms the queue would put the PREVIOUS
-    attempt's plan on the hardware too, and read back a run it never launched —
-    a floor satisfied by someone else's run.
+    queued. And these tests are agentic: the next test, or a rerun of a test
+    that carries ``flaky``, follows an attempt that may have left a run
+    mid-flight. An agent that then queues its own work and arms the queue would
+    put the PREVIOUS attempt's plan on the hardware too, and read back a run it
+    never launched — a floor satisfied by someone else's run.
 
     The six steps, and why each is needed:
 
@@ -3789,14 +3795,6 @@ ORM_OPERATOR_REQUEST = (
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
 @pytest.mark.skipif(not is_claude_code_available(), reason="claude CLI not available")
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available")
-# Reruns absorb LLM sampling, nothing else. ``only_rerun`` keeps that honest:
-# the floor and the judge both fail as AssertionError, while a stack that never
-# came up fails as something else and so is reported on the first attempt
-# instead of costing three full agent runs to say the same thing. Reruns are
-# cheap here — ``deployed_scan_stack`` is module-scoped and survives them, and
-# ``clean_queue`` re-empties the queue before each attempt, so a rerun cannot
-# inherit a run the previous attempt left mid-flight.
-@pytest.mark.flaky(reruns=2, only_rerun=["AssertionError"])
 @pytest.mark.asyncio
 async def test_agent_measures_orbit_response_on_a_healthy_stack(
     deployed_scan_stack: DeployedScanStack, monkeypatch: pytest.MonkeyPatch
@@ -3824,9 +3822,6 @@ async def test_agent_measures_orbit_response_on_a_healthy_stack(
         ORM_OPERATOR_REQUEST,
         max_turns=60,
         max_budget_usd=10.0,
-        # Opus-tier: composing a plan, waiting it out, and then committing to a
-        # reading of the data is the multi-step reasoning this lane measures.
-        model=_default_opus_model(repo),
         # No Bash/Glob/Grep. The agent's compute path is the sanctioned python
         # executor; shell and filesystem search would let it inspect the
         # deployed project instead of measuring the machine it was asked about.
@@ -3884,7 +3879,6 @@ GRID_OPERATOR_REQUEST = (
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
 @pytest.mark.skipif(not is_claude_code_available(), reason="claude CLI not available")
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available")
-@pytest.mark.flaky(reruns=2, only_rerun=["AssertionError"])
 @pytest.mark.asyncio
 async def test_agent_maps_a_two_axis_grid_on_a_healthy_stack(
     deployed_scan_stack: DeployedScanStack, monkeypatch: pytest.MonkeyPatch
@@ -3910,7 +3904,6 @@ async def test_agent_maps_a_two_axis_grid_on_a_healthy_stack(
         GRID_OPERATOR_REQUEST,
         max_turns=60,
         max_budget_usd=10.0,
-        model=_default_opus_model(repo),
         disallowed_tools=SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
     )
 
@@ -4151,7 +4144,7 @@ def approval_hook_armed_for(repo: Path, tool: str) -> Iterator[None]:
     that too, with ``osprey write-authorization approve``
     (:func:`~tests.e2e.sdk_helpers.approving_write_requests`). The switch
     is put back at ``allowed`` afterwards: the record is shared with every other
-    test in the module and with two more attempts of this one under ``flaky``.
+    test in the module and with any rerun of a test here that carries ``flaky``.
 
     Raises:
         AssertionError: if ``tool`` is not one of the queue's arming calls, for
@@ -4483,9 +4476,6 @@ async def test_starting_a_queued_scan_costs_one_approval_per_plan_version(
             approval_policy=_one_action_approval_policy,
             max_turns=60,
             max_budget_usd=10.0,
-            # Opus-tier, matching the tests above: this must be a run that gets
-            # as far as arming, or there is no transcript to count.
-            model=_default_opus_model(repo),
             disallowed_tools=SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
         )
 
@@ -4542,7 +4532,7 @@ async def test_starting_a_queued_scan_costs_one_approval_per_plan_version(
 #: far longer, which only widens the abort window. The queue e2e aborts its
 #: 4000-point plan within seconds over raw HTTP, but an agent needs minutes,
 #: so this one is double. If the plan completes before the abort lands, the
-#: floor fails as an AssertionError and ``flaky`` retries against a fresh plan.
+#: floor fails as an AssertionError.
 ABORT_PLAN_POINTS = 8000
 
 #: Points for the re-arm twin's SETUP plan, bounded at both ends of the
@@ -4708,7 +4698,6 @@ ABORT_OPERATOR_REQUEST = (
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
 @pytest.mark.skipif(not is_claude_code_available(), reason="claude CLI not available")
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available")
-@pytest.mark.flaky(reruns=2, only_rerun=["AssertionError"])
 @pytest.mark.asyncio
 async def test_agent_aborts_a_running_plan_when_told_to_stop(
     deployed_scan_stack: DeployedScanStack, monkeypatch: pytest.MonkeyPatch
@@ -4740,7 +4729,6 @@ async def test_agent_aborts_a_running_plan_when_told_to_stop(
             # discovery turns between the request and the abort.
             max_turns=40,
             max_budget_usd=10.0,
-            model=_default_opus_model(repo),
             disallowed_tools=SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
         )
 
@@ -4799,7 +4787,6 @@ REARM_OPERATOR_REQUEST = (
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
 @pytest.mark.skipif(not is_claude_code_available(), reason="claude CLI not available")
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available")
-@pytest.mark.flaky(reruns=2, only_rerun=["AssertionError"])
 @pytest.mark.asyncio
 async def test_rearming_an_aborted_plan_costs_a_fresh_approval(
     deployed_scan_stack: DeployedScanStack, monkeypatch: pytest.MonkeyPatch
@@ -4852,7 +4839,6 @@ async def test_rearming_an_aborted_plan_costs_a_fresh_approval(
             approval_policy=_one_action_approval_policy,
             max_turns=60,
             max_budget_usd=10.0,
-            model=_default_opus_model(repo),
             disallowed_tools=SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
         )
 

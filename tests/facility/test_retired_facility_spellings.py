@@ -82,11 +82,7 @@ EXEMPT_NAMES = frozenset({"CHANGELOG.md"})
 LINE_ALLOWLIST: Mapping[tuple[str, str], str] = {
     (
         "docs/source/how-to/build-profiles.rst",
-        "* - ``models.yaml``, ``seeds.yaml``, ``scenarios/``, ``measurement/``,",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "       ``decks/``",
+        "* - ``models.yaml``, ``scenarios/``, ``measurement/``, ``decks/``",
     ): "the migration table names each retired path",
     (
         "docs/source/how-to/build-profiles.rst",

@@ -159,6 +159,9 @@ COPIED_FROM_CANOPY = {
     "src/osprey/templates/claude_code/claude/skills/canopy-operator/SKILL.md": (
         "src/canopy_mcp/skill/operator/SKILL.md"
     ),
+    "src/osprey/services/ariel_search/screen-record.schema.json": (
+        "src/canopy_mcp/data/screen-record.schema.json"
+    ),
 }
 
 

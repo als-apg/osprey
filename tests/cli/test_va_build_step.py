@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -55,7 +56,7 @@ def _write_profile(
     repo_dir: Path,
     *,
     deploy_va: bool = False,
-    live_standin: int | None = None,
+    standin: int | None = None,
 ) -> Path:
     """A profile sourcing its own copy of the bundled demo tree.
 
@@ -67,11 +68,9 @@ def _write_profile(
     isolation and has no need for ``osprey init``'s preset machinery.
 
     ``deploy_va`` adds the ``virtual_accelerator:`` block, which is what makes
-    the build render the service's compose file. Off by default: the view is
-    written whether or not the IOC is deployed, and rendering a service costs
-    each test a template copy.
+    the build render the service's compose file.
 
-    ``live_standin`` adds that block's stand-in port, which deploys a SECOND
+    ``standin`` adds that block's stand-in port, which deploys a SECOND
     soft-IOC and gives the deployment a THIRD control target, ``standin``. It
     implies ``deploy_va``.
     """
@@ -86,10 +85,10 @@ def _write_profile(
         "channel_finder_mode": "hierarchical",
         "config": dict(POSTURE_FLOOR),
     }
-    if deploy_va or live_standin is not None:
+    if deploy_va or standin is not None:
         profile["virtual_accelerator"] = {"port": 5064}
-        if live_standin is not None:
-            profile["virtual_accelerator"]["live_standin"] = live_standin
+        if standin is not None:
+            profile["virtual_accelerator"]["standin"] = standin
     path = repo_dir / "profile.yml"
     path.write_text(yaml.dump(profile, default_flow_style=False))
     return path
@@ -116,10 +115,12 @@ def _build(repo_dir: Path) -> Path:
     return repo_dir / "build"
 
 
-@pytest.fixture(autouse=True)
-def detected_provider_key(monkeypatch):
+@pytest.fixture(scope="module", autouse=True)
+def detected_provider_key() -> Iterator[None]:
     """Keep the build's provider-credential summary from warning about a miss."""
-    monkeypatch.setenv("CBORG_API_KEY", "test-key")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("CBORG_API_KEY", "test-key")
+        yield
 
 
 def _served_addresses(project_dir: Path) -> set[str]:
@@ -127,8 +128,48 @@ def _served_addresses(project_dir: Path) -> set[str]:
     return set(document["channels"])
 
 
+#: A gauge readback the facility adds to its own records.
+ADDED_READBACK = "SR:VAC:GAUGE:SR01:PRESSURE:RB2"
+
+#: The operator's own ``.env``, which the build has no reason to touch.
+OPERATOR_ENV = "OTHER=x\n"
+
+STANDIN_PORT = 5074
+
+
+@pytest.fixture(scope="module")
+def plain_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A built repo that deploys the VA alone, with an added readback and its own ``.env``."""
+    repo_dir = tmp_path_factory.mktemp("plain") / "repo"
+    _write_profile(repo_dir, deploy_va=True)
+    records = repo_dir / repo_layout.entry("facility").path / "records" / "channels.yaml"
+    channels = yaml.safe_load(records.read_text())
+    gauge = next(c for c in channels if c["id"] == "SR:VAC:GAUGE:SR01:PRESSURE:RB")
+    channels.append(
+        {
+            **gauge,
+            "id": ADDED_READBACK,
+            "names": ["StorageRing_VacGauge_SR01_Pressure_Readback_2"],
+            "description": "Facility-added gauge readback",
+        }
+    )
+    records.write_text(yaml.safe_dump(channels, sort_keys=False))
+    (repo_dir / ".env").write_text(OPERATOR_ENV)
+    _build(repo_dir)
+    return repo_dir
+
+
+@pytest.fixture(scope="module")
+def standin_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A built repo that deploys the VA and a stand-in beside it."""
+    repo_dir = tmp_path_factory.mktemp("standin") / "repo"
+    _write_profile(repo_dir, standin=STANDIN_PORT)
+    _build(repo_dir)
+    return repo_dir
+
+
 class TestGeneratedFromProfileData:
-    def test_the_compose_mount_resolves_to_the_view_written(self, tmp_path):
+    def test_the_compose_mount_resolves_to_the_view_written(self, plain_repo):
         """The mount and the view have to name one tree.
 
         The entrypoint reads ``simulator/addresses.json`` under ``/data``.
@@ -137,53 +178,27 @@ class TestGeneratedFromProfileData:
         ``simulator``, and it is the view the build wrote only when the mount is
         spelled against the output zone.
         """
-        repo_dir = tmp_path / "repo"
-        _write_profile(repo_dir, deploy_va=True)
-
-        project_dir = _build(repo_dir)
+        project_dir = plain_repo / "build"
 
         compose = (
             project_dir / "services" / "virtual_accelerator" / "docker-compose.yml"
         ).read_text()
         mount = next(line.strip() for line in compose.splitlines() if ":/data:" in line)
         source = mount.removeprefix("- ").split(":/data:")[0]
-        served = (repo_dir / source / "simulator" / ADDRESSES_FILE).resolve()
+        served = (plain_repo / source / "simulator" / ADDRESSES_FILE).resolve()
         assert served == (project_dir / "data" / "simulator" / ADDRESSES_FILE).resolve()
         assert served.is_file()
 
-    def test_facility_data_edit_reaches_the_served_channel_set(self, tmp_path):
-        repo_dir = tmp_path / "repo"
-        _write_profile(repo_dir)
-        records = repo_dir / repo_layout.entry("facility").path / "records" / "channels.yaml"
-        channels = yaml.safe_load(records.read_text())
-        gauge = next(c for c in channels if c["id"] == "SR:VAC:GAUGE:SR01:PRESSURE:RB")
-        channels.append(
-            {
-                **gauge,
-                "id": "SR:VAC:GAUGE:SR01:PRESSURE:RB2",
-                "names": ["StorageRing_VacGauge_SR01_Pressure_Readback_2"],
-                "description": "Facility-added gauge readback",
-            }
-        )
-        records.write_text(yaml.safe_dump(channels, sort_keys=False))
+    def test_facility_data_edit_reaches_the_served_channel_set(self, plain_repo):
+        assert ADDED_READBACK in _served_addresses(plain_repo / "build")
 
-        project_dir = _build(repo_dir)
-
-        assert "SR:VAC:GAUGE:SR01:PRESSURE:RB2" in _served_addresses(project_dir)
-
-    def test_the_build_writes_nothing_into_the_repo_env(self, tmp_path):
+    def test_the_build_writes_nothing_into_the_repo_env(self, plain_repo):
         """The view is the container's whole input; ``.env`` carries no pointer."""
-        repo_dir = tmp_path / "repo"
-        _write_profile(repo_dir)
-        (repo_dir / ".env").write_text("OTHER=x\n")
-
-        _build(repo_dir)
-
-        assert (repo_dir / ".env").read_text() == "OTHER=x\n"
+        assert (plain_repo / ".env").read_text() == OPERATOR_ENV
 
 
-class TestLiveStandinReachesTheRender:
-    """``virtual_accelerator.live_standin`` has to survive a whole real build.
+class TestStandinReachesTheRender:
+    """``virtual_accelerator.standin`` has to survive a whole real build.
 
     tests/cli/test_inject_va_gateways.py covers the injector against a template
     render; only a real ``osprey build`` shows that nothing between the profile
@@ -193,46 +208,40 @@ class TestLiveStandinReachesTheRender:
 
     The stand-in is a THIRD control target, ``standin``, not a rewrite of
     ``live``: the build gives it its own
-    ``control_system.connector.live_standin`` block and touches nothing that
+    ``control_system.connector.standin`` block and touches nothing that
     describes the facility's machine. So the acknowledgment gating
     ``control_target_set live`` stays the profile's to state, and a whole build
     must be shown NOT to write it.
     """
 
-    STANDIN_PORT = 5074
+    def test_the_render_carries_both_instances_and_no_acknowledgment(self, standin_repo):
+        config = yaml.safe_load((standin_repo / "build" / "config.yml").read_text())
 
-    def test_the_render_carries_both_instances_and_no_acknowledgment(self, tmp_path):
-        repo_dir = tmp_path / "repo"
-        _write_profile(repo_dir, live_standin=self.STANDIN_PORT)
-
-        config = yaml.safe_load((_build(repo_dir) / "config.yml").read_text())
-
-        assert config["services"]["live_standin"] == {
+        assert config["services"]["standin"] == {
             "path": "./services/virtual_accelerator",
-            "port": self.STANDIN_PORT,
+            "port": STANDIN_PORT,
         }
-        assert "live_standin" in config["deployed_services"]
+        assert "standin" in config["deployed_services"]
         # The stand-in is reached as `standin`, so nothing here speaks for the
         # operator about `live`: the acknowledgment stays the profile's to say,
         # exactly as on a deployment that asked for no stand-in.
         assert "live_gateway_acknowledged" not in config["control_system"]["target_switch"]
+        # Nor does the build state a limits posture the profile leaves out.
+        assert "limits_checking" not in config["control_system"]
 
-    def test_the_compose_file_describes_a_second_container(self, tmp_path):
+    def test_the_compose_file_describes_a_second_container(self, standin_repo):
         """One template directory, two soft-IOCs, named for what each serves."""
-        repo_dir = tmp_path / "repo"
-        _write_profile(repo_dir, live_standin=self.STANDIN_PORT)
-
-        project_dir = _build(repo_dir)
+        project_dir = standin_repo / "build"
 
         compose = (
             project_dir / "services" / "virtual_accelerator" / "docker-compose.yml"
         ).read_text()
-        assert "live-standin" in compose
-        assert f"{self.STANDIN_PORT}" in compose
+        assert "standin" in compose
+        assert f"{STANDIN_PORT}" in compose
         # And no second copy of the template tree was staged for it.
-        assert not (project_dir / "services" / "live_standin").exists()
+        assert not (project_dir / "services" / "standin").exists()
 
-    def test_compose_is_handed_the_shared_file_once(self, tmp_path):
+    def test_compose_is_handed_the_shared_file_once(self, standin_repo):
         """Two instances, one compose file, one ``-f``.
 
         Both service blocks carry the same ``path``, and the file that path
@@ -245,24 +254,19 @@ class TestLiveStandinReachesTheRender:
         """
         from osprey.deployment.container_lifecycle import as_built_compose_files
 
-        repo_dir = tmp_path / "repo"
-        _write_profile(repo_dir, live_standin=self.STANDIN_PORT)
-        config = yaml.safe_load((_build(repo_dir) / "config.yml").read_text())
+        config = yaml.safe_load((standin_repo / "build" / "config.yml").read_text())
 
-        compose_files = as_built_compose_files(config, repo_dir)
+        compose_files = as_built_compose_files(config, standin_repo)
 
         va_files = [path for path in compose_files if "virtual_accelerator" in path]
         assert len(va_files) == 1, compose_files
         assert len(compose_files) == len(set(compose_files))
 
-    def test_a_build_without_the_key_deploys_one_instance(self, tmp_path):
-        repo_dir = tmp_path / "repo"
-        _write_profile(repo_dir, deploy_va=True)
+    def test_a_build_without_the_key_deploys_one_instance(self, plain_repo):
+        config = yaml.safe_load((plain_repo / "build" / "config.yml").read_text())
 
-        config = yaml.safe_load((_build(repo_dir) / "config.yml").read_text())
-
-        assert "live_standin" not in config["services"]
-        assert "live_standin" not in config["deployed_services"]
+        assert "standin" not in config["services"]
+        assert "standin" not in config["deployed_services"]
         # Unchanged by the stand-in becoming a target of its own: this build
         # never wrote the key, and now neither does the one above.
         assert "live_gateway_acknowledged" not in config["control_system"]["target_switch"]

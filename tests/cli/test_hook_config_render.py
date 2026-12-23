@@ -53,6 +53,7 @@ _EXPECTED_KEYS = {
     "control_system_write_tools",
     "facility_write_tools",
     "governed_tools",
+    "framework_prefixes",
     "mixed_read_write_tools",
     "lane_addressed_tools",
     "measurement",
@@ -285,6 +286,24 @@ def test_server_prefixes_names_every_enabled_server(tmp_path):
     ):
         assert expected in prefixes
     assert len(prefixes) == len(set(prefixes)), "duplicate server prefix"
+
+
+def test_framework_prefixes_name_the_framework_servers_and_their_clones_alone(tmp_path):
+    """The hooks know a framework tool by these prefixes and by nothing else.
+
+    A clone made with ``extends`` serves the framework's tools under its own
+    name, so it is listed; a facility server is not, so its ``set_point`` (or an
+    ``execute`` of its own) is never read as the framework's.
+    """
+    manager, project_dir = _create_project(tmp_path)
+    _reconfigure(project_dir, claude_code_servers=_MULTI_SERVER)
+    config = _regenerate(manager, project_dir)
+
+    prefixes = config["framework_prefixes"]
+    for expected in ("mcp__controls__", "mcp__python__", "mcp__python2__", "mcp__bluesky__"):
+        assert expected in prefixes
+    assert "mcp__sitectl__" not in prefixes
+    assert set(prefixes) <= set(config["server_prefixes"])
 
 
 def test_server_prefixes_excludes_disabled_servers(tmp_path):

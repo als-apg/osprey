@@ -40,8 +40,8 @@ Entries, by surface
 The identity is whoever was acting. So on a multi-user deployment, each
 person's entries are written from their own spool, and the record files them
 under that person (:ref:`how it is resolved <audit-trail-identity-ladder>`).
-The ``surface`` is the layer that decided, so a gallery refusal and a config
-refusal never share one.
+The ``surface`` is the layer that decided, so a hook's refusal and the
+executor's never share one.
 
 .. list-table::
    :header-rows: 1
@@ -49,24 +49,9 @@ refusal never share one.
 
    * - ``surface``
      - What it records
-   * - ``http_config``
-     - The settings drawer's Config tab --- ``PATCH`` and ``PUT`` on
-       ``/api/config`` --- refusing protected keys in ``config.yml``, whether
-       set, deleted, or reshaped by a whole-document replace
    * - ``setup_patch``
      - The ``setup_patch`` MCP tool the agent calls directly, refusing
        protected keys in the file it was pointed at
-   * - ``claude_setup``
-     - The Claude-setup file API (``/api/claude-setup``), which edits files
-       under ``.claude/``, refusing reserved paths on both saving an existing
-       file and creating a new one
-   * - ``scaffold_gallery``
-     - The artifact galleries in the settings drawer (Behavior, Safety, Memory,
-       Config), refusing reserved paths across all six of their write and
-       delete operations
-   * - ``scaffold_restore``
-     - The startup restore that puts durably-saved artifact bodies back,
-       refusing store records that name a reserved path
    * - ``executor``
      - Python runs a safety layer refused --- see
        :ref:`python-executor-protected-paths`
@@ -131,7 +116,7 @@ refusal never share one.
 - ``approved``: the harness reported that the call ran.
 - ``denied``: the turn ended without it --- declined or interrupted.
 
-A write the switch's *allowed* position let run has no ``ask``: its
+A write the write switch's *allowed* position let run has no ``ask``: its
 ``approved`` names ``approver=write_switch`` in ``detail``.
 ``safety_watchdog`` has its own too: ``flagged``, ``clear``, ``unavailable``,
 ``stop``, ``continue`` and ``stop_unconfirmed``.
@@ -195,8 +180,7 @@ JSON object:
    * - ``decision``
      - ``allowed``, ``refused``, ``ask``, ``approved`` or ``denied``
    * - ``reason``
-     - Short machine-readable reason --- ``protected_key``, ``reserved path``,
-       ``reserved path in ownership store``; a control-system write the
+     - Short machine-readable reason --- ``protected_key``; a control-system write the
        write posture refused reads ``posture`` on every surface (the hook,
        the MCP server and the Python executor all spell it the same way);
        ``code_review`` is a code review's own record, on ``hook_approval`` (a
@@ -211,7 +195,7 @@ JSON object:
        the same way the refusal message names it; on the web surfaces, the
        login the request came from --- see :ref:`audit-trail-identity-keys`.
        An MCP server's own record adds ``approval=approved approver=<who>``
-       when an approval (a person's or the switch's) let the call through, and a control-target
+       when an approval (a person's or the write switch's) let the call through, and a control-target
        switch adds ``from_target=`` and ``to_target=``. A control-system write
        adds the account and host the control system sees it from, and the
        person behind a dispatched run or a queued plan; see
@@ -561,8 +545,8 @@ own, and the record answers each login only what that login may see. A
 terminal's login reads what its own identity wrote, so alice's terminal cannot
 read bob's entries, though both are in one record. Inside a container the admin
 tier reads its own entries without a shell. ``GET /api/audit/recent`` returns
-the newest ``audit`` entries this identity wrote, newest first, behind the same
-switch as the Config panel (``web.config_panel.enabled``). It never reaches
+the newest ``audit`` entries this identity wrote, newest first, to the admin
+login alone (``web.config_panel.enabled``). It never reaches
 another identity's.
 
 **The deployment-wide view is a reader's.** A reader is a person the profile

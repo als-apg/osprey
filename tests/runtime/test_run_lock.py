@@ -21,10 +21,9 @@ from typing import Any
 
 import pytest
 
-import osprey.runtime
-import osprey.runtime.guarded_run as guarded_run
+import osprey_connectors.run_lock as run_lock
 from osprey.runtime import ENV_CONTROL_TARGET
-from osprey.runtime.guarded_run import (
+from osprey_connectors.run_lock import (
     ENV_CONTROL_IDENTITY,
     LOCK_FILE_NAME,
     ActionContext,
@@ -57,13 +56,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def _holder(directory: Path) -> dict[str, Any] | None:
     text = (directory / LOCK_FILE_NAME).read_text(encoding="utf-8")
     return json.loads(text) if text else None
-
-
-def test_osprey_runtime_reexports_the_directory_and_its_names() -> None:
-    assert osprey.runtime.guarded_run_dir is guarded_run.guarded_run_dir
-    assert osprey.runtime.GUARDED_RUN_DIR is guarded_run.GUARDED_RUN_DIR
-    assert osprey.runtime.LOCK_FILE_NAME is guarded_run.LOCK_FILE_NAME
-    assert {"guarded_run_dir", "GUARDED_RUN_DIR", "LOCK_FILE_NAME"} <= set(osprey.runtime.__all__)
 
 
 def test_the_lock_records_its_holder_and_releases() -> None:
@@ -120,7 +112,7 @@ def test_another_process_is_busy_while_the_lock_is_held(repo: Path) -> None:
     child = textwrap.dedent(
         """
         import sys
-        from osprey.runtime.guarded_run import OspreyRunBusy, lock
+        from osprey_connectors.run_lock import OspreyRunBusy, lock
 
         try:
             with lock("live"):
@@ -161,12 +153,12 @@ def test_a_forked_child_neither_holds_nor_keeps_the_lock(repo: Path) -> None:
     child = textwrap.dedent(
         """
         import os, time
-        import osprey.runtime._run_state as _run_state
-        from osprey.runtime.guarded_run import lock
+        import osprey_connectors.run_lock as run_lock
+        from osprey_connectors.run_lock import lock
 
         with lock("live"):
             if os.fork() == 0:
-                print(os.getpid(), _run_state.STATE.hold is None, flush=True)
+                print(os.getpid(), run_lock._STATE.hold is None, flush=True)
                 time.sleep(60)
                 os._exit(0)
             time.sleep(60)
@@ -240,23 +232,24 @@ def test_a_link_planted_as_the_lock_is_refused(tmp_path: Path) -> None:
 
 def test_a_join_inside_the_lock_runs_under_it_and_releases_nothing() -> None:
     with lock("live") as directory:
-        hold = osprey.runtime._run_state.STATE.hold
+        hold = run_lock._STATE.hold
         with lock(None, join=True) as joined:
             assert joined == directory
-            assert osprey.runtime._run_state.STATE.hold is hold
-        assert osprey.runtime._run_state.STATE.hold is hold, "a join releases nothing"
+            assert run_lock._STATE.hold is hold
+        assert run_lock._STATE.hold is hold, "a join releases nothing"
         assert _holder(directory) == {
             "pid": os.getpid(),
             "started": hold.started,
             "owner": None,
             "target": "live",
             "identity": None,
+            "tool": None,
         }
 
-    assert osprey.runtime._run_state.STATE.hold is None
+    assert run_lock._STATE.hold is None
     with lock(None, join=True):
-        assert osprey.runtime._run_state.STATE.hold is not None, "a join with no hold takes one"
-    assert osprey.runtime._run_state.STATE.hold is None
+        assert run_lock._STATE.hold is not None, "a join with no hold takes one"
+    assert run_lock._STATE.hold is None
 
 
 def test_a_join_on_another_target_is_refused() -> None:
@@ -269,11 +262,11 @@ def test_a_join_on_another_target_is_refused() -> None:
 
 
 #: The context of a run on ``live`` for the account ``alice``.
-ALICE_LIVE = ActionContext(target="live", owner="alice", approved_target="live")
+ALICE_LIVE = ActionContext(target="live", owner="alice", approved_target="live", tool="execute")
 
 
 def _hold() -> Any:
-    return osprey.runtime._run_state.STATE.hold
+    return run_lock._STATE.hold
 
 
 def test_the_hold_keeps_the_context_and_the_record_names_owner_target_identity(
@@ -290,6 +283,7 @@ def test_the_hold_keeps_the_context_and_the_record_names_owner_target_identity(
             "owner": "alice",
             "target": "live",
             "identity": "osprey-scan",
+            "tool": "execute",
         }
 
     assert _holder(directory) is None
@@ -340,7 +334,7 @@ def test_a_join_without_a_context_runs_under_the_held_one() -> None:
 def test_a_join_with_the_same_context_runs_under_the_hold() -> None:
     with lock("live", context=ALICE_LIVE):
         hold = _hold()
-        same = ActionContext(target="live", owner="alice", approved_target="live")
+        same = ActionContext(target="live", owner="alice", approved_target="live", tool="execute")
         with lock("live", join=True, context=same):
             assert _hold() is hold
 
@@ -379,13 +373,13 @@ def test_a_busy_run_names_the_holders_owner_target_and_identity(
     child = textwrap.dedent(
         """
         import json, sys
-        from osprey.runtime.guarded_run import OspreyRunBusy, lock
+        from osprey_connectors.run_lock import OspreyRunBusy, lock
 
         try:
             with lock("live"):
                 pass
         except OspreyRunBusy as exc:
-            print(json.dumps([exc.pid, exc.owner, exc.target, exc.identity, str(exc)]))
+            print(json.dumps([exc.pid, exc.owner, exc.target, exc.identity, exc.tool, str(exc)]))
             sys.exit(3)
         """
     )
@@ -402,9 +396,16 @@ def test_a_busy_run_names_the_holders_owner_target_and_identity(
         )
 
     assert busy.returncode == 3, busy.stderr
-    pid, owner, target, identity, message = json.loads(busy.stdout)
-    assert (pid, owner, target, identity) == (os.getpid(), "alice", "live", "osprey-scan")
-    assert "owner alice, target live, identity osprey-scan" in message
+    pid, owner, target, identity, tool, message = json.loads(busy.stdout)
+    assert (pid, owner, target, identity, tool) == (
+        os.getpid(),
+        "alice",
+        "live",
+        "osprey-scan",
+        "execute",
+    )
+    assert message.splitlines()[0] == "target live is busy: a script is running on it"
+    assert "\nowner alice\n" in message and "\nidentity osprey-scan\n" in message
 
 
 def test_a_busy_run_in_process_names_the_holder() -> None:
@@ -418,22 +419,67 @@ def test_a_busy_run_in_process_names_the_holder() -> None:
         "live",
         None,
     )
-    assert "identity unknown" in str(caught.value)
+    assert "identity" not in str(caught.value), "a field the record does not name has no line"
+
+
+@pytest.mark.parametrize(
+    ("tool", "words"),
+    [
+        (run_lock.BLUESKY_PLAN_TOOL, "a Bluesky plan"),
+        ("pyaml_measure", "a pyAML measurement"),
+        ("execute", "a script"),
+        ("execute_file", "a script"),
+        (None, "another guarded run"),
+        ("other_tool", "a other_tool run"),
+    ],
+)
+def test_a_busy_refusal_names_what_holds_the_target(tool: str | None, words: str) -> None:
+    busy = OspreyRunBusy("/repo/var/guarded_run/va", 7, "s", "alice", "va", "ops", tool)
+
+    assert str(busy).splitlines() == [
+        f"target va is busy: {words} is running on it",
+        "owner alice",
+        "since s",
+        "pid 7",
+        "identity ops",
+        "lock /repo/var/guarded_run/va",
+    ]
+
+
+def test_every_guarded_tool_has_operator_words() -> None:
+    from osprey.cli.build_posture_check import GUARDED_TOOLS
+
+    for tool in (*GUARDED_TOOLS, run_lock.BLUESKY_PLAN_TOOL):
+        assert tool in run_lock._HOLDER_WORDS, tool
 
 
 @pytest.mark.parametrize(
     ("record", "expected"),
     [
-        ({"pid": 7, "started": "s"}, (7, "s", None, None, None)),
+        ({"pid": 7, "started": "s"}, (7, "s", None, None, None, None)),
         (
-            {"pid": 7, "started": "s", "owner": 3, "target": ["live"], "identity": True},
-            (7, "s", None, None, None),
+            {
+                "pid": 7,
+                "started": "s",
+                "owner": 3,
+                "target": ["live"],
+                "identity": True,
+                "tool": 1,
+            },
+            (7, "s", None, None, None, None),
         ),
         (
-            {"pid": 7, "started": "s", "owner": "o", "target": "va", "identity": "i"},
-            (7, "s", "o", "va", "i"),
+            {
+                "pid": 7,
+                "started": "s",
+                "owner": "o",
+                "target": "va",
+                "identity": "i",
+                "tool": "bluesky_plan",
+            },
+            (7, "s", "o", "va", "i", "bluesky_plan"),
         ),
-        ([1, 2], (None, None, None, None, None)),
+        ([1, 2], (None, None, None, None, None, None)),
     ],
     ids=["old-record", "wrong-types", "full", "not-a-dict"],
 )
@@ -444,7 +490,7 @@ def test_the_holder_record_reads_unknown_fields_as_none(
     path.write_text(json.dumps(record), encoding="utf-8")
     fd = os.open(path, os.O_RDONLY)
     try:
-        assert guarded_run._read_holder(fd) == expected
+        assert run_lock._read_holder(fd) == expected
     finally:
         os.close(fd)
 
@@ -457,7 +503,7 @@ def test_the_target_directory_holds_only_the_lock_after_a_run() -> None:
 
 
 #: The script that holds ``live``'s lock and forks from a second thread while
-#: one step of the lock's entry or release is blocked. ``_run_state.LOCK`` is a
+#: one step of the lock's entry or release is blocked. ``run_lock._LOCK`` is a
 #: probe lock: the blocked step goes on once the fork is found waiting on that
 #: lock, or once the fork has returned without waiting, so neither outcome
 #: rests on a sleep. The parent prints whether the hold was published at the
@@ -469,9 +515,8 @@ _FORK_DURING = textwrap.dedent(
 
     warnings.filterwarnings("ignore", category=DeprecationWarning)
 
-    import osprey.runtime._run_state as _run_state
-    import osprey.runtime.guarded_run as guarded_run
-    from osprey.runtime.guarded_run import lock
+    import osprey_connectors.run_lock as run_lock
+    from osprey_connectors.run_lock import lock
 
     STEP = sys.argv[1]
     go = threading.Event()
@@ -504,12 +549,12 @@ _FORK_DURING = textwrap.dedent(
 
 
     def note_published():
-        published.append(_run_state.STATE.hold is not None)
+        published.append(run_lock._STATE.hold is not None)
 
 
     # Registered before the runtime's hooks, so it runs after them at a fork.
     os.register_at_fork(before=note_published)
-    _run_state.LOCK = ProbeLock()
+    run_lock._LOCK = ProbeLock()
     lock_fd = []
 
 
@@ -520,13 +565,13 @@ _FORK_DURING = textwrap.dedent(
 
 
     if STEP == "write_holder":
-        write_holder = guarded_run._write_holder
+        write_holder = run_lock._write_holder
 
         def blocking_write_holder(fd, *args):
             wait_here()
             return write_holder(fd, *args)
 
-        guarded_run._write_holder = blocking_write_holder
+        run_lock._write_holder = blocking_write_holder
     elif STEP == "flock":
         flock = fcntl.flock
 
@@ -563,8 +608,8 @@ _FORK_DURING = textwrap.dedent(
         blocked.wait()
         pid = os.fork()
         if pid == 0:
-            path = guarded_run.guarded_run_dir("live") / guarded_run.LOCK_FILE_NAME
-            free = _run_state.LOCK.acquire(blocking=False)
+            path = run_lock.guarded_run_dir("live") / run_lock.LOCK_FILE_NAME
+            free = run_lock._LOCK.acquire(blocking=False)
             print("child", descriptor_free(path), free, flush=True)
             time.sleep(600)
             os._exit(0)
@@ -574,7 +619,7 @@ _FORK_DURING = textwrap.dedent(
 
     def locker():
         with lock("live"):
-            lock_fd.append(_run_state.STATE.hold.fd)
+            lock_fd.append(run_lock._STATE.hold.fd)
             if STEP != "close":
                 stay.wait()
 

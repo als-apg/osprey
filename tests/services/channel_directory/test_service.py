@@ -32,7 +32,19 @@ from tests._service_factory import patch_create_service
 
 VA_BUILD = {"type": "virtual_accelerator"}
 LIVE_BUILD = {"type": "epics"}
-FACILITY = {"type": "channelfinder", "settings": {"url": "http://cf.example", "timeout_s": 0.3}}
+#: The deadline is one the in-process fakes never come near, so a test that expects an
+#: answer waits for the answer, not for a slow runner to beat a short deadline. A test
+#: whose subject is a late or hanging backend states the short one with :func:`_hurried`.
+FACILITY = {"type": "channelfinder", "settings": {"url": "http://cf.example", "timeout_s": 30.0}}
+#: The deadline a test of a late or hanging backend waits out.
+SHORT_S = 0.3
+
+
+def _hurried(section: dict[str, Any] = FACILITY) -> dict[str, Any]:
+    """*section* with the short deadline, for a test whose subject is the deadline."""
+    return {**section, "settings": {**section["settings"], "timeout_s": SHORT_S}}
+
+
 _ROUTES = Path(__file__).parents[2] / "interfaces/channel_finder/fixtures/directory_routes.json"
 
 
@@ -225,6 +237,17 @@ def _config(
     return config
 
 
+def _own_standin(config: dict[str, Any]) -> dict[str, Any]:
+    """*config* with the stand-in this deployment runs for itself: its target kind is rehearsal."""
+    gateway = {"read_only": {"address": "localhost", "port": 5094}}
+    config["control_system"] = {
+        **config["control_system"],
+        "connector": {"standin": {"gateways": gateway}},
+    }
+    config.setdefault("services", {})["standin"] = {"port": 5094}
+    return config
+
+
 def _service(config: dict[str, Any], tmp_path: Path) -> Any:
     return service.DirectoryService(config, project_dir=tmp_path)
 
@@ -318,7 +341,7 @@ async def test_search_filters_by_origin_over_the_fetched_set(
 async def test_partial_on_a_slow_count(tmp_path: Path) -> None:
     FakeDirectory.rows = [_row("SR:BPM1")]
     FakeDirectory.count_delay = 5.0
-    directory = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+    directory = _service(_config(tmp_path, LIVE_BUILD, _hurried()), tmp_path)
 
     page = await asyncio.wait_for(directory.search(words="SR"), 2.0)
 
@@ -440,7 +463,7 @@ async def test_a_raising_describe_names_the_failure_class_never_its_text(
 async def test_search_past_its_deadline_leaves_no_task(tmp_path: Path) -> None:
     FakeDirectory.rows = [_row("SR:BPM1")]
     FakeDirectory.count_delay = 5.0
-    directory = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+    directory = _service(_config(tmp_path, LIVE_BUILD, _hurried()), tmp_path)
 
     await asyncio.wait_for(directory.search(words="SR"), 2.0)
 
@@ -702,11 +725,17 @@ def archivers(monkeypatch: pytest.MonkeyPatch) -> list[FakeArchiver]:
     return made
 
 
-def _archived_directory(tmp_path: Path, *, feed: bool = False, archive: bool = True) -> Any:
-    """Three rows on ``live``, an archive recording PV1 and PV3; PV1 MAJOR with *feed*."""
+def _archived_directory(
+    tmp_path: Path, *, feed: bool = False, archive: bool = True, hurried: bool = False
+) -> Any:
+    """Three rows on ``live``, an archive recording PV1 and PV3; PV1 MAJOR with *feed*.
+
+    *hurried* gives the short deadline, for a test of a store that never answers.
+    """
     FakeDirectory.rows = [_row(f"SR:PV{i}", server="ioc-a") for i in (1, 2, 3)]
     FakeAlarmState.held = {"SR:PV1": _MAJOR}
-    section = {**FACILITY, **({"alarm_state": _FEED} if feed else {})}
+    base = _hurried() if hurried else FACILITY
+    section = {**base, **({"alarm_state": _FEED} if feed else {})}
     config = _config(tmp_path, LIVE_BUILD, section, "SR:PV1", "SR:PV2")
     if archive:
         config["archiver"] = _APPLIANCE
@@ -870,7 +899,7 @@ async def test_a_store_that_hangs_on_connect_is_waited_for_once(
         await asyncio.sleep(60)
 
     monkeypatch.setattr(service.ConnectorFactory, "create_archiver_connector", hanging)
-    directory = _archived_directory(tmp_path)
+    directory = _archived_directory(tmp_path, hurried=True)
 
     pages = [await directory.search(words="SR") for _ in range(3)]
 
@@ -890,7 +919,7 @@ async def test_a_store_whose_extent_read_hangs_is_read_once_until_asked_fresh(
         await asyncio.sleep(60)
 
     monkeypatch.setattr(FakeArchiver, "store_extent", hanging)
-    directory = _archived_directory(tmp_path)
+    directory = _archived_directory(tmp_path, hurried=True)
 
     pages = [await directory.search(words="SR") for _ in range(3)]
     assert len(reads) == 1
@@ -952,6 +981,72 @@ async def test_describe_marks_the_record_and_removes_hidden_properties(tmp_path:
     assert missing["origin"] == "directory"
     assert missing["record"] is None
     await directory.aclose()
+
+
+# -- listing ------------------------------------------------------------------
+
+
+async def test_a_listed_name_is_answered_without_a_search(tmp_path: Path, built: list[Any]) -> None:
+    FakeDirectory.records = {"SR:BPM1": DirectoryRecord(row=_row("SR:BPM1"), properties={})}
+    directory = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+
+    assert await directory.listing("SR:BPM1", limit=5) == service.Listing(listed=True)
+    assert built[0].searches == []
+    await directory.aclose()
+
+
+async def test_an_unlisted_name_is_offered_the_listed_names_ending_with_it(
+    tmp_path: Path, built: list[Any]
+) -> None:
+    FakeDirectory.rows = [_row("A:SR:BPM1"), _row("SR:BPM10"), _row("B:SR:BPM1"), _row("sr:bpm1")]
+    directory = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+
+    listing = await directory.listing("SR:BPM1", limit=5)
+
+    assert listing == service.Listing(listed=False, ending=("A:SR:BPM1", "B:SR:BPM1"))
+    (query,) = built[0].searches
+    assert (query.name, query.page_size) == ("*SR:BPM1", 6)
+    await directory.aclose()
+
+
+async def test_the_names_offered_stop_at_the_limit(tmp_path: Path) -> None:
+    FakeDirectory.rows = [_row(f"{prefix}:SR:BPM1") for prefix in "ABCD"]
+    directory = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+
+    listing = await directory.listing("SR:BPM1", limit=3)
+
+    assert listing == service.Listing(
+        listed=False, ending=("A:SR:BPM1", "B:SR:BPM1", "C:SR:BPM1"), more=True
+    )
+    await directory.aclose()
+
+
+@pytest.mark.parametrize("name", ["SR:*", "SR BPM1", "=SR:BPM1", ""])
+async def test_a_name_that_is_not_one_plain_term_is_not_searched(
+    tmp_path: Path, built: list[Any], name: str
+) -> None:
+    FakeDirectory.rows = [_row("A:SR:BPM1")]
+    directory = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+
+    assert await directory.listing(name, limit=5) == service.Listing(listed=False)
+    assert built[0].searches == []
+    await directory.aclose()
+
+
+async def test_a_directory_that_cannot_say_answers_no_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _down(self: Any, name: str, deadline: float) -> Any:  # noqa: ARG001 - a fake
+        return Unavailable("no answer")
+
+    no_directory = _service(_config(tmp_path, LIVE_BUILD, None), tmp_path)
+    assert await no_directory.listing("SR:BPM1", limit=5) is None
+
+    monkeypatch.setattr(FakeDirectory, "describe", _down)
+    silent = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+    assert await silent.listing("SR:BPM1", limit=5) is None
+    await no_directory.aclose()
+    await silent.aclose()
 
 
 def _described_rows(name: str) -> None:
@@ -1022,7 +1117,7 @@ async def test_backend_per_target(tmp_path: Path, record: _Record) -> None:
         "alarm_log": {"type": "phoebus_alarm_logger", "settings": {"url": "http://al"}},
         "alarm_state": {"replay_file": "demo:example-alarms"},
     }
-    directory = _service(_config(tmp_path, VA_BUILD, section), tmp_path)
+    directory = _service(_own_standin(_config(tmp_path, VA_BUILD, section)), tmp_path)
 
     backend, source, reason = await directory.backend("channel_directory")
     assert (backend.spec.type, source.target, reason) == ("simulator_view", "va", None)
@@ -1168,10 +1263,14 @@ async def test_target_move_clears_the_cache(
 async def test_no_source_form_at_standin(tmp_path: Path, built: list[Any], record: _Record) -> None:
     record.move("standin", 1)
     section = {"alarm_state": {"replay_file": "demo:example-alarms"}}
-    directory = _service(_config(tmp_path, VA_BUILD, section), tmp_path)
+    config = _own_standin(_config(tmp_path, VA_BUILD, section))
+    directory = _service(config, tmp_path)
 
     expected = _connectors.unavailable_payload(
-        _connectors.NO_SOURCE_REASON, target="standin", words={"standin": EPICS_WORDS}
+        _connectors.NO_SOURCE_REASON,
+        target="standin",
+        words={"standin": EPICS_WORDS},
+        config=config,
     )
 
     assert await directory.search(words="SR") == _no_source_page(expected)
@@ -1220,13 +1319,13 @@ async def test_every_search_outcome_carries_the_page_fields(
     record.move("live", 1)
     found = await _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path).search(words="SR")
     FakeDirectory.search_delay = 1.0
-    late = await _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path).search(words="SR")
+    late = await _service(_config(tmp_path, LIVE_BUILD, _hurried()), tmp_path).search(words="SR")
     no_source = await _service(_config(tmp_path, LIVE_BUILD, {"display": {}}), tmp_path).search(
         words="SR"
     )
 
     assert found["outcome"] == "found"
-    assert (late["outcome"], late["reason"]) == ("unavailable", "no answer within 0.3 s")
+    assert (late["outcome"], late["reason"]) == ("unavailable", f"no answer within {SHORT_S:g} s")
     assert (no_source["outcome"], no_source["reason"]) == (
         "unavailable",
         _connectors.NO_SOURCE_REASON,

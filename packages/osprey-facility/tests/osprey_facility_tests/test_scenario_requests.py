@@ -144,16 +144,6 @@ def test_a_withdrawn_notice_is_accepted() -> None:
     assert notice.outcome is not None and notice.outcome.state == "withdrawn"
 
 
-def test_an_unknown_outcome_is_refused() -> None:
-    line = _line(_request(outcome={"state": "closed", "by": "bob"}))
-    assert "`requests`[0].outcome.state: must be one of" in line
-
-
-def test_an_outcome_without_its_login_is_refused() -> None:
-    line = _line(_request(outcome={"state": "accepted"}))
-    assert "`requests`[0].outcome: missing keys ['by']" in line
-
-
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
@@ -165,22 +155,44 @@ def test_an_outcome_without_its_login_is_refused() -> None:
         ({"when": {"days_ago": 1, "time": "09:00+02:00"}}, "must not carry a timezone offset"),
         ({"facts": {"nested": {"a": 1}}}, "`requests`[0].facts.nested: must be a string"),
         ({"thread": [{"author": "bob", "text": "hi"}]}, "`requests`[0].thread[0]: missing keys"),
+        pytest.param(
+            {"outcome": {"state": "closed", "by": "bob"}},
+            "`requests`[0].outcome.state: must be one of",
+            id="an_unknown_outcome",
+        ),
+        pytest.param(
+            {"outcome": {"state": "accepted"}},
+            "`requests`[0].outcome: missing keys ['by']",
+            id="an_outcome_without_its_login",
+        ),
+        pytest.param(
+            {
+                "thread": [
+                    {
+                        "author": "bob",
+                        "when": {"days_ago": 2, "time": "09:00:00"},
+                        "text": "Early.",
+                    }
+                ]
+            },
+            "`requests`[0].thread[0].when: lies before the request was filed",
+            id="a_reply_before_the_filing",
+        ),
+        pytest.param(
+            {
+                "outcome": {
+                    "state": "accepted",
+                    "by": "bob",
+                    "when": {"days_ago": 3, "time": "12:00:00"},
+                }
+            },
+            "`requests`[0].outcome.when: lies before the request was filed",
+            id="an_outcome_before_the_filing",
+        ),
     ],
 )
 def test_a_malformed_item_is_refused(changes: dict[str, Any], message: str) -> None:
     assert message in _line(_request(**changes))
-
-
-def test_a_reply_before_the_filing_is_refused() -> None:
-    thread = [{"author": "bob", "when": {"days_ago": 2, "time": "09:00:00"}, "text": "Early."}]
-    line = _line(_request(thread=thread))
-    assert "`requests`[0].thread[0].when: lies before the request was filed" in line
-
-
-def test_an_outcome_before_the_filing_is_refused() -> None:
-    outcome = {"state": "accepted", "by": "bob", "when": {"days_ago": 3, "time": "12:00:00"}}
-    line = _line(_request(outcome=outcome))
-    assert "`requests`[0].outcome.when: lies before the request was filed" in line
 
 
 def test_a_block_that_is_not_a_list_is_refused() -> None:

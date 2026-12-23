@@ -174,6 +174,7 @@ ENGINE_SCAN_PATHS: tuple[str, ...] = (
 ENGINE_ZONES: dict[str, str] = {
     "src/osprey/simulation/engines/**": "the engine plug-ins translate wiring into engine words",
     "packages/osprey-pyorbit/**": "an engine package translates wiring into its engine's words",
+    "packages/osprey-dt4acc/**": "an engine package translates wiring into its engine's words",
     "packages/osprey-connectors/src/osprey_connectors/simulation/engines.py": (
         "the engine plug-in contract's protocol table names the engine words a plug-in reads"
     ),
@@ -191,6 +192,9 @@ ENGINE_ZONES: dict[str, str] = {
     "scripts/facility_demo/**": "the demo generator authors the example facility's decks in the engine's format",
     "packages/osprey-facility/tests/osprey_facility_tests/test_fixture_mappings.py": (
         "pins the engine blocks each fixture mapping authors"
+    ),
+    "packages/osprey-facility/tests/osprey_facility_tests/test_layer_pyaml_mapping.py": (
+        "pins the engine blocks the pyaml mapping authors"
     ),
     "packages/osprey-facility/tests/osprey_facility_tests/test_measurement_single_pass.py": (
         "its stand-in engine plug-in reads, and its line model wires, the engine blocks"

@@ -99,6 +99,26 @@
 #         declares is rendered from the built project alone. It needs the
 #         engine image and the render and nothing running: the plotted
 #         samples are numbers the model solved, the stepped value among them.
+#  11. dt4acc: a third machine, tests/fixtures/dt4acc_machine, declares the
+#      dt4acc engine as a wheel built from packages/osprey-dt4acc and the
+#      dt4acc-lib pre-release it is tested with as one exact pin, beside it.
+#      Its one model is a small 6D ring; the lane adds the ring's measurement
+#      file, so the response has a step. The case asserts:
+#      a. the build installs the wheel and the pin and records the dt4acc
+#         engine, and no distribution the image carries moved: the image's
+#         own record lists dt4acc-lib and the engine among what the
+#         declaration installed and pyAT not among them, and pyAT is the
+#         version the checkout's lock holds. (The install is held to the
+#         carried versions and its second freeze fails the build on any
+#         move; the record is what that check wrote.)
+#      b. served, with reading motion stilled (the machine declares no
+#         texture and no noise, and the monitors must hold still for a
+#         window before the write), one corrector write over EPICS of the
+#         response matrix's own step moves every monitor by the matrix
+#         column's prediction, within 1 % of the column's largest entry. The
+#         matrix is fetched through the host SDK, so the deployment's
+#         model_solver solves it: the host has no dt4acc-lib. A model that
+#         never ran fails, since the column is not all zero.
 #
 # The lane fails, never skips: a case that cannot run is a FATAL.
 #
@@ -120,7 +140,7 @@
 #   ENGINE_LANE_INDEX_PORT   Port of the lane index (default PORT_BASE+90)
 #   ENGINE_LANE_CASES        Space-separated cases to run (default: all of
 #                            build rebuild serve parity matrix bundled
-#                            carried young release pyorbit)
+#                            carried young release pyorbit dt4acc)
 #   BOOT_TIMEOUT_SECS        Seconds to wait for the VA to serve (default 300)
 #   The container runtime is decided by osprey.deployment.runtime_helper.
 
@@ -134,7 +154,7 @@ PORT_BASE="${ENGINE_LANE_PORT_BASE:-22600}"
 VA_CA_PORT=$((PORT_BASE + 64))
 INDEX_PORT="${ENGINE_LANE_INDEX_PORT:-$((PORT_BASE + 90))}"
 BOOT_TIMEOUT_SECS="${BOOT_TIMEOUT_SECS:-300}"
-CASES="${ENGINE_LANE_CASES:-build rebuild serve parity matrix bundled carried young release pyorbit}"
+CASES="${ENGINE_LANE_CASES:-build rebuild serve parity matrix bundled carried young release pyorbit dt4acc}"
 PROJECT="engine-lane"
 BUNDLED_IMAGE="osprey-engine-lane-bundled-only:lane"
 PROBE_DIST="lane-young-probe"
@@ -313,7 +333,7 @@ virtual_accelerator:
 # An archive the deployment does not stand up: the lane is about the engines,
 # and a VA paired with the mock archiver is refused.
 config:
-  control_system.connector.virtual_accelerator.serving: served
+  control_system.connector.virtual_accelerator.serving: container
   archiver.type: epics_archiver
   archiver.settings.url: http://localhost:$((PORT_BASE + 95))
 YAML
@@ -657,7 +677,11 @@ fetch_pyorbit3() {
     tag="$(pyorbit_pin PYORBIT_VERSION)"
     archive="${WORK}/pyorbit3-${commit}.tar.gz"
     if [[ ! -f "${archive}" ]]; then
-        curl -fsSL --retry 3 -o "${archive}.part" \
+        # --retry alone retries neither a failed connect nor an HTTP error
+        # body, so one dropped connection to github.com would end the lane;
+        # --retry-all-errors spends the budget on those too.
+        curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 \
+            -o "${archive}.part" \
             "https://github.com/PyORBIT-Collaboration/PyORBIT3/archive/${commit}.tar.gz" ||
             fatal "PyORBIT3 ${commit} could not be fetched"
         mv "${archive}.part" "${archive}"
@@ -748,17 +772,21 @@ model = {
     "name": f"GATE_{gate}", "engine": "pyorbit", "deck": DECK,
     "settings": {"pyorbit": settings},
     "wiring": [
-        {"address": setpoint, "element": element, "engine": block},
-        {"address": readback, "element": element, "engine": block},
-        *({"address": a, "element": last, "engine": {"axis": axis}}
+        {"inputs": [{"address": setpoint}], "reads": [{"address": readback}],
+         "element": element, "engine": block},
+        *({"reads": [{"address": a}], "element": last, "engine": {"axis": axis}}
           for a, axis in zip(monitors, ("x", "y", "phase"))),
     ],
 }
-channels = [{"id": setpoint, "role": "setpoint", "pair": readback},
-            {"id": readback}, *({"id": a} for a in monitors)]
+# Every wired channel sits on a device: one for the written element, one for the BPM.
+written, monitor = {"device": f"{prefix}/WRITE"}, {"device": f"{prefix}/BPM"}
+devices = [{"id": written["device"]}, {"id": monitor["device"]}]
+channels = [{"id": setpoint, "role": "setpoint", "pair": readback, "on": written},
+            {"id": readback, "on": written}, *({"id": a, "on": monitor} for a in monitors)]
 # Rows go through JSON first: a block shared by two records would dump as a
 # YAML anchor, and each gate's appended anchors would collide in one file.
-for rel, rows in (("simulation/models.yaml", [model]), ("records/channels.yaml", channels)):
+for rel, rows in (("simulation/models.yaml", [model]), ("records/channels.yaml", channels),
+                  ("records/devices.yaml", devices)):
     with open(facility / rel, "a", encoding="utf-8") as f:
         f.write(yaml.safe_dump(json.loads(json.dumps(rows)), sort_keys=False))
 spec = {"gate": gate, "element": element, "kind": block, "step": step, "sp": setpoint,
@@ -907,6 +935,153 @@ async def main() -> None:
     for subscription in subscriptions:
         subscription.close()
     print(f"OK: {label} timing reported")
+
+asyncio.run(main())
+PY
+}
+
+# ---------------------------------------------------------------------------
+# The dt4acc machine: tests/fixtures/dt4acc_machine, with the engine wheel
+# built beside it under the name its engines.yaml declares, and a measurement
+# file stating the step the ring's response is solved at.
+# ---------------------------------------------------------------------------
+DT4ACC_FIXTURE="${WORKTREE_ROOT}/tests/fixtures/dt4acc_machine"
+# What the fixture's engines.yaml names: the wheel is built at this version.
+DT4ACC_ENGINE_VERSION="0.0.0"
+# The corrector the response case writes, and the kick step (rad) its response
+# is solved at. No record states a calibration, so the hardware step is this.
+DT4ACC_CORRECTOR="RING:HCM01:KICK:SP"
+DT4ACC_STEP="1.0e-05"
+
+scaffold_dt4acc() {
+    rm -rf "${DEPLOY}"
+    mkdir -p "${MACHINE}/facility" "${DEPLOY}/facility"
+    cp -R "${DT4ACC_FIXTURE}/." "${MACHINE}/facility/"
+    cat >"${MACHINE}/facility/identity.yaml" <<'YAML'
+code: dr
+name: dt4acc Lane Machine
+description: A small storage ring on the declared dt4acc engine, for the engine-package container lane.
+YAML
+    mkdir -p "${MACHINE}/facility/simulation/measurement"
+    printf 'corrector_delta: %s\n' "${DT4ACC_STEP}" \
+        >"${MACHINE}/facility/simulation/measurement/RING.yaml"
+    (cd "${WORKTREE_ROOT}" &&
+        SETUPTOOLS_SCM_PRETEND_VERSION="${DT4ACC_ENGINE_VERSION}" \
+            uv build --package osprey-dt4acc --wheel -o "${MACHINE}/facility/wheels") \
+        >"${WORK}/dt4acc-wheel.log" 2>&1 ||
+        { tail -40 "${WORK}/dt4acc-wheel.log" >&2; fatal "the dt4acc engine wheel did not build"; }
+    [[ -f "${MACHINE}/facility/wheels/osprey_dt4acc-${DT4ACC_ENGINE_VERSION}-py3-none-any.whl" ]] ||
+        fatal "the engine wheel is not the one engines.yaml names: $(ls "${MACHINE}/facility/wheels")"
+    git -C "${MACHINE}" init -q
+    commit_machine "the dt4acc machine"
+    git -C "${MACHINE}" tag v1.0.0
+    write_deployment
+}
+
+# The dt4acc-lib version the fixture's engines.yaml pins: one source for it.
+dt4acc_lib_pin() {
+    local value
+    value="$(sed -n 's/^ *- requirement: *dt4acc-lib==\([^ ]*\) *$/\1/p' \
+        "${DT4ACC_FIXTURE}/simulation/engines.yaml")"
+    [[ -n "${value}" ]] || fatal "${DT4ACC_FIXTURE}/simulation/engines.yaml pins no dt4acc-lib"
+    printf '%s' "${value}"
+}
+
+# The response of RING to $2, fetched through the host SDK from the render at
+# $1, held against one CA write of the matrix's own step to $2: every monitor
+# must move by the column's prediction within 1 % of its largest entry. The
+# monitors must first hold still, so no reading motion is mistaken for the
+# response.
+dt4acc_response_moves() {
+    OSPREY_CONFIG="$1/config.yml" EPICS_CA_NAME_SERVERS="localhost:${VA_CA_PORT}" \
+        EPICS_CA_AUTO_ADDR_LIST=NO EPICS_CA_ADDR_LIST="" \
+        host_py "$1" "$2" "${MACHINE}/facility/simulation/models.yaml" "${BOOT_TIMEOUT_SECS}" \
+        "${DT4ACC_STEP}" <<'PY'
+import asyncio, math, sys, time
+from pathlib import Path
+import aioca
+import yaml
+from osprey.apps.sdk import model_response_matrix
+from osprey.simulation.model_request import resolve_model_request
+
+render, sp, models_file = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+timeout, declared = float(sys.argv[4]), float(sys.argv[5])
+MODEL = "RING"
+TOLERANCE = 0.01
+STILL_S = 5
+
+model = next(m for m in yaml.safe_load(models_file.read_text(encoding="utf-8")) if m["name"] == MODEL)
+monitors = sorted({e["address"] for r in model["wiring"] for e in r.get("reads") or []
+                   if ":POSITION:" in e["address"]})
+if not monitors:
+    raise SystemExit(f"FATAL: {MODEL} wires no monitor")
+
+
+def response() -> tuple[float, dict[str, float], float, float]:
+    """The step, each monitor's predicted move, the 1 % band and the column's scale."""
+    # The step the matrix is solved at, as the SDK resolves it: the measurement
+    # file's corrector_delta in the corrector's hardware unit.
+    step = resolve_model_request(MODEL, [sp], render_root=render).steps[sp]
+    if not math.isclose(step, declared, rel_tol=1e-12):
+        raise SystemExit(f"FATAL: the response step of {sp} resolved to {step}, not {declared}")
+    sdk = model_response_matrix(MODEL, [sp], render_root=render, timeout_s=300)
+    if sdk.unsolved or sdk.columns != [sp]:
+        raise SystemExit(f"FATAL: the SDK solved columns {sdk.columns}, unsolved {sdk.unsolved}")
+    if sorted(sdk.rows) != monitors:
+        raise SystemExit(f"FATAL: the matrix rows {sdk.rows} are not the wired monitors {monitors}")
+    column = {row: values[0] for row, values in zip(sdk.rows, sdk.matrix)}
+    scale = max(abs(v) for v in column.values())
+    if not all(math.isfinite(v) for v in column.values()) or scale == 0.0:
+        raise SystemExit(f"FATAL: the column of {sp} is degenerate: {column}")
+    predicted = {m: column[m] * step for m in monitors}
+    return step, predicted, TOLERANCE * scale * abs(step), scale
+
+
+async def read() -> list[float]:
+    return [float(v) for v in await aioca.caget(monitors, timeout=5)]
+
+
+async def main() -> None:
+    deadline = time.monotonic() + timeout
+    # Served, solved and still: the same readings STILL_S seconds in a row, not
+    # all zero (the ring's 6D closed orbit is not, so all-zero readings are a
+    # model that has not published a solve yet).
+    before, held = None, 0
+    while held < STILL_S:
+        try:
+            now = await read()
+        except Exception as exc:  # the VA is still starting
+            if time.monotonic() > deadline:
+                raise SystemExit(f"FATAL: the VA never served {monitors}: {exc}")
+            await asyncio.sleep(3)
+            continue
+        held = held + 1 if now == before and any(v != 0.0 for v in now) else 0
+        before = now
+        if time.monotonic() > deadline:
+            raise SystemExit(f"FATAL: the monitors never held still, solved, for {STILL_S} s: {now}")
+        await asyncio.sleep(1)
+    # Fetched once the deployment serves: its model_solver answers for the host.
+    step, predicted, band, scale = response()
+    value = float(await aioca.caget(sp, timeout=5))
+    await aioca.caput(sp, value + step, wait=True, timeout=120)
+    end = time.monotonic() + 120
+    while True:
+        after = dict(zip(monitors, await read()))
+        off = {m: abs(after[m] - b - predicted[m]) for m, b in zip(monitors, before)}
+        worst = max(off, key=off.get)
+        if off[worst] <= band:
+            break
+        if time.monotonic() > end:
+            raise SystemExit(
+                f"FATAL: after {sp} += {step:g}, {worst} moved by {after[worst] - before[monitors.index(worst)]:.6g},"
+                f" the matrix predicts {predicted[worst]:.6g}; off by {off[worst]:.3g}, the 1 % band is {band:.3g}"
+            )
+        await asyncio.sleep(1)
+    print(
+        f"OK: {len(monitors)} monitors moved by the {sp} column after += {step:g}, worst {worst} "
+        f"off by {off[worst]:.3g} (band {band:.3g}, 1 % of the column's largest entry {scale:.6g})"
+    )
+
 
 asyncio.run(main())
 PY
@@ -1301,8 +1476,7 @@ def answers():
                         extra_checks=FRAMEWORK_CHECKS)
     stops = [e.format_message() for e in report.errors]
     model = yaml.safe_load((facility_dir / "simulation/models.yaml").read_text())[0]
-    wiring = [{**r, "direction": "write" if r["address"].endswith(":SP") else "read"}
-              for r in model["wiring"]]
+    wiring = model["wiring"]
     try:
         plugin.response_matrix(str(facility_dir / model["deck"]), wiring, model["settings"],
                                [SP], {SP: 1e-4}, kind="trajectory")
@@ -1405,9 +1579,9 @@ PY
     echo "== 10e pyorbit: osprey up seeded the stored archive from the engine image"
 
     osprey_in_deploy "${WORK}/sim-apply-pyorbit.log" sim apply bpm-offset --yes --no-seed-logbook ||
-        { tail -80 "${WORK}/sim-apply-pyorbit.log" >&2; fatal "osprey sim apply did not rewrite the stored archive of the pyorbit machine"; }
-    grep -Eq 'Archive rewritten: rewrote [1-9]' "${WORK}/sim-apply-pyorbit.log" ||
-        { cat "${WORK}/sim-apply-pyorbit.log" >&2; fatal "osprey sim apply reported no rewritten sample"; }
+        { tail -80 "${WORK}/sim-apply-pyorbit.log" >&2; fatal "osprey sim apply did not rebuild the stored archive of the pyorbit machine"; }
+    grep -Eq 'Archive rebuilt: [1-9][0-9,]* documents of generated history; rewrote [1-9]' "${WORK}/sim-apply-pyorbit.log" ||
+        { cat "${WORK}/sim-apply-pyorbit.log" >&2; fatal "osprey sim apply reported no generated history or no rewritten event-window sample"; }
     host_py "${DEPLOY}" "${SEED_STARTED}" LN:BPM1:POSITION:X 0.004 <<'PY'
 import sys
 from datetime import UTC, datetime
@@ -1505,6 +1679,60 @@ PY
     for gate in A B; do
         echo "== 10d pyorbit: $(grep '^TIMING: ' "${WORK}/gate-${gate}-timing.log")"
     done
+fi
+
+# -- 11. dt4acc: the engine by wheel, dt4acc-lib by pin ----------------------
+if wants dt4acc; then
+    osprey_in_deploy "${WORK}/down-before-dt4acc.log" down || true
+    DT4ACC_LIB="$(dt4acc_lib_pin)"
+    scaffold_dt4acc
+    echo "== 11 dt4acc: scaffolded ${DEPLOY} with dt4acc-lib ${DT4ACC_LIB}"
+    build_dev "${WORK}/build-dt4acc.log" ||
+        { tail -80 "${WORK}/build-dt4acc.log" >&2; fatal "osprey build --dev of the dt4acc machine failed"; }
+    host_py "$(render_root)/engine-packages.json" <<'PY'
+import json, sys
+record = json.load(open(sys.argv[1]))
+if "dt4acc" not in record["engines"]:
+    raise SystemExit(f"FATAL: the engine record names no 'dt4acc': {record['engines']}")
+print(f"OK: the engine record names {sorted(record['engines'])} in {record['image']}")
+PY
+    DT4ACC_REF="$(record_field image)"
+    # The image's own record of what the declaration installed, written by the
+    # install layer's carried-distribution check, and the versions it holds.
+    "${RUNTIME}" run --rm "${DT4ACC_REF}" python -c '
+import json
+from importlib.metadata import version
+record = json.load(open("/opt/osprey/engine-packages.json"))
+names = ("dt4acc-lib", "osprey-dt4acc", "accelerator-toolbox")
+print(json.dumps({"installed": record["distributions"], "versions": {n: version(n) for n in names}}))
+' >"${WORK}/dt4acc-image.json" ||
+        fatal "the image ${DT4ACC_REF} gave no record of its engine install or no version of dt4acc-lib, the engine or pyAT"
+    host_py "${WORK}/dt4acc-image.json" "${WORKTREE_ROOT}/uv.lock" "${DT4ACC_LIB}" \
+        "${DT4ACC_ENGINE_VERSION}" <<'PY'
+import json, sys, tomllib
+found = json.load(open(sys.argv[1]))
+lock = tomllib.load(open(sys.argv[2], "rb"))
+lib, engine = sys.argv[3], sys.argv[4]
+locked = {p["version"] for p in lock["package"] if p["name"] == "accelerator-toolbox"}
+if len(locked) != 1:
+    raise SystemExit(f"FATAL: the lock holds pyAT at {sorted(locked)}, not one version")
+pyat = locked.pop()
+installed, versions = found["installed"], found["versions"]
+for name, want in (("dt4acc-lib", lib), ("osprey-dt4acc", engine)):
+    if name not in installed or versions[name] != want:
+        raise SystemExit(f"FATAL: the declaration installed {installed}; {name} is {versions[name]}, not {want}")
+if "accelerator-toolbox" in installed or versions["accelerator-toolbox"] != pyat:
+    raise SystemExit(f"FATAL: the engine install moved pyAT: the image holds {versions['accelerator-toolbox']},"
+                     f" the lock {pyat}; the declaration installed {installed}")
+print(f"OK: the declaration installed {installed}; pyAT stays {pyat}")
+PY
+    echo "== 11a dt4acc: built ${DT4ACC_REF} with dt4acc-lib ${DT4ACC_LIB}; no carried distribution moved"
+
+    osprey_in_deploy "${WORK}/up-dt4acc.log" up -d --dev ||
+        { tail -80 "${WORK}/up-dt4acc.log" >&2; fatal "osprey up -d --dev of the dt4acc machine failed"; }
+    dt4acc_response_moves "$(render_root)" "${DT4ACC_CORRECTOR}" | tee "${WORK}/dt4acc-response.log"
+    echo "== 11b dt4acc: a corrector write moves every monitor by the response matrix within 1 %"
+    osprey_in_deploy "${WORK}/down-dt4acc.log" down || true
 fi
 
 echo "PASS: engine-package lane (${CASES})"

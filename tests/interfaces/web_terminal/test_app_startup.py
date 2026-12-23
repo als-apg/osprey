@@ -1,16 +1,16 @@
 """Startup behaviour of the web app under the read-only render-zone marker.
 
 In a privilege-split container the render zone (``config.yml`` + ``.claude/``)
-is root-owned and the root entrypoint performs the artifact regen and the
-scaffold restore before dropping to the non-root app user. The server then runs
-as that user and must not attempt either write. ``OSPREY_RENDER_ZONE_READONLY=1``
+is root-owned and the root entrypoint performs the artifact regen before dropping
+to the non-root app user. The server then runs as that user and must not
+attempt that write. ``OSPREY_RENDER_ZONE_READONLY=1``
 is the marker that says so.
 
 Two halves, both driving the real app factory through the ``TestClient``
 lifespan:
 
 * marker set — no write is attempted (no ``regen_if_drift``, which writes even
-  on its no-op path, and no scaffold restore), a warning names what would have
+  on its no-op path), a warning names what would have
   changed, and ``app.state.render_zone_readonly`` is True;
 * marker absent — today's behaviour is pinned byte-for-byte.
 """
@@ -42,12 +42,8 @@ def project(tmp_path, monkeypatch):
 
 @pytest.fixture
 def startup_spies(monkeypatch):
-    """Record every render-zone write the lifespan could attempt.
-
-    ``restore_scaffold_bodies`` is imported *inside* the lifespan, so the patch
-    has to land on the source module rather than on ``app``'s namespace.
-    """
-    calls: dict[str, list] = {"regen_if_drift": [], "dry_run": [], "restore": []}
+    """Record every render-zone write the lifespan could attempt."""
+    calls: dict[str, list] = {"regen_if_drift": [], "dry_run": []}
 
     monkeypatch.setattr(
         TemplateManager,
@@ -62,10 +58,6 @@ def startup_spies(monkeypatch):
             or {"changed": ["settings.json", ".mcp.json"], "unchanged": []}
         ),
     )
-    monkeypatch.setattr(
-        "osprey.interfaces.web_terminal.scaffold_gallery_service.restore_scaffold_bodies",
-        lambda pd: calls["restore"].append(Path(pd)),
-    )
     return calls
 
 
@@ -78,7 +70,7 @@ def _run_lifespan(project):
 def test_render_zone_readonly_marker_attempts_no_render_zone_write(
     project, startup_spies, monkeypatch, caplog
 ):
-    """Marker set ⇒ dry-run preview only, no restore, no drift-stamping regen."""
+    """Marker set ⇒ dry-run preview only, no drift-stamping regen."""
     monkeypatch.setenv("OSPREY_RENDER_ZONE_READONLY", "1")
 
     with caplog.at_level(logging.WARNING):
@@ -88,7 +80,6 @@ def test_render_zone_readonly_marker_attempts_no_render_zone_write(
     # regen_if_drift writes even when nothing drifted (it stamps settings.json
     # with os.utime), so it must not be reached at all.
     assert startup_spies["regen_if_drift"] == []
-    assert startup_spies["restore"] == []
     assert startup_spies["dry_run"] == [(project.resolve(), True)]
 
     warnings = [
@@ -135,7 +126,7 @@ def test_render_zone_readonly_only_the_exact_marker_value_counts(
     assert startup_spies["dry_run"] == []
 
 
-def test_marker_absent_regenerates_and_restores_as_before(project, startup_spies, monkeypatch):
+def test_marker_absent_regenerates_as_before(project, startup_spies, monkeypatch):
     """No marker ⇒ today's startup behaviour, unchanged."""
     monkeypatch.delenv("OSPREY_RENDER_ZONE_READONLY", raising=False)
 
@@ -143,7 +134,6 @@ def test_marker_absent_regenerates_and_restores_as_before(project, startup_spies
 
     assert app.state.render_zone_readonly is False
     assert startup_spies["regen_if_drift"] == [project.resolve()]
-    assert startup_spies["restore"] == [Path(app.state.project_cwd)]
     # No dry-run preview is taken on the writable path.
     assert startup_spies["dry_run"] == []
 
@@ -192,10 +182,6 @@ def test_regen_failure_does_not_block_startup(project, monkeypatch, caplog):
         raise RuntimeError("regen exploded")
 
     monkeypatch.setattr(TemplateManager, "regen_if_drift", boom)
-    monkeypatch.setattr(
-        "osprey.interfaces.web_terminal.scaffold_gallery_service.restore_scaffold_bodies",
-        lambda pd: None,
-    )
 
     with caplog.at_level(logging.WARNING):
         app = _run_lifespan(project)

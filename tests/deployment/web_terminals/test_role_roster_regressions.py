@@ -205,6 +205,19 @@ def _deploy_config(web_terminals: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _base_groups(repo: Path) -> tuple[Any, ...]:
+    """One cardless base group per tier file of *repo*, as a deployment naming no app derives."""
+    from osprey.cli.profile_root import layer_files
+    from osprey.deployment.web_terminals.render_groups import EffectiveResult, RenderGroup
+
+    return tuple(
+        RenderGroup(
+            path.stem, path.stem, True, EffectiveResult(path.stem, "never", "person", (), ()), ()
+        )
+        for _kind, path in layer_files(repo)
+    )
+
+
 @pytest.fixture(scope="session")
 def exemplar_web_terminals() -> dict[str, Any]:
     """The bundled ``demo`` roster and its renders, as the build writes them.
@@ -215,7 +228,8 @@ def exemplar_web_terminals() -> dict[str, Any]:
     """
     resolved, _preset_dir = resolve_build_profile(None, "demo", (), ())
     web_terminals = effective_web_terminals(resolved.config)
-    web_terminals["renders"] = render_projection(_presets_dir(), _PROJECT_NAME)
+    presets = _presets_dir()
+    web_terminals["renders"] = render_projection(presets, _PROJECT_NAME, _base_groups(presets))
     return web_terminals
 
 

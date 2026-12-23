@@ -73,7 +73,7 @@ async def test_a_stand_in_session_is_not_shown_the_simulators_store(
     tmp_path, monkeypatch, archiver_read, control_context_root, write_control_context
 ):
     """The owner's shape: baselined on the stand-in, simulator built, mongodb store."""
-    _project(tmp_path, monkeypatch, archiver=STORE_BLOCK, baseline="live_standin", simulator=True)
+    _project(tmp_path, monkeypatch, archiver=STORE_BLOCK, baseline="standin", simulator=True)
     write_control_context(control_context_root, target="standin")
     fn, connector = archiver_read
 
@@ -83,16 +83,16 @@ async def test_a_stand_in_session_is_not_shown_the_simulators_store(
     envelope = ctx["envelope"]
     assert envelope["details"] == {"target": "standin", "archive_targets": ["va"]}
     # No controls server has vouched for the stand-in, so it is named the live
-    # machine, the cautious words; the store it is refused is the simulator's.
+    # machine, the cautious words; the store it is refused is the virtual accelerator's.
     assert "No archive for the live machine here" in envelope["error_message"]
-    assert "holds the past of the simulator" in envelope["error_message"]
+    assert "holds the past of the virtual accelerator" in envelope["error_message"]
     connector.get_data.assert_not_called()
 
 
 async def test_a_live_session_is_not_shown_the_simulators_store(
     tmp_path, monkeypatch, archiver_read, control_context_root, write_control_context
 ):
-    _project(tmp_path, monkeypatch, archiver=STORE_BLOCK, baseline="live_standin", simulator=True)
+    _project(tmp_path, monkeypatch, archiver=STORE_BLOCK, baseline="standin", simulator=True)
     write_control_context(control_context_root, target="live")
     fn, connector = archiver_read
 
@@ -105,7 +105,7 @@ async def test_a_simulator_session_is_shown_its_store_whatever_the_baseline(
     tmp_path, monkeypatch, archiver_read, control_context_root, write_control_context
 ):
     """Switched to ``va`` from a stand-in baseline: the store is the simulator's."""
-    _project(tmp_path, monkeypatch, archiver=STORE_BLOCK, baseline="live_standin", simulator=True)
+    _project(tmp_path, monkeypatch, archiver=STORE_BLOCK, baseline="standin", simulator=True)
     write_control_context(control_context_root, target="va")
     fn, connector = archiver_read
 
@@ -179,3 +179,36 @@ async def test_the_mock_archiver_is_left_to_the_pairing(
 
     assert response["status"] == "success"
     connector.get_data.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("baseline", "target"),
+    [("virtual_accelerator", "va"), ("standin", "standin"), ("epics", "live")],
+)
+async def test_a_deployment_that_keeps_no_history_tells_every_target_so(
+    tmp_path,
+    monkeypatch,
+    archiver_read,
+    control_context_root,
+    write_control_context,
+    baseline,
+    target,
+):
+    """``archiver.type: no_archiver``: the same ``no_archive`` answer on every
+    target, no other target to switch to, and no connector opened."""
+    _project(
+        tmp_path, monkeypatch, archiver={"type": "no_archiver"}, baseline=baseline, simulator=True
+    )
+    write_control_context(control_context_root, target=target)
+    fn, connector = archiver_read
+
+    with assert_raises_error(error_type="no_archive") as ctx:
+        await fn(**_READ)
+
+    envelope = ctx["envelope"]
+    assert envelope["details"] == {"target": target, "archive_targets": []}
+    assert "this deployment keeps no history" in envelope["error_message"]
+    assert "archiver.type is no_archiver" in envelope["error_message"]
+    assert "another machine" not in envelope["error_message"]
+    assert not any("Switch" in suggestion for suggestion in envelope["suggestions"])
+    connector.get_data.assert_not_called()

@@ -50,7 +50,9 @@ from tests.facility.served_tree import in_process_config
 GAUGE = "SR:VAC:GAUGE:SR{:02d}:PRESSURE:RB"
 DCCT = "SR:DIAG:DCCT:01:CURRENT:RB"
 #: The example facility's seeds, whose ``topoff`` seed sets the DCCT baseline.
-EXAMPLE_SEEDS = Path(osprey.__file__).parent / "templates/facilities/example/simulation/seeds.yaml"
+EXAMPLE_SEEDS = (
+    Path(osprey.__file__).parent / "templates/facilities/example/simulation/behaviours.yaml"
+)
 
 
 def _held_current() -> float:

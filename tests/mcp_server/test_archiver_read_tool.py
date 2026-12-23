@@ -982,7 +982,7 @@ class TestArchiverReadRealInProcessConnector:
         project = served_tree(
             tmp_path,
             readings=["SR:DCCT"],
-            channels={"SR:DCCT": {"simulation": {"nominal": 500.0, "noise": {"absolute": 1.0}}}},
+            channels={"SR:DCCT": {"simulation": {"start": 500.0, "noise": {"absolute": 1.0}}}},
         ).parent.parent
         return _wire_archiver_project(project, monkeypatch)
 
@@ -1641,3 +1641,82 @@ class TestWaveformThroughRealMongoConnector:
         assert data["summary"]["per_channel"][_SEK]["elements"] == 30_500
         saved = json.loads((tmp_path / data["data_file"]).read_text())
         assert saved["series"][_SEK]["values"] == values
+
+
+class TestReducedWaveformRead:
+    """A waveform the archive stores as block means is reported as such."""
+
+    _IMAGE = "CAM:image"
+
+    @pytest.fixture
+    def reduced_tool(self, archiver_project):  # noqa: ARG002 - wires the project CWD
+        import numpy as np
+
+        from osprey_connectors.simulation.archive import SeedKnobs, waveform_document
+        from tests.connectors.test_mongodb_archiver_connector import (
+            WAVEFORM_EXPIRES,
+            WAVEFORM_T0,
+            _sek_documents,
+            _waveform_connector,
+        )
+
+        knobs = SeedKnobs(waveform_max_elements=6, waveform_oversize="downsample")
+        images = [
+            waveform_document(
+                self._IMAGE,
+                WAVEFORM_T0 + timedelta(minutes=i),
+                np.arange(15, dtype=np.uint16) + i,
+                expire_at=WAVEFORM_EXPIRES,
+                stored=knobs.stored_waveform(self._IMAGE, [3, 5]),
+            )
+            for i in range(3)
+        ]
+        connector = _waveform_connector(waveforms=images + _sek_documents(1))
+        with patch(
+            "osprey_connectors.factory.ConnectorFactory.create_archiver_connector",
+            new_callable=AsyncMock,
+            return_value=connector,
+        ):
+            yield _get_archiver_read(), WAVEFORM_T0
+
+    async def test_the_summary_and_the_data_file_state_the_reduction(self, tmp_path, reduced_tool):
+        from osprey.mcp_server.control_system.tools.archiver_read import REDUCED_WAVEFORM_NOTE
+
+        fn, t0 = reduced_tool
+        reduction = {
+            "shape": [3, 5],
+            "stored_shape": [2, 3],
+            "factors": [2, 2],
+            "values": "mean",
+        }
+
+        result = await fn(
+            channels=[self._IMAGE, "SR:SEK:WAVEFORM"],
+            start_time=(t0 - timedelta(minutes=1)).isoformat(),
+            end_time=(t0 + timedelta(minutes=30)).isoformat(),
+        )
+
+        data = extract_response_dict(result)
+        assert data["status"] == "success"
+        summary = data["summary"]
+        assert summary["per_channel"][self._IMAGE]["reduction"] == reduction
+        assert summary["per_channel"][self._IMAGE]["elements"] == 3 * 6
+        assert "reduction" not in summary["per_channel"]["SR:SEK:WAVEFORM"]
+        assert summary["waveforms"]["reduced"] == [self._IMAGE]
+        assert summary["waveforms"]["reduced_note"] == REDUCED_WAVEFORM_NOTE
+        saved = json.loads((tmp_path / data["data_file"]).read_text())
+        assert saved["series"][self._IMAGE]["reduction"] == reduction
+        assert all(len(trace) == 6 for trace in saved["series"][self._IMAGE]["values"])
+        assert "reduction" not in saved["series"]["SR:SEK:WAVEFORM"]
+
+    async def test_a_read_of_whole_traces_names_no_reduced_channel(self, reduced_tool):
+        fn, t0 = reduced_tool
+
+        result = await fn(
+            channels=["SR:SEK:WAVEFORM"],
+            start_time=(t0 - timedelta(minutes=1)).isoformat(),
+            end_time=(t0 + timedelta(minutes=30)).isoformat(),
+        )
+
+        waveforms = extract_response_dict(result)["summary"]["waveforms"]
+        assert "reduced" not in waveforms and "reduced_note" not in waveforms

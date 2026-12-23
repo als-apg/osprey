@@ -77,11 +77,18 @@ def _store_silent(conninfo: str, deadline_s: float) -> "StoreSilentError":
     )
 
 
+#: Upper bound of the ingestion and search pool every ARIEL service opens.
+SEARCH_POOL_MAX_SIZE = 10
+
+#: Upper bound of the read-only pool the agent's raw-SQL tool uses.
+READ_ONLY_POOL_MAX_SIZE = 3
+
+
 async def create_connection_pool(
     config: "DatabaseConfig",
     *,
     uri: str | None = None,
-    max_size: int = 10,
+    max_size: int = SEARCH_POOL_MAX_SIZE,
     deadline_s: float | None = None,
 ) -> "AsyncConnectionPool":
     """Create async connection pool for ARIEL repository.

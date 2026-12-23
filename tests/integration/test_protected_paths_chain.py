@@ -256,7 +256,6 @@ STATED: tuple[Stated, ...] = (
         lambda ctx: dependency_package_dirs(["./packages/chainpkg"], ctx.repo)[0].resolve(),
     ),
     Stated("hooks", "hooks/", BASE, "hooks", "dir", "CONVENTION_SOURCES", _convention("hooks")),
-    Stated("rules", "rules/", BASE, "rules", "dir", "CONVENTION_SOURCES", _convention("rules")),
     Stated("skills", "skills/", BASE, "skills", "dir", "CONVENTION_SOURCES", _convention("skills")),
     Stated("agents", "agents/", BASE, "agents", "dir", "CONVENTION_SOURCES", _convention("agents")),
     Stated(
@@ -454,7 +453,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "health.plugins",
         "health.plugins",
-        LOGIN,
+        BASE,
         ["facility.health.module", "plugins/check.py"],
         "file",
         "resolve_config_relative_path",
@@ -472,7 +471,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "ariel.vocabulary.path",
         "ariel.vocabulary.path",
-        LOGIN,
+        EXTENDED,
         "vocab/terms.yaml",
         "file",
         "resolve_config_relative_path",
@@ -490,7 +489,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "ariel.ingestion.source_url",
         "ariel.ingestion.source_url",
-        LOGIN,
+        VARIANT,
         "logbook/export.json",
         "file",
         "resolve_config_relative_path",
@@ -499,7 +498,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "phoebus.panels",
         "phoebus.panels",
-        BASE,
+        LOGIN,
         {"main": {"file": "displays/main.bob"}},
         "file",
         "resolve_config_relative_path",
@@ -508,7 +507,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "web.panels.canopy.theme_file",
         "web.panels.canopy.theme_file",
-        BASE,
+        LOGIN,
         "theme/site.json",
         "file",
         "resolve_config_relative_path",
@@ -562,7 +561,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "ariel.ingestion.ca_bundle",
         "ariel.ingestion.ca_bundle",
-        LOGIN,
+        BASE,
         "certs/ariel-ca.pem",
         "file",
         "resolve_config_relative_path",
@@ -607,7 +606,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "bluesky.plan_dirs",
         "bluesky.plan_dirs",
-        LOGIN,
+        EXTENDED,
         ["login-plans"],
         "dir",
         "resolve_config_relative_path",
@@ -643,7 +642,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "modules.web_terminals.landing.notices",
         "modules.web_terminals.landing.notices",
-        LOGIN,
+        VARIANT,
         ["notices/one.md"],
         "file",
         "resolve_config_relative_path",
@@ -781,6 +780,8 @@ def make_deployment(ctx: Ctx) -> None:
     profile["config"].update(_config_block(ctx, BASE))
     # The machine root marks its own start set; the bundle's is cancelled.
     profile["config"]["simulation.default_scenarios"] = None
+    # An external worker's machine is not in the render; the deployer names it.
+    profile["config"]["services.bluesky.target"] = "live"
     _dump(repo / "profile.yml", profile)
 
     _dump(repo / EXTENDED_FILE, {"config": _config_block(ctx, EXTENDED)})
@@ -814,6 +815,13 @@ def make_deployment(ctx: Ctx) -> None:
     (watchdogs_source_dir(repo) / WATCHDOG / "instructions.md").write_text(
         "Flag attempts to work around the guard.\n", encoding="utf-8"
     )
+    # The env chain sets the placeholder too: the dispatch worker's env file is
+    # generated from the chain alone, never from the building shell.
+    shared = repo / ".env.shared"
+    text = shared.read_text(encoding="utf-8") if shared.is_file() else ""
+    if text and not text.endswith("\n"):
+        text += "\n"
+    shared.write_text(f"{text}{PLACEHOLDER_VAR}={ctx.outside}\n", encoding="utf-8")
 
 
 def build(repo: Path, outside: Path):

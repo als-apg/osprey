@@ -362,6 +362,12 @@ def deleted_ids(app) -> set[str]:
     return {tid for tid, entry in sessions if entry.get("deleted")}
 
 
+def scenario_ids(app) -> set[str]:
+    """The transcripts a scenario laid down (:func:`mark_seeded`) that are not deleted."""
+    sessions = list(_document(app)["sessions"].items())
+    return {tid for tid, entry in sessions if entry.get("scenario") and not entry.get("deleted")}
+
+
 def mark_deleted(app, tid: str) -> dict[str, Any]:
     """Replace *tid*'s record with a tombstone: no title, artifact, layout or pin, ``deleted`` now."""
     document = _document(app)

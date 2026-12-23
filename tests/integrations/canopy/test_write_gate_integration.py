@@ -236,7 +236,7 @@ def test_a_put_quoting_another_binding_is_refused_and_writes_nothing(launch):
     assert status == 409, payload
     assert _code_and_detail(payload) == (
         "pv_target_changed",
-        refusal_phrase("switching", "simulator"),
+        refusal_phrase("switching", "virtual"),
     )
     assert _decisions(launch) == [("refused", "switching")]
 
@@ -247,7 +247,7 @@ def test_a_tier_that_does_not_allow_writes_is_refused_in_the_verdicts_words(laun
     status, payload = _put(sidecar, {"value": 4.25, "binding": BINDING})
 
     assert status == 403, payload
-    assert _refused(payload) == refusal_phrase("tier_never", "simulator")
+    assert _refused(payload) == refusal_phrase("tier_never", "virtual")
     assert _decisions(launch) == [("refused", "tier_never")]
 
 
@@ -260,7 +260,7 @@ def test_a_switch_turned_off_under_a_running_data_refuses_the_next_put(launch):
 
     status, payload = _put(sidecar, {"value": 2.0, "binding": BINDING})
     assert status == 403, payload
-    assert _refused(payload) == refusal_phrase("switch_off", "simulator")
+    assert _refused(payload) == refusal_phrase("switch_off", "virtual")
     assert sorted(_decisions(launch)) == [
         ("allowed", "write_attempt"),
         ("allowed", "write_landed"),
@@ -308,7 +308,7 @@ def test_a_hold_on_any_of_the_terminals_sessions_refuses_the_put(launch):
 
     assert status == 403, payload
     assert _refused(payload) == (
-        refusal_phrase("session_held", "simulator") + " Raised by: watchdog:limits."
+        refusal_phrase("session_held", "virtual") + " Raised by: watchdog:limits."
     )
     assert _decisions(launch) == [("refused", "session_held")]
 

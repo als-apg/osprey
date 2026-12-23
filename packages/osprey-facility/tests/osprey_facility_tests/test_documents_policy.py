@@ -84,15 +84,29 @@ class TestDocuments:
         assert error.sources == ("provenance/documents.yaml",)
         assert "unknown key `owner`" in error.detail
 
-    def test_document_without_id_is_refused(self, tmp_path: Path) -> None:
-        error = _one(_load_errors(tmp_path, {"provenance/documents.yaml": [{"title": "t"}]}))
-        assert error.sources == ("provenance/documents.yaml",)
-        assert "`id`" in error.detail
-
-    def test_documents_not_a_list_is_refused(self, tmp_path: Path) -> None:
-        error = _one(_load_errors(tmp_path, {"provenance/documents.yaml": {"id": "d"}}))
-        assert error.sources == ("provenance/documents.yaml",)
-        assert "is not a list" in error.detail
+    @pytest.mark.parametrize(
+        ("file", "content", "word"),
+        [
+            pytest.param(
+                "provenance/documents.yaml", [{"title": "t"}], "`id`", id="document_without_id"
+            ),
+            pytest.param(
+                "provenance/documents.yaml", {"id": "d"}, "is not a list", id="documents_not_a_list"
+            ),
+            pytest.param(
+                "provenance/policy.yaml", {"schema": "policy-1"}, "header", id="bad_policy_header"
+            ),
+            pytest.param(
+                "provenance/policy.yaml", ["default"], "is not a mapping", id="policy_not_a_mapping"
+            ),
+        ],
+    )
+    def test_a_malformed_file_is_refused(
+        self, tmp_path: Path, file: str, content: Any, word: str
+    ) -> None:
+        error = _one(_load_errors(tmp_path, {file: content}))
+        assert error.sources == (file,)
+        assert word in error.detail
 
     def test_schema_errors_name_documents_yaml(self, tmp_path: Path) -> None:
         _write(
@@ -171,16 +185,6 @@ class TestPolicy:
         assert f"unknown key `{key}`" in error.detail
         assert "provenance/policy.yaml" in error.format_message()
 
-    def test_bad_header_is_refused(self, tmp_path: Path) -> None:
-        error = _one(_load_errors(tmp_path, {"provenance/policy.yaml": {"schema": "policy-1"}}))
-        assert error.sources == ("provenance/policy.yaml",)
-        assert "header" in error.detail
-
-    def test_policy_not_a_mapping_is_refused(self, tmp_path: Path) -> None:
-        error = _one(_load_errors(tmp_path, {"provenance/policy.yaml": ["default"]}))
-        assert error.sources == ("provenance/policy.yaml",)
-        assert "is not a mapping" in error.detail
-
     def test_relations_not_a_mapping_is_refused(self, tmp_path: Path) -> None:
         error = _one(_load_errors(tmp_path, {"provenance/policy.yaml": {"relations": ["x"]}}))
         assert error.record_id == "provenance/policy.yaml.relations"
@@ -200,22 +204,38 @@ _PRECEDENCE = "provenance/policy.yaml.relations.precedence"
 
 
 class TestPolicyValues:
-    def test_list_of_declared_kinds_is_accepted(self, tmp_path: Path) -> None:
-        relations = {
-            "precedence": {"default": ["spec", "drawing"], "powered_by": ["drawing"]},
-            "stated_over_inferred": False,
-        }
-        assert _policy_errors(tmp_path, relations) == []
-
-    def test_default_undecided_is_accepted(self, tmp_path: Path) -> None:
-        relations = {"precedence": {"default": "undecided", "powered_by": ["spec"]}}
-        assert _policy_errors(tmp_path, relations) == []
-
-    def test_default_undecided_needs_no_documents(self, tmp_path: Path) -> None:
-        assert _policy_errors(tmp_path, {"precedence": {"default": "undecided"}}, None) == []
-
-    def test_absent_stated_over_inferred_is_accepted(self, tmp_path: Path) -> None:
-        assert _policy_errors(tmp_path, {"precedence": {"default": ["spec"]}}) == []
+    @pytest.mark.parametrize(
+        ("relations", "docs"),
+        [
+            pytest.param(
+                {
+                    "precedence": {"default": ["spec", "drawing"], "powered_by": ["drawing"]},
+                    "stated_over_inferred": False,
+                },
+                _DOCS,
+                id="list_of_declared_kinds",
+            ),
+            pytest.param(
+                {"precedence": {"default": "undecided", "powered_by": ["spec"]}},
+                _DOCS,
+                id="default_undecided",
+            ),
+            pytest.param(
+                {"precedence": {"default": "undecided"}},
+                None,
+                id="default_undecided_needs_no_documents",
+            ),
+            pytest.param(
+                {"precedence": {"default": ["spec"]}}, _DOCS, id="absent_stated_over_inferred"
+            ),
+            pytest.param({"stated_over_inferred": True}, _DOCS, id="stated_over_inferred_true"),
+            pytest.param({"stated_over_inferred": False}, _DOCS, id="stated_over_inferred_false"),
+        ],
+    )
+    def test_a_valid_policy_is_accepted(
+        self, tmp_path: Path, relations: dict[str, Any], docs: Any
+    ) -> None:
+        assert _policy_errors(tmp_path, relations, docs) == []
 
     def test_build_with_valid_policy_passes(self, tmp_path: Path) -> None:
         _write(tmp_path, {"provenance/documents.yaml": _DOCS, "provenance/policy.yaml": _POLICY})
@@ -291,10 +311,6 @@ class TestPolicyValues:
         assert error.sources == ("provenance/policy.yaml",)
         assert error.detail == f"is {value!r}, not true or false"
         assert "provenance/policy.yaml.relations.stated_over_inferred" in error.format_message()
-
-    @pytest.mark.parametrize("value", [True, False])
-    def test_bool_stated_over_inferred_is_accepted(self, tmp_path: Path, value: bool) -> None:
-        assert _policy_errors(tmp_path, {"stated_over_inferred": value}) == []
 
     def test_bad_value_stops_the_build_at_load(self, tmp_path: Path) -> None:
         _write(

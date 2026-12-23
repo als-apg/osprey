@@ -77,19 +77,47 @@ def _image_name(entry: dict) -> str:
     return os.environ.get(entry.get("override_env", ""), "") or entry["image"]
 
 
-def _image_id(image: str) -> str | None:
-    """The image's id on this host, or None when it is not there."""
-    runtime = os.environ.get("OSPREY_E2E_RUNTIME", "docker")
-    try:
-        proc = subprocess.run(
-            [runtime, "image", "inspect", image, "--format", "{{.Id}}"],
-            capture_output=True,
-            text=True,
-            timeout=60,
+#: How long one ``image inspect`` may take. Parallel builds hold the image
+#: store's lock, and an inspect waits behind them for minutes.
+IMAGE_INSPECT_TIMEOUT_S = 300
+
+#: How often an inspect is asked before the store counts as busy.
+IMAGE_INSPECT_ATTEMPTS = 2
+
+
+class ImageStoreBusy(RuntimeError):
+    """The container runtime did not answer ``image inspect`` in time."""
+
+    def __init__(self, image: str) -> None:
+        super().__init__(
+            f"image {image}: the container runtime did not answer `image inspect` in "
+            f"{IMAGE_INSPECT_ATTEMPTS} x {IMAGE_INSPECT_TIMEOUT_S} s (a build may hold the "
+            f"image store); run again when it is idle"
         )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def _image_id(image: str) -> str | None:
+    """The image's id on this host, or None when it is not there.
+
+    Raises:
+        ImageStoreBusy: The runtime did not answer, so whether the image is
+            there is unknown.
+    """
+    runtime = os.environ.get("OSPREY_E2E_RUNTIME", "docker")
+    for _ in range(IMAGE_INSPECT_ATTEMPTS):
+        try:
+            proc = subprocess.run(
+                [runtime, "image", "inspect", image, "--format", "{{.Id}}"],
+                capture_output=True,
+                text=True,
+                timeout=IMAGE_INSPECT_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired:
+            continue
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return proc.stdout.strip() if proc.returncode == 0 else None
+    raise ImageStoreBusy(image)
 
 
 def _revision(root: Path) -> str | None:
@@ -109,20 +137,24 @@ def check_board_images(root: Path, entries: list[dict], stamp: Path) -> list[str
         recorded = json.loads(stamp.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         recorded = {}
-    problems = []
+    problems, busy = [], []
     for entry in entries:
         image = _image_name(entry)
-        found = _image_id(image)
+        try:
+            found = _image_id(image)
+        except ImageStoreBusy as exc:
+            busy.append(str(exc))
+            continue
         if found is None:
             problems.append(f"image {image} is not on this host")
         elif recorded.get("images", {}).get(image) != found:
             problems.append(f"image {image} was not built at this checkout's revision")
     revision = _revision(root)
-    if not problems and (revision is None or recorded.get("revision") != revision):
+    if not problems and not busy and (revision is None or recorded.get("revision") != revision):
         problems.append(
             f"the images were built at {recorded.get('revision')}, and this checkout is {revision}"
         )
-    return [f"{p}; build them with {BUILD_IMAGES_COMMAND}" for p in problems]
+    return busy + [f"{p}; build them with {BUILD_IMAGES_COMMAND}" for p in problems]
 
 
 def selection_needs_images(root: Path, cfg: dict, select: str) -> bool:
@@ -304,7 +336,11 @@ def main() -> int:
         print("[e2e-coverage] OK — full kit covered except explicit exclusions.", file=sys.stderr)
 
     if args.record_board_images:
-        missing = record_board_images(root, cfg.get("board_images", []), BOARD_IMAGES_STAMP)
+        try:
+            missing = record_board_images(root, cfg.get("board_images", []), BOARD_IMAGES_STAMP)
+        except ImageStoreBusy as exc:
+            print(f"IMAGE-GATE: {exc}", file=sys.stderr)
+            return 1
         for image in missing:
             print(f"IMAGE-GATE: image {image} was not built", file=sys.stderr)
         return 1 if missing else 0

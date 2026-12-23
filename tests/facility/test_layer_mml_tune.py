@@ -18,6 +18,7 @@ import at
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.layers.mml.importer import LAYER_DIR, import_mml
 from osprey_facility.layers.mml.mapping import (
     MAPPING_FILE,
@@ -55,7 +56,7 @@ def _rows(facility: Path, name: str) -> list[dict[str, Any]]:
 
 def _wiring(facility: Path) -> dict[str, dict[str, Any]]:
     (model,) = [row for row in _rows(facility, "models.yaml") if row["name"] == MODEL]
-    return {record["address"]: record for record in model["wiring"]}
+    return {record["address"]: record for record in wired_channels(model["wiring"])}
 
 
 def _channels(facility: Path) -> dict[str, dict[str, Any]]:
@@ -92,7 +93,9 @@ def test_the_waveform_block_types_the_channel_the_family_wrote(spear3: Path) -> 
 
 
 def test_the_waveform_block_wires_one_record_to_the_whole_output(spear3: Path) -> None:
-    assert _wiring(spear3)["MeasTune"] == {"address": "MeasTune", "engine": {"attribute": "tune"}}
+    (model,) = [row for row in _rows(spear3, "models.yaml") if row["name"] == MODEL]
+    (record,) = [row for row in model["wiring"] if "MeasTune" in record_addresses(row)]
+    assert record == {"reads": [{"address": "MeasTune"}], "engine": {"attribute": "tune"}}
 
 
 def test_a_scalar_block_wires_one_record_per_plane(tmp_path: Path) -> None:
@@ -176,7 +179,7 @@ def test_the_built_spear3_tree_serves_measured_tune_as_the_deck_s_tunes(built: B
 def test_the_built_measured_tune_starts_from_a_waveform_of_its_shape(built: BuiltModel) -> None:
     from osprey_connectors.simulation import values
 
-    (record,) = [r for r in built.wiring if r["address"] == "MeasTune"]
+    (record,) = [r for r in wired_channels(built.wiring) if r["address"] == "MeasTune"]
 
     assert record["default"] == [0.0, 0.0, 0.0]
     assert values.coerce(record["default"], "waveform", None, [3]) is not None

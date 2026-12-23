@@ -424,7 +424,6 @@ def _web_terminal_config(config: dict[str, Any]) -> dict[str, Any]:
         "web": {
             "terminal": True,
             "config_panel": {"enabled": True},
-            "scaffold_gallery": {"write_enabled": True},
         },
         "modules": {
             "web_terminals": {

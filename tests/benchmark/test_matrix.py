@@ -8,10 +8,13 @@ per-cell environment.
 
 from __future__ import annotations
 
+import fcntl
 import importlib.util
+import json
 import sys
 import threading
 import time
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import pytest
@@ -59,6 +62,12 @@ def _cfg() -> matrix.MatrixConfig:
         ],
         defaults={"seeds": 3, "budget_scale": 1, "timeout_s": 1800},
     )
+
+
+@pytest.fixture(autouse=True)
+def _port_locks_of_this_test(tmp_path_factory, monkeypatch):
+    """Each test claims port blocks in a lock directory of its own, never the host's."""
+    monkeypatch.setattr(matrix, "PORT_LOCK_DIR", tmp_path_factory.mktemp("port-locks"))
 
 
 @pytest.fixture
@@ -612,3 +621,175 @@ def test_more_parallel_cells_than_port_blocks_is_refused(tmp_path):
             providers=None,
             extra_env={},
         )
+
+
+# --- port blocks are a host resource ------------------------------------------
+
+
+@contextmanager
+def _held_elsewhere(block: int):
+    """Hold *block*'s lock the way another matrix.py process would."""
+    matrix.PORT_LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    with open(matrix.PORT_LOCK_DIR / f"{block}.lock", "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def test_a_block_another_run_holds_is_skipped():
+    """Two matrix.py runs on one host each counted blocks from the first, so their
+    cells shared ports and refused each other's calls (HTTP 401)."""
+    first = matrix.CELL_PORT_BLOCKS[0]
+    with _held_elsewhere(first), matrix.claim_port_block() as block:
+        assert block == matrix.CELL_PORT_BLOCKS[1]
+
+
+def test_a_claimed_block_is_held_until_the_cell_ends():
+    with matrix.claim_port_block() as first:
+        with matrix.claim_port_block() as second:
+            assert second != first
+    with matrix.claim_port_block() as again:
+        assert again == first
+
+
+def test_a_claim_waits_while_every_block_is_held():
+    released = threading.Event()
+    with ExitStack() as stack:
+        for block in matrix.CELL_PORT_BLOCKS:
+            stack.enter_context(_held_elsewhere(block))
+        # Set before the blocks are let go: a claim may succeed the moment
+        # they are, before a set placed after the close would have run.
+        timer = threading.Timer(0.3, lambda: (released.set(), stack.close()))
+        timer.start()
+        with matrix.claim_port_block(poll_s=0.05) as block:
+            assert released.is_set()
+            assert block in matrix.CELL_PORT_BLOCKS
+        timer.join()
+
+
+@pytest.mark.usefixtures("keys")
+def test_drive_never_hands_out_a_block_another_run_holds(tmp_path, monkeypatch):
+    held = matrix.CELL_PORT_BLOCKS[0]
+    blocks: list[int] = []
+
+    def fake_run_cell(cell, results_dir, log_path, extra_env):  # noqa: ARG001 - run_cell's signature
+        blocks.append(int(extra_env["OSPREY_E2E_PORT_BASE"]))
+        (results_dir / cell.summary_json).write_text("{}")
+        return 0
+
+    monkeypatch.setattr(matrix, "run_cell", fake_run_cell)
+    with _held_elsewhere(held):
+        matrix.drive(
+            _cfg(), results_dir=tmp_path, parallel=2, only=None, providers=None, extra_env={}
+        )
+    assert blocks and held not in blocks
+
+
+# --- a cell's pytest temporary roots go with the cell ---------------------------
+
+
+@pytest.mark.usefixtures("keys")
+@pytest.mark.parametrize("outcome", ["returns", "raises"])
+def test_a_cell_removes_its_temporary_roots_on_every_exit(tmp_path, monkeypatch, outcome):
+    """A red pytest run keeps its osprey-tests-* root (1-5 GB on the bench), and a
+    benchmark cell is red whenever a model misses a test; a night of cells filled
+    the host's disk."""
+    temproot = tmp_path / "host-temp"
+    temproot.mkdir()
+    neighbour = temproot / "osprey-tests-another-run"
+    neighbour.mkdir()
+    monkeypatch.setenv("PYTEST_DEBUG_TEMPROOT", str(temproot))
+    seen: dict[str, Path] = {}
+
+    def fake_call(_argv, *, env, **_kwargs):
+        root = Path(env["PYTEST_DEBUG_TEMPROOT"])
+        seen["root"] = root
+        (root / "osprey-tests-abc" / "popen-gw0").mkdir(parents=True)
+        if outcome == "raises":
+            raise KeyboardInterrupt
+        return 1
+
+    scoped(monkeypatch, matrix, "subprocess", call=fake_call)
+    cell = matrix.build_cell(_cfg(), {"id": "gpt-oss-20b", "provider": "cborg"}, 1)
+    results = tmp_path / "results"
+    results.mkdir()
+    if outcome == "raises":
+        with pytest.raises(KeyboardInterrupt):
+            matrix.run_cell(cell, results, results / "matrix.log", {})
+    else:
+        matrix.run_cell(cell, results, results / "matrix.log", {})
+
+    assert seen["root"].parent == temproot
+    assert not seen["root"].exists()
+    assert neighbour.is_dir()
+
+
+# --- catalog facts: what a cell's provider entry says about the served model ----
+
+
+def _vllm_cfg(provider_extra: dict | None = None) -> matrix.MatrixConfig:
+    return matrix.MatrixConfig(
+        providers={
+            "vllm": {
+                "base_url": "http://127.0.0.1:8000/v1",
+                "keyless": True,
+                "protocol": "openai",
+                "judge": {"via": "als-apg", "model": "claude-haiku-5-5"},
+                **(provider_extra or {}),
+            },
+            "als-apg": {
+                "base_url": GATEWAY_ORIGIN,
+                "key_env": "ALS_APG_API_KEY",
+                "protocol": "anthropic",
+            },
+        },
+        models=[{"id": "kolibri-1", "provider": "vllm"}],
+        defaults={"seeds": 1},
+    )
+
+
+def test_a_cell_carries_the_catalog_facts_its_provider_entry_declares():
+    cfg = _vllm_cfg({"context_window": 131072, "supports_images": True})
+    cell = matrix.build_cell(cfg, cfg.models[0], 1)
+    overlay = json.loads(matrix.cell_env(cell)["OSPREY_E2E_CATALOG_OVERLAY"])
+    assert overlay == {"context_window": 131072, "supports_images": True}
+
+
+def test_a_model_row_overrides_its_providers_catalog_facts():
+    """One vLLM provider serves models with different windows, one row each."""
+    cfg = _vllm_cfg({"context_window": 131072, "supports_images": True})
+    row = {"id": "qwen4-35b", "provider": "vllm", "context_window": 262144}
+    overlay = json.loads(
+        matrix.cell_env(matrix.build_cell(cfg, row, 1))["OSPREY_E2E_CATALOG_OVERLAY"]
+    )
+    assert overlay == {"context_window": 262144, "supports_images": True}
+
+
+def test_a_cell_with_no_catalog_facts_blanks_the_overlay():
+    """Blank rather than absent: run_cell copies the shell, and a stale overlay would ride along."""
+    cfg = _vllm_cfg()
+    env = matrix.cell_env(matrix.build_cell(cfg, cfg.models[0], 1))
+    assert env["OSPREY_E2E_CATALOG_OVERLAY"] == ""
+
+
+@pytest.mark.parametrize(
+    "fact",
+    [
+        {"context_window": 0},
+        {"context_window": "131072"},
+        {"context_window": True},
+        {"supports_images": "yes"},
+        {"supports_images": None},
+    ],
+)
+def test_a_malformed_catalog_fact_is_refused_before_any_cell_runs(fact):
+    cfg = _vllm_cfg(fact)
+    with pytest.raises(ValueError, match=next(iter(fact))):
+        matrix.build_cell(cfg, cfg.models[0], 1)
+
+
+def test_the_dry_run_plan_names_a_cells_catalog_facts():
+    cfg = _vllm_cfg({"context_window": 131072})
+    (line,) = matrix.plan_lines(cfg, None)
+    assert "context_window=131072" in line
+    (plain,) = matrix.plan_lines(_vllm_cfg(), None)
+    assert "context_window" not in plain

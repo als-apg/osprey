@@ -27,8 +27,8 @@
       "title": "Every device of a class, including its subclasses"
     },
     {
-      "cypher": "// The place itself carries the section code too; only a device carries rawType.\nMATCH (d:Resource)\nWHERE d.sectionCode = $section AND d.rawType IS NOT NULL\nRETURN d.deviceId AS device,\n       [l IN labels(d) WHERE l <> \"Resource\"][0] AS device_class,\n       d.sPositionM AS s_m,\n       d.ordinalInPlace AS ordinal\nORDER BY s_m, ordinal, device\nLIMIT 200",
-      "description": "Lists the devices in a single section in the order the beam meets them, which is the sequence operators reason in when they talk about a region of the machine. Rows are ordered by longitudinal position (``sPositionM``), ties broken by the device's ordinal within its place (``ordinalInPlace``). A device the corpus gives no position comes last, with both columns empty.\n\n$section — the section code to walk, exactly as the corpus spells it (a transfer line, a sector). Values come from the ``section`` column of q1c.",
+      "cypher": "// The place itself carries the section code too; only a device carries rawType.\nMATCH (d:Resource)\nWHERE d.sectionCode = $section AND d.rawType IS NOT NULL\nRETURN d.deviceId AS device,\n       [l IN labels(d) WHERE l <> \"Resource\"][0] AS device_class,\n       d.sPositionM AS s_m,\n       d.ordinalInPlace AS ordinal\nORDER BY s_m, device\nLIMIT 200",
+      "description": "Lists the devices in a single section in the order the beam meets them, which is the sequence operators reason in when they talk about a region of the machine. Rows are ordered by longitudinal position (``sPositionM``), ties broken by device id. The ``ordinal`` column (``ordinalInPlace``) numbers a device among the devices of its own class in its place, so it restarts for each class and does not order the walk. A device the corpus gives no position comes last, with both columns empty.\n\n$section — the section code to walk, exactly as the corpus spells it (a transfer line, a sector). Values come from the ``section`` column of q1c.",
       "key": "q2",
       "parameters": {
         "section": "SECT1"

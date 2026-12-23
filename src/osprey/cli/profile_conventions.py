@@ -4,7 +4,7 @@ A build profile is the source of truth for the project it builds, so every
 artifact class it can carry has exactly one channel into the project. This
 module is that channel table, plus the validation that keeps it honest:
 
-* :data:`CONVENTION_DIRS` — the mapping itself (``rules/`` → ``.claude/rules/``
+* :data:`CONVENTION_DIRS` — the mapping itself (``skills/`` → ``.claude/skills/``
   and friends), including ``project/``, the verbatim path mirror that exists as
   an escape hatch for anything without a dedicated channel.
 * :func:`validate_convention_sources` — up-front source validation, so a
@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import posixpath
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from fnmatch import fnmatchcase
 from functools import lru_cache
@@ -59,16 +59,12 @@ from osprey.repo_layout import (
 from osprey.repo_layout import (
     entry as root_entry,
 )
+from osprey.settings_registry import key_path_matches, registry
 
 # Free at module level: ``osprey_connectors.logger`` above already pulls
 # ``osprey_connectors.config`` into this module's import closure, so naming it
-# here adds no load time to the CLI's lazy-command budget. Imported rather than
-# restated — see :data:`PROTECTED_CONFIG_KEYS`.
-from osprey.utils.workspace import (
-    PROTECTED_PATHS_CONFIG_KEY,
-    RUNTIME_WRITE_PATH_KEYS,
-    STATE_DIR_NAME,
-)
+# here adds no load time to the CLI's lazy-command budget.
+from osprey.utils.workspace import STATE_DIR_NAME
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.logger import get_logger
 from osprey_connectors.workspace import BUILD_DIR_NAME
@@ -139,6 +135,10 @@ class ConventionDir:
             ``claude_code.hooks`` declaration wiring it is in force (see
             :func:`render_convention_selections`). Every other directory copies
             wholesale into every render.
+        pieces: Entries are instruction pieces the build reads where they
+            are, so none is copied into a render; :attr:`destination` is then
+            where a render of an earlier release held them, which the regen
+            clears.
     """
 
     key: str
@@ -149,6 +149,7 @@ class ConventionDir:
     description: str
     per_user: bool = False
     list_field: str | None = None
+    pieces: bool = False
 
 
 @dataclass(frozen=True)
@@ -160,6 +161,7 @@ class _ConventionRender:
     entry_noun: str
     per_user: bool = False
     list_field: str | None = None
+    pieces: bool = False
 
 
 #: The render attributes of each convention, keyed by the convention's key.
@@ -167,7 +169,7 @@ class _ConventionRender:
 #: deployment-root row's (:func:`osprey.repo_layout.convention_rows`); this
 #: mapping says only how the build renders it.
 _CONVENTION_RENDER: dict[str, _ConventionRender] = {
-    "rules": _ConventionRender(".claude/rules", EntryShape.MARKDOWN, "rule", list_field="rules"),
+    "rules": _ConventionRender(".claude/rules", EntryShape.MARKDOWN, "rule", pieces=True),
     "skills": _ConventionRender(
         ".claude/skills", EntryShape.DIRECTORY, "skill", list_field="skills"
     ),
@@ -217,6 +219,7 @@ def _convention_dirs(
             description=row.purpose,
             per_user=render[row.key].per_user,
             list_field=render[row.key].list_field,
+            pieces=render[row.key].pieces,
         )
         for row in rows
     )
@@ -237,18 +240,24 @@ _PER_USER_CONVENTION: ConventionDir = next(c for c in CONVENTION_DIRS if c.per_u
 PER_USER_CONTEXT_DIRNAME: str = _PER_USER_CONVENTION.key
 
 #: The one loose file the per-user convention directory accepts: the shared
-#: baseline every seeded user's context starts from. It rides the same
-#: channel as the per-user directories (landing beside them at the convention's
-#: destination) but is roster-independent — a profile that ships it overrides
-#: the framework's fallback for every user at once. Public because ``osprey
-#: init`` materializes it and seeding documents it, and all three must spell
-#: the same filename.
+#: base text every web-terminal login reads. It replaces the body of the
+#: bundled instruction piece :data:`WEB_TERMINAL_BASE_PIECE` for every login at
+#: once. Public because ``osprey init`` materializes it and the piece loader
+#: reads it, and both must spell the same filename.
 CONTEXT_BASELINE_FILENAME: str = "base.md"
 
-#: Where seeding writes each web-terminal user's context (baseline plus their
-#: ``extra.md``), relative to the project the agent runs in: a rule every
-#: session of that terminal loads. Reserved below, so a profile rule of the
-#: same name is refused at build instead of being overwritten at seed time.
+#: The file in a person's context directory holding that person's own text,
+#: built into their own render as the piece ``person-<user>``.
+PERSON_TEXT_FILENAME: str = "extra.md"
+
+#: The bundled instruction piece whose body a deployment's
+#: ``agent/context/base.md`` replaces: the text every web-terminal login reads.
+WEB_TERMINAL_BASE_PIECE: str = "web-terminal-base"
+
+#: The rule earlier seeds wrote each web-terminal user's context to, relative
+#: to the project the agent runs in. That text is built into ``CLAUDE.md`` now
+#: and seeding removes this file from running containers; it stays reserved, so
+#: a profile rule of the same name is refused at build.
 CONTEXT_RULE_PATH: str = ".claude/rules/web-terminal-context.md"
 
 
@@ -265,11 +274,10 @@ def context_baseline_slot(root: Path) -> Path:
         file is there.
 
     Four sites act on this one slot — the validator that accepts it as the
-    convention's only loose file, the plan that copies it, ``osprey init``
-    that seeds it, and the bundle/framework lookup that picks the text to seed
-    it from — and each one used to join the filename itself. They spell it here
-    instead, so a slot the validator accepts is exactly the slot the build
-    copies and ``osprey init`` writes.
+    convention's only loose file, the piece loader that reads it, ``osprey
+    init`` that seeds it, and the bundle/framework lookup that picks the text
+    to seed it from. They all spell it here, so a slot the validator accepts
+    is exactly the slot the build reads and ``osprey init`` writes.
     """
     return root / CONTEXT_BASELINE_FILENAME
 
@@ -391,6 +399,10 @@ RESERVED_PROJECT_PATHS: tuple[ReservedPath, ...] = (
         "the build itself — it stamps the manifest from the resolved profile",
     ),
     ReservedPath(
+        "settings-sources.json",
+        "the build itself — it records where each rendered `config.yml` key came from",
+    ),
+    ReservedPath(
         ".claude/settings.json",
         "the profile's `config:` keys (`claude_code.permissions`, `claude_code.hooks`, "
         "`artifacts.hooks`)",
@@ -404,18 +416,17 @@ RESERVED_PROJECT_PATHS: tuple[ReservedPath, ...] = (
     ReservedPath(".mcp.json", "the profile's `mcp_servers:` block"),
     ReservedPath(".env", "the profile's `.env` file and `env:` keys"),
     ReservedPath(".env.example", "the profile's `.env.example` file and `env:` keys"),
-    ReservedPath("CLAUDE.md", "the profile's `claude_md_template:` key"),
     ReservedPath(
-        "docker/web-terminal-context/base.md",
-        f"the profile's `{display_path(PER_USER_CONTEXT_DIRNAME, CONTEXT_BASELINE_FILENAME)}` "
-        "slot — the shared baseline sits beside the per-user directories, not in the mirror",
+        "CLAUDE.md",
+        "the build, from OSPREY's instruction texts placed by what the login enables "
+        f"and the files in `{display_path('rules')}/`",
     ),
     ReservedPath(
         CONTEXT_RULE_PATH,
-        "web-terminal seeding — it writes each user's "
-        f"`{display_path(PER_USER_CONTEXT_DIRNAME, CONTEXT_BASELINE_FILENAME)}` and "
-        f"`{display_path(PER_USER_CONTEXT_DIRNAME, '<user>', 'extra.md')}` there; "
-        "give a profile rule another name",
+        "web-terminal seeding — it removes this retired file from running containers "
+        f"(`{display_path(PER_USER_CONTEXT_DIRNAME, CONTEXT_BASELINE_FILENAME)}` and "
+        f"`{display_path(PER_USER_CONTEXT_DIRNAME, '<user>', PERSON_TEXT_FILENAME)}` are "
+        "built into CLAUDE.md); give a profile rule another name",
     ),
 )
 
@@ -639,71 +650,18 @@ RESERVED_MIRROR_PATTERNS: tuple[str, ...] = tuple(
 #: one level, and a trailing ``*`` covers the family prefix itself along with
 #: everything below it — see :func:`is_protected_key` for the full rule.
 #:
-#: :data:`~osprey.utils.workspace.RUNTIME_WRITE_PATH_KEYS` is *imported and
-#: unpacked*, never restated: that tuple is already the single list of keys
-#: whose value names a path something writes at run time, and a second copy here
-#: would drift the moment a key is added there. Those keys qualify under the
-#: second clause of the inclusion rule — repointing one moves the area a safety
-#: layer treats as writable. Pinned by test_every_runtime_write_path_key_is_protected.
-#: :data:`~osprey.utils.workspace.PROTECTED_PATHS_CONFIG_KEY` is imported the
-#: same way and qualifies under the same clause, from the other side: it lists
-#: the areas the executor treats as not writable.
+#: The ``config.yml`` patterns are read from the settings registry: each
+#: ``setting_families`` entry of the config-key manifest with
+#: ``agent_may_change: false`` contributes its globs (and its
+#: ``protects_unlisted`` paths), so the reason a key is closed to the agent is
+#: written once, beside the family it belongs to. A protected glob ends in
+#: ``.*`` — descent-safe, so a writer cannot plant a *block* where a scalar goes
+#: and have the flatten lose the subtree past the gate — except an exact glob on
+#: a ``runtime_write`` key, which stays bare because the runtime writes beneath
+#: that path. The ``.mcp.json`` patterns name the server launch lines the
+#: rendered MCP config hands the agent, and are not settings of the registry.
 PROTECTED_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
-    "config.yml": (
-        # Trailing ``*`` on a scalar key, deliberately: it keeps the key
-        # descent-safe, so a writer cannot plant a *block* where the boolean
-        # goes and have the flatten lose the subtree past the gate.
-        "dangerously_allow_bash.*",
-        "control_system.*",
-        "approval.*",
-        "hooks.*",
-        "claude_code.permissions.*",
-        "claude_code.hooks.*",
-        "claude_code.servers.*",
-        "artifacts.hooks",
-        "agent_data.*",
-        "file_paths.*",
-        "artifacts.*",
-        # The roster a plan may drive is enumerated from these two: the
-        # knowledge graph a deployment builds against, or the channel-finder
-        # pipeline database that stands in for it. Repointing either swaps
-        # the corpus the bluesky device namespace is derived from. Trailing
-        # ``*`` for the same reason as the scalar keys above: a block planted
-        # where the path goes must not slip past the gate as a child key.
-        "services.graphdb.ttl_path.*",
-        "channel_finder.pipelines.*.database.path.*",
-        # What judges the session, and the keys its judge runs on: a watched
-        # agent that could reach either could disable or blind its own watchdog.
-        "watchdogs.*",
-        "api.jev.*",
-        # The review of the agent's own code gates writes: these keys switch it
-        # off, downgrade its verdict, repoint its prompt or shrink its modes.
-        "code_review.*",
-        *RUNTIME_WRITE_PATH_KEYS,
-        # The paths the profile names, which the executor refuses agent code
-        # writes to: dropping an entry hands the agent its own instructions.
-        # Imported like the runtime-write keys; trailing ``*`` because the
-        # value is a list, and a block planted there must not pass as a child.
-        f"{PROTECTED_PATHS_CONFIG_KEY}.*",
-        # Who gets a shell or the deployment-editing surfaces, and who can
-        # reach them: the web terminal's block (the command its PTY spawns and
-        # the address it binds; its port is exempt below), the address every
-        # service publishes on, the raw terminal itself, the Config panel, the
-        # gallery's writes, the panels a running agent writes to disk, and
-        # who may open an application panel and which of its routes the agent
-        # may call or must confirm. A writer that could set one of these could
-        # hand itself the surface that edits the rest, or widen who reaches
-        # it. Trailing ``*`` for the descent reason above.
-        "web_terminal.*",
-        "deployment.bind_address.*",
-        "web.terminal.*",
-        "web.config_panel.enabled.*",
-        "web.scaffold_gallery.write_enabled.*",
-        "web.allow_runtime_panels.*",
-        "web.panels.*.access.*",
-        "web.panels.*.agent_routes.*",
-        "web.panels.*.confirm_routes.*",
-    ),
+    "config.yml": registry().agent_protected_patterns(),
     ".mcp.json": (
         "mcpServers.*.command",
         "mcpServers.*.args",
@@ -712,19 +670,12 @@ PROTECTED_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
 }
 
 #: Exact keys a family pattern in :data:`PROTECTED_CONFIG_KEYS` covers but that
-#: do not belong in the protected set. Consulted *after* family matching, so an
-#: entry can only ever subtract.
+#: do not belong in the protected set; an entry can only ever subtract.
 #:
-#: The inclusion rule a protected key has to meet is that setting it changes
-#: what the agent may do: it gates writes, approval or limits; or it anchors a
-#: filesystem path a safety layer derives an allow or deny zone from; or it is
-#: rendered into ``.claude/settings.json`` or ``.mcp.json``; or it decides who
-#: gets a shell or the deployment-editing surfaces. ``hooks.debug``
-#: meets none of these -- it toggles diagnostic verbosity in the hook
-#: scripts and nothing else, is rendered into no artifact, and moves no zone.
-#: The ``hooks.*`` family is there for the hook *wiring*, and it over-matched
-#: this one key, which is a shipped operator control: the Web Terminal's Hook
-#: Debug switch sets it through ``PATCH /api/config``.
+#: The ``config.yml`` exemptions are read from the settings registry: a key of
+#: an ``agent_may_change: true`` family that a protected glob covers directly,
+#: plus each family's ``exempts_unlisted`` paths. The manifest records why each
+#: one changes nothing the agent may do.
 #:
 #: Keys are segment tuples, not dotted strings, for the same reason everything
 #: else in this module is (see :func:`is_protected_key_path`), and membership is
@@ -734,13 +685,10 @@ PROTECTED_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
 #: family, so an exemption is allowed to name one key and nothing else. In
 #: particular, exempting ``("hooks", "debug")`` does not exempt ``("hooks",)``:
 #: replacing the whole block still rewrites the wiring, so it stays protected.
-#: ``web_terminal.port`` is the second exemption: the ``web_terminal.*`` family
-#: is there for the PTY command and the bind address, and the port moves the
-#: terminal to another number on the same interface, widening no one's reach.
 #:
 #: Pinned in both directions by test_profile_conventions.py.
 PROTECTED_KEY_EXEMPTIONS: dict[str, frozenset[tuple[str, ...]]] = {
-    "config.yml": frozenset({("hooks", "debug"), ("web_terminal", "port")}),
+    "config.yml": registry().agent_exemptions(),
 }
 
 
@@ -814,7 +762,7 @@ def _framework_rendered_outputs() -> frozenset[str]:
     return frozenset(
         artifact.output_path
         for artifact in catalog.all_artifacts()
-        if artifact.output_path == "CLAUDE.md" or artifact.output_path.startswith(".claude/")
+        if artifact.output_path.startswith(".claude/")
     )
 
 
@@ -936,44 +884,6 @@ def is_reserved_write(project_rel: str) -> str | None:
     return None
 
 
-def _key_path_matches(pattern: str, key_path: Sequence[str]) -> bool:
-    """Whether ``key_path`` is covered by one :data:`PROTECTED_CONFIG_KEYS` pattern.
-
-    ``key_path`` is one entry per key *segment*, never a dotted string: a raw
-    key may legitimately contain a ``.`` (an MCP server named ``evil.srv``) and
-    splitting it again would turn one segment into two. The *pattern* is still
-    split on ``.``, which is sound because patterns are authored in this module
-    and no segment of one contains a dot.
-
-    Segment-wise:
-
-    * a literal segment must match exactly, and a ``*`` segment matches any one
-      segment (``mcpServers.*.command`` covers every server's command line);
-    * a *trailing* ``*`` matches the rest of the key, including nothing at all,
-      so ``control_system.*`` covers ``control_system`` itself as well as
-      everything below it — a writer that replaced the whole block with a scalar
-      would otherwise slip past a rule that only guarded its children;
-    * a key that is a strict *ancestor* of a pattern is covered too, because
-      writing the ancestor rewrites the protected descendant. Only prefixes of
-      the pattern qualify, never unrelated siblings under the same root:
-      ``services`` is protected because a runtime-write path lives beneath it,
-      while ``services.orbit.enabled`` is not.
-    """
-    pattern_parts = pattern.split(".")
-    wildcard_tail = pattern_parts[-1] == "*"
-    if wildcard_tail:
-        pattern_parts = pattern_parts[:-1]
-    key_parts = tuple(key_path)
-
-    shared = min(len(pattern_parts), len(key_parts))
-    for index in range(shared):
-        if pattern_parts[index] != "*" and pattern_parts[index] != key_parts[index]:
-            return False
-    if len(key_parts) <= len(pattern_parts):
-        return True  # the pattern itself, or an ancestor of it
-    return wildcard_tail
-
-
 def is_protected_key_path(target_file: str, key_path: Sequence[str]) -> bool:
     """Whether the key at ``key_path`` is one an agent-side writer may not set.
 
@@ -993,24 +903,21 @@ def is_protected_key_path(target_file: str, key_path: Sequence[str]) -> bool:
             ``("control_system", "writes")``.
 
     Returns:
-        ``True`` when some pattern in :data:`PROTECTED_CONFIG_KEYS` covers the
-        key and :data:`PROTECTED_KEY_EXEMPTIONS` does not name it exactly. A
-        file with no table protects nothing: the writers that consult this are
-        already restricted to the two files that have one, and inventing
-        protection for a third would refuse writes no rule describes.
+        ``True`` when the settings registry closes a ``config.yml`` key to the
+        agent, or when some pattern in :data:`PROTECTED_CONFIG_KEYS` covers a
+        key of another file. A file with no table protects nothing: the writers
+        that consult this are already restricted to the two files that have
+        one, and inventing protection for a third would refuse writes no rule
+        describes.
     """
     name = PurePosixPath(target_file).name
+    key_parts = tuple(key_path)
+    if name == "config.yml":
+        return not registry().agent_may_change(key_parts)
     patterns = PROTECTED_CONFIG_KEYS.get(name)
     if not patterns:
         return False
-    key_parts = tuple(key_path)
-    if not any(_key_path_matches(pattern, key_parts) for pattern in patterns):
-        return False
-    # Exemptions are consulted last, and only subtract: a key the families do
-    # not cover is already unprotected, so an exemption for it would be dead
-    # rather than dangerous. Exact membership -- see PROTECTED_KEY_EXEMPTIONS
-    # for why an exemption deliberately has none of a pattern's reach.
-    return key_parts not in PROTECTED_KEY_EXEMPTIONS.get(name, frozenset())
+    return any(key_path_matches(pattern, key_parts) for pattern in patterns)
 
 
 def is_protected_key(target_file: str, dotted: str) -> bool:
@@ -1207,9 +1114,10 @@ def is_setup_patch_capable(config: Any) -> bool:
     """Whether ``config``'s render leaves the setup capability in the agent's hands.
 
     The posture question every later gate asks about a tier: can this render
-    still reach :data:`SETUP_PATCH_TOOL`? Consumed by the container's render
-    context, by the render-roster guard, and by the lint belt, so that all
-    three answer it the same way instead of each re-reading the deny list.
+    still reach :data:`SETUP_PATCH_TOOL`, the deployment-edit door? Consumed by
+    the render-roster guards, by the lint belt and by the person layer's setup
+    door, so that all three answer it the same way instead of each re-reading
+    the deny list.
 
     ``config`` is a **rendered render config** — the ``config.yml``-shaped
     document whose deny list lives at ``claude_code.permissions.deny``, read
@@ -1236,16 +1144,17 @@ def is_setup_patch_capable(config: Any) -> bool:
     ``d not in remove_deny``
     (:func:`osprey.cli.templates.claude_code._rendered_deny_list`).
 
-    **Parity is the criterion, not conservatism**, because the two consumers
-    pull in opposite directions. The container's Dockerfile *grants* the
-    ``build/config.yml`` chown on ``True``; the render-roster guard *refuses*
-    a ``default_tier`` or a shared card on ``True``. So there is no safe
+    **Parity is the criterion, not conservatism**, because the consumers
+    pull in opposite directions. The render-roster guard and the shared-render
+    lint *refuse* a ``default_tier``, a shared card or a shared login on
+    ``True``; the person layer *refuses* a settings-editing skill on ``False``,
+    since the skill has no door to edit through. So there is no safe
     direction to lean: an answer biased toward ``False`` waves a capable
-    render past the roster guard, and one biased toward ``True`` hands an
-    image's ``config.yml`` to an agent that cannot in fact patch it. The only
-    answer that serves both consumers is the render's own, which is why every
-    reading rule here is stated as a mirror of the render rather than as a
-    fail-safe. The parity itself is pinned by
+    render past the roster guard, and one biased toward ``True`` refuses
+    renders that hold nothing and grants a skill a door its render has
+    closed. The only answer that serves every consumer is the render's own,
+    which is why every reading rule here is stated as a mirror of the render
+    rather than as a fail-safe. The parity itself is pinned by
     ``test_the_predicate_matches_the_rendered_deny_list``.
 
     Args:
@@ -1655,6 +1564,11 @@ def _validate_directory_dir(convention: ConventionDir, root: Path) -> list[str]:
             # The shared baseline, not a user: it has its own slot at the
             # convention root and is planned as a file copy.
             continue
+        if convention.per_user and _is_flat_person_text(root, entry):
+            # A person's text in the retired flat layout: refused with the move
+            # to `<user>/extra.md` by the person-file judge
+            # (:func:`~osprey.cli.build_profile_person.person_context_errors`).
+            continue
         if not entry.is_dir():
             errors.append(
                 _per_user_file_error(convention, entry)
@@ -1668,6 +1582,17 @@ def _validate_directory_dir(convention: ConventionDir, root: Path) -> list[str]:
                 )
             )
     return errors
+
+
+def _is_flat_person_text(context_root: Path, entry: Path) -> bool:
+    """Whether *entry* is ``agent/context/<user>.md`` for a person with a person file."""
+    from .profile_root import USERS_DIRNAME
+
+    return (
+        entry.is_file()
+        and entry.suffix == ".md"
+        and (context_root.parent.parent / USERS_DIRNAME / f"{entry.stem}.yml").is_file()
+    )
 
 
 def _per_user_file_error(convention: ConventionDir, entry: Path) -> str:
@@ -1708,8 +1633,9 @@ def validate_convention_sources(profile_dir: Path) -> None:
     """Validate every convention directory a profile carries, up front.
 
     Checks that each convention directory is a directory, that its entries have
-    the shape the destination expects, and that the ``project/`` mirror writes
-    no build-owned path.
+    the shape the destination expects, that every ``agent/rules/`` file is an
+    instruction piece (:func:`load_deployment_pieces`), and that the
+    ``project/`` mirror writes no build-owned path.
 
     Args:
         profile_dir: The profile root directory.
@@ -1731,7 +1657,11 @@ def validate_convention_sources(profile_dir: Path) -> None:
             )
             continue
 
-        if convention.shape is EntryShape.MARKDOWN:
+        if convention.pieces:
+            errors += _validate_markdown_dir(convention, root)
+            errors += _validate_reserved_destinations(convention, root)
+            errors += deployment_piece_problems(profile_dir)
+        elif convention.shape is EntryShape.MARKDOWN:
             errors += _validate_markdown_dir(convention, root)
             errors += _validate_reserved_destinations(convention, root)
         elif convention.shape is EntryShape.DIRECTORY:
@@ -1754,6 +1684,542 @@ def validate_convention_sources(profile_dir: Path) -> None:
         )
 
 
+#: The frontmatter key a copy of a bundled piece may carry: the base fact of
+#: the bundled source it was taken from.
+PIECE_BASED_ON_KEY = "based_on"
+#: The frontmatter keys a new deployment piece may carry, each with a default.
+NEW_PIECE_KEYS = ("audience", "read", "description", "logins")
+#: Piece names reserved for per-user text, built from ``agent/context/``.
+RESERVED_PIECE_PREFIX = "person-"
+#: The source prefix of a bundled piece that is a whole rule a deployment may
+#: copy and rewrite (``osprey init`` seeds one, ``osprey scaffold claim``
+#: writes one); its copy replaces the bundled body like an authored piece's.
+_BUNDLED_RULE_SOURCE = "claude/rules/"
+
+
+@dataclass(frozen=True)
+class DeploymentPieces:
+    """The instruction pieces a deployment's ``agent/rules/`` contributes.
+
+    Attributes:
+        catalog: The bundled catalog with every replaced piece marked authored.
+            A replaced row keeps its name, audience, read, condition, homes,
+            safety and owner; only its body comes from the deployment.
+        extra_pieces: The deployment's new pieces, in name order.
+        texts: The file text by piece name, for every replaced and new piece.
+        render_catalog: :attr:`catalog` with the new pieces placed after it:
+            what the always-on, skill and helper renders place from.
+        login: The login the pieces were loaded for; ``None`` for every login.
+        people: The people whose own texts the render holds, in name order:
+            the person of a person's render, or each person whose card runs
+            an access level's render without a person file, when that person
+            has a text. Empty for a render that holds no person's text.
+        web_terminal_base: The render is a web-terminal login that reads the
+            shared base text, :data:`WEB_TERMINAL_BASE_PIECE` (its login file
+            leaves ``seed_base`` on).
+        app_skills: The application skills the render carries, each skill's
+            name mapped to its application; the build sets it after copying them.
+    """
+
+    catalog: Any
+    extra_pieces: tuple[Any, ...]
+    texts: Mapping[str, Any]
+    render_catalog: Any
+    login: str | None = None
+    people: tuple[str, ...] = ()
+    web_terminal_base: bool = False
+    app_skills: Mapping[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def bundled(cls, *, web_terminal_base: bool = False) -> DeploymentPieces:
+        """No deployment pieces: OSPREY's catalog as it ships."""
+        from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+        catalog = instruction_pieces()
+        return cls(catalog, (), {}, catalog, web_terminal_base=web_terminal_base)
+
+    def context(self) -> dict[str, Any]:
+        """The render-context keys these pieces' conditions read."""
+        from osprey.agent_runner.build_artifacts.catalog import WEB_TERMINAL_BASE_KEY
+
+        return {WEB_TERMINAL_BASE_KEY: self.web_terminal_base}
+
+    def record_arguments(self) -> dict[str, Any]:
+        """The keyword arguments the pieces record takes for these pieces."""
+        return {
+            "catalog": self.catalog,
+            "extra_pieces": self.extra_pieces,
+            "texts": self.texts,
+            "login": self.login,
+            "people": self.people,
+            "web_terminal_base": self.web_terminal_base,
+        }
+
+
+def _replaceable(piece: Any) -> bool:
+    return bool(piece.kind == "authored" or piece.source.startswith(_BUNDLED_RULE_SOURCE))
+
+
+def bundled_rule(name: str) -> Any:
+    """OSPREY's bundled piece *name* when it is a whole rule a deployment may copy, else ``None``."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    piece = instruction_pieces().get(name)
+    return piece if piece is not None and piece.source.startswith(_BUNDLED_RULE_SOURCE) else None
+
+
+def _read_frontmatter(text: str) -> tuple[dict[str, Any] | None, str]:
+    """Split *text* into its frontmatter mapping and body.
+
+    Returns ``({}, text)`` when there is no frontmatter and ``(None, body)``
+    when the frontmatter is not a YAML mapping. Values are read as strings, so
+    a hex base fact stays a string.
+    """
+    import yaml
+
+    from .templates.claude_code import _FRONTMATTER
+
+    match = _FRONTMATTER.match(text)
+    if match is None:
+        return {}, text
+    block = match.group(0).strip().removeprefix("---").removesuffix("---")
+    body = text[match.end() :]
+    try:
+        data = yaml.load(block, Loader=yaml.BaseLoader)
+    except yaml.YAMLError:
+        return None, body
+    if data is None:
+        return {}, body
+    return (data if isinstance(data, dict) else None), body
+
+
+def _first_line(body: str) -> str:
+    for line in body.splitlines():
+        line = line.strip().lstrip("#").strip()
+        if line:
+            return line
+    return ""
+
+
+def _scan_deployment_pieces(
+    profile_dir: Path,
+    *,
+    catalog: Any,
+    login: str | None,
+    people: tuple[str, ...] = (),
+    web_terminal_base: bool = False,
+) -> tuple[DeploymentPieces | None, list[str]]:
+    """Read ``agent/rules/`` and ``agent/context/`` into pieces; the problems found, all of them."""
+    from osprey.agent_runner.build_artifacts.catalog import (
+        _PIECE_NAME,
+        PIECE_AUDIENCES,
+        PIECE_READS,
+        InstructionPiece,
+        InstructionPieceCatalog,
+        authored_text_problems,
+        piece_readers,
+    )
+
+    from .build_persistence import PieceText
+
+    root = profile_dir / convention_source("rules")
+    errors: list[str] = []
+    texts: dict[str, Any] = {}
+    replaced: dict[str, Any] = {}
+    extras: list[Any] = []
+    errors += _context_pieces(profile_dir, catalog, people, replaced, texts, extras)
+
+    for path in _iter_files(root) if root.is_dir() else ():
+        rel = path.relative_to(root).as_posix()
+        shown = display_path("rules", rel)
+        if path.suffix != ".md":
+            continue  # refused by the markdown validator
+        if path.parent != root:
+            errors.append(
+                f"{shown} is in a subdirectory: each instruction piece is one file directly "
+                f"under {display_path('rules')}/.\n"
+                f"  Move it to {display_path('rules', path.name)}."
+            )
+            continue
+        name = path.stem
+        text = path.read_text(encoding="utf-8")
+        frontmatter, body = _read_frontmatter(text)
+        if not _PIECE_NAME.match(name):
+            errors.append(
+                f"{shown}: {name!r} is not a piece name; a piece is named in kebab-case "
+                f"(lower-case words joined by hyphens).\n"
+                f"  Rename the file."
+            )
+            continue
+        if name.startswith(RESERVED_PIECE_PREFIX):
+            errors.append(
+                f"{shown}: names starting {RESERVED_PIECE_PREFIX!r} are reserved for "
+                f"per-user text.\n"
+                f"  Put a person's text in "
+                f"{display_path(PER_USER_CONTEXT_DIRNAME, '<user>/extra.md')}, "
+                f"or rename the file."
+            )
+            continue
+        if name == WEB_TERMINAL_BASE_PIECE:
+            errors.append(
+                f"{shown}: the shared web-terminal text has its own place.\n"
+                f"  Move it to "
+                f"{display_path(PER_USER_CONTEXT_DIRNAME, CONTEXT_BASELINE_FILENAME)}."
+            )
+            continue
+        if frontmatter is None:
+            errors.append(
+                f"{shown}: its frontmatter is not a YAML mapping.\n"
+                f"  Fix the block between the --- lines, or remove it."
+            )
+            continue
+        if not body.strip():
+            errors.append(
+                f"{shown} has no text: an instruction piece with an empty body would "
+                f"place nothing.\n"
+                f"  Write the text, or delete the file."
+            )
+            continue
+        errors += [f"{shown}: {problem}.\n  Remove it." for problem in authored_text_problems(body)]
+        target = display_path("rules", path.name)
+        bundled = catalog.get(name)
+
+        if bundled is not None:
+            if not _replaceable(bundled):
+                errors.append(
+                    f"{shown} names the instruction piece {name!r}, whose text OSPREY "
+                    f"computes from settings; it cannot be replaced.\n"
+                    f"  Change the settings it is computed from"
+                    + (f" ({', '.join(bundled.settings)})" if bundled.settings else "")
+                    + ", or rename the file to add a piece of your own."
+                )
+                continue
+            extra_keys = sorted(set(frontmatter) - {PIECE_BASED_ON_KEY})
+            if extra_keys:
+                # A copy with no ``based_on`` is the form releases before pieces
+                # wrote, and the one form ``osprey init --revalidate`` rewrites.
+                rewrite = (
+                    ""
+                    if PIECE_BASED_ON_KEY in frontmatter
+                    else ", or run `osprey init --revalidate`, which rewrites the file with "
+                    f"only {PIECE_BASED_ON_KEY}"
+                )
+                errors.append(
+                    f"{shown} replaces the body of OSPREY's {name!r} piece, whose frontmatter "
+                    f"carries only {PIECE_BASED_ON_KEY}; it sets {', '.join(extra_keys)}.\n"
+                    f"  Remove those keys{rewrite}: the copy keeps who reads the piece, when "
+                    f"and where. Rename the file to add a piece of your own instead."
+                )
+                continue
+            replaced[name] = bundled
+            texts[name] = PieceText(text=text, target=target)
+            continue
+
+        unknown = sorted(set(frontmatter) - set(NEW_PIECE_KEYS))
+        if unknown:
+            errors.append(
+                f"{shown} adds the piece {name!r}, whose frontmatter may set "
+                f"{', '.join(NEW_PIECE_KEYS)}; it also sets {', '.join(unknown)}.\n"
+                f"  Remove those keys"
+                + (
+                    f" ({PIECE_BASED_ON_KEY} belongs only on a copy of an OSPREY piece, "
+                    f"named as that piece)"
+                    if PIECE_BASED_ON_KEY in unknown
+                    else ""
+                )
+                + "."
+            )
+            continue
+        audience = frontmatter.get("audience", "everyone")
+        read = frontmatter.get("read", "always")
+        description = frontmatter.get("description") or _first_line(body)
+        logins = frontmatter.get("logins")
+        problems: list[str] = []
+        # A new piece lives in CLAUDE.md or a skill; shared helper text is OSPREY's.
+        if audience not in PIECE_AUDIENCES:
+            problems.append(f"audience {audience!r} is not {' or '.join(PIECE_AUDIENCES)}")
+        if read not in PIECE_READS:
+            problems.append(f"read {read!r} is not {' or '.join(PIECE_READS)}")
+        elif read == "on-demand" and audience != "main":
+            problems.append(
+                "read on-demand is only for audience main (a skill of the main session)"
+            )
+        if not isinstance(description, str):
+            problems.append("description must be one line of text")
+        elif not description.strip():
+            problems.append("its body has no line of text for a description; set description")
+        if logins is not None and not (
+            isinstance(logins, list) and logins and all(isinstance(x, str) and x for x in logins)
+        ):
+            problems.append("logins must be a non-empty list of login names")
+        if problems:
+            errors.append(
+                f"{shown}: " + "; ".join(problems) + ".\n"
+                "  Fix the frontmatter, or drop the key for its default "
+                "(audience everyone, read always, the first line, every login)."
+            )
+            continue
+        if logins is not None and login is not None and login not in logins:
+            continue
+        home = f"skill:{name}" if read == "on-demand" else "claude-md"
+        extras.append(
+            InstructionPiece(
+                name=name,
+                kind="authored",
+                condition=None,
+                readers=piece_readers(audience, read, (home,)),
+                source=target,
+                description=description,
+                owner="deployment",
+            )
+        )
+        texts[name] = PieceText(text=text, target=target)
+
+    if errors:
+        return None, errors
+    # Only the people whose text the render holds: a card without one leaves
+    # the render as it was, whichever render the card runs.
+    people = tuple(p for p in people if f"{RESERVED_PIECE_PREFIX}{p}" in texts)
+    if not replaced and not extras:
+        return DeploymentPieces(catalog, (), {}, catalog, login, people, web_terminal_base), []
+
+    rows = [
+        replace(piece, kind="authored") if piece.name in replaced else piece
+        for piece in catalog.all()
+    ]
+    helpers = {
+        ref.removeprefix("helper:")
+        for piece in rows
+        for ref in piece.homes
+        if ref.startswith("helper:")
+    }
+    skills = {
+        home.removeprefix("skill:")
+        for piece in (*rows, *extras)
+        for home in piece.homes
+        if home.startswith("skill:")
+    }
+    merged = InstructionPieceCatalog(rows, helpers=helpers, skills=skills)
+    try:
+        # The new pieces are judged by the same row rules as the bundled ones.
+        InstructionPieceCatalog(extras, helpers=helpers, skills=skills)
+    except ValueError as exc:
+        return None, [f"{display_path('rules')}/: {exc}."]
+    placed = InstructionPieceCatalog([*rows, *extras], helpers=helpers, skills=skills)
+    return (
+        DeploymentPieces(merged, tuple(extras), texts, placed, login, people, web_terminal_base),
+        [],
+    )
+
+
+def _context_pieces(
+    profile_dir: Path,
+    catalog: Any,
+    people: tuple[str, ...],
+    replaced: dict[str, Any],
+    texts: dict[str, Any],
+    extras: list[Any],
+) -> list[str]:
+    """Read ``agent/context/`` into *replaced*, *texts* and *extras*; the problems found.
+
+    ``base.md`` replaces the body of the bundled :data:`WEB_TERMINAL_BASE_PIECE`
+    (frontmatter: ``based_on`` only), like any copy of a bundled piece. Each
+    person's ``<person>/extra.md`` is the piece ``person-<person>``: read by
+    the main session, always, in the render that person's card runs, through
+    the import of :mod:`osprey.cli.templates.person_text`, never composed into
+    ``CLAUDE.md``. Whether the person may have such a text at all is the
+    convention check's question
+    (:func:`~osprey.cli.build_profile_person.person_context_errors`).
+    """
+    from osprey.agent_runner.build_artifacts.catalog import (
+        _PIECE_NAME,
+        InstructionPiece,
+        authored_text_problems,
+        piece_readers,
+    )
+
+    from .build_persistence import PieceText
+
+    root = profile_dir / _PER_USER_CONVENTION.source
+    errors: list[str] = []
+    slots: list[tuple[str, Path, tuple[str, ...]]] = [
+        (WEB_TERMINAL_BASE_PIECE, context_baseline_slot(root), (CONTEXT_BASELINE_FILENAME,))
+    ]
+    slots += [
+        (
+            f"{RESERVED_PIECE_PREFIX}{person}",
+            root / person / PERSON_TEXT_FILENAME,
+            (person, PERSON_TEXT_FILENAME),
+        )
+        for person in sorted(people)
+    ]
+    for name, path, parts in slots:
+        if not path.is_file():
+            continue
+        shown = display_path(PER_USER_CONTEXT_DIRNAME, *parts)
+        text = path.read_text(encoding="utf-8")
+        frontmatter, body = _read_frontmatter(text)
+        bundled = catalog.get(name) if name == WEB_TERMINAL_BASE_PIECE else None
+        if name == WEB_TERMINAL_BASE_PIECE and bundled is None:
+            continue  # this OSPREY ships no shared base piece to replace
+        allowed = {PIECE_BASED_ON_KEY} if bundled is not None else set()
+        if frontmatter is None or set(frontmatter) - allowed:
+            errors.append(
+                f"{shown} may carry "
+                + (f"only {PIECE_BASED_ON_KEY} in its frontmatter" if allowed else "no frontmatter")
+                + ".\n  Remove the block between the --- lines"
+                + (f", keeping {PIECE_BASED_ON_KEY}." if allowed else ".")
+            )
+            continue
+        if not body.strip():
+            errors.append(
+                f"{shown} has no text: an instruction piece with an empty body would "
+                f"place nothing.\n  Write the text, or delete the file."
+            )
+            continue
+        problems = authored_text_problems(body)
+        if problems:
+            errors += [f"{shown}: {problem}.\n  Remove it." for problem in problems]
+            continue
+        if not _PIECE_NAME.match(name):
+            errors.append(
+                f"{shown}: {parts[0]!r}'s text is the instruction piece {name!r}, and a piece "
+                f"name is lower-case words joined by single hyphens.\n"
+                f"  Spell the person's roster name without '_' or '--', or delete the file."
+            )
+            continue
+        texts[name] = PieceText(text=text, target=shown)
+        if bundled is not None:
+            replaced[name] = bundled
+            continue
+        extras.append(
+            InstructionPiece(
+                name=name,
+                kind="authored",
+                condition=None,
+                readers=piece_readers("main", "always", ("claude-md",)),
+                source=shown,
+                description=_first_line(body),
+                owner=f"person:{parts[0]}",
+            )
+        )
+    return errors
+
+
+def bundled_piece_target(name: str) -> str:
+    """Where a deployment's copy of the bundled authored piece *name* is written.
+
+    The shared web-terminal base is copied to ``agent/context/base.md``, beside
+    the per-person texts; every other piece to ``agent/rules/<name>.md``.
+    """
+    if name == WEB_TERMINAL_BASE_PIECE:
+        return display_path(PER_USER_CONTEXT_DIRNAME, CONTEXT_BASELINE_FILENAME)
+    return display_path("rules", f"{name}.md")
+
+
+def deployment_piece_problems(profile_dir: Path, *, catalog: Any = None) -> list[str]:
+    """Why the profile's ``agent/rules/`` files cannot be instruction pieces.
+
+    Args:
+        profile_dir: The profile root directory.
+        catalog: The piece catalog; the bundled one when omitted.
+
+    Returns:
+        One message per refused file, each naming the file and the fix; empty
+        when every file is a piece.
+    """
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    _, errors = _scan_deployment_pieces(
+        profile_dir, catalog=catalog or instruction_pieces(), login=None
+    )
+    return errors
+
+
+def load_deployment_pieces(
+    profile_dir: Path,
+    *,
+    catalog: Any = None,
+    login: str | None = None,
+    people: Iterable[str] = (),
+    web_terminal_base: bool = False,
+) -> DeploymentPieces:
+    """Read the profile's ``agent/rules/<name>.md`` files as instruction pieces.
+
+    A file named for a bundled authored piece, or for a bundled rule, replaces
+    that piece's body only: the row keeps every other field, so the piece is
+    placed where, when and for whom the bundled one is. Its frontmatter carries
+    only ``based_on``. Any other name adds an authored piece owned by the
+    deployment, whose frontmatter may set ``audience`` (default everyone),
+    ``read`` (default always; on-demand gives it its own skill),
+    ``description`` (default the first line of the body) and ``logins``
+    (default every login).
+
+    Args:
+        profile_dir: The profile root directory.
+        catalog: The piece catalog; the bundled one when omitted.
+        login: The login being built; a new piece whose ``logins`` leaves it
+            out is not loaded. ``None`` loads every piece.
+        people: The people whose own texts the render holds: each one's
+            ``agent/context/<person>/extra.md`` is then the piece
+            ``person-<person>``. A render that does not name a person carries
+            no text of theirs.
+        web_terminal_base: The render is a web-terminal login that reads the
+            shared base text (:attr:`DeploymentPieces.web_terminal_base`).
+
+    ``agent/context/base.md`` replaces the body of the bundled shared base
+    piece, ``web-terminal-base``, the way a copy in ``agent/rules/`` does.
+
+    Returns:
+        The pieces. Whether a copy's ``based_on`` is stale is a fact of the
+        pieces record (:func:`deployment_piece_drift_line`).
+
+    Raises:
+        BuildProfileError: Listing every refused file with its fix: a name
+            that is not kebab-case or starts ``person-``, a copy of a piece
+            OSPREY computes, frontmatter keys the file may not set, an empty
+            body, or Jinja delimiters.
+    """
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    pieces, errors = _scan_deployment_pieces(
+        profile_dir,
+        catalog=catalog or instruction_pieces(),
+        login=login,
+        people=tuple(sorted(set(people))),
+        web_terminal_base=web_terminal_base,
+    )
+    if errors:
+        raise BuildProfileError(
+            f"Instruction pieces in {display_path('rules')}/ are invalid "
+            f"({len(errors)} problem(s)):\n" + "\n".join(f"- {error}" for error in errors)
+        )
+    assert pieces is not None
+    return pieces
+
+
+def deployment_piece_drift_line(record: Mapping[str, Any]) -> str | None:
+    """The build's drift report: the copies taken from an older OSPREY text.
+
+    Read from the pieces record, the one place a copy's drift is decided: its
+    rows marked ``drifted``.
+
+    Args:
+        record: The render's pieces record.
+
+    Returns:
+        One line naming the stale copies and the fix, or ``None`` when none is.
+    """
+    drifted = [row["target"] for row in record.get("pieces", ()) if row.get("drifted")]
+    if not drifted:
+        return None
+    noun = "copy is" if len(drifted) == 1 else "copies are"
+    return (
+        f"{len(drifted)} instruction piece {noun} based on an older OSPREY text: "
+        f"{', '.join(drifted)} — compare with the installed text, then update based_on"
+    )
+
+
 def partition_context_users(
     profile_dir: Path, roster: Iterable[str]
 ) -> tuple[list[str], list[str], list[str]]:
@@ -1764,8 +2230,8 @@ def partition_context_users(
         roster: Web-terminal user names the build resolved.
 
     Returns:
-        ``(matched, missing, departed)`` — users with a context directory to
-        copy, roster users whose directory the build should seed, and context
+        ``(matched, missing, departed)`` — roster users with a context
+        directory, roster users whose directory the build should seed, and context
         directories for users no longer on the roster (warn and skip).
     """
     root = profile_dir / _PER_USER_CONVENTION.source
@@ -1782,56 +2248,29 @@ def partition_context_users(
     return sorted(wanted & present), sorted(wanted - present), sorted(present - wanted)
 
 
-def plan_convention_copies(
-    profile_dir: Path, *, context_users: Iterable[str] | None = None
-) -> list[ConventionCopy]:
+def plan_convention_copies(profile_dir: Path) -> list[ConventionCopy]:
     """Plan every copy a profile's convention directories imply.
 
     Args:
         profile_dir: The profile root directory.
-        context_users: Resolved web-terminal roster. ``None`` or empty skips
-            the per-user context category entirely — a render build disables
-            ``modules.web_terminals``, so it has no roster to derive from.
 
     Returns:
         Planned copies, sorted by destination. Directory-shaped categories
         yield one entry per named directory; markdown and mirror categories
-        yield one entry per file.
+        yield one entry per file. A convention of instruction pieces yields
+        none, and neither does the per-user context: its texts are pieces
+        the build places into ``CLAUDE.md``
+        (:func:`load_deployment_pieces`).
     """
-    matched = (
-        set(partition_context_users(profile_dir, context_users)[0])
-        if context_users is not None
-        else set()
-    )
-
     copies: list[ConventionCopy] = []
     for convention in CONVENTION_DIRS:
         root = profile_dir / convention.source
-        if not root.is_dir():
+        if convention.pieces or convention.per_user or not root.is_dir():
             continue
 
         if convention.shape is EntryShape.DIRECTORY:
-            if convention.per_user:
-                baseline = context_baseline_slot(root)
-                if baseline.is_file():
-                    # Roster-independent by design: the baseline overrides the
-                    # framework's fallback for every seeded user at once, so it
-                    # copies even on a build with no roster (a render),
-                    # like every other convention artifact.
-                    copies.append(
-                        ConventionCopy(
-                            category=convention.key,
-                            source=baseline,
-                            destination=destination_for(
-                                f"{convention.key}/{CONTEXT_BASELINE_FILENAME}"
-                            ),
-                            is_directory=False,
-                        )
-                    )
             for entry in root.iterdir():
                 if not entry.is_dir() or entry.name.startswith("."):
-                    continue
-                if convention.per_user and entry.name not in matched:
                     continue
                 copies.append(
                     ConventionCopy(
@@ -2038,7 +2477,7 @@ def library_entry_shadow(field_name: str, entry: Any) -> str | None:
         entry: One bare entry of it.
 
     Returns:
-        ``rules/facility`` for ``facility`` under ``rules:``,
+        ``skills/diagnose`` for ``diagnose`` under ``skills:``,
         ``hooks/osprey_writes_check.py`` for ``writes-check`` under ``hooks:``;
         ``None`` for a path entry, a field with no convention directory, or a
         hook name the library does not carry. Whether the file exists is the
@@ -2136,6 +2575,21 @@ def shadowed_library_entries(field_name: str, names: Iterable[Any]) -> dict[str,
     return found
 
 
+def _rule_requiring(entry: str) -> str | None:
+    """The always-read instructions whose row ships the library skill path *entry* replaces.
+
+    A row ships the skills it requires with it; a deployment skill of the same
+    name would ship in their place.
+    """
+    from osprey.agent_runner.build_artifacts import BuildArtifactCatalog
+
+    for row in BuildArtifactCatalog.default().all_artifacts():
+        category, _, name = row.canonical_name.partition("/")
+        if category == "rules" and entry in row.requires:
+            return name
+    return None
+
+
 def convention_selection_errors(profile_dir: Path, lists: Mapping[str, Iterable[Any]]) -> list[str]:
     """Refuse a path entry that names nothing, or that a bare entry duplicates.
 
@@ -2147,8 +2601,10 @@ def convention_selection_errors(profile_dir: Path, lists: Mapping[str, Iterable[
         One message per path entry that names no artifact, names one of another
         directory (``agents/orbit`` under ``skills:``), renders the same file
         as a bare entry in the same list (``facility`` beside
-        ``rules/facility``), or is a hook that replaces no OSPREY hook — a
-        facility hook is wired, and so copied, by its declaration alone.
+        ``rules/facility``), replaces a library skill an always-read rule
+        requires (the rule would send the agent to the deployment's text), or
+        is a hook that replaces no OSPREY hook — a facility hook is wired, and
+        so copied, by its declaration alone.
     """
     field_for = {key: field for field, key in SELECTED_CONVENTION_SOURCES.items()}
     errors: list[str] = []
@@ -2178,6 +2634,14 @@ def convention_selection_errors(profile_dir: Path, lists: Mapping[str, Iterable[
                 shown += "/" if shape is EntryShape.DIRECTORY else ""
                 errors.append(f"{field_name}: {entry!r} — there is no {shown} beside the profile.")
                 continue
+            if field_name == "skills" and (rule := _rule_requiring(entry)) is not None:
+                name = PurePosixPath(tail).name
+                errors.append(
+                    f"{field_name}: {entry!r} (agent/skills/{tail}/) replaces OSPREY's "
+                    f"{name!r} skill, which ships with its {rule!r} instructions. Rename the "
+                    f"directory and its entry, e.g. agent/skills/<facility>-{name}/ listed as "
+                    f"'skills/<facility>-{name}'."
+                )
             if field_name == "hooks" and not replaces_library_artifact(entry):
                 errors.append(
                     f"{field_name}: {entry} replaces no OSPREY hook; wire it with a "

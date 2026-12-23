@@ -4,10 +4,12 @@
 Guarded Run Contract
 ====================
 
-A guarded run is the lock a read-write ``execute`` or ``execute_file`` run and
-a ``pyaml_measure`` run hold on their control target, so two runs never drive
-one machine at once. No other write path takes part, except the command write,
-which fires only under a held lock.
+A guarded run is the lock a read-write ``execute`` or ``execute_file`` run, a
+``pyaml_measure`` or ``pyaml_apply`` run and a Bluesky plan that writes hold on their control
+target, so two runs never drive one target at once. A run, which owns its
+target for a stretch of many writes, takes the lock; a single write does not.
+A channel write, a panel write, a notebook cell and an optimizer run take no
+part. The command write fires only under a held lock.
 :ref:`Guarded Runs <architecture-safety-chain-guarded-run>` places it among
 the write paths and says what it does not cover. This page is the exact
 behaviour: where the lock lives, who holds it, whose run its record names,
@@ -30,26 +32,38 @@ One run per target
    * - Item
      - Value
    * - Lock file
-     - ``var/guarded_run/<target>/run.lock`` in the deployment repo
+     - ``var/guarded_run/<target>/run.lock`` in the deployment repo, unless
+       another lock directory is named (below)
    * - Targets
      - ``live``, ``va``, ``standin``: one lock per target
    * - Directory mode
      - ``0o2775`` for each guarded-run directory a run creates: setgid and
-       group-writable. ``var/`` gets the process's default mode, and an
-       existing directory keeps the mode it has.
+       group-writable. A created ``var/`` or named lock directory gets the
+       process's default mode, and an existing directory keeps the mode it has.
    * - File mode
      - ``0o664`` for a created lock file
    * - Directory contents
      - ``run.lock`` only
 
+The lock directory, which holds one directory per target, is the first of:
+
+1. the ``root`` the caller passes to the lock;
+2. ``OSPREY_GUARDED_RUN_DIR``, when it is set and not blank;
+3. ``var/guarded_run`` in the deployment repo, the directory that holds
+   ``profile.yml`` or a rendered config.
+
+A relative ``root`` or variable is refused, and with none of the three the run
+does not start.
+
 The directory is deployment-wide: the deploy provisions it on the host and
-binds it at the same place in every container that runs the agent, so a run
-started from a web terminal, a dispatched job or a local ``osprey chat``
-contends for the same lock. The setgid directories let every identity of the
+binds it at the same place in every container that runs the agent, and into
+each lane's ``queueserver``, and sets ``OSPREY_GUARDED_RUN_DIR`` to it there,
+so a run started from a web terminal, a dispatched job,
+a local ``osprey chat`` or the Bluesky queue contends for the same lock. The setgid directories let every identity of the
 deployment sharing their group take the lock.
 
 The lock is taken without waiting and held until the run ends. A second run
-on the same target, of either kind, is refused before it starts (see
+on the same target, of any kind, is refused (see
 `Refusals`_). A read-only run is refused before the lock is taken.
 
 Who holds it
@@ -64,19 +78,33 @@ Who holds it
    * - A read-write ``execute`` or ``execute_file`` run
      - Takes it before its code starts and releases it after its record is
        saved.
-   * - ``pyaml_measure``
+   * - ``pyaml_measure``, ``pyaml_apply``
      - Runs its script through the same sandbox, so it takes the lock the
        same way.
    * - ``pyaml_cs_osprey.run_tool``, which runs every pyAML tool of a
        measurement
-     - Runs under the lock the process already holds, and takes it when the
-       process holds none.
+     - Runs under the lock the process already holds and never takes it.
+       With none held, the tool is not called.
+   * - A Bluesky plan in a lane's ``queueserver``
+     - Takes it at the plan's first write, before that write is sent, and
+       releases it when the RunEngine is done with the plan: completed,
+       stopped, aborted, halted or failed, after the RunEngine's own stop of
+       what the plan moved. A paused plan keeps it. A plan that writes nothing never takes
+       it, and in a read-only run the connector refuses the write instead.
+
+Every plan the lane's RunEngine runs takes part, whether the bridge, a panel or
+an armed queue started it. A plan refused at its first write fails like any
+failed plan: the queue stops, the item goes back to the front of the queue and
+autostart is turned off. The lock is keyed by the lane's target. A degraded
+lane, whose writes the connector refuses, takes no lock. An external-worker
+lane runs on the facility's own RunEngine, so its plans take no lock.
 
 Whose run it is
 ===============
 
 A run takes the lock with a record of whose run it is: the target it drives,
-the account it acts for (or nobody) and the target it was admitted on. A
+the account it acts for (or nobody), the target it was admitted on and the
+tool the executor admitted it for (none for a run no executor admitted). A
 record whose target or admitted target is not the target the lock resolves to
 is refused before anything is opened, so a run is never admitted on one target
 and driven on another. Joining the process's hold with no record runs under
@@ -88,11 +116,24 @@ posture is complete and states ``enabled: false``; silence or an unreadable
 limits block is not off. A record that says otherwise is refused before
 anything is opened.
 
-- A read-write ``execute`` or ``execute_file`` run fills the record once, as
-  its sandbox starts: the stamped target, the account the write path names
-  (nobody when it names none), that same target as the admitted one, which
-  the executor checked before it started the sandbox, and the target's limits
-  posture. Nothing about the sandbox's writes changes.
+- A read-write ``execute``, ``execute_file``, ``pyaml_measure`` or ``pyaml_apply`` run fills
+  the record once, as its sandbox starts: the stamped target, the account the
+  write path names (nobody when it names none), that same target as the
+  admitted one, which the executor checked before it started the sandbox, the
+  target's limits posture, and the tool the executor admitted the call for.
+  The executor writes the tool into the sandbox; the script does not choose
+  it.
+- A Bluesky plan fills it at its first write: the lane's target, the account
+  the queue item carries (nobody when it carries none), that same target as
+  the admitted one, the target's limits posture, and the tool
+  ``bluesky_plan``.
+- A pyAML write is accepted only under a record whose tool is
+  ``pyaml_measure`` or ``pyaml_apply``. Under any other record, ``execute``
+  included, or with no lock held, it is refused before anything is read or
+  written: ``OSPREY refused the write to '<address>': pyAML writes run only
+  inside pyaml_measure or pyaml_apply``. Code in the sandbox runs in the same
+  process as this check, so the check keeps pyAML writes on those two paths;
+  it does not stop code written to get around it.
 
 Command write
 =============
@@ -176,13 +217,21 @@ object with these keys. The record is emptied on release.
      - The name the process writes under on the control system, from
        ``OSPREY_CONTROL_IDENTITY``
      - The process sets none
+   * - ``tool``
+     - The tool the run was admitted for: ``execute``, ``execute_file``,
+       ``pyaml_measure``, ``pyaml_apply`` or ``bluesky_plan``
+     - The lock was taken without a record
 
-A refusal of a held target names each key, and a key reads ``unknown`` when
-the holder's record does not name it.
+A refusal of a held target names each key the holder's record names, one
+line each; a key the record does not name has no line. The tool is named in
+the operator's words: a script (``execute``, ``execute_file``), a pyAML measurement, a
+pyAML correction, a Bluesky plan, or another guarded run when the record names no tool.
 
 ``run.lock`` is a regular file with one name, opened inside the target's
-directory without following a link at ``guarded_run``, at the target's
-directory or at the file. A link, a hard link, a FIFO or anything else that is
+directory without following a link at the target's directory or at the file,
+nor at ``guarded_run`` when the lock directory is the repo default. A named
+lock directory is opened as named: whoever names it places it, and in a
+container it is the bind mount of the host's ``var/guarded_run``. A link, a hard link, a FIFO or anything else that is
 not such a file is refused with its path named: the run does not start, and
 nothing is read or written through it.
 
@@ -193,8 +242,9 @@ code starts and with nothing moved.
 Refusals
 ========
 
-Each refusal is raised before the run's code starts. In the texts, ``<…>``
-stands for a value the refusal fills in. A refusal of the operating system
+Each refusal is raised before the run's code starts, or, for a Bluesky plan,
+before its first write is sent. In the texts, ``<…>`` stands for a value the
+refusal fills in. A refusal of the operating system
 itself (an ``OSError`` the lock file's open raises) is passed on as it is.
 
 .. list-table:: Refusals
@@ -204,7 +254,12 @@ itself (an ``OSError`` the lock file's open raises) is passed on as it is.
    * - Case
      - Text
    * - Second run on a held target
-     - ``another guarded run is live under <directory> (pid <pid>, since <time>, owner <owner>, target <target>, identity <identity>)``
+     - | ``target <target> is busy: <holder> is running on it``
+       | ``owner <owner>``
+       | ``since <time>``
+       | ``pid <pid>``
+       | ``identity <identity>``
+       | ``lock <directory>``
    * - Another target while the process holds one
      - ``this process holds the run lock on <held>; it cannot take one on <asked>``
    * - Read-only run
@@ -219,7 +274,7 @@ itself (an ``OSError`` the lock file's open raises) is passed on as it is.
      - ``<path> has <count> hard links; the guarded-run directory holds files only``
    * - FIFO or other non-regular file at the lock file
      - ``<path> is not a regular file; the guarded-run directory holds files only``
-   * - Link at ``guarded_run`` or the target's directory
+   * - Link at the target's directory, or at ``guarded_run`` in the repo default
      - ``<path> is a link; a guarded-run directory is never a link``
    * - Something other than a directory at ``guarded_run`` or the target's directory
      - ``<path> is not a directory``
@@ -227,25 +282,38 @@ itself (an ``OSError`` the lock file's open raises) is passed on as it is.
      - ``<path> was replaced while it was opened``
    * - Target that is not a control target
      - ``Unknown control target <name> for a guarded run. Valid targets are live, va, standin.``
+   * - Relative lock directory
+     - ``<source> '<path>' is not an absolute path; every process must resolve the same lock directory``
    * - No deployment repo root
-     - ``guarded runs need var/guarded_run: no deployment repo root found (resolved <root>, which holds no profile.yml or config.yml).``
+     - ``guarded runs need var/guarded_run: no deployment repo root found (resolved <root>, which holds no profile.yml or config.yml). Outside a deployment, name the lock directory with OSPREY_GUARDED_RUN_DIR.``
    * - Directory cannot be created
-     - ``guarded runs need var/guarded_run: cannot create <directory>: <error>``
+     - ``guarded runs need <lock directory>: cannot create <directory>: <error>``
    * - Directory not writable
-     - ``guarded runs need var/guarded_run: <directory> is not writable.``
+     - ``guarded runs need <lock directory>: <directory> is not writable.``
 
 What the lock does not do
 =========================
 
-A killed or failed tool leaves setpoints where they stopped; the result lists
-them with their old values.
+The lock writes nothing back; the result lists every setpoint a run moved with
+its old value and names those the tool wrote back.
 
 - The lock records and restores nothing.
-- A run that is killed, fails or is interrupted leaves every setpoint where it
-  stopped, as the MATLAB Middle Layer and pyAML do.
-- ``pyaml_measure`` lists in its result every setpoint whose write may have
-  gone out, a write whose outcome is unknown included, with its value before
-  the call (``moved``), whether the run completed, stopped or failed.
+- A measurement pyAML's own tool runs writes the setpoint it was stepping back
+  to its value before the measurement when it stops or fails: ``orm`` and
+  ``dispersion`` stepped bipolar, ``trm`` and ``crm`` stepped by magnet, and
+  ``chromaticity_monitor``.
+- A measurement OSPREY steps itself leaves every setpoint where it stopped:
+  ``orm`` and ``dispersion`` stepped unipolar, ``trm`` and ``crm`` stepped by
+  group. A ``crm`` by group still has its RF frequency written back, by the
+  chromaticity monitor it reads.
+- A killed run writes nothing back.
+- ``pyaml_measure`` and ``pyaml_apply`` list in their result every setpoint
+  whose write may have gone out, a write whose outcome is unknown included,
+  with its value before the call (``moved``), whether the run completed,
+  stopped or failed.
+- ``pyaml_measure`` also names the setpoints of ``moved`` whose last write put
+  that value back (``restored``). A write back that raised, or whose outcome is
+  unknown, is not named.
 - A run killed outright cannot list values, and its failure names the channels
   it attempted. That includes a run that reaches the execution timeout:
   nothing stops a tool early to leave time for a report, so it is killed like

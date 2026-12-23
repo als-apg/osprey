@@ -5,8 +5,7 @@ user pastes into a shell. Pasted whole into ``sh``, with the installed
 ``osprey`` first on ``PATH``, that block leaves the same tree that
 ``osprey init --revalidate`` leaves on an identical copy: the same bytes in
 every file, the same index (``git ls-files -s``) and the same worktree status,
-in the deployment and in any other repository the migration touches. Both
-trees build.
+in the deployment and in any other repository the migration touches.
 
 The block's own lines are held to that on a third copy, pasted without the
 closing command: they alone leave nothing at a retired path and bring every
@@ -21,11 +20,22 @@ the commands for that repository run by both routes; and the previous release
 whose pipeline carries the operator's own job, with paths spelled from
 ``CI_PROJECT_DIR`` and a moved file's bare name. A refusal that only names
 files to place by hand prints no command to run.
+
+Both routes run under one stated OSPREY version. A login file the migration
+emits carries an ``emitted by OSPREY <version>`` line, and in a source checkout
+every process derives that version for itself from the checkout's git state
+when it first asks. The block's ``osprey`` asks when it is pasted; this process
+asked when it collected the tests. Left to that, a commit, an edit of a tracked
+file, the UTC date turning over a dirty tree or a git probe that ran out of
+time between the two readings leaves the two trees one header line apart.
 """
 
 from __future__ import annotations
 
+import contextlib
+import difflib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -36,9 +46,12 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+import osprey
+import osprey.cli.build_profile_emit
 from osprey import repo_layout
 from osprey.cli.init_cmd import init
 from osprey.repo_retired import RetiredRootRefused, find_retired_root, refuse_retired_layout
+from osprey.version import get_running_version
 from osprey_facility.errors import _PLACE_THESE, _revalidate_command
 from osprey_facility.retired import find_retired
 from tests._builds import run_build
@@ -98,6 +111,27 @@ UNIT_NAME_LISTED = (
 #: Where revalidate's commands for another repository start, in its output.
 ELSEWHERE_STEPS = "Run these commands to move them:"
 
+#: The OSPREY version both routes emit under (see the module docstring).
+FIXED_OSPREY_VERSION = "0.0.0+printed-block"
+
+#: Every place this process reads the version it stamps from: the package
+#: global, and the emitter's own binding of it, taken at import.
+_VERSION_READERS = (osprey, osprey.cli.build_profile_emit)
+
+#: The same for a process the block starts: a ``sitecustomize`` on its
+#: ``PYTHONPATH`` binds the package global before anything reads it.
+_VERSION_IN_A_NEW_PROCESS = (
+    "try:\n"
+    "    import osprey\n"
+    "except ImportError:\n"
+    "    pass\n"
+    "else:\n"
+    f"    osprey.__version__ = {FIXED_OSPREY_VERSION!r}\n"
+)
+
+#: The version an emitted file says it was emitted by.
+_EMITTED_BY = re.compile(r"^#\s+emitted by OSPREY (\S+)$", re.MULTILINE)
+
 
 @pytest.fixture(scope="module")
 def _git_env() -> Iterator[None]:
@@ -120,6 +154,7 @@ class Routes:
         refusal: What the refusing verb printed on the block's copy.
         revalidate: What ``--revalidate`` printed.
         others: Paths, relative to each copy, of the other repositories inside it.
+        state: What this process held when ``--revalidate`` ran in it.
     """
 
     block: Path
@@ -128,6 +163,7 @@ class Routes:
     refusal: str
     revalidate: str
     others: tuple[str, ...]
+    state: str = ""
 
 
 def _shell_env() -> dict[str, str]:
@@ -190,8 +226,81 @@ def _without_closing_command(refusal: str, repo: Path) -> str:
     return "\n".join(lines[:-1]) + "\n"
 
 
+def _process_state() -> str:
+    """What the in-process route can read that the pasted block's own process cannot.
+
+    The block runs ``osprey`` in a fresh process and ``--revalidate`` runs in
+    this one, so a difference between the two trees is first looked for here:
+    the worker, the working directory, the version this process stamps, the
+    names of the OSPREY variables set, and every filled ``functools`` cache of
+    an ``osprey`` module.
+    """
+    lines = [
+        f"worker: {os.environ.get('PYTEST_XDIST_WORKER', 'main')} (pid {os.getpid()})",
+        f"cwd: {os.getcwd()}",
+        f"emits as OSPREY {osprey.__version__}; the checkout is {get_running_version()}",
+        f"PYTHONPATH: {os.environ.get('PYTHONPATH')}",
+        # Names only: a value may be a secret, and this is printed on failure.
+        f"OSPREY variables set: {sorted(name for name in os.environ if name.startswith('OSPREY'))}",
+    ]
+    for module_name, module in sorted(sys.modules.items()):
+        if not module_name.startswith(("osprey", "osprey_facility")):
+            continue
+        for name, value in sorted(vars(module).items()):
+            info = getattr(value, "cache_info", None)
+            if getattr(value, "__module__", None) != module_name or not callable(info):
+                continue
+            filled = info().currsize
+            if filled:
+                lines.append(f"cache {module_name}.{name}: {filled} entries")
+    return "\n".join(lines)
+
+
+def _difference(path: str, by_block: bytes | str | None, by_revalidate: bytes | str | None) -> str:
+    """How *path* differs between the two routes, as a unified diff where it is text."""
+
+    def lines(content: bytes | str | None) -> list[str]:
+        if content is None:
+            return []
+        if isinstance(content, str):
+            return [f"-> {content}\n"]
+        return content.decode("utf-8", errors="backslashreplace").splitlines(keepends=True)
+
+    absent = [
+        f"{path}: absent by {route}\n"
+        for route, content in (("the block", by_block), ("revalidate", by_revalidate))
+        if content is None
+    ]
+    diff = difflib.unified_diff(
+        lines(by_block), lines(by_revalidate), f"block/{path}", f"revalidated/{path}"
+    )
+    return "".join([*absent, *diff])
+
+
+@contextlib.contextmanager
+def _one_version(site: Path) -> Iterator[None]:
+    """Hold :data:`FIXED_OSPREY_VERSION` in this process and in every process it starts.
+
+    Held around the two routes only, and on the names the emitters read, so
+    nothing this process caches from the running version is filled under it.
+    """
+    site.mkdir(parents=True, exist_ok=True)
+    (site / "sitecustomize.py").write_text(_VERSION_IN_A_NEW_PROCESS, encoding="utf-8")
+    inherited = os.environ.get("PYTHONPATH")
+    with pytest.MonkeyPatch.context() as patch:
+        for reader in _VERSION_READERS:
+            patch.setattr(reader, "__version__", FIXED_OSPREY_VERSION)
+        patch.setenv("PYTHONPATH", os.pathsep.join(filter(None, [str(site), inherited])))
+        yield
+
+
 def _by_both_routes(source: Path, parent: Path, others: tuple[str, ...] = ()) -> Routes:
     """Take a copy of *source* through each route, and one through the block's lines alone."""
+    with _one_version(parent / "one-version"):
+        return _under_one_version(source, parent, others)
+
+
+def _under_one_version(source: Path, parent: Path, others: tuple[str, ...]) -> Routes:
     block = _copy(source, parent / "block")
     moved = _copy(source, parent / "moved")
     revalidated = _copy(source, parent / "revalidated")
@@ -200,13 +309,14 @@ def _by_both_routes(source: Path, parent: Path, others: tuple[str, ...] = ()) ->
     _sh(refusal, parent / "elsewhere")
     _sh(_without_closing_command(_refused(moved), moved), parent / "elsewhere")
 
+    state = _process_state()
     result = CliRunner().invoke(init, [str(revalidated), "--revalidate"], catch_exceptions=False)
     assert result.exit_code == 0, result.output
     steps = _elsewhere_steps(result.output)
     assert bool(steps) == bool(others), result.output
     if steps:
         _sh(steps, parent / "elsewhere")
-    return Routes(block, moved, revalidated, refusal, result.output, others)
+    return Routes(block, moved, revalidated, refusal, result.output, others, state)
 
 
 def _files(repo: Path) -> dict[str, bytes | str]:
@@ -304,7 +414,32 @@ def test_the_refusal_closes_on_the_command_that_finishes_it(routes: Routes) -> N
 
 def test_both_routes_leave_the_same_files(routes: Routes) -> None:
     for block, revalidated in _repositories(routes):
-        assert _files(block) == _files(revalidated), block
+        by_block, by_revalidate = _files(block), _files(revalidated)
+        differing = sorted(
+            path
+            for path in by_block.keys() | by_revalidate.keys()
+            if by_block.get(path) != by_revalidate.get(path)
+        )
+        assert not differing, "\n".join(
+            [
+                f"{block} and {revalidated} differ in {differing}",
+                *(_difference(p, by_block.get(p), by_revalidate.get(p)) for p in differing),
+                "the process `--revalidate` ran in:",
+                routes.state,
+            ]
+        )
+
+
+def test_both_routes_emit_under_the_one_version(routes: Routes) -> None:
+    """The stated version reached this process and the ``osprey`` the block ran."""
+    for repo in (routes.block, routes.revalidated):
+        stamps = {
+            version
+            for path in sorted((repo / "tiers").glob("*.yml"))
+            for version in _EMITTED_BY.findall(path.read_text(encoding="utf-8"))
+        }
+        # A login file the migration leaves as it found it keeps the stamp it came with.
+        assert FIXED_OSPREY_VERSION in stamps, (repo, stamps, routes.state)
 
 
 def test_both_routes_leave_the_same_index_and_status(routes: Routes) -> None:
@@ -374,11 +509,18 @@ def test_the_move_lines_alone_bring_every_file_revalidate_leaves_at_a_moved_path
     assert expected - _moved_paths(routes.moved) == set()
 
 
-def test_both_trees_build(routes: Routes, _git_env: None) -> None:
-    for repo in (routes.block, routes.revalidated):
-        built = run_build(repo)
-        assert built.exit_code == 0, built.output
-        assert "Traceback" not in built.output, built.output
+@pytest.mark.parametrize("routes", ["facility-in-another-repository"], indirect=True)
+def test_the_blocks_tree_builds(routes: Routes, _git_env: None) -> None:
+    """The one repository here whose facility tree the block moves inside another repository.
+
+    The tree is the revalidated one (``test_both_routes_leave_the_same_files``);
+    ``test_root_migration_round_trip`` builds the revalidated trees of the others,
+    but for the operator's pipeline job: it differs only in the pipeline file,
+    which a build does not read.
+    """
+    built = run_build(routes.block)
+    assert built.exit_code == 0, built.output
+    assert "Traceback" not in built.output, built.output
 
 
 def test_a_leftover_only_refusal_prints_no_command(tmp_path: Path, _git_env: None) -> None:

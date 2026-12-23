@@ -152,7 +152,7 @@ def safety_project(tmp_path_factory):
     Builds a demo deployment once per test file and reuses it
     across all tests in that file. Writes are armed: the preset's tier is
     ``allowed`` and the switch of the login this process acts as is turned on
-    for the baseline target (:func:`enable_writes_in_project`, which rebuilds —
+    for the default target (:func:`enable_writes_in_project`, which rebuilds —
     so it runs before the render edits below).
     """
     tmp = tmp_path_factory.mktemp("safety")

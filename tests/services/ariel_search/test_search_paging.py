@@ -352,6 +352,7 @@ def _service_with(execute: Any, *, offset: bool) -> tuple[ARIELSearchService, Ma
     repository = MagicMock()
     repository.health_check = AsyncMock(return_value=(True, "OK"))
     repository.validate_search_model_table = AsyncMock()
+    repository.count_entries = AsyncMock(return_value=0)
     attach_fake_fts(repository, has_v2=False, has_copy_state=False)
     return ARIELSearchService(config=config, pool=pool, repository=repository), registry
 

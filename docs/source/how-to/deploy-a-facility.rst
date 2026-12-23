@@ -1,10 +1,10 @@
 .. _how-to-deploy-a-facility:
 
-=================
-Deploy a Facility
-=================
+==================
+Build a Deployment
+==================
 
-This page builds one facility deployment from an empty directory to running
+This page builds one deployment of a facility from an empty directory to running
 containers, using only ``osprey`` commands. Follow it in order and you end up
 with a git repository you can commit, review, and hand to a colleague.
 
@@ -253,14 +253,14 @@ code) and add the name:
 
 .. code-block:: yaml
 
-   code: ca
+   code: erf
    name: Demo Facility
 
 This name is what the agent prompts, the web landing page and the dispatcher
 dashboard show. A file without ``name`` shows the project name.
 
 A deployment describes **one real machine**. ``control_system.type`` names it,
-or — on a simulated baseline like this one — the single non-simulated block
+or — where the default target is ``va``, as here — the single non-simulated block
 under ``control_system.connector`` does, and the three control targets
 (``live``, ``va``, ``standin``) name that machine, the simulator and the
 stand-in soft IOC. A complex that operates two real machines, an injector and a

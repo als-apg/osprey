@@ -290,7 +290,6 @@ def test_embedded_list_aliases_show_the_list(
     # The canonical hash is written back once the alias is applied.
     wait_for_hash(page, canonical())
     expect(page.locator("osprey-drawer#status-drawer[open]")).to_have_count(0)
-    expect(page.locator("osprey-drawer#settings-drawer[open]")).to_have_count(0)
     page.close()
 
 

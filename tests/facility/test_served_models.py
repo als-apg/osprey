@@ -21,6 +21,7 @@ from osprey.facility.views.outputs import render_facility_outputs
 from osprey.services.graph_store.seeder import ttl_sha256
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors.simulation import composite as composite_module
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility import TEXTURE
 from osprey_facility.build import build_facility
 from osprey_facility.render import FACILITY_FILE
@@ -33,10 +34,10 @@ pytestmark = [pytest.mark.slow]
 
 GRAPH = "data/graph/facility.ttl"
 VARIABLES = "data/simulator/variables.json"
-SEEDS = "simulation/seeds.yaml"
+SEEDS = "simulation/behaviours.yaml"
 
 #: The channel whose seed ``test_a_changed_seed_changes_the_facility_file`` moves: the first
-#: one ``seeds.yaml`` states a noise of 0.005 for, its noise as stated and as moved.
+#: one ``behaviours.yaml`` states a noise of 0.005 for, its noise as stated and as moved.
 RESEEDED = "BR:DIAG:BPM:01:POSITION:X"
 STATED_NOISE = "noise:\n    absolute: 0.005\n"
 RESEEDED_NOISE = "noise:\n    absolute: 0.006\n"
@@ -65,7 +66,7 @@ def _sr_magnet_defaults(render_dir: Path) -> dict[str, float]:
     (sr,) = [model for model in variables["models"] if model["name"] == "SR"]
     return {
         str(entry["address"]): float(entry["default"])
-        for entry in sr["wiring"]
+        for entry in wired_channels(sr["wiring"])
         if entry.get("direction") == "write" and str(entry["address"]).startswith("SR:MAG:")
     }
 
@@ -132,7 +133,8 @@ def _measurement_surface(render_dir: Path, config: dict[str, Any]) -> dict[str, 
 
     from fastmcp import FastMCP
 
-    from osprey.cli.templates.claude_code import config_derived_context
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+    from osprey.cli.templates.claude_code import compose_pieces, config_derived_context
     from osprey.cli.templates.manager import TemplateManager
     from osprey.mcp_server.python_executor.server import register_optional_tools
 
@@ -140,16 +142,21 @@ def _measurement_surface(render_dir: Path, config: dict[str, Any]) -> dict[str, 
     server = FastMCP("probe")
     register_optional_tools(server, render_dir)
     env = TemplateManager().jinja_env
-    skill = env.get_template("claude_code/claude/skills/pyaml-tools/SKILL.md.j2").render(ctx)
-    prompt = env.get_template("claude_code/CLAUDE.md.j2").render(
-        ctx, enabled_servers={"python"}, agents=[], agent_data_root="var/agent_data"
+    skill = env.get_template("claude_code/claude/skills/pyaml-tools/SKILL.md.j2").render(
+        ctx, enabled_servers={"python"}
+    )
+    pointer_ctx = {**ctx, "enabled_servers": {"python"}}
+    pieces = instruction_pieces()
+    pointer = pieces.get("measurements")
+    prompt = compose_pieces(
+        env, [pointer] if pieces.holds(pointer, pointer_ctx) else [], pointer_ctx
     )
     return {
         "view": (render_dir / "data" / "pyaml").exists(),
         "present": ctx["pyaml_view_present"],
         "tools": {tool.name for tool in asyncio.run(server.list_tools())},
         "skill": skill.strip() != "",
-        "prompt": "## Measurements" in prompt,
+        "prompt": "open the `pyaml-tools` skill" in prompt,
     }
 
 
@@ -170,7 +177,7 @@ def test_a_texture_only_render_carries_no_pyaml_view_tool_skill_or_prompt_sectio
     assert served == {
         "view": True,
         "present": True,
-        "tools": {"pyaml_measure", "model_response_matrix"},
+        "tools": {"pyaml_measure", "pyaml_correct", "pyaml_apply", "model_response_matrix"},
         "skill": True,
         "prompt": True,
     }

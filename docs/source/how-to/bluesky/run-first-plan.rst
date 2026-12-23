@@ -4,7 +4,7 @@ Run Your First Plan
 
 In this guide you ask the agent for a plan in plain words, watch the form
 fill itself in, press one button, and watch the points land. Everything runs
-against the Virtual Accelerator, a simulated machine, so nothing real can move.
+against the virtual accelerator, a simulator, so nothing real can move.
 
 .. dropdown:: What You'll Learn
    :color: primary
@@ -200,7 +200,7 @@ a stop command is sent it; one without keeps moving to its target.
       cannot execute plans. You can compose and validate plans, but the queue
       refuses to hold them. The banner names the exact command that serves the
       simulator from its container
-      (``osprey set config.control_system.connector.virtual_accelerator.serving=served``); see
+      (``osprey set config.control_system.connector.virtual_accelerator.serving=container``); see
       :doc:`/how-to/control-systems/use-virtual-accelerator`.
 
    **Run or Start is refused.**

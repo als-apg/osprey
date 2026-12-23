@@ -151,6 +151,12 @@ beta  = elemdata.beta            # (N, 2) beta_x, beta_y along the lattice
 disp  = elemdata.dispersion      # dispersion function
 ```
 
+`get_optics` returns three values, in this order: the optics at the ring entrance, the
+ring-wide data (`latticedata`: `tune`, `chromaticity`) and the per-element rows
+(`elemdata`). Only the second carries the tunes. Do not derive a tune from
+`elemdata.mu`: a row holds the phase at its element's entrance, so the last row is
+short of a full turn.
+
 `elemdata` has one row per entry of `refpts`, in that order. With
 `refpts=range(len(lattice4d))` a row's index is the element's index in the lattice, so
 `elemdata.beta[idx[0]]` is the value at the named element. With a shorter
@@ -176,7 +182,7 @@ For chromaticity, call `at.get_optics(lattice4d, get_chrom=True, dp=1e-6)` and r
 
 ## Returning Results
 
-Your last action is one `submit_response` call carrying your answer:
+Your last action is one `mcp__osprey_workspace__submit_response` call carrying your answer:
 
 - `title`: Short descriptive title (e.g. "Optics at BPM01 and BPM03")
 - `content`: The full answer (markdown) — every quantity you were asked for, the
@@ -202,7 +208,7 @@ answer so the parent can hand it to `data-visualizer`.
 
 ## Handing Back
 
-`submit_response` files your answer as an artifact and returns its `artifact_id`.
+`mcp__osprey_workspace__submit_response` files your answer as an artifact and returns its `artifact_id`.
 The artifact is the deliverable. Your reply to the parent is a pointer to it, not
 a copy of it: the parent shows it to the user by focusing it in the gallery, and
 reads it with `artifact_read` only when the next step needs the detail. Your
@@ -211,13 +217,13 @@ reply to the parent is exactly this:
 **Results** (artifact_id: <id>)
 <the headline, a few sentences at most: the answer itself, and anything the
 parent must know before acting on it — a list that came back truncated, an
-ambiguity you resolved, a scope you narrowed>
+ambiguity you resolved, a scope you narrowed, a source you found but did not
+open, a part of the question that only the artifact answers, named as such>
 <the definitive identifiers, one per line, when the question asked for them —
 the same identifiers you filed with the artifact>
 
 Never paste the artifact body — tables, per-device listings, full entry text —
 into the reply.
-
 
 ## Handoff to Visualization
 

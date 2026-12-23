@@ -87,19 +87,23 @@ def control_output_style(control_project: Path) -> str:
 class TestControlOperatorOutputStyle:
     """SC1 — the load-bearing output-style states verify-first coherently."""
 
-    def test_states_verify_first_and_up_front_flag(self, control_output_style: str) -> None:
-        style = control_output_style
-        # Verify-first is the stated default posture (FR1).
-        assert "Verify first" in style
-        assert "lead with that result" in style
+    def test_states_verify_first_and_up_front_flag(
+        self, control_project: Path, control_output_style: str
+    ) -> None:
+        # Verify-first is said once, in the identity piece of CLAUDE.md; the
+        # style carries no second copy of it.
+        claude = (control_project / "CLAUDE.md").read_text(encoding="utf-8")
+        assert claude.count("Verify first") == 1
+        assert "lead with that result" in claude
         # A plain, up-front not-tool-backed flag for the residual case (FR2).
-        assert "not a tool-cited source" in style
+        assert "not a tool-cited source" in claude
+        assert "Verify first" not in control_output_style
 
-    def test_forbids_answer_then_verify_trailer(self, control_output_style: str) -> None:
+    def test_forbids_answer_then_verify_trailer(self, control_project: Path) -> None:
         # The FR3 anti-pattern must be named and forbidden, not merely implied.
-        style = control_output_style
-        assert "I can check if you want" in style
-        assert "default first action" in style
+        claude = (control_project / "CLAUDE.md").read_text(encoding="utf-8")
+        assert "I can check if you want" in claude
+        assert "default first action" in claude
 
     def test_ships_conditional_provenance_summary_shape(self, control_output_style: str) -> None:
         # FR5: a substantive multi-tool answer closes with an explicit
@@ -123,7 +127,6 @@ class TestControlOperatorOutputStyle:
         # formatting example (# Data Formatting) cannot false-trip the guard.
         epistemic = _markdown_section(control_output_style, "# Epistemic Discipline")
         assert epistemic.strip(), "Epistemic Discipline section not found in render"
-        assert "Verify first" in epistemic
         _assert_no_facility_identifier(epistemic, "the control-operator epistemic block")
 
 
@@ -145,13 +148,16 @@ class TestRenderParity:
         claude = (ariel_project / "CLAUDE.md").read_text(encoding="utf-8")
         assert "Logbook Research Assistant" in claude  # ARIEL rendered
         assert "Control System Assistant" not in claude
-        bullet = self._posture_region(
-            claude, r"- \*\*Verify first; flag anything not tool-backed\.\*\*", r"\n- \*\*"
+        # The one verify-first statement every login reads.
+        assert claude.count("Verify first") == 1
+        paragraph = self._posture_region(
+            claude, r"\*\*Verify first, and flag anything you can't\.\*\*", r"\n\n"
         )
-        assert "lead with the sourced result" in bullet
-        assert "[entry_id]" in bullet  # spoken in ARIEL's own citation idiom (FR7)
-        assert "I can search" in bullet  # answer-then-verify trailer forbidden
-        _assert_no_facility_identifier(bullet, "the ARIEL CLAUDE.md posture bullet")
+        assert "lead with that result" in paragraph
+        assert "an entry ID" in paragraph  # names ARIEL's own citation idiom (FR7)
+        _assert_no_facility_identifier(paragraph, "the ARIEL CLAUDE.md posture paragraph")
+        # The logbook's own citation rule stays in its output expectations.
+        assert "`[entry_id]`" in claude
 
     @staticmethod
     def _posture_region(text: str, start: str, stop: str) -> str:

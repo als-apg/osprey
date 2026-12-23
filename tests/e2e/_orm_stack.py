@@ -57,12 +57,13 @@ from osprey_connectors_tests._harness._ports import hold_ports
 from tests._builds import FRAMEWORK_CHECKS
 from tests.e2e._deploy_support import (
     env_from_example,
-    find_osprey_console_script,
+    find_osprey_console_script,  # noqa: F401 - the lanes that start this stack read it from here
     format_failure,
     wait_for_health,
 )
 from tests.e2e._facility_select import corrector_addresses, monitor_addresses, repo_view
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
+from tests.e2e.project_build import init_and_build
 from tests.e2e.provider import forced_model
 
 if TYPE_CHECKING:
@@ -387,7 +388,7 @@ def init_args(
         # Every framework port the caller does NOT pin explicitly follows this
         # block (`deployment.port_base`); a caller that actually starts the
         # stack passes its own thousand-port block so the deploy cannot land
-        # on a real deployment's default 10000 block (tiled, live-standin,
+        # on a real deployment's default 10000 block (tiled, standin,
         # the stores). Build-only callers may leave it unset —
         # a render binds nothing.
         args += ["--set", f"port_base={port_base}"]
@@ -567,12 +568,10 @@ def build_project_subprocess(
     ``osprey build``: the one moment a lane can edit the repo's facility tree
     and have the build render that edit.
     """
-    osprey_bin = find_osprey_console_script()
-
-    cmd = [
-        str(osprey_bin),
-        "init",
-        *init_args(
+    repo = output_dir / project_name
+    init_and_build(
+        repo,
+        init_args(
             project_name,
             output_dir=output_dir,
             bridge_port=bridge_port,
@@ -583,36 +582,11 @@ def build_project_subprocess(
             model=model,
             extra_config=extra_config,
         ),
-    ]
-    repo = output_dir / project_name
-
-    def run_step(label: str, argv: list[str]) -> None:
-        result = subprocess.run(
-            argv,
-            cwd=str(output_dir),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env={**os.environ, "CLAUDECODE": ""},
-        )
-        if result.returncode != 0:
-            raise RuntimeError(format_failure(label, result))
-
-    run_step("osprey init", cmd)
-    if pre_build is not None:
-        pre_build(repo)
-
-    run_step(
-        "osprey build",
-        [
-            str(osprey_bin),
-            "build",
-            "--repo",
-            str(repo),
-            "--skip-deps",
-            "--skip-lifecycle",
-            "--dev",
-        ],
+        build_args=["--skip-deps", "--skip-lifecycle", "--dev"],
+        init_timeout=timeout,
+        build_timeout=timeout,
+        cwd=output_dir,
+        pre_build=pre_build,
     )
 
     # The render is done and nothing is bound yet — the one moment a port-block

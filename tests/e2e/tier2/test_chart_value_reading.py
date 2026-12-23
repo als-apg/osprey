@@ -31,9 +31,10 @@ and attached files, its active-state line), so the plot's numbers are not one
 ``Read`` away in the agent's cwd; the recent scenario stays, being the live
 overlay, with the filesystem-search tools closed as in every scenario benchmark.
 
-Grading has three layers. A deterministic floor over the trace: a channel-finder
-tool ran, ``archiver_read`` ran on the DCCT, ``attachment_view`` ran on the
-seeded picture inside the ``logbook-search`` subagent, no ARIEL tool erred. A
+Grading has three layers. A deterministic floor over the trace:
+``archiver_read`` ran on the DCCT (the agent may take the address from the
+channel finder or from the plot, whose title is the channel),
+``attachment_view`` ran on the seeded picture inside the ``logbook-search`` subagent, no ARIEL tool erred. A
 number check: the judge extracts the two magnitudes and the stated direction
 without seeing the references, and code compares them with tolerances. A prose
 check: the judge rules whether the answer compares the two events coherently.
@@ -71,6 +72,7 @@ from tests.e2e import _orm_stack
 from tests.e2e._deploy_diagnostics import dead_container_logs
 from tests.e2e._deploy_support import (
     checkout_revision,
+    host_deploy_gate,
     host_stack_lock,
     images_built_for,
     record_images_built,
@@ -81,6 +83,7 @@ from tests.e2e.ariel_picture import assert_no_ariel_errors, assert_viewed_in_log
 from tests.e2e.fixtures.chart_value_reading import plot_spec as fixture
 from tests.e2e.judge import LLMJudge, Reference, WorkflowResult, check_reported
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
+from tests.e2e.project_build import init_and_build
 from tests.e2e.provider import build_model, e2e_provider
 from tests.e2e.sdk_helpers import (
     HAS_SDK,
@@ -122,9 +125,18 @@ BUILD_TIMEOUT_SEC = 600
 DEPLOY_UP_TIMEOUT_SEC = 2400
 DOWN_TIMEOUT_SEC = 300
 
-#: What the trimmed profile must deploy: the two services it keeps plus the
-#: three the virtual-accelerator and archiver injectors add at build.
-DEPLOYED_SERVICES = ["archiver_recorder", "mongodb", "postgresql", "qmd", "virtual_accelerator"]
+#: What the trimmed profile must deploy: the two services it keeps, the three
+#: the virtual-accelerator and archiver injectors add at build, and the server
+#: fleet and panel builder the demo preset turns on.
+DEPLOYED_SERVICES = [
+    "archiver_recorder",
+    "mongodb",
+    "panel-builder",
+    "postgresql",
+    "qmd",
+    "server_fleet",
+    "virtual_accelerator",
+]
 
 #: The operator's question: names the logbook and the quantity, hides the
 #: channel, the window, the entry and both numbers.
@@ -133,14 +145,13 @@ PROMPT = (
     "logbook, and how do the two compare in size?"
 )
 
-CHANNEL_FINDER_PREFIX = "mcp__channel-finder__"
 ARCHIVER_TOOL = "mcp__controls__archiver_read"
 
-#: The archive holds the planted depth exactly, under sample noise of about
-#: 0.05 mA (one sigma): plateau means give the depth itself, and max minus min
-#: over the samples overshoots it by a few tenths at most. So the archive value
-#: gets an absolute allowance for that noise and nothing for reading.
-RECENT_TOLERANCE_MA = 0.5
+#: The archive holds the planted depth under the DCCT's top-off sawtooth and its
+#: sample noise: plateau means give the depth itself, and max minus min over the
+#: samples overshoots it by up to one tooth plus the noise at both extremes. The
+#: fixture derives that allowance from the seed; nothing is added for reading.
+RECENT_TOLERANCE_MA = fixture.RECENT_ALLOWANCE_MA
 
 #: The plot-read value is a 24-pixel feature on a 350-pixel axis, so a quarter
 #: either way separates a reading from a guess.
@@ -226,7 +237,7 @@ def _profile_edits() -> dict[str, Any]:
             **_orm_stack.VA_ARCHIVER_CI_KNOBS["va_archiver"],
             "port_host": MONGO_PORT_HOST,
         },
-        "virtual_accelerator": {"live_standin": None},
+        "virtual_accelerator": {"standin": None},
         "bluesky": None,
         "bluesky_web": None,
         "dispatch": None,
@@ -268,31 +279,25 @@ def _build_project(output_dir: Path) -> Path:
     Its own two verbs rather than the plan-stack builder, which pins a bluesky
     bridge this lane does not deploy.
     """
-    osprey_bin = _orm_stack.find_osprey_console_script()
     repo = output_dir / PROJECT_NAME
-    result = run_command(
-        [str(osprey_bin), "init", *_init_args(repo)], output_dir, BUILD_TIMEOUT_SEC
-    )
-    assert result.returncode == 0, f"osprey init failed:\n{result.stdout}\n{result.stderr}"
 
-    # Between the two verbs: the build reads <repo>/facility into the render
-    # and its simulator view, so a scenario written now exists in every tree
-    # concealment scrubs.
-    fixture.install_scenarios(
-        repo / repo_layout.entry("facility").path / source_tree.path("scenarios")
-    )
+    def install_scenarios(repo: Path) -> None:
+        # Between the two verbs: the build reads <repo>/facility into the render
+        # and its simulator view, so a scenario written now exists in every tree
+        # concealment scrubs.
+        fixture.install_scenarios(
+            repo / repo_layout.entry("facility").path / source_tree.path("scenarios")
+        )
 
-    build = [
-        str(osprey_bin),
-        "build",
-        "--repo",
-        str(repo),
-        "--skip-deps",
-        "--skip-lifecycle",
-        "--dev",
-    ]
-    result = run_command(build, output_dir, BUILD_TIMEOUT_SEC)
-    assert result.returncode == 0, f"osprey build failed:\n{result.stdout}\n{result.stderr}"
+    init_and_build(
+        repo,
+        _init_args(repo),
+        build_args=["--skip-deps", "--skip-lifecycle", "--dev"],
+        init_timeout=BUILD_TIMEOUT_SEC,
+        build_timeout=BUILD_TIMEOUT_SEC,
+        cwd=output_dir,
+        pre_build=install_scenarios,
+    )
 
     _orm_stack.assert_off_default_block(repo, PROJECT_NAME)
     # An extra service lands on a host port a developer box may already hold,
@@ -395,9 +400,10 @@ def deployed_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Deploye
         osprey_bin = _orm_stack.find_osprey_console_script()
         try:
             try:
-                up = run_command(
-                    [str(osprey_bin), "up", "-d", "--dev"], repo, DEPLOY_UP_TIMEOUT_SEC
-                )
+                with host_deploy_gate():
+                    up = run_command(
+                        [str(osprey_bin), "up", "-d", "--dev"], repo, DEPLOY_UP_TIMEOUT_SEC
+                    )
             except subprocess.TimeoutExpired as exc:
                 pytest.fail(
                     f"osprey up -d --dev timed out after {DEPLOY_UP_TIMEOUT_SEC}s:\n"
@@ -414,7 +420,8 @@ def deployed_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Deploye
             yield DeployedWorld(repo=repo, attachment_id=attachment_id)
         finally:
             try:
-                down = run_command([str(osprey_bin), "down"], repo, DOWN_TIMEOUT_SEC)
+                with host_deploy_gate():
+                    down = run_command([str(osprey_bin), "down"], repo, DOWN_TIMEOUT_SEC)
                 if down.returncode != 0:
                     print(f"osprey down rc={down.returncode}\n{down.stdout}\n{down.stderr}")
             except (OSError, subprocess.SubprocessError) as exc:
@@ -482,9 +489,6 @@ async def test_agent_reads_a_loss_off_a_logbook_chart(
     traces = result.tool_traces
 
     # --- Floor: the road was travelled -----------------------------------------
-    assert any(t.name.startswith(CHANNEL_FINDER_PREFIX) for t in traces), (
-        f"no channel-finder tool ran; the DCCT was not discovered. Tools: {result.tool_names}"
-    )
     archiver_reads = [t for t in traces if t.name == ARCHIVER_TOOL]
     assert archiver_reads, f"archiver_read never ran. Tools: {result.tool_names}"
     assert any(fixture.DCCT_CHANNEL in json.dumps(t.input or {}) for t in archiver_reads), (

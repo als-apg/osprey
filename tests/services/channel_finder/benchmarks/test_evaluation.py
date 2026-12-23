@@ -387,10 +387,10 @@ class TestResolveJudge:
                 id="unset-key-reference",
             ),
             pytest.param(
-                "amsc-i2",
+                "cborg",
                 _providers(
                     **{
-                        "amsc-i2": {
+                        "cborg": {
                             "api_key": "k",
                             "base_url": "${UNSET_GW_URL}",
                             "default_model": "m",

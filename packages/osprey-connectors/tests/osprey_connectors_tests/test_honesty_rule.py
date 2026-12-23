@@ -39,7 +39,7 @@ from osprey_connectors.honesty import (
 from osprey_connectors.types import MOCK_ARCHIVER
 
 VA = "virtual_accelerator"
-STANDIN = "live_standin"
+STANDIN = "standin"
 
 #: The two invented-history machines, as a baseline control-system type.
 each_machine = pytest.mark.parametrize("machine", [VA, STANDIN], ids=["va", "standin"])
@@ -345,7 +345,7 @@ def test_a_profile_whose_serving_spellings_disagree_fails_closed() -> None:
     """Either spelling may be the one that lands, so a served one refuses."""
     config = {
         "control_system": {"type": VA, "connector": {VA: {"serving": "in_process"}}},
-        "control_system.connector.virtual_accelerator.serving": "served",
+        "control_system.connector.virtual_accelerator.serving": "container",
         "archiver.type": MOCK_ARCHIVER,
     }
     assert pairing_in_profile(config).is_invented_history

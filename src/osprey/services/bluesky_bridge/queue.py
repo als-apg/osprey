@@ -133,6 +133,7 @@ from .plan_types import PlanSpec
 from .queue_backend import (
     PLAN_META_KEY,
     REASON_CONFIRMATION_REQUIRED,
+    REASON_DRAFT_REVISION_ALREADY_LAUNCHED,
     REASON_ENQUEUE_OUTCOME_UNKNOWN,
     REASON_INTERRUPTED_ITEM_IN_QUEUE,
     REASON_INVALID_ITEM,
@@ -359,8 +360,9 @@ def _refuse_interrupted_item(item: dict[str, Any]) -> NoReturn:
     stateless and re-reads the queue on every start, so it refuses EVERY start
     while the requeued copy carries its ``result``. Removing that copy is the
     only thing that unblocks the queue. Re-running the plan is a SECOND step
-    taken after the removal — re-stage it through the draft and enqueue it
-    again — never an alternative to it.
+    taken after the removal — enqueue the draft again (a revision whose run
+    was aborted through this bridge is accepted once more unchanged) — never
+    an alternative to it.
 
     409, not 503: nothing is broken and retrying unchanged will not help — a
     human has to choose.
@@ -376,8 +378,8 @@ def _refuse_interrupted_item(item: dict[str, Any]) -> NoReturn:
         "front of the queue, so starting now would re-run it. Every start is "
         "refused while that copy is queued, so removing it with "
         f"DELETE /queue/items/{uid} is the only way on. To run the plan again, "
-        "remove it first and then re-stage it through the draft and enqueue it "
-        "afresh, to run it deliberately.",
+        "remove it first and then enqueue the draft again, to run it deliberately; "
+        "a revision whose run was aborted is accepted again unchanged.",
         item_uid=uid,
         plan=name,
         exit_status=exit_status,
@@ -1146,7 +1148,10 @@ async def add_queue_item(
        holds queue items, and never consumes the caller's draft revision.
     2. `draft.check_launchable` reserves the pinned revision (409 on a stale
        or already-consumed revision — same dict-detail shape as the draft
-       routes). Every later failure releases the reservation, so a refused
+       routes). A revision whose run was aborted may be added once more
+       (`draft.record_abort`), but only once that run's item is neither
+       queued nor running (409 ``draft_revision_already_launched`` naming
+       the item). Every later failure releases the reservation, so a refused
        enqueue never burns the revision. An add the manager does not answer
        is not a failure until the queue shows the item is absent: see
        `_find_unanswered_add`.
@@ -1225,6 +1230,8 @@ async def add_queue_item(
     enqueued = False
     keep_reservation = False
     try:
+        if checked.rearms_run_id is not None:
+            await _refuse_while_run_is_held(backend, checked.rearms_run_id, checked.revision)
         try:
             added = await _enqueue(
                 backend,
@@ -1263,6 +1270,36 @@ async def add_queue_item(
         "item": added.item,
         "armed": added.armed,
     }
+
+
+async def _refuse_while_run_is_held(backend: QueueBackend, run_id: str, revision: int) -> None:
+    """Refuse adding an aborted run's revision again while that run is still held.
+
+    After an abort upstream pushes a copy of the stopped item back to the front
+    of the queue. Adding the revision again beside it would put the same plan
+    on the queue twice, so the copy has to go first (`DELETE
+    /queue/items/{uid}`); an abort that has not yet ended its run is waited out
+    the same way.
+
+    Raises:
+        HTTPException: 409 ``draft_revision_already_launched`` naming the item,
+            or the manager's own error when the queue cannot be read.
+    """
+    try:
+        held = await backend.held_item(run_id)
+    except QueueBackendError as exc:
+        raise _http_error(exc) from exc
+    if held is None:
+        return
+    uid = held.get("item_uid")
+    raise refusal(
+        REASON_DRAFT_REVISION_ALREADY_LAUNCHED,
+        f"draft revision {revision} launched run {run_id}, which was aborted, and its "
+        f"item {uid} is still in the queue or running; remove that item (or wait for the "
+        "run to end), then add the revision again",
+        revision=revision,
+        item_uid=uid,
+    )
 
 
 @router.post("/queue/plans")
@@ -1997,7 +2034,10 @@ async def abort_running_plan(
         # pause can land before the plan ends); let the poller re-read.
         _notify_change()
         raise _http_error(exc) from exc
-    _record_removal(ACTION_ABORT, owner, result.pop("stopped_item", None))
+    stopped_item = result.pop("stopped_item", None)
+    _record_removal(ACTION_ABORT, owner, stopped_item)
+    # The stopped run's draft revision may now be added again unchanged.
+    await draft.record_abort(run_id_of(stopped_item) if isinstance(stopped_item, dict) else None)
     # The manager disarms itself when a plan is aborted; this is the same
     # disarm said explicitly, so the requeued copy of the aborted plan cannot
     # be picked up by an autostart the manager had not yet cleared. Best

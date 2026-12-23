@@ -9,6 +9,7 @@ PROMPT-PROVIDER: Tool docstrings are static prompts visible to the agent.
 import json
 import logging
 import os
+import shutil
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +23,8 @@ from osprey.mcp_server.ariel.server import (
     build_entry_url,
     make_error,
     mcp,
+    screen_record_fields,
+    without_channel_names,
 )
 from osprey.mcp_server.ariel.server_context import get_ariel_context
 from osprey.mcp_server.ariel.tools.search_envelope import serialize_page
@@ -46,7 +49,7 @@ from osprey.services.ariel_search.entry_fields import (
 from osprey.services.ariel_search.models import SyncStatus, with_sync_status
 
 if TYPE_CHECKING:
-    from osprey.services.ariel_search.models import EnhancedLogbookEntry
+    from osprey.services.ariel_search.models import EnhancedLogbookEntry, EntryAttachment
     from osprey.services.ariel_search.search.base import ParameterDescriptor
 
 logger = logging.getLogger("osprey.mcp_server.ariel.tools.entry")
@@ -119,7 +122,10 @@ async def entry_get(
         entry_id: The unique entry identifier.
 
     Returns:
-        JSON with the full entry data, or a not_found error.
+        JSON with the full entry data, or a not_found error. An entry with
+        screen records carries `record_count` and `channel_count`, and
+        `metadata.screen_records` says which screen each record `n` shows;
+        entry_screen_record reads a record.
     """
     if not entry_id or not entry_id.strip():
         return make_error(
@@ -175,11 +181,12 @@ async def entry_get(
             "raw_text": entry["raw_text"],
             # With the view off the stored items go out as stored.
             "attachments": summaries if view_enabled else entry.get("attachments", []),
-            "metadata": entry.get("metadata", {}),
+            "metadata": without_channel_names(entry.get("metadata", {})),
             "summary": entry.get("summary"),
             "keywords": entry.get("keywords", []),
             "created_at": to_facility_iso(entry["created_at"]),
             "updated_at": to_facility_iso(entry["updated_at"]),
+            **screen_record_fields(entry.get("metadata")),
         }
         if summaries:
             result["attachment_count"] = len(summaries)
@@ -300,13 +307,14 @@ async def entry_open(
 
     Returns:
         JSON with `entry_id`, `attachment_id`, `opened` ("entry" or
-        "entry_and_picture"), `shown` (true only when the web terminal
-        confirmed the panel shows it; false with `status: "not_shown"` and a
-        `reason` otherwise, and then the operator opens `url`), `pictures`
-        (the `attachment_id` and `filename`
-        of each viewable picture of the entry; absent while the attachment
-        view is off), the panel `url` (a link the
-        operator can follow when no web terminal is running) and a `message`.
+        "entry_and_picture"), `shown`, `pictures` (the `attachment_id` and
+        `filename` of each viewable picture of the entry; absent while the
+        attachment view is off), the panel `url` and a `message`. `shown` is
+        true only when the web terminal confirmed the panel shows the entry.
+        Otherwise the result has `status: "not_shown"`, a `reason`, and
+        `operator_link` in place of `url`: the address to give the operator. Not
+        shown describes this call only; a later request to open the entry calls
+        entry_open again.
         Opened without `attachment_id`, the message names the entry's viewable
         pictures, so a call that left out the picture under discussion can be
         repeated with it. Errors:
@@ -411,12 +419,20 @@ async def entry_open(
             "message": f"{message} If no Logbook panel is in view, open {url}",
         }
         if not shown:
-            why = f" ({detail})" if detail else ""
+            # What this call did, and nothing that reads as standing: the address goes to
+            # the operator under its own key, never as a url another tool could take.
+            why = f" ({detail.rstrip('.')})" if detail else ""
             result["status"] = "not_shown"
             result["reason"] = reason
-            result["message"] = (
-                f"Entry {entry['entry_id']} is not on screen: the Logbook panel did not "
-                f"confirm opening it{why}. Tell the operator to open {url}"
+            result["operator_link"] = result.pop("url")
+            result["message"] = "\n".join(
+                (
+                    f"Entry {entry['entry_id']} is not on screen: the Logbook panel did not "
+                    f"confirm this call{why}.",
+                    "A later request to open this entry calls entry_open again.",
+                    "Tell the operator the entry did not open; operator_link is its address "
+                    "for their browser.",
+                )
             )
         if view_enabled:
             result["pictures"] = pictures
@@ -544,7 +560,11 @@ async def entry_create(
         logbook: Logbook name to file under.
         shift: Shift or run-block identifier as your facility names it (free-form).
         tags: List of tags for the entry.
-        file_paths: Local file paths to attach (max 10 MB each).
+        file_paths: Local file paths to attach (max 10 MB each). To log a
+            screen that was captured, pass both the `record_path` and the
+            `image_path` of its capture: the picture shows the screen, the
+            record keeps its channels and values searchable. An entry holds up
+            to 8 screen records.
         artifact_ids: Artifact IDs from the gallery to attach. HTML artifacts
             (e.g. Plotly plots) are auto-converted to PNG.
         draft: If True (default), create a draft for human review in the web UI.
@@ -626,20 +646,31 @@ async def entry_create(
     # a usable path regardless of their working directory.
     all_file_paths = [str(Path(p).resolve()) for p in all_file_paths]
 
+    # Read and checked in both modes, before anything is written.
+    read_files: list[EntryAttachment] = []
+    files: list[EntryAttachment] = []
     if all_file_paths:
         from osprey.services.ariel_search.attachments import (
             AttachmentValidationError,
-            read_local_file,
+            collect_screen_records,
+            read_entry_attachment,
         )
 
         try:
-            for path in all_file_paths:
-                read_local_file(path)  # validates existence + size
+            read_files = [read_entry_attachment(path) for path in all_file_paths]
         except AttachmentValidationError as exc:
             return make_error(
                 "validation_error",
                 str(exc),
                 ["Check file path and ensure file is under 10 MB."],
+            )
+        try:
+            files = await collect_screen_records(read_files)
+        except AttachmentValidationError as exc:
+            return make_error(
+                "validation_error",
+                str(exc),
+                ["Attach fewer screen records, or split them over several entries."],
             )
 
     # --- Draft mode: write a JSON file for the web UI to pick up ---
@@ -670,10 +701,24 @@ async def entry_create(
             }
             if fields:
                 draft_data["fields"] = declared
-            if all_file_paths:
-                draft_data["attachment_paths"] = all_file_paths
             filepath = drafts_dir / f"{draft_id}.json"
-            atomic_write_json(filepath, draft_data)
+            try:
+                if read_files:
+                    from osprey.interfaces.ariel.api.drafts import stage_draft_files
+
+                    # The draft keeps its own copies: a capture can be gone before a
+                    # human submits.
+                    draft_data["attachment_paths"] = await anyio.to_thread.run_sync(
+                        lambda: stage_draft_files(
+                            draft_id,
+                            [(file.filename, file.data) for file in read_files],
+                            drafts_dir=drafts_dir,
+                        )
+                    )
+                atomic_write_json(filepath, draft_data)
+            except Exception:
+                shutil.rmtree(drafts_dir / draft_id, ignore_errors=True)
+                raise
 
             url = ariel_panel_url(f"create?draft={draft_id}")
 
@@ -747,18 +792,20 @@ async def entry_create(
 
         # Process attachments if provided
         attachment_count = 0
-        if all_file_paths:
+        if files:
             from osprey.services.ariel_search.attachments import (
                 process_attachments_for_entry,
+                with_screen_records,
             )
 
             attachment_infos = await process_attachments_for_entry(
                 entry_id=entry_id,
-                file_paths=all_file_paths,
+                file_paths=files,
                 repository=service.repository,
             )
             # Update entry's attachments JSONB
             entry["attachments"] = attachment_infos
+            entry["metadata"] = with_screen_records(entry["metadata"], files, attachment_infos)
             await service.repository.upsert_entry(entry)
             attachment_count = len(attachment_infos)
 

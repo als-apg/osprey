@@ -38,7 +38,7 @@ from the same ``config.yml`` and pointed at the login's control target.
    * - Agent
      - Through the ``controls`` tools: ``channel_read``, ``channel_write`` and
        ``archiver_read``. With two or more targets configured, the connector
-       runs in a child process and a switch replaces that process: a process
+       runs in a child process and a target switch replaces that process: a process
        holds one Channel Access context, so a new target needs a new process.
        With one target it runs inside the ``controls`` server.
    * - Agent-written Python
@@ -93,7 +93,7 @@ channel in its third state gives:
    metadata.enum_label  = 'ACQUIRING'
    metadata.enum_labels = ['OFFLINE', 'STANDBY', 'ACQUIRING', 'FAULT']
 
-Everything below is configuration only — which machine sits behind that API.
+Everything below is configuration only — which control system sits behind that API.
 
 .. note::
 
@@ -473,7 +473,7 @@ independently of the control system:
       ``%00``, and a leading ``$`` as ``%24``; every other address is its own
       field name. An address equal to one of the collection's own fields
       (``_id``, ``date``, ``expireAt``, ``osprey_densified``, or the seed
-      manifest's ``fingerprint``, ``seeded_at``, ``touched_windows``,
+      manifest's ``fingerprint``, ``generated_until``, ``touched_windows``,
       ``touched_anchor`` and ``coverage``) has its first character written the
       same way, so a channel named ``date`` is stored as ``%64ate``. A site writing its own store names its fields the same way,
       so ``SR:MOT1.RBV`` is stored as ``SR:MOT1%2ERBV``.
@@ -495,7 +495,7 @@ independently of the control system:
       ``tlsCAFile``, ``serverSelectionTimeoutMS``), nor one that turns
       certificate verification off (``tlsInsecure``,
       ``tlsAllowInvalidCertificates``, ``tlsAllowInvalidHostnames``). The
-      recorder and the archive rewrite never write to a store named by url.
+      recorder and the archive rebuild never write to a store named by url.
 
       ``tls.ca_bundle`` is an absolute path to the CA file the store's
       certificate is checked against; a ``~`` path is refused, because each
@@ -597,7 +597,7 @@ refused with the nested key it moved to.
 Writing from a program
 ----------------------
 
-A person's switch opens a whole machine. A program that writes with nobody at
+A person's write switch opens a whole control target. A program that writes with nobody at
 a prompt, such as an optimizer run, asks for less: a **write authorization**
 naming the channels it will write, a range for each, how many write calls it
 will make, when it ends, and a lease it renews while it runs. A person
@@ -626,7 +626,7 @@ stands in for (``OSPREY_CONTROL_OWNER`` in a container). A program's container
 needs both that variable and ``OSPREY_WRITE_LEDGER_DIR`` bound writable: the
 program opens and renews its lease there, and its connector child spends the
 steps there. ``self_issue()`` is
-the alternative while the owner's switch for the machine stands at
+the alternative while the owner's write switch for the target stands at
 ``allowed``: the program writes its own grant, honoured only while the switch
 stays there.
 

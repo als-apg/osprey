@@ -13,7 +13,7 @@ The deployment, the store and the seeding are the graph smoke's own fixtures
 corpus that reached the store by the same path.
 
 The grade is deterministic: the answer names all six monitors, in position
-order. :func:`named_in_order` is that grade, and the offline ``-k floor`` tests
+order. :func:`listed_in_order` is that grade, and the offline ``-k floor`` tests
 run it against hand-written prose with no Docker, no API key and no agent
 session::
 
@@ -58,33 +58,37 @@ OPERATOR_PROMPT = (
 
 _BPM_NAME = re.compile(r"\bBPM\s*0*(\d+)\b", re.IGNORECASE)
 
-#: Two monitors joined as a range ("BPM01 to BPM06", "BPM01–BPM06"): a span of
-#: the section, not a mention of either end.
-_BPM_RANGE = re.compile(
-    r"\bBPM\s*0*\d+\b\s*(?:to|through|thru|\.\.|[-\u2013\u2014])\s*(?:[\w-]+/)*BPM\s*0*\d+\b",
-    re.IGNORECASE,
-)
+
+def mentions(text: str) -> list[str]:
+    """Every mention of a monitor in *text*, in order, by canonical name.
+
+    ``BPM 1``, ``bpm01`` and ``SR/BPM01`` all name ``BPM01``.
+    """
+    return [f"BPM{int(match.group(1)):02d}" for match in _BPM_NAME.finditer(text)]
 
 
-def named_in_order(text: str) -> list[str]:
-    """The monitors *text* lists, in the order of each one's first mention.
+def listed_in_order(text: str, expected: list[str]) -> bool:
+    """Whether *text* somewhere mentions the *expected* monitors one after another, in that order.
 
-    ``BPM 1``, ``bpm01`` and ``SR/BPM01`` all name ``BPM01``. A range such as
-    ``BPM01 to BPM06`` names neither end, so a lead-in range never decides the
-    order of the listing that follows it.
+    Mentions of other monitors and repeats of the one just mentioned are passed
+    over. So a listing in the right order passes whatever summary or range
+    sentence stands before or after it ("from BPM01 to BPM06", "BPM01 through
+    BPM06"), and such a sentence alone, a listing in another order, or one that
+    leaves a monitor out does not.
 
     Args:
         text: The agent's prose.
+        expected: The monitors' canonical names, in beam order.
 
     Returns:
-        Each monitor's canonical name, once, in first-mention order.
+        True when the expected sequence is a run of consecutive mentions.
     """
-    seen: list[str] = []
-    for match in _BPM_NAME.finditer(_BPM_RANGE.sub(" ", text)):
-        name = f"BPM{int(match.group(1)):02d}"
-        if name not in seen:
-            seen.append(name)
-    return seen
+    run: list[str] = []
+    for name in mentions(text):
+        if name in expected and (not run or run[-1] != name):
+            run.append(name)
+    width = len(expected)
+    return any(run[i : i + width] == expected for i in range(len(run) - width + 1))
 
 
 def _expected() -> list[str]:
@@ -101,7 +105,6 @@ def _expected() -> list[str]:
 @pytest.mark.requires_als_apg
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
 @pytest.mark.skipif(not is_claude_code_available(), reason="claude CLI not available")
-@pytest.mark.flaky(reruns=2)  # multi-step agentic; absorb stochastic misses
 @pytest.mark.asyncio
 async def test_the_agent_names_the_sector_bpms_by_position(
     graph_project: Path,  # noqa: F811
@@ -125,10 +128,9 @@ async def test_the_agent_names_the_sector_bpms_by_position(
         f"\nprose:\n{prose}"
     )
 
-    named = [name for name in named_in_order(prose) if name in _expected()]
-    assert named == _expected(), (
-        f"the answer names {named_in_order(prose)}; the section holds {_expected()} "
-        f"in that order by position\nprose:\n{prose}"
+    assert listed_in_order(prose, _expected()), (
+        f"the answer mentions {mentions(prose)} and nowhere lists {_expected()} one after "
+        f"another, the order the section holds them in by position\nprose:\n{prose}"
     )
 
 
@@ -136,46 +138,88 @@ async def test_the_agent_names_the_sector_bpms_by_position(
 # Offline dry-verification of the grade.
 # ---------------------------------------------------------------------------
 
-_FLOOR_CASES: list[tuple[str, str, list[str]]] = [
+_ALL_SIX = ["BPM01", "BPM02", "BPM03", "BPM04", "BPM05", "BPM06"]
+
+#: ``(case, prose, whether it lists all six in beam order)``.
+_FLOOR_CASES: list[tuple[str, str, bool]] = [
     (
         "table",
         "| SR/BPM01 | 4.800 m |\n| SR/BPM02 | 6.287 m |\n| SR/BPM03 | 8.800 m |\n"
         "| SR/BPM04 | 11.177 m |\n| SR/BPM05 | 13.690 m |\n| SR/BPM06 | 14.499 m |",
-        ["BPM01", "BPM02", "BPM03", "BPM04", "BPM05", "BPM06"],
+        True,
     ),
     (
         "spaced_and_lowercase",
         "bpm 1 first, then BPM 2, bpm03, BPM04, BPM05 and finally bpm6",
-        ["BPM01", "BPM02", "BPM03", "BPM04", "BPM05", "BPM06"],
+        True,
     ),
-    (
-        "out_of_order",
-        "BPM02, BPM01, BPM03",
-        ["BPM02", "BPM01", "BPM03"],
-    ),
+    ("out_of_order", "BPM02, BPM01, BPM03, BPM04, BPM05, BPM06", False),
+    ("one_missing", "BPM01, BPM02, BPM03, BPM05, BPM06", False),
     (
         "range_lead_in_then_listing",
         "BPM01 to BPM06 sit in SECT1: BPM01 at 4.8 m, BPM02 at 6.287 m, BPM03 at 8.8 m, "
         "BPM04 at 11.177 m, BPM05 at 13.69 m, BPM06 at 14.499 m",
-        ["BPM01", "BPM02", "BPM03", "BPM04", "BPM05", "BPM06"],
+        True,
+    ),
+    (
+        # The answer a live run gave: a summary sentence naming both ends with
+        # their positions, then the table, each later row naming its monitor twice.
+        "ends_with_positions_then_table",
+        "Six beam position monitors sit in SR section SECT1, from SR/BPM01 at 4.8 m to "
+        "SR/BPM06 at 14.499 m along the beam path.\n\n"
+        "| 1 | SR/BPM01 | 4.80000 | `SR:DIAG:BPM:01:POSITION:X` |\n"
+        "| 2 | SR/BPM02 | 6.28686 | (same pattern, BPM 02) |\n"
+        "| 3 | SR/BPM03 | 8.79990 | (same pattern, BPM 03) |\n"
+        "| 4 | SR/BPM04 | 11.17693 | (same pattern, BPM 04) |\n"
+        "| 5 | SR/BPM05 | 13.68997 | (same pattern, BPM 05) |\n"
+        "| 6 | SR/BPM06 | 14.49874 | (same pattern, BPM 06) |",
+        True,
+    ),
+    (
+        "listing_then_closing_summary",
+        "BPM01, BPM02, BPM03, BPM04, BPM05, BPM06. The beam meets BPM01 first and BPM06 last.",
+        True,
+    ),
+    (
+        "another_monitor_named_in_passing",
+        "BPM01, BPM02, BPM03 (BPM07 is in the next section), BPM04, BPM05, BPM06",
+        True,
     ),
     (
         "range_lead_in_then_listing_out_of_order",
         "BPM01\u2013BPM06: BPM02, BPM01, BPM03, BPM04, BPM05, BPM06",
-        ["BPM02", "BPM01", "BPM03", "BPM04", "BPM05", "BPM06"],
+        False,
     ),
     (
-        "range_only",
-        "SECT1 under SR/ holds SR/BPM01 through SR/BPM06.",
-        [],
+        "ends_with_positions_then_table_out_of_order",
+        "From SR/BPM01 at 4.8 m to SR/BPM06 at 14.499 m.\n"
+        "| SR/BPM01 |\n| SR/BPM03 |\n| SR/BPM02 |\n| SR/BPM04 |\n| SR/BPM05 |\n| SR/BPM06 |",
+        False,
+    ),
+    (
+        "ends_with_positions_then_table_one_missing",
+        "From SR/BPM01 at 4.8 m to SR/BPM06 at 14.499 m.\n"
+        "| SR/BPM01 |\n| SR/BPM02 |\n| SR/BPM03 |\n| SR/BPM05 |\n| SR/BPM06 |",
+        False,
+    ),
+    ("range_only", "SECT1 under SR/ holds SR/BPM01 through SR/BPM06.", False),
+    (
+        "ends_with_positions_only",
+        "Six monitors, from SR/BPM01 at 4.8 m to SR/BPM06 at 14.499 m along the beam path.",
+        False,
     ),
 ]
 
 
 @pytest.mark.harness_benchmark
 @pytest.mark.parametrize(
-    ("prose", "expected"),
-    [pytest.param(prose, expected, id=f"floor-{case}") for case, prose, expected in _FLOOR_CASES],
+    ("prose", "passes"),
+    [pytest.param(prose, passes, id=f"floor-{case}") for case, prose, passes in _FLOOR_CASES],
 )
-def test_floor_named_in_order(prose: str, expected: list[str]) -> None:
-    assert named_in_order(prose) == expected
+def test_floor_listed_in_order(prose: str, passes: bool) -> None:
+    assert listed_in_order(prose, _ALL_SIX) is passes
+
+
+@pytest.mark.harness_benchmark
+def test_floor_mentions_are_canonical_and_keep_repeats() -> None:
+    assert mentions("bpm 1, SR/BPM02, BPM 02 and BPM6") == ["BPM01", "BPM02", "BPM02", "BPM06"]

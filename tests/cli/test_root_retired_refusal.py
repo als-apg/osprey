@@ -15,6 +15,10 @@ repo, a file of the operator's own left in ``data/``, and a lane's
 accepts, so a command that read or validated the profile before refusing would
 fail on that key instead.
 
+Every command meets one deployment holding all of these that fit in one tree,
+and must print the whole block naming each. Each one alone then stops the
+build.
+
 An inventory walks the whole click tree: every command is either proved to
 refuse here or named in an exempt table with its reason, so a command added
 later cannot skip the refusal unnoticed.
@@ -63,21 +67,25 @@ def planted() -> None:
     assert (row.path, row.moved_from) == (MOVED_TO, (MOVED_FROM,))
 
 
+def _move_rules_back(copy: Path) -> None:
+    (copy / MOVED_TO).rename(copy / MOVED_FROM)
+    group = (copy / MOVED_TO).parent
+    if not any(group.iterdir()):
+        group.rmdir()
+
+
 @pytest.fixture
 def repo(initialised: Path, tmp_path: Path, planted: None) -> Path:  # noqa: ARG001
     """A fresh copy of the deployment, with a marking ``pre_build`` step and an unknown key."""
     copy = tmp_path / PROJECT
     shutil.copytree(initialised, copy, symlinks=True)
-    (copy / MOVED_TO).rename(copy / MOVED_FROM)
-    group = (copy / MOVED_TO).parent
-    if not any(group.iterdir()):
-        group.rmdir()
+    _move_rules_back(copy)
     _mark(copy)
     return copy
 
 
 def _plant_old_data_path(repo: Path) -> None:
-    (repo / "data").mkdir()
+    (repo / "data").mkdir(exist_ok=True)
     (repo / "facility").rename(repo / "data" / "facility")
 
 
@@ -93,7 +101,7 @@ def _plant_out_of_repo_data_line(repo: Path) -> None:
 
 
 def _plant_leftover_file(repo: Path) -> None:
-    (repo / "data").mkdir()
+    (repo / "data").mkdir(exist_ok=True)
     (repo / "data" / "notes.md").write_text("mine\n", encoding="utf-8")
 
 
@@ -112,6 +120,10 @@ DATA_PLANTS: dict[str, tuple[Callable[[Path], None], str]] = {
     "leftover-file": (_plant_leftover_file, "data/notes.md"),
     "lane-curve-dir": (_plant_lane_curve_dir, "data/bluesky_curve"),
 }
+
+
+#: The one plant left out of the tree that holds every other: a profile has one ``data:`` line.
+_ALONE = "out-of-repo-data-line"
 
 
 def _append_profile_line(repo: Path, line: str) -> None:
@@ -135,6 +147,26 @@ def data_repo(initialised: Path, tmp_path: Path, data_plant: str) -> Path:
     plant, _named = DATA_PLANTS[data_plant]
     plant(copy)
     return copy
+
+
+@pytest.fixture(scope="module")
+def unmigrated(
+    initialised: Path, tmp_path_factory: pytest.TempPathFactory
+) -> tuple[Path, str, dict[str, bytes | None]]:
+    """One deployment holding every plant a single tree can, the block refusing it, and its files.
+
+    Shared by every command: each must leave the tree as it was made, so one
+    command's write never passes for the state another found.
+    """
+    copy = tmp_path_factory.mktemp("unmigrated") / PROJECT
+    shutil.copytree(initialised, copy, symlinks=True)
+    assert not (copy / "data").exists()
+    _move_rules_back(copy)
+    _mark(copy)
+    for name, (plant, _named) in DATA_PLANTS.items():
+        if name != _ALONE:
+            plant(copy)
+    return copy, _expected_message(copy), _snapshot(copy)
 
 
 def _mark(copy: Path) -> None:
@@ -167,9 +199,14 @@ def _expected_message(repo: Path) -> str:
     return refusal.value.format_message()
 
 
-def _assert_refused(repo: Path, args: list[str]) -> None:
-    expected = _expected_message(repo)
-    before = _snapshot(repo)
+def _assert_refused(
+    repo: Path,
+    args: list[str],
+    expected: str | None = None,
+    before: dict[str, bytes | None] | None = None,
+) -> None:
+    expected = expected or _expected_message(repo)
+    before = before or _snapshot(repo)
     result = CliRunner().invoke(cli, args)
     assert result.exit_code == 1, result.output
     assert result.output.count(expected) == 1, result.output
@@ -208,9 +245,11 @@ REFUSING: dict[str, list[list[str]]] = {
     "profile validate": [["profile", "validate", "{repo}/profile.yml"]],
     "profile card": [["profile", "card", "--repo", "{repo}"]],
     "profile panels": [["profile", "panels", "--repo", "{repo}"]],
+    "profile renders": [["profile", "renders", "--repo", "{repo}"]],
     "facility validate": [["facility", "validate", "--repo", "{repo}"]],
     "facility show": [["facility", "show", "--repo", "{repo}"]],
     "facility import mml": [["facility", "import", "mml", "{export}", "--repo", "{repo}"]],
+    "facility import pyaml": [["facility", "import", "pyaml", "{export}", "--repo", "{repo}"]],
     "facility import list": [["facility", "import", "list", "{export}", "--repo", "{repo}"]],
     "facility import relations": [
         ["facility", "import", "relations", "{export}", "--layer", "cables", "--repo", "{repo}"]
@@ -274,6 +313,7 @@ EXEMPT: dict[str, str] = {
     "agent-record health": "reads the running agent record",
     "sim apply": "drives the running simulator",
     "sim list": "lists the running simulator's scenarios",
+    "sim reset": "returns the running simulator to its start state",
     "sim status": "reports the running simulator",
     "web sessions clear": "clears the running web terminal's sessions",
     "web stop": "stops a running web terminal",
@@ -370,23 +410,28 @@ def _invocation(repo: Path, tmp_path: Path, args: list[str]) -> list[str]:
     return [arg.format(**values) for arg in args]
 
 
+@pytest.mark.usefixtures("planted")
+def test_everything_one_tree_holds_is_named_in_one_message(
+    unmigrated: tuple[Path, str, dict[str, bytes | None]],
+) -> None:
+    _repo, message, _files = unmigrated
+    assert MOVED_TO in message
+    for name, (_plant, named) in DATA_PLANTS.items():
+        assert name == _ALONE or named in message, name
+
+
 @pytest.mark.parametrize("args", _CASES)
 def test_command_refuses_before_reading_or_writing(
-    repo: Path, tmp_path: Path, args: list[str]
+    unmigrated: tuple[Path, str, dict[str, bytes | None]], tmp_path: Path, args: list[str]
 ) -> None:
-    _assert_refused(repo, _invocation(repo, tmp_path, args))
+    repo, message, files = unmigrated
+    _assert_refused(repo, _invocation(repo, tmp_path, args), message, files)
 
 
-def test_each_data_plant_is_detected(data_repo: Path, data_plant: str) -> None:
+def test_each_data_plant_alone_stops_the_build(data_repo: Path, data_plant: str) -> None:
     _plant, named = DATA_PLANTS[data_plant]
     assert named in _expected_message(data_repo)
-
-
-@pytest.mark.parametrize("args", _CASES)
-def test_command_refuses_a_held_data_tree_before_reading_or_writing(
-    data_repo: Path, tmp_path: Path, args: list[str]
-) -> None:
-    _assert_refused(data_repo, _invocation(data_repo, tmp_path, args))
+    _assert_refused(data_repo, ["build", "--repo", str(data_repo)])
 
 
 def test_build_refuses_before_the_state_zone(repo: Path) -> None:

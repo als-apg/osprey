@@ -1,0 +1,384 @@
+/* OSPREY Web Terminal — Settings panel frame
+ *
+ * The Settings drawer as one wide panel with two panes: the tree on the left
+ * and the selection on the right, the tray bar at the foot under both. The
+ * panel opens 920 px wide over the dimmed terminal, which keeps running in
+ * the strip to its left; where the window is narrower than the panel plus a
+ * strip (about 1080 px) it takes the window's whole width, whatever width it
+ * remembers. Where the panel itself is narrower than 760 px the tree folds
+ * behind the header's Browse button and the header shows the selection's
+ * path. Every rule is scoped to #settings-drawer: the shared .drawer skin and
+ * every other drawer keep their width and place.
+ *
+ * Stacking: the panel keeps the shared drawer's layers, the dimming backdrop
+ * at --z-dropdown and the panel one above it. Both sit over the terminal and
+ * its edge tabs (single-digit layers in terminal.css) and under every modal
+ * (--z-modal and up: the feedback modal, the palette). A Settings dialog is
+ * the panel's own child and covers the panel only (settings-tray.css).
+ */
+
+/* ---- The panel ---- */
+
+#settings-drawer {
+  /* The bounds the drag handle keeps, read by osprey-drawer's width-key. */
+  --osprey-drawer-width-min: 480px;
+  --osprey-drawer-width-max: 90vw;
+  --osprey-drawer-width-collapsed: 480px;
+  width: 920px;
+  container: settings-panel / inline-size;
+}
+
+/* A window narrower than the panel plus a strip: the whole width. This beats
+ * the width the drag handle writes on the element, so a remembered width
+ * never leaves a sliver of terminal beside the panel. */
+@media (max-width: 1079px) {
+  #settings-drawer {
+    --osprey-drawer-width-max: 100vw;
+    width: 100vw !important;
+    max-width: none;
+  }
+}
+
+/* ---- The header: Settings, Browse and the selection's path ---- */
+
+#settings-drawer .settings-home {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+#settings-drawer .settings-home:hover {
+  color: var(--color-accent);
+}
+
+#settings-drawer .drawer-header .settings-browse,
+#settings-drawer .drawer-header .settings-header-path {
+  display: none;
+}
+
+/* ---- The two panes ---- */
+
+#settings-drawer .settings-page {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+#settings-drawer .settings-tree-pane {
+  flex: none;
+  width: 320px;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-right: 1px solid var(--border-default);
+  background: var(--bg-primary);
+}
+
+#settings-drawer .settings-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-bottom: var(--space-4);
+}
+
+/* ---- The title row over every selection ----
+ * As the approved sketch draws it, the same row on every screen of the right
+ * pane: as tall as the overview's head and padded alike, held at the pane's
+ * top; a quiet path line in the caption size whose Settings word is a plain
+ * button, then the title with its "?" or count beside it. */
+
+#settings-drawer .settings-pane .vhead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex-wrap: nowrap;
+  min-height: 46px;
+  padding: var(--space-1) var(--space-5);
+  border-bottom-color: var(--neutral-tint-06);
+  background: var(--bg-primary);
+  box-sizing: border-box;
+}
+
+#settings-drawer .settings-pane .vhead-title {
+  flex: 1;
+  min-width: 0;
+}
+
+#settings-drawer .settings-path {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+#settings-drawer .settings-pane .vhead .settings-path {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-xs);
+}
+
+#settings-drawer .settings-pane .vhead .settings-path .sep {
+  margin: 0 var(--space-1);
+}
+
+#settings-drawer .settings-path .back {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+#settings-drawer .settings-path .back:hover {
+  text-decoration: underline;
+}
+
+#settings-drawer .settings-pane .vhead .t-title {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+#settings-drawer .settings-pane .vhead-title > .sec,
+#settings-drawer .settings-pane .vhead-title > .settings-info {
+  margin-left: var(--space-1);
+}
+
+#settings-drawer .settings-path .step {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---- The overview: the title Settings, the hint line, the banners, the rows ----
+ * As the approved sketch draws it: a title row as tall as a text's, then one
+ * column of at most 540 px. The panel's one search field is the tree's. */
+
+#settings-drawer .settings-overview-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  padding: var(--space-1) var(--space-5);
+  border-bottom: 1px solid var(--neutral-tint-06);
+  background: var(--bg-primary);
+  box-sizing: border-box;
+}
+
+#settings-drawer .settings-overview-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+#settings-drawer .settings-overview > :not(.settings-overview-head) {
+  max-width: 540px;
+  padding-left: var(--space-5);
+  padding-right: var(--space-5);
+  box-sizing: border-box;
+}
+
+#settings-drawer .settings-overview-hint {
+  padding-top: var(--space-3);
+  padding-bottom: var(--space-1);
+  font-size: var(--text-base);
+  color: var(--text-muted);
+}
+
+#settings-drawer .settings-overview .settings-rows {
+  padding-bottom: var(--space-6);
+}
+
+#settings-drawer .settings-overview .settings-rows .rule {
+  display: none;
+}
+
+#settings-drawer .settings-overview .osprey-nav-row.row {
+  min-height: 40px;
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--neutral-tint-06);
+}
+
+#settings-drawer .settings-overview .row .lbl {
+  width: 190px;
+  font-size: var(--text-lg);
+}
+
+#settings-drawer .settings-overview .row .val {
+  font-size: var(--text-base);
+}
+
+@container settings-panel (max-width: 759px) {
+  #settings-drawer .settings-overview-head,
+  #settings-drawer .settings-overview > :not(.settings-overview-head) {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}
+
+/* ---- The narrow panel: the tree folds behind Browse ---- */
+
+@container settings-panel (max-width: 759px) {
+  #settings-drawer .drawer-header .settings-browse {
+    display: inline-flex;
+    flex: none;
+  }
+
+  #settings-drawer .drawer-header .settings-header-path {
+    display: flex;
+    flex: 1;
+  }
+
+  #settings-drawer .drawer-header-left .settings-home {
+    display: none;
+  }
+
+  #settings-drawer .settings-tree-pane {
+    display: none;
+  }
+
+  /* Browse opens the tree over the selection, its search field on top;
+     choosing a row folds it. It stands above the selection's sticky title
+     row and a text's edge box, which would otherwise cover the field. */
+  #settings-drawer .settings-page[data-browse] .settings-tree-pane {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    width: auto;
+    border-right: 0;
+  }
+}
+
+/* The channel-limits table spans the detail; the numbers keep fixed columns
+ * and the channel name takes the rest. */
+#settings-drawer .settings-page .limits-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+#settings-drawer .settings-page .limits-table th {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border-default);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  color: var(--text-muted);
+  text-align: left;
+}
+
+#settings-drawer .settings-page .limits-table th.num,
+#settings-drawer .settings-page .limits-table td.num {
+  text-align: right;
+}
+
+#settings-drawer .settings-page .limits-table th:nth-child(2),
+#settings-drawer .settings-page .limits-table th:nth-child(3) {
+  width: 64px;
+}
+
+#settings-drawer .settings-page .limits-table th:nth-child(4) {
+  width: 72px;
+}
+
+#settings-drawer .settings-page .limits-table th:nth-child(5) {
+  width: 64px;
+}
+
+#settings-drawer .settings-page .limits-table td {
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--neutral-tint-06);
+  vertical-align: baseline;
+  overflow-wrap: anywhere;
+}
+
+#settings-drawer .settings-page .limits-table th:first-child,
+#settings-drawer .settings-page .limits-table td:first-child {
+  padding-left: var(--space-3);
+}
+
+#settings-drawer .settings-page .limits-table th:last-child,
+#settings-drawer .settings-page .limits-table td:last-child {
+  padding-right: var(--space-3);
+}
+
+#settings-drawer .settings-page .limits-table tr.limits-row {
+  cursor: pointer;
+}
+
+#settings-drawer .settings-page .limits-table tr.limits-row:hover td {
+  background: var(--surface-hover);
+}
+
+#settings-drawer .settings-page .limits-table tr.limits-open > td {
+  padding: 0;
+}
+
+/* The Watchdogs group, as drawn: the heading with its count and no value,
+   each watchdog one step in (its name, then its switch), its sentence one
+   step further with the button to its text, and the admin's live switch
+   once under the group, a plain inline line, never a card. */
+#settings-drawer .settings-page .watchdog-group .cnt {
+  margin-left: var(--space-2);
+}
+
+#settings-drawer .settings-page .watchdog-row .lbl,
+#settings-drawer .settings-page .live-control .lbl {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 128px;
+}
+
+#settings-drawer .settings-page .watchdog-row,
+#settings-drawer .settings-page .settings-check > .live-control {
+  padding-left: var(--space-5);
+}
+
+#settings-drawer .settings-page .watchdog-does {
+  padding-left: calc(var(--space-5) + var(--space-4));
+}
+
+#settings-drawer .settings-page .watchdog-does .val {
+  flex: 1 1 auto;
+}
+
+#settings-drawer .settings-page .settings-check > .live-control .row {
+  padding-left: 0;
+}
+
+/* A check's value is never squeezed beside its control: it reads on one
+   line, and where the line has no room for it, it wraps under the label. */
+#settings-drawer .settings-page .settings-check > .row:not(.watchdog-does) {
+  flex-wrap: wrap;
+}
+
+#settings-drawer .settings-page .settings-check > .row:not(.watchdog-does) > .val:not(.ctl) {
+  flex: 1 0 auto;
+  max-width: 100%;
+  overflow-wrap: normal;
+}
+
+/* A skill this login's build does not include: greyed, as a run of parts
+   not here is in the tree. */
+#settings-drawer .settings-page .row.left-out {
+  opacity: 0.55;
+}
+
+#settings-drawer .settings-page .row.left-out .lbl {
+  color: var(--text-secondary);
+}

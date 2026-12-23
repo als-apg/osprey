@@ -1547,6 +1547,45 @@ def _transcript_volume_sources(config):
     return {"terminals": terminals, "workers": _dispatch_workspaces(config)}
 
 
+#: PostgreSQL's stock ``max_connections``: headroom for the shared services
+#: (ARIEL sync, the qmd export, CLI runs) and the floor for a deployment with
+#: no agents.
+POSTGRES_BASE_CONNECTIONS = 100
+
+#: Connections one agent can hold on the ARIEL store: its search pool and its
+#: read-only pool, both full.
+POSTGRES_CONNECTIONS_PER_AGENT = 13
+
+
+def _resolve_postgres_render_context(config):
+    """Build the ``osprey_postgres`` render context for the ARIEL store template.
+
+    Every web-terminal user and every dispatch worker runs its own ARIEL
+    service with its own pools, so the store's ``max_connections`` grows with
+    the roster: the stock 100 left a 48-user deployment refusing logbook
+    searches. Derived from the same roster and worker inputs the web and
+    dispatch templates render from.
+
+    :param config: Configuration dictionary
+    :type config: dict
+    :return: ``max_connections``
+    :rtype: dict
+    """
+    from osprey.deployment.web_terminals.roster import roster_entries
+
+    config = config or {}
+    web_terminals = (config.get("modules") or {}).get("web_terminals")
+    # People and shared logins alike: every card is a container with an agent.
+    cards = (
+        roster_entries(web_terminals, strict=False)
+        if isinstance(web_terminals, dict) and web_terminals.get("enabled")
+        else []
+    )
+    workers = sum(len(workspace["services"]) for workspace in _dispatch_workspaces(config))
+    agents = len(cards) + workers
+    return {"max_connections": POSTGRES_BASE_CONNECTIONS + POSTGRES_CONNECTIONS_PER_AGENT * agents}
+
+
 def _resolve_archive_render_context(config):
     """Build the ``osprey_archive`` render context for the archive service template.
 
@@ -1844,6 +1883,8 @@ _OSPREY_IMAGE_SUFFIXES: dict[str, str] = {
     "bluesky_web": "-bluesky-web",
     "optimizer": "-optimizer",
     "optimizer_web": "-optimizer-web",
+    "change_proposals": "-change-proposals",
+    "live_switches": "-live-switches",
     "gchat_bridge": "-gchat-bridge",
     "nextcloud_bridge": "-nextcloud-bridge",
     "teams_bridge": "-teams-bridge",
@@ -2435,7 +2476,9 @@ def _dispatch_worker_corpus_mounts(config, source_dir, layer_root=None):
     )
 
     repo_root = resolve_repo_root(config)
-    tier = entry["render"]
+    # The dispatch tier's base render: the bundle and mirror sets are keyed by
+    # render, and the worker never runs a derived group.
+    render = entry["render"]
     project_dir = entry["container_project_dir"]
     mounts: dict[str, dict[str, str] | None] = {"bundle": None, "mirror": None}
 
@@ -2445,7 +2488,7 @@ def _dispatch_worker_corpus_mounts(config, source_dir, layer_root=None):
     if (
         bundle_target is not None
         and isinstance(bundle_path, str)
-        and tier in renders_needing_facility_bundle(config, repo_root, layer_root)
+        and render in renders_needing_facility_bundle(config, repo_root, layer_root)
     ):
         mounts["bundle"] = {
             "source": repo_relative_mount_source(bundle_path.strip(), repo_root),
@@ -2457,7 +2500,7 @@ def _dispatch_worker_corpus_mounts(config, source_dir, layer_root=None):
     if (
         mirror_target is not None
         and mirror_path is not None
-        and tier in renders_needing_ariel_mirror(config, repo_root, layer_root)
+        and render in renders_needing_ariel_mirror(config, repo_root, layer_root)
     ):
         mounts["mirror"] = {
             "source": repo_relative_mount_source(mirror_path, repo_root),
@@ -2725,7 +2768,7 @@ def _rewrite_staged_config(out_dir, transform):
 #: virtual_accelerator compose template). The rendered config addresses them as
 #: ``localhost``, right on the host and in the host-network web terminals; inside
 #: a container on the compose network that name is the container itself.
-_IN_NETWORK_MACHINES = ("virtual_accelerator", "live_standin")
+_IN_NETWORK_MACHINES = ("virtual_accelerator", "standin")
 
 
 def in_network_gateways(document, deployed_services):
@@ -2823,7 +2866,7 @@ def _connector_block(control_system, connector_type):
 
 
 def _ca_name_servers(config):
-    """The ``<host>:<port>`` a bridge container reaches the baseline target's Channel Access at.
+    """The ``<host>:<port>`` a bridge container reaches the default target's Channel Access at.
 
     A simulator or stand-in baseline is a container this deployment runs, named
     by its compose service on the port its block states; only the first instance,
@@ -2842,12 +2885,12 @@ def _ca_name_servers(config):
         DEFAULT_VA_PORT,
         TARGET_STANDIN,
         TARGET_VA,
-        baseline_target,
+        default_target,
     )
 
     section = config.get("control_system")
-    target = baseline_target(section)
-    instance = {TARGET_VA: "virtual_accelerator", TARGET_STANDIN: "live_standin"}.get(target)
+    target = default_target(section)
+    instance = {TARGET_VA: "virtual_accelerator", TARGET_STANDIN: "standin"}.get(target)
     if instance is not None:
         if instance not in (config.get("deployed_services") or []):
             return None
@@ -3123,7 +3166,7 @@ def _inject_project_metadata(config):
 
     # The guarded-run root as an agent container binds it: the host's
     # `var/guarded_run` at `<container repo root>/var/guarded_run`, the path
-    # `osprey.runtime.guarded_run_dir` resolves from the config the container
+    # `osprey_connectors.run_lock.guarded_run_dir` resolves from the config the container
     # loads. Every worker runs the agent, so every worker binds it.
     config_with_labels["osprey_guarded_run_mount"] = {
         "source": repo_relative_mount_source(guarded_run_relpath()),
@@ -3131,6 +3174,11 @@ def _inject_project_metadata(config):
     }
     config_with_labels["osprey_container_guarded_run_dir"] = (
         container_project_dir / guarded_run_relpath()
+    ).as_posix()
+    # The same root under a service image's project, where each lane's
+    # queueserver binds it: a Bluesky plan takes its target's lock there.
+    config_with_labels["osprey_service_container_guarded_run_dir"] = (
+        PurePosixPath(_CONTAINER_PROJECT_ROOT) / guarded_run_relpath()
     ).as_posix()
 
     # The control-identity step, in the values a template needs: the fixed
@@ -3322,6 +3370,8 @@ def _inject_project_metadata(config):
     # same roster, worker and lane inputs their owner templates render from —
     # and its two binds. Injected unconditionally, like every derived key here.
     config_with_labels["osprey_archive"] = _resolve_archive_render_context(config)
+    # The ARIEL store's connection limit, sized to the agents that reach it.
+    config_with_labels["osprey_postgres"] = _resolve_postgres_render_context(config)
     # agent-record's transcript roots, its spool and record binds, its
     # credential files and its loopback port. Every deployment renders it.
     config_with_labels["osprey_agent_record"] = _resolve_agent_record_render_context(config)
@@ -3436,7 +3486,7 @@ def _inject_project_metadata(config):
 
     _refuse_protected_app_mounts(config_with_labels)
 
-    # The simulated machine's tick period, resolved through the one function the
+    # The simulated facility's tick period, resolved through the one function the
     # in-process simulator and the build's profile check call, so every surface
     # serving the composite ticks at the period the config states. Rendered as
     # a value rather than a ``${...}`` passthrough: the config is the only
@@ -3453,6 +3503,21 @@ def _inject_project_metadata(config):
     # names the machine that wrote it. Both are provisioned host-side by
     # :func:`ensure_simulator_log_dirs` before compose runs.
     config_with_labels["osprey_simulator_log_sources"] = simulator_log_mount_sources()
+
+    # The settings-change request store, in its two spellings: the host bind
+    # source and where a container sees it. The change-proposals service binds
+    # the whole store read-only; it never writes a request or a decision.
+    config_with_labels["settings_changes_mount_source"] = repo_relative_mount_source(
+        settings_changes_relpath()
+    )
+    config_with_labels["settings_changes_container_dir"] = SETTINGS_CHANGES_CONTAINER_DIR
+
+    # The live-switch store, in the same two spellings. The live-switches
+    # service binds the whole store read-write: it is the store's one writer.
+    config_with_labels["live_switches_mount_source"] = repo_relative_mount_source(
+        live_switches_relpath()
+    )
+    config_with_labels["live_switches_container_dir"] = LIVE_SWITCHES_CONTAINER_DIR
 
     return config_with_labels
 
@@ -4659,6 +4724,34 @@ def shared_corpus_gid(path):
         return None
 
 
+def shared_corpus_group_add(path, config=None):
+    """The gid a service lists under ``group_add:`` to share *path*, or ``None``.
+
+    :func:`shared_corpus_gid`, except under rootless podman, where nothing is
+    listed. A rootless container's user namespace maps the deploy user's own
+    group to gid 0 and every other container gid into the user's subordinate
+    range, so the directory's host gid names an unrelated group inside the
+    container, and one outside that range stops the container at
+    ``setgroups``. The web-terminal entrypoint joins the mounted directory's
+    group as the container sees it, which is the grant that holds there.
+
+    The runtime is asked only when there is a gid to list.
+
+    :param path: The corpus directory, or ``None``
+    :type path: str | pathlib.Path | None
+    :param config: The deployment config, for the container runtime it names
+    :type config: dict | None
+    :return: The gid to list, or ``None``
+    :rtype: int | None
+    """
+    from osprey.deployment import runtime_helper
+
+    gid = shared_corpus_gid(path)
+    if gid is None or runtime_helper.runtime_is_rootless(config):
+        return None
+    return gid
+
+
 def _display_path(target, relative_to):
     """Spell *target* for a log line: relative to *relative_to* when it can be.
 
@@ -5343,6 +5436,8 @@ FIXED_SERVICE_AUDIT_IDENTITIES = {
     "bluesky_web": "bluesky-web",
     "optimizer": "optimizer",
     "optimizer_web": "optimizer-web",
+    "change_proposals": "change-proposals",
+    "live_switches": "live-switches",
 }
 
 
@@ -5957,13 +6052,13 @@ def simulator_log_mount_sources():
     :rtype: dict[str, str]
     """
     from osprey.utils.workspace import SIMULATOR_STANDIN_LOG_SUBDIR
-    from osprey_connectors.types import LIVE_STANDIN, VIRTUAL_ACCELERATOR
+    from osprey_connectors.types import STANDIN, VIRTUAL_ACCELERATOR
     from osprey_connectors.workspace import SIMULATOR_LOG_DIR_RELPATH
 
     base = PurePosixPath(SIMULATOR_LOG_DIR_RELPATH)
     return {
         VIRTUAL_ACCELERATOR: f"./{base}",
-        LIVE_STANDIN: f"./{base / SIMULATOR_STANDIN_LOG_SUBDIR}",
+        STANDIN: f"./{base / SIMULATOR_STANDIN_LOG_SUBDIR}",
     }
 
 
@@ -5988,7 +6083,7 @@ def render_shares_scenario_state(config, repo_root):
     :rtype: bool
     """
     from osprey.simulation.targets import target_state_dir
-    from osprey_connectors.types import LIVE_STANDIN, TARGET_STANDIN, VIRTUAL_ACCELERATOR
+    from osprey_connectors.types import STANDIN, TARGET_STANDIN, VIRTUAL_ACCELERATOR
 
     root = Path(repo_root).expanduser().absolute()
     own = target_state_dir(config, root, TARGET_STANDIN).expanduser().absolute()
@@ -5998,7 +6093,7 @@ def render_shares_scenario_state(config, repo_root):
     declared = config.get("services") if isinstance(config, Mapping) else None
     rendered = [
         name
-        for name in (VIRTUAL_ACCELERATOR, LIVE_STANDIN)
+        for name in (VIRTUAL_ACCELERATOR, STANDIN)
         if isinstance(declared, Mapping)
         and isinstance(declared.get(name), Mapping)
         and isinstance(declared[name].get("path"), str)
@@ -6018,7 +6113,7 @@ def render_shares_scenario_state(config, repo_root):
             environment = service.get("environment")
             if not isinstance(environment, Mapping):
                 continue
-            if environment.get("VA_INSTANCE") != LIVE_STANDIN:
+            if environment.get("VA_INSTANCE") != STANDIN:
                 continue
             for volume in service.get("volumes") or []:
                 parts = str(volume).split(":")
@@ -6030,7 +6125,7 @@ def render_shares_scenario_state(config, repo_root):
 
 
 def simulated_target_configured(config):
-    """Whether a session on this deployment can be pointed at a simulated machine.
+    """Whether a session on this deployment can be on a simulator target.
 
     True when the deployment's own control system is the simulator, in either
     venue, or the live stand-in, or when the ``va`` or ``standin`` target
@@ -6105,14 +6200,14 @@ def guarded_run_relpath():
 
     Spelled from the state-zone name and the runtime's own directory name, so
     the directory the deploy provisions and binds is the one
-    :func:`osprey.runtime.guarded_run.guarded_run_dir` resolves inside every
+    :func:`osprey_connectors.run_lock.guarded_run_dir` resolves inside every
     container.
 
     :return: The repo-relative POSIX path
     :rtype: str
     """
-    from osprey.runtime.guarded_run import GUARDED_RUN_DIR
     from osprey.utils.workspace import STATE_DIR_NAME
+    from osprey_connectors.run_lock import GUARDED_RUN_DIR
 
     return f"{STATE_DIR_NAME}/{GUARDED_RUN_DIR}"
 
@@ -6399,6 +6494,202 @@ def ensure_write_ledger_dirs(repo_root, relative_to=None):
     return gid
 
 
+#: The settings-change request store's directory under the state zone: every
+#: login's requests and the admins' decisions on them. Outside the render and
+#: the source zone, so a rebuild or redeploy keeps it.
+SETTINGS_CHANGES_DIR_NAME = "settings_changes"
+
+#: Where a web terminal sees the request store: the root its own binds of
+#: ``var/settings_changes`` nest under, named to it as
+#: :data:`osprey.settings_changes.store.STORE_ROOT_ENV`. Outside the
+#: container's ``var/``, so the entrypoint's hand-back sweep never reaches a
+#: read-only bind.
+SETTINGS_CHANGES_CONTAINER_DIR = "/opt/osprey/settings_changes"
+
+
+def settings_changes_relpath():
+    """``var/settings_changes``, the request store's root relative to the repo root.
+
+    :return: The repo-relative POSIX path
+    :rtype: str
+    """
+    from osprey.utils.workspace import STATE_DIR_NAME
+
+    return f"{STATE_DIR_NAME}/{SETTINGS_CHANGES_DIR_NAME}"
+
+
+def ensure_settings_changes_dirs(repo_root, logins=(), relative_to=None):
+    """Provision the request store's root, its two sides, and each login's directories.
+
+    ``var/settings_changes/{changes,decisions}/`` and, per login,
+    ``changes/<login>/`` and ``decisions/<login>/``, each setgid and
+    group-writable (see :func:`ensure_shared_corpus_dir`), each holding the
+    side's ``.lock`` file: a login's terminal writes its own requests and reads
+    its own decisions through read-only binds, where it can lock the
+    provisioned lock file but never create one. Created here, before compose
+    runs, for the root-owned-mount-source reason every provisioned bind has. A
+    login that is not a store name is skipped; its terminal has no tray.
+
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :param logins: The roster logins to provision directories for
+    :type logins: Iterable[str]
+    :param relative_to: Root to spell the directories against in the INFO line
+    :type relative_to: str | pathlib.Path | None
+    :return: The group id of ``var/settings_changes/``, or ``None`` when it
+        could not be provisioned or the platform reports none
+    :rtype: int | None
+    """
+    from osprey.settings_changes.store import CHANGES_DIR, DECISIONS_DIR, LOCK_NAME, valid_name
+
+    provision = {
+        "relative_to": relative_to,
+        "label": "Settings-change store dir",
+        "noun": "settings-change store directory",
+        "consequence": "A person may be unable to stage, send or follow a settings change.",
+    }
+    root = Path(repo_root) / settings_changes_relpath()
+    gid = _ensure_group_shared_dir(root, exact=True, **provision)
+    for side in (CHANGES_DIR, DECISIONS_DIR):
+        _ensure_group_shared_dir(root / side, exact=True, **provision)
+    for login in logins:
+        if not valid_name(login):
+            logger.warning(f"Login {login!r} is not a store name; its terminal gets no tray.")
+            continue
+        for side in (CHANGES_DIR, DECISIONS_DIR):
+            directory = root / side / login
+            _ensure_group_shared_dir(directory, exact=True, **provision)
+            lock = directory / LOCK_NAME
+            try:
+                lock.touch(exist_ok=True)
+                lock.chmod(0o660)
+            except OSError as exc:
+                logger.warning(f"Could not provision {lock}: {exc}")
+    return gid
+
+
+#: The live-switch store's directory under the state zone: one directory per
+#: admin login, holding that admin's own-login switch record and its history.
+#: Outside the render and the source zone, so a switch-off survives a rebuild
+#: or redeploy.
+LIVE_SWITCHES_DIR_NAME = "live_switches"
+
+#: Where the store is seen inside a container, named to it as
+#: :data:`osprey.interfaces.live_switches.STORE_ROOT_ENV`: the whole store in
+#: the live-switches service, the admin's own login directory in that admin's
+#: terminal. Outside the container's ``var/``, so the entrypoint's hand-back
+#: sweep never reaches a read-only bind.
+LIVE_SWITCHES_CONTAINER_DIR = "/opt/osprey/live_switches"
+
+
+def live_switches_relpath():
+    """``var/live_switches``, the live-switch store's root relative to the repo root.
+
+    :return: The repo-relative POSIX path
+    :rtype: str
+    """
+    from osprey.utils.workspace import STATE_DIR_NAME
+
+    return f"{STATE_DIR_NAME}/{LIVE_SWITCHES_DIR_NAME}"
+
+
+def ensure_live_switches_dirs(repo_root, admins=(), relative_to=None):
+    """Provision the live-switch store's root and each admin login's directory.
+
+    ``var/live_switches/`` and, per admin login, ``<login>/`` holding the
+    ``.lock`` file, each setgid and group-writable (see
+    :func:`ensure_shared_corpus_dir`). The service writes a login's directory
+    but never creates one; an admin's terminal binds its own directory
+    read-only, where it can lock the provisioned lock file but never create
+    one. Created here, before compose runs, so the container runtime never
+    creates a root-owned bind source. A login that is not a store name is
+    skipped; its terminal has no live switch.
+
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :param admins: The admin logins to provision a directory for
+    :type admins: Iterable[str]
+    :param relative_to: Root to spell the directories against in the INFO line
+    :type relative_to: str | pathlib.Path | None
+    :return: The group id of ``var/live_switches/``, or ``None`` when it could
+        not be provisioned or the platform reports none
+    :rtype: int | None
+    """
+    from osprey.interfaces.live_switches.store import LOCK_NAME
+    from osprey.settings_changes.store import valid_name
+
+    provision = {
+        "relative_to": relative_to,
+        "label": "Live-switch store dir",
+        "noun": "live-switch store directory",
+        "consequence": "An admin may be unable to turn a check off or back on for their login.",
+    }
+    root = Path(repo_root) / live_switches_relpath()
+    gid = _ensure_group_shared_dir(root, exact=True, **provision)
+    for login in admins:
+        if not valid_name(login):
+            logger.warning(
+                f"Login {login!r} is not a store name; its terminal gets no live switch."
+            )
+            continue
+        directory = root / login
+        _ensure_group_shared_dir(directory, exact=True, **provision)
+        lock = directory / LOCK_NAME
+        try:
+            lock.touch(exist_ok=True)
+            lock.chmod(0o660)
+        except OSError as exc:
+            logger.warning(f"Could not provision {lock}: {exc}")
+    return gid
+
+
+def live_switch_admins(config, repo_root):
+    """The roster logins whose terminal binds its own live-switch directory.
+
+    Every card whose render is a settings admin's
+    (:func:`osprey.deployment.web_terminals.artifacts.settings_admin_renders`),
+    the same set the web-terminal render binds; empty with no roster.
+
+    :param config: The deployment configuration
+    :type config: dict
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :return: Admin logins, in roster order
+    :rtype: list[str]
+    """
+    from osprey.deployment.web_terminals.artifacts import settings_admin_renders
+    from osprey.deployment.web_terminals.roster import resolve_cards
+
+    web_terminals = (config.get("modules") or {}).get("web_terminals") or {}
+    cards = resolve_cards(web_terminals, config.get("registry") or {}, strict=False)
+    if not cards:
+        return []
+    admin_renders = settings_admin_renders(config, Path(repo_root))
+    return [card["name"] for card in cards if card.get("render") in admin_renders]
+
+
+def provision_live_switches(config, repo_root):
+    """Provision the live-switch store for this deployment, before compose runs.
+
+    The one helper the build, ``up``'s start path and every roster verb that
+    re-renders terminals call: the store's root when the live-switches service
+    is deployed or an admin's terminal will bind it, and each admin login's
+    directory with its ``.lock``. A deployment with neither gets nothing.
+
+    :param config: The deployment configuration
+    :type config: dict
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :return: The admin logins provisioned
+    :rtype: list[str]
+    """
+    admins = live_switch_admins(config, repo_root)
+    deployed = {str(name) for name in config.get("deployed_services") or []}
+    if admins or "live_switches" in deployed:
+        ensure_live_switches_dirs(repo_root, admins, relative_to=repo_root)
+    return admins
+
+
 def _ensure_agent_data_structure(config):
     """Ensure the agent-data directory and subdirectories exist before deployment.
 
@@ -6484,6 +6775,13 @@ def _ensure_agent_data_structure(config):
     # The holders' write ledger and its requests, bound read-only into every
     # web terminal (the requests) and read-write into a program that asks.
     ensure_write_ledger_dirs(project_root, relative_to=project_root)
+
+    # The settings-change request store's root and its two sides; each roster
+    # login's own directories are added on the web-stack up path.
+    ensure_settings_changes_dirs(project_root, relative_to=project_root)
+
+    # The live-switch store's root, and each admin login's directory in it.
+    provision_live_switches(config, project_root)
 
     # The facility-knowledge bundle, for the same root-owned-mount-source reason
     # as the scenario state directory above — the qmd sidecar binds it READ-ONLY
@@ -6589,6 +6887,11 @@ ARCHIVER_RECORDER_SERVICE = "archiver_recorder"
 #: The ``deployed_services`` entry of the archiver store, whose history the
 #: archive job writes.
 ARCHIVER_STORE_SERVICE = "mongodb"
+
+#: ``osprey_connectors.types.NO_ARCHIVER``, the archiver type of a deployment
+#: that keeps no history. The released connectors floor does not carry the name
+#: yet; import it from there once the floor does.
+NO_ARCHIVER = "no_archiver"
 
 #: Filename the services' /channels routes read from their mounted snapshot.
 CHANNEL_SNAPSHOT_FILENAME = "channels.json"
@@ -7378,7 +7681,7 @@ def setup_build_dir(
             # The container will expand ${VAR} placeholders at runtime from environment variables
             try:
                 with quiet_logger(["registry", "CONFIG"]):
-                    global_config = ConfigBuilder()
+                    global_config = ConfigBuilder(load_env=False)
                     # Preserves ${VAR} placeholders - secrets not written to disk
                     flattened_config = global_config.get_unexpanded_config()
 
@@ -7611,6 +7914,26 @@ def declares_session_plots(view_dir):
     return False
 
 
+def archiver_store_deployed(config):
+    """Whether the deployment of *config* runs the archiver store itself.
+
+    The store is the ``mongodb`` entry of ``deployed_services``. A deployment
+    that states it keeps no history (``archiver.type: no_archiver``) has no
+    archiver store: a ``mongodb`` service it deploys is there for another
+    database, and is started with the stack and never seeded.
+
+    :param config: Configuration dictionary
+    :type config: dict
+    :rtype: bool
+    """
+    from osprey_connectors.types import resolve_archiver_type
+
+    if resolve_archiver_type(config.get("archiver")) == NO_ARCHIVER:
+        return False
+    deployed = [str(name) for name in (config.get("deployed_services") or [])]
+    return ARCHIVER_STORE_SERVICE in deployed
+
+
 def archive_job_rendered(config, view_dir):
     """Whether the build renders the archive job's compose file for *config*.
 
@@ -7626,8 +7949,7 @@ def archive_job_rendered(config, view_dir):
     :type view_dir: str or pathlib.Path
     :rtype: bool
     """
-    deployed = [str(name) for name in (config.get("deployed_services") or [])]
-    return ARCHIVER_STORE_SERVICE in deployed or declares_session_plots(view_dir)
+    return archiver_store_deployed(config) or declares_session_plots(view_dir)
 
 
 def _render_archive_job(config):
@@ -7755,7 +8077,7 @@ def _dedupe_compose_files(compose_files: list[str]) -> list[str]:
     deployment declares ``services.bluesky`` and ``services.bluesky_va`` with
     the same ``path``, because one template renders both lanes rather than a
     second copy of the directory being kept in step with the first. A live
-    stand-in declares ``services.live_standin`` with the virtual accelerator's
+    stand-in declares ``services.standin`` with the virtual accelerator's
     ``path``, because it is a second instance of that one service. Both
     :func:`find_existing_compose_files` and :func:`prepare_compose_files` walk
     ``deployed_services``, so each reports that file once per service.

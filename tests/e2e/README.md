@@ -68,7 +68,10 @@ Every e2e test that is not in the matrix exclusion list
   OSPREY behaviour (safety hook fires, write is blocked, audit record written).
 
 The benchmark board runs the `agentic` tests only, first attempt only (reruns
-off). **When you add an e2e test**, mark it with one of these or add its file to
+off). CI scores Tier 1 the same way: Tier 1 is built so Haiku passes every test,
+so a Tier 1 test runs on the model the project was built with (`E2E_MODEL` in
+`tests/e2e/provider.py`, Haiku), names no other model, and carries no `flaky`
+marker; collection refuses a Tier 1 test with one. **When you add an e2e test**, mark it with one of these or add its file to
 the exclusion config with a reason. The lane gate
 (`scripts/benchmark/check_e2e_coverage.py --check-lanes`, also run as a unit
 test in `tests/benchmark/test_matrix_lanes.py` and at matrix-cell startup)
@@ -285,13 +288,13 @@ export ALS_APG_BASE_URL="https://your-gateway.example.org/v1"
 # The key is all a lane needs; the endpoint ships in the provider catalog.
 export CBORG_API_KEY="your-key"
 
-# For AMSC i2 (the provider matrix only). The key is all a lane needs; the
-# endpoint ships in the provider catalog.
-export AMSC_I2_API_KEY="your-key"
+# For the AmSC Model Access Gateway (the provider matrix only). The key is all
+# a lane needs; the endpoint ships in the provider catalog.
+export AMSC_MAG_API_KEY="your-key"
 
 # Optional: point these lanes at a different host than the catalog's.
 export CBORG_BASE_URL="https://your-endpoint.example.org/v1"
-export AMSC_I2_BASE_URL="https://your-endpoint.example.org/v1"
+export AMSC_MAG_BASE_URL="https://your-endpoint.example.org/v1"
 
 # Or for Anthropic
 export ANTHROPIC_API_KEY="your-key"

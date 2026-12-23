@@ -24,7 +24,7 @@ Pinning those lists to the factory tuples is what carries a new built-in from
 the factory into every text that enumerates them.
 
 A name in one table and not the other is therefore not a tidiness problem: it
-is a connector that works on some entry points and not others. ``live_standin``
+is a connector that works on some entry points and not others. ``standin``
 was exactly that — registered by the factory's tuple since the stand-in shipped
 as a third control target, absent from the provider, and so unreachable from
 any sandbox stamped ``OSPREY_CONTROL_TARGET=standin``.
@@ -87,7 +87,7 @@ class TestBuiltinConnectorParity:
 
     def test_the_stand_in_is_among_them(self) -> None:
         """Named on its own, so the parity pin cannot go green while empty."""
-        assert types.LIVE_STANDIN in _provider_names("control_system")
+        assert types.STANDIN in _provider_names("control_system")
 
     def test_the_stand_in_entry_names_the_epics_connector(self) -> None:
         """Served by ``EPICSConnector``, keyed apart from ``epics``.
@@ -98,7 +98,7 @@ class TestBuiltinConnectorParity:
         out of it. An entry named ``epics`` would hand the stand-in the
         facility's authored block and the facility's arming.
         """
-        entry = _provider_entry(types.LIVE_STANDIN)
+        entry = _provider_entry(types.STANDIN)
 
         assert entry.connector_type == "control_system"
         assert entry.module_path == "osprey_connectors.control_system._epics_connector"
@@ -108,7 +108,7 @@ class TestBuiltinConnectorParity:
     def test_the_provider_entry_loads_the_class_the_factory_registers(self) -> None:
         """The entry's loader resolves, and to the same class
         ``register_builtin_connectors()`` puts under that key."""
-        entry = _provider_entry(types.LIVE_STANDIN)
+        entry = _provider_entry(types.STANDIN)
         assert entry.loader is not None
         loaded = entry.loader()
 
@@ -116,7 +116,7 @@ class TestBuiltinConnectorParity:
             from osprey_connectors.factory import register_builtin_connectors
 
             register_builtin_connectors()
-            assert ConnectorFactory._control_system_connectors[types.LIVE_STANDIN] is loaded
+            assert ConnectorFactory._control_system_connectors[types.STANDIN] is loaded
 
     def test_every_entry_loads_the_class_its_names_describe(self) -> None:
         """The relayed module path and class name (export, debug log) are the
@@ -159,7 +159,7 @@ class TestChoiceListsMatchTheFactoryBuiltins:
         stand-in is settable and not initable.
         """
         assert set(_BUILTIN_CONTROL_SYSTEMS) - set(types.CLI_CONTROL_SYSTEM_TYPES) == {
-            types.LIVE_STANDIN
+            types.STANDIN
         }
 
 
@@ -201,8 +201,8 @@ class TestRegistryInitializationRegistersTheStandIn:
         """The bug: the sandbox's own setup step leaves the type unregistered."""
         from osprey_connectors.control_system._epics_connector import EPICSConnector
 
-        assert types.LIVE_STANDIN in ConnectorFactory.list_control_systems()
-        assert ConnectorFactory._control_system_connectors[types.LIVE_STANDIN] is EPICSConnector
+        assert types.STANDIN in ConnectorFactory.list_control_systems()
+        assert ConnectorFactory._control_system_connectors[types.STANDIN] is EPICSConnector
 
     @pytest.mark.usefixtures("framework_registry")
     def test_every_builtin_control_system_is_registered(self) -> None:
@@ -213,9 +213,9 @@ class TestRegistryInitializationRegistersTheStandIn:
     @pytest.mark.usefixtures("framework_registry")
     @pytest.mark.asyncio
     async def test_the_stand_in_resolves_after_initialize_registry(self) -> None:
-        """Resolving ``live_standin`` succeeds, and is stamped with its own type.
+        """Resolving ``standin`` succeeds, and is stamped with its own type.
 
-        Previously this raised ``Unknown control system type: 'live_standin'``
+        Previously this raised ``Unknown control system type: 'standin'``
         before any posture was read, which is what a run stamped
         ``OSPREY_CONTROL_TARGET=standin`` died on.
         """
@@ -225,14 +225,14 @@ class TestRegistryInitializationRegistersTheStandIn:
         # and opens no CA context, so nothing here reaches a network.
         connector = await ConnectorFactory.create_control_system_connector(
             {
-                "type": types.LIVE_STANDIN,
-                "connector": {types.LIVE_STANDIN: {"timeout_s": 1.0}},
+                "type": types.STANDIN,
+                "connector": {types.STANDIN: {"timeout_s": 1.0}},
             },
             control_target=types.TARGET_STANDIN,
         )
 
         assert isinstance(connector, EPICSConnector)
-        assert connector._connector_type == types.LIVE_STANDIN
+        assert connector._connector_type == types.STANDIN
         assert connector._control_target == types.TARGET_STANDIN
 
         await connector.disconnect()

@@ -1,7 +1,7 @@
 <div class="osprey-diagram">
 <svg viewBox="0 0 1200 700" role="img" aria-labelledby="fm-title fm-desc">
   <title id="fm-title">The facility file: sources under facility, one facility file, a view per service</title>
-  <desc id="fm-desc">On the left, the sources under facility. Imported sources are written by osprey facility import mml, from a Middle Layer export, into imported/mml, and by osprey facility import list, from a channel list, into imported/list; each import rewrites its own directory. Authored sources are edited by hand: identity.yaml and records; limits.yaml; vocabulary, the classes and signal roles the facility adds; provenance, its documents, policy and fixes; simulation, the models, decks, seeds, measurements and scenarios; and the knowledge pages. osprey build loads, combines, applies the fixes, validates against the facility-agnostic schema (core.yaml and vocabulary.yaml, LinkML carried from NARAD) and computes, giving one file, build/facility.json, with places, devices, channels, groups, models and limits, plus identity, classes and scenarios, and the provenance of every record. From it the build writes one view per service: the channel-finder index of the selected pipeline, read by the channel-finder server; the graph, data/graph/facility.ttl, seeded into the graph store by osprey up; the simulator view, served by the virtual accelerator; a pyAML configuration per measured model, read by the measurement tools in the python executor; the Bluesky devices, read by the Bluesky worker; the benchmark queries, read by osprey channel-finder benchmark; the limits, read by the write checks; and the facts, read into the agents' prompts and the facility_description tool. The knowledge pages are read in place by the facility-knowledge server; the build checks that each page's device link names a device.</desc>
+  <desc id="fm-desc">On the left, the sources under facility. Imported sources are written by osprey facility import mml, from a Middle Layer export, into imported/mml, and by osprey facility import list, from a channel list, into imported/list; each import rewrites its own directory. Authored sources are edited by hand: identity.yaml and records; limits.yaml; vocabulary, the classes and signal roles the facility adds; provenance, its documents, policy and fixes; simulation, the models, decks, behaviours, measurements and scenarios; and the knowledge pages. osprey build loads, combines, applies the fixes, validates against the facility-agnostic schema (core.yaml and vocabulary.yaml, LinkML carried from NARAD) and computes, giving one file, build/facility.json, with places, devices, channels, groups, models and limits, plus identity, classes and scenarios, and the provenance of every record. From it the build writes one view per service: the channel-finder index of the selected pipeline, read by the channel-finder server; the graph, data/graph/facility.ttl, seeded into the graph store by osprey up; the simulator view, served by the virtual accelerator; a pyAML configuration per measured model, read by the measurement tools in the python executor; the Bluesky devices, read by the Bluesky worker; the benchmark queries, read by osprey channel-finder benchmark; the limits, read by the write checks; and the facts, read into the agents' prompts and the facility_description tool. The knowledge pages are read in place by the facility-knowledge server; the build checks that each page's device link names a device.</desc>
   <defs>
     <marker id="fm-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse"><polygon points="0,0 8,3 0,6" style="fill: var(--od-muted)"/></marker>
     <marker id="fm-arr-acc" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse"><polygon points="0,0 8,3 0,6" style="fill: var(--od-accent)"/></marker>
@@ -44,7 +44,7 @@
   <line class="e" x1="260" y1="445" x2="360" y2="445" marker-end="url(#fm-arr)"/>
   <rect class="nb-in" x="28" y="480" width="232" height="50" rx="6"/>
   <text class="tn" x="144" y="500" text-anchor="middle">simulation/</text>
-  <text class="ts" x="144" y="516" text-anchor="middle">models · decks · seeds · scenarios</text>
+  <text class="ts" x="144" y="516" text-anchor="middle">models · decks · behaviours · scenarios</text>
   <line class="e" x1="260" y1="505" x2="360" y2="505" marker-end="url(#fm-arr)"/>
   <rect class="nb-in" x="28" y="578" width="232" height="50" rx="6"/>
   <text class="tn" x="144" y="598" text-anchor="middle">knowledge/</text>
@@ -108,7 +108,7 @@
 
   <rect class="nb nb-acc-stroke" x="700" y="178" width="230" height="46" rx="6"/>
   <text class="tn" x="815" y="197" text-anchor="middle">simulator</text>
-  <text class="ts" x="815" y="213" text-anchor="middle">simulator/ · addresses, models, seeds</text>
+  <text class="ts" x="815" y="213" text-anchor="middle">simulator/ · addresses, models, behaviours</text>
   <line class="e-acc" x1="660" y1="201" x2="700" y2="201" marker-end="url(#fm-arr-acc)"/>
   <rect class="nb" x="970" y="178" width="214" height="46" rx="6"/>
   <text class="tn" x="1077" y="197" text-anchor="middle">virtual accelerator</text>

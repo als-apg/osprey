@@ -91,7 +91,7 @@ Three things on the connector side are a deployment's, and a script without one
 does without them:
 
 The simulator
-   ``virtual_accelerator`` and ``mock_archiver`` serve the simulated machine of
+   ``virtual_accelerator`` and ``mock_archiver`` serve the simulated facility of
    a built facility, and refuse to connect without the simulator view
    ``osprey build`` writes. Every other connector talks to a real system.
 
@@ -118,8 +118,8 @@ The simulator
 Writes
    Every write passes the verdict in :ref:`write-safety-config`: the write tier,
    the machine the connector writes to, the login it writes for, and that
-   login's switch for that machine, the first refusal winning. A connector built
-   in a script names no machine and has no switch to read, so every write is
+   login's write switch for that target, the first refusal winning. A connector built
+   in a script names no control target and has no write switch to read, so every write is
    refused before anything is sent.
 
 When a write is refused

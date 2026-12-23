@@ -313,11 +313,11 @@ def _read_point(devices_to_read: list[Any], readbacks: Iterable[str], context: s
         yield from bps.wait(group=group)
 
     yield from bps.create("primary")
-    readings: dict[str, Any] = {}
-    for device in devices_to_read:
-        reading = yield from bps.read(device)
-        if reading is not None:
-            readings.update(reading)
+    # One message for every device, as ``trigger_and_read`` reads them: the
+    # RunEngine gathers the reads and merges them in device order. One
+    # ``bps.read`` per device costs a plan stub each, hundreds per point.
+    reading = yield from bps.read(*devices_to_read)
+    readings: dict[str, Any] = dict(reading) if reading is not None else {}
 
     for name in readbacks:
         column = resolve_column(name, readings)

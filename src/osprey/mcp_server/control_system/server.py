@@ -267,7 +267,9 @@ def _start_from_record() -> None:
         )
 
         context = get_server_context()
-        claim_control_context(baseline=context.baseline, targets=context.targets)
+        claim_control_context(
+            baseline=context.baseline, targets=context.targets, config=context.config.raw
+        )
     except Exception:
         logger.warning(
             "Could not resolve the deployment baseline to claim the control context with; "

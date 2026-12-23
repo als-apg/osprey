@@ -94,6 +94,18 @@ def _extract_mcp_tool_names(py_file: Path) -> set[str]:
                 and target.value.id in {"mcp", "server"}
             ):
                 out.add(node.name)
+    # A tool a module adds in its ``register(server)`` call: ``server.tool(fn, name="<tool>")``.
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "tool"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in {"mcp", "server"}
+        ):
+            for kw in node.keywords:
+                if kw.arg == "name" and isinstance(kw.value, ast.Constant):
+                    out.add(str(kw.value.value))
     return out
 
 

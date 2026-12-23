@@ -14,7 +14,7 @@ from osprey_facility.sources import read_yaml
 
 #: The documents of a texture-only view with no channels, by file name.
 _MINIMAL_VIEW: Mapping[str, Mapping[str, Any]] = {
-    "served_models.json": {"models": ["texture"]},
+    "simulated_models.json": {"models": ["texture"]},
     "addresses.json": {
         "channels": [],
         "status": [],
@@ -30,7 +30,7 @@ _MINIMAL_VIEW: Mapping[str, Mapping[str, Any]] = {
             {
                 "name": "texture",
                 "engine": "texture",
-                "served": True,
+                "simulated": True,
                 "settings": {},
                 "deck": None,
                 "wiring": [],
@@ -38,7 +38,7 @@ _MINIMAL_VIEW: Mapping[str, Mapping[str, Any]] = {
         ],
         "channels": [],
     },
-    "seeds.json": {"seeds": {}},
+    "behaviours.json": {"behaviours": {}},
 }
 
 
@@ -111,8 +111,40 @@ def view_channel(address: str, owner: str = "texture", **fields: Any) -> dict[st
     }
 
 
-#: The fields of a :func:`write_texture_view` channel that go to ``seeds.json``.
-_SEED_FIELDS = ("nominal", "noise", "drift", "clamp")
+def view_record(record_id: str, address: str, direction: str, **keys: Any) -> dict[str, Any]:
+    """One wiring record of one channel, as ``variables.json`` states it.
+
+    A written channel is the record's one input, a read channel its one read;
+    ``default`` goes on the channel's entry, every other key on the record.
+    """
+    entry = {"address": address}
+    if "default" in keys:
+        entry["default"] = keys.pop("default")
+    side = "inputs" if direction == "write" else "reads"
+    return {"id": record_id, side: [entry], **keys}
+
+
+#: The keys of a channel entry that are the entry's own, and none of its record's.
+_CHANNEL_ONLY = frozenset({"id", "address", "direction", "held", "mixed", "inputs"})
+
+
+def channel_record(channel: Mapping[str, Any]) -> dict[str, Any]:
+    """The wiring record of one channel alone, from its ``wired_channels`` entry.
+
+    An engine describes a record. What it makes of one channel of a record of
+    several is what it makes of the record that names that channel alone.
+    """
+    keys = {key: value for key, value in channel.items() if key not in _CHANNEL_ONLY}
+    return view_record(
+        str(channel.get("id", channel["address"])),
+        str(channel["address"]),
+        str(channel["direction"]),
+        **keys,
+    )
+
+
+#: The fields of a :func:`write_texture_view` channel that go to ``behaviours.json``.
+_SEED_FIELDS = ("start", "noise", "drift", "clamp")
 
 
 def write_texture_view(
@@ -127,7 +159,7 @@ def write_texture_view(
         render: The render's root.
         channels: Address -> its ``value_type`` (``float`` when absent),
             ``options``, ``role`` (``readback`` when absent) and ``owner``
-            (``texture`` when absent), plus the seed fields ``nominal``,
+            (``texture`` when absent), plus the behaviour fields ``start``,
             ``noise``, ``drift`` and ``clamp``.
         scenarios: Scenario name -> its blocks, as :func:`write_scenarios_view`
             takes them.
@@ -157,11 +189,11 @@ def write_texture_view(
         seed = {field: spec[field] for field in _SEED_FIELDS if field in spec}
         if seed:
             seeds[address] = seed
-    physics = [{"served": True, **dict(model)} for model in models]
+    physics = [{"simulated": True, **dict(model)} for model in models]
     names = sorted(str(model["name"]) for model in physics)
     view = render / "data" / "simulator"
     documents = {
-        "served_models.json": {"models": [*names, "texture"]},
+        "simulated_models.json": {"models": [*names, "texture"]},
         "addresses.json": {
             "channels": sorted(channels),
             "status": [f"T:SIM:{name}:STATUS" for name in names],
@@ -172,7 +204,7 @@ def write_texture_view(
             ],
         },
         "variables.json": {"code": "T", "models": physics, "channels": records},
-        "seeds.json": {"seeds": seeds},
+        "behaviours.json": {"behaviours": seeds},
     }
     view.mkdir(parents=True, exist_ok=True)
     for name, document in documents.items():

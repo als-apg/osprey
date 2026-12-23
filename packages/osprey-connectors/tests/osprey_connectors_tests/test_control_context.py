@@ -1065,7 +1065,7 @@ def test_live_reports_drop_a_report_whose_server_pid_is_a_bool(data_root, monkey
 
 _STATEMENT = {
     "reachable": {"state": "yes", "since": None, "reason": None},
-    "writes": {"allowed": False, "position": None, "reason": "switch_off", "kind": "simulator"},
+    "writes": {"allowed": False, "position": None, "reason": "switch_off", "kind": "virtual"},
 }
 
 
@@ -1125,6 +1125,9 @@ def test_a_controls_server_report_stays_ten_fields_and_not_display_only():
         {"reachable": None, "writes": {"allowed": "yes", "position": None, "reason": None}},
         {"reachable": None, "writes": {"allowed": True, "position": "on", "kind": "real"}},
         {"reachable": None, "writes": {"allowed": True, "position": "asked", "kind": "live"}},
+        # A statement written before the kind was renamed: read as stating nothing,
+        # never a crash; its writer states it again in the new words.
+        {"reachable": None, "writes": {"allowed": False, "position": None, "kind": "simulator"}},
         {"reachable": None, "writes": {"allowed": False, "reason": 3, "kind": "real"}},
     ],
 )
@@ -1166,7 +1169,7 @@ def test_write_statement_carries_the_verdicts_terms_and_nothing_else():
         allowed=False,
         reason="session_held",
         target="va",
-        kind="simulator",
+        kind="virtual",
         position=None,
         detail="a watchdog flagged the session",
     )
@@ -1177,7 +1180,7 @@ def test_write_statement_carries_the_verdicts_terms_and_nothing_else():
         "allowed": False,
         "position": None,
         "reason": "session_held",
-        "kind": "simulator",
+        "kind": "virtual",
     }
     report = control_context._parse_report(
         _display_payload(4321, statement={"reachable": None, "writes": writes})
@@ -2128,3 +2131,139 @@ def test_the_one_writer_guard_sees_a_writer():
         scope for scope, nodes in _scopes(tree) if _names_the_record(nodes) and _writes(nodes)
     }
     assert "write_record" in flagged
+
+
+# -- a record on no target -------------------------------------------------------
+
+
+def _on_no_target(**changes):
+    payload = {
+        "schema": 2,
+        "owner": None,
+        "target": None,
+        "generation": 3,
+        "posture": {},
+        "last_switch": None,
+        "switch": {},
+        "switch_epoch": None,
+        "no_target": {"targets": ["live"], "start": "live"},
+    }
+    payload.update(changes)
+    return payload
+
+
+@pytest.mark.usefixtures("data_root")
+def test_a_record_on_no_target_is_written_at_schema_2_and_reads_back():
+    record = control_context.ControlContext(
+        target=None,
+        generation=3,
+        no_target=control_context.NoTarget(targets=("live", "standin"), start="live"),
+    )
+    control_context.write_record(record)
+
+    payload = json.loads(control_context.record_path().read_text(encoding="utf-8"))
+    assert payload["schema"] == control_context._NO_TARGET_SCHEMA_VERSION == 2
+    assert payload["target"] is None
+    assert payload["no_target"] == {"targets": ["live", "standin"], "start": "live"}
+    back = control_context.read_record()
+    assert back is not None and back.target is None
+    assert back.no_target == record.no_target
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        None,
+        control_context.ControlContext(target="live", generation=0),
+        control_context.ControlContext(target="va", generation=2),
+        control_context.ControlContext(target="standin", generation=2),
+        # A record a keyed render left on no target, claimed after the key was dropped.
+        control_context.ControlContext(
+            target=None,
+            generation=4,
+            no_target=control_context.NoTarget(targets=("va",), start="va"),
+        ),
+    ],
+    ids=["no-record", "baseline", "switched", "unconfigured", "left-on-no-target"],
+)
+def test_a_login_without_targets_of_its_own_always_claims_a_target(record):
+    """Without ``own`` no claim names no target: ``ControlContext.target`` stays a str."""
+    if record is None:
+        result = control_context.opened("live")
+    else:
+        result = control_context.claimed(record, "live", ("live", "va"))
+
+    assert isinstance(result.target, str)
+    assert result.no_target is None
+
+
+@pytest.mark.usefixtures("data_root")
+def test_a_record_on_a_target_keeps_schema_1_and_its_keys():
+    """A login whose file names no targets writes exactly what it wrote before."""
+    control_context.write_record(control_context.ControlContext(target="va", generation=0))
+
+    payload = json.loads(control_context.record_path().read_text(encoding="utf-8"))
+    assert payload["schema"] == 1
+    assert "no_target" not in payload
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        # A null target at schema 1 is the shape a version before schema 2 never wrote.
+        _on_no_target(schema=1),
+        # A target at schema 2: the second schema is a record on no target only.
+        _on_no_target(target="live"),
+        # No block, or one that is not a list of words.
+        _on_no_target(no_target=None),
+        _on_no_target(no_target={"targets": "live", "start": None}),
+        _on_no_target(no_target={"targets": ["live"], "start": 7}),
+        # A schema this version has never written.
+        _on_no_target(schema=3),
+        {"schema": 3, "target": "live", "generation": 1},
+        _on_no_target(schema=True),
+    ],
+    ids=[
+        "null-at-1",
+        "target-at-2",
+        "no-block",
+        "targets-not-a-list",
+        "start-not-a-word",
+        "schema-3-no-target",
+        "schema-3-target",
+        "schema-true",
+    ],
+)
+def test_a_record_of_another_shape_is_no_record(payload):
+    assert control_context.parse_record(payload) is None
+
+
+@pytest.mark.usefixtures("data_root")
+def test_the_stdlib_twin_refuses_a_record_on_no_target_as_unreadable(monkeypatch):
+    """The hooks' write decisions take it for no record; only read_no_target reads it."""
+    hook = _load_target_state_hook(monkeypatch)
+    control_context.write_record(
+        control_context.ControlContext(
+            target=None,
+            generation=3,
+            no_target=control_context.NoTarget(targets=("live",), start="live"),
+        )
+    )
+    raw = control_context.record_path().read_text(encoding="utf-8")
+
+    assert hook.NO_TARGET_SCHEMA_VERSION == control_context._NO_TARGET_SCHEMA_VERSION
+    assert hook.parse_record(raw) is None
+    assert hook.read_record_status()[1] == "unreadable"
+    stated = hook.read_no_target()
+    assert stated is not None
+    assert (stated["generation"], stated["targets"], stated["start"]) == (3, ["live"], "live")
+
+
+@pytest.mark.usefixtures("data_root")
+@pytest.mark.parametrize("payload", [_on_no_target(schema=3), _on_no_target(target="live")])
+def test_the_stdlib_twin_reads_no_other_shape_as_no_target(monkeypatch, payload):
+    hook = _load_target_state_hook(monkeypatch)
+    control_context.write_json_atomic(control_context.record_path(), payload)
+
+    assert hook.parse_record(json.dumps(payload)) is None
+    assert hook.read_no_target() is None

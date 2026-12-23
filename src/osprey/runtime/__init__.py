@@ -76,11 +76,6 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from osprey.runtime.guarded_run import (
-    GUARDED_RUN_DIR,
-    LOCK_FILE_NAME,
-    guarded_run_dir,
-)
 from osprey_connectors.control_system import values_match
 from osprey_connectors.logger import get_logger
 from osprey_connectors.safety_file import SHARED_FILE_MODE, atomic_replace, ensure_shared_dir
@@ -106,15 +101,14 @@ __all__ = [
     "read_channels",
     "write_channels",
     "settle",
+    "settle_bounds",
     "channel_limits",
     "record_writes",
     "values_match",
     "cleanup_runtime",
     "ControlTargetChangedError",
+    "NoControlTargetError",
     "SwitchInProgressError",
-    "GUARDED_RUN_DIR",
-    "LOCK_FILE_NAME",
-    "guarded_run_dir",
 ]
 
 #: The target stamp this process was launched with. The same two literals are
@@ -154,6 +148,16 @@ class ControlTargetChangedError(RuntimeError):
     connector it built stays connected to that target's gateways. A notebook
     cell can — the kernel re-routes itself from the record before every cell,
     so re-running the cell is what picks the move up.
+    """
+
+
+class NoControlTargetError(ControlTargetChangedError):
+    """This login has no control target, so this call was not routed.
+
+    Raised by :func:`_get_connector` when the target this process would reach is
+    not one the login's own ``control_system.target_switch.targets`` lists: the
+    login's start was refused or is still unanswered, and nothing falls back to
+    another target. The message names the start's refusal.
     """
 
 
@@ -349,13 +353,13 @@ def _stop_pool_loop() -> None:
 async def _pooled_connector_locked(target: str | None) -> Any:
     """The pool's connector for *target*, building the pool on first need.
 
-    An unstamped cell is served the deployment's baseline target, the machine
+    An unstamped cell is served the deployment's default target, the machine
     it would read with no switch made: ``va`` on a deployment serving the
     simulator in process. The lock must be held already.
     """
     global _connector_pool
 
-    from osprey_connectors.types import baseline_target
+    from osprey_connectors.types import default_target
 
     section = _control_system_section()
     if _connector_pool is None:
@@ -368,7 +372,7 @@ async def _pooled_connector_locked(target: str | None) -> Any:
         _connector_pool = ConnectorHostPool(
             section, config_file=str(resolve_config_path()), **options
         )
-    key = target if target is not None else baseline_target(section)
+    key = target if target is not None else default_target(section)
     logger.debug("Taking the connector for target %s from the connector-host pool", key)
     return await _connector_pool.connector(key)
 
@@ -381,11 +385,11 @@ def _pooled_writes_allowed(target: str | None) -> bool:
     its signature cache: one stat when it has not changed. Never raises.
     """
     from osprey_connectors import posture_store
-    from osprey_connectors.types import baseline_target
+    from osprey_connectors.types import default_target
 
     try:
         section = _control_system_section()
-        key = target if target is not None else baseline_target(section)
+        key = target if target is not None else default_target(section)
     except Exception:
         logger.debug("No write verdict for the pooled connector", exc_info=True)
         return False
@@ -448,6 +452,47 @@ def _assert_not_refused() -> None:
     refusal = os.environ.get(ENV_CONTROL_TARGET_REFUSAL, "").strip()
     if refusal:
         raise SwitchInProgressError(refusal)
+
+
+def _refuse_without_a_target() -> None:
+    """Refuse the call when this login may not be on the target this process would reach.
+
+    First the record, which says so itself when the login has no control
+    target, whatever this process's stamp or config: a sandbox stamped before
+    the record moved is refused too. Then, for a login whose file lists its own
+    targets, the target this process would reach: the stamp, or the
+    deployment's default for an unstamped process, the same one
+    :func:`_get_connector` would build for. Every other login passes.
+
+    Raises:
+        NoControlTargetError: The login has no control target, or the target
+            is not one of its own.
+    """
+    from osprey.mcp_server.control_system.login_start import (
+        from_record,
+        login_targets,
+        no_control_target_at,
+    )
+    from osprey_connectors.types import default_target
+
+    record = _current_target_record()
+    stated = None if record is None else from_record(record)
+    if stated is not None:
+        raise NoControlTargetError(stated.sentence)
+    try:
+        section = _control_system_section()
+    except Exception:
+        # No readable config cannot say which targets the login may be on, but
+        # the record, read above, already says whether it has none; the
+        # connector build below reads the same config and fails in its own words.
+        return
+    config = {"control_system": section}
+    if login_targets(config) is None:
+        return
+    target = _stamped_target() or default_target(section)
+    no_target = no_control_target_at(config, target, record)
+    if no_target is not None:
+        raise NoControlTargetError(no_target.sentence)
 
 
 def _claim_cell() -> None:
@@ -525,8 +570,8 @@ async def _get_connector():
     target instead of for the config's baseline type, and the same target is
     stamped onto the instance so the reference monitor inside it reads the
     session posture for the target this run was launched against. An unstamped
-    process is built for the deployment's baseline target
-    (:func:`osprey_connectors.types.baseline_target`), the machine the pooled
+    process is built for the deployment's default target
+    (:func:`osprey_connectors.types.default_target`), the machine the pooled
     path serves it as, so its writes are decided by that machine's switch.
 
     A sandbox reaches the build once and reuses it for its whole life. A
@@ -551,10 +596,13 @@ async def _get_connector():
         SwitchInProgressError: If the kernel routed this cell nowhere because a
             control-target switch is in flight. Nothing is built, and the
             connector this process already holds is left alone.
+        NoControlTargetError: If this login may not be on the target this
+            process would reach (:func:`_refuse_without_a_target`).
     """
     global _runtime_connector, _connector_stamp, _connector_launch_pin, _connector_writes
 
     _assert_not_refused()
+    _refuse_without_a_target()
     _claim_cell()
 
     async with _connector_lock:
@@ -580,7 +628,7 @@ async def _get_connector():
 
         if _runtime_connector is None:
             from osprey_connectors.factory import ConnectorFactory
-            from osprey_connectors.types import baseline_target
+            from osprey_connectors.types import default_target
 
             config = _target_connector_config()
             if config is None:
@@ -591,12 +639,10 @@ async def _get_connector():
                     stamp[0],
                     config["type"],
                 )
-            # An unstamped process is on the deployment's baseline target, as the
+            # An unstamped process is on the deployment's default target, as the
             # pooled path serves it: the monitor then decides its writes by that
             # machine's switch rather than refusing a machine it cannot name.
-            target = (
-                stamp[0] if stamp[0] is not None else baseline_target(_control_system_section())
-            )
+            target = stamp[0] if stamp[0] is not None else default_target(_control_system_section())
             _runtime_connector = await ConnectorFactory.create_control_system_connector(
                 config=config, control_target=target
             )
@@ -1119,6 +1165,33 @@ def settle(demands: "Mapping[str, float]", *, timeout_s: float | None = None) ->
     if landings:
         wait = SETTLE_TIMEOUT_S if timeout_s is None else timeout_s
         _run_async(_settle_async(landings, wait))
+
+
+def settle_bounds(demands: "Mapping[str, float]") -> dict[str, float]:
+    """How close each setpoint must read to its value to count as holding it.
+
+    Synchronous function - no 'await' needed. The bound is the one
+    :func:`settle` waits for: the setpoint's ``tolerance`` in the render's
+    facility file, else on the simulator its readback's motion band. A
+    setpoint with neither is left out.
+
+    Args:
+        demands: Setpoint address to a value in the channel's unit.
+
+    Returns:
+        Each setpoint that has a bound, mapped to it.
+
+    Raises:
+        FileNotFoundError: No deployment config is found, or the render has no
+            facility file.
+        ValueError: An address is no setpoint in the facility file, or the
+            facility file cannot be read.
+
+    Examples:
+        >>> from osprey.runtime import settle_bounds
+        >>> bounds = settle_bounds({"MAGNET:H01": 5.0})
+    """
+    return {landing.setpoint: landing.bound for landing in _landings(demands)}
 
 
 async def _settle_async(landings: "list[Landing]", timeout_s: float) -> None:

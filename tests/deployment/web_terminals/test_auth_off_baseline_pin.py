@@ -95,6 +95,12 @@ exceptions:
      bind, on every per-user container. The approve card reads programs'
      requests, and the chip their self-issued grants and ledgers; nothing about
      it depends on a login.
+  8c. **the settings-change request store** — ``OSPREY_SETTINGS_CHANGES_DIR``,
+     ``OSPREY_SETTINGS_ADMINS`` and the login's own ``changes/<login>``
+     (read-write) and ``decisions/<login>`` (read-only) binds of
+     ``./var/settings_changes`` on every per-user container. Named from the
+     login only; an admin's wider binds come from its access level, not from
+     an account or claim.
   9. **the render badge** — every user card names the render it runs, here
      the default tier every roster states. It names the image's project
      tier, carries no account, role or claim, and renders the same under
@@ -126,6 +132,10 @@ exceptions:
       in place of ``close`` on a request that is no websocket handshake. nginx
       reaches the same address with the same requests; it only stops opening a
       connection for each one. It renders the same under every method and
+      carries no account, role or claim.
+  19. **the signed-in person** — ``OSPREY_TERMINAL_PERSON`` on every person's
+      container: the roster ``display_name``, else the login name, which the
+      session is told at start. It renders the same under every method and
       carries no account, role or claim.
 
 Everything else — every volume, header, ``location`` block, comment and blank
@@ -572,6 +582,25 @@ _ALLOWED_COMPOSE_LINES = Counter(
         "      - OSPREY_WRITE_LEDGER_VIEW_DIR=/opt/osprey/write_authorization/ledger_view": 2,
         "      - ./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro": 2,
         "      - ./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro": 2,
+        # The settings-change request store — the SEVENTEENTH exception to
+        # SC6. Every terminal is named the store's root and the deployment's
+        # settings admins (none in this roster), and binds its own login's
+        # requests read-write and the decisions on them read-only, whatever
+        # the method: one login's own directories, no account, role or claim.
+        # Count 2 = alice + bob.
+        "      - OSPREY_SETTINGS_CHANGES_DIR=/opt/osprey/settings_changes": 2,
+        "      - OSPREY_SETTINGS_ADMINS=": 2,
+        "      - ./var/settings_changes/changes/alice:/opt/osprey/settings_changes/changes/alice": 1,
+        "      - ./var/settings_changes/decisions/alice:"
+        "/opt/osprey/settings_changes/decisions/alice:ro": 1,
+        "      - ./var/settings_changes/changes/bob:/opt/osprey/settings_changes/changes/bob": 1,
+        "      - ./var/settings_changes/decisions/bob:"
+        "/opt/osprey/settings_changes/decisions/bob:ro": 1,
+        # The person each terminal runs for, which the session is told at
+        # start. From the roster name (no display_name here), rendered the same
+        # under every method; no account, role or claim. Count 1 each.
+        '      - "OSPREY_TERMINAL_PERSON=alice"': 1,
+        '      - "OSPREY_TERMINAL_PERSON=bob"': 1,
     }
 )
 

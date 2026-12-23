@@ -516,8 +516,9 @@ def concept_images(root: Path, concept_id: str, body: str) -> list[dict[str, obj
     return images
 
 
-#: Largest image block :func:`view_asset` sends. One tool message above about
-#: 1 MB breaks the agent SDK's stream buffer; ``artifact_read`` uses the same cap.
+#: Largest image block :func:`view_asset` sends; ``artifact_read`` uses the same
+#: cap. The run's stream ceiling
+#: (:data:`osprey.agent_runner.primitives.SDK_MESSAGE_MAX_BYTES`) is sized to hold it.
 MAX_IMAGE_BLOCK_BYTES = 512 * 1024
 
 

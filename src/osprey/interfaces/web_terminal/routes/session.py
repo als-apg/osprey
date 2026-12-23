@@ -34,7 +34,7 @@ from osprey.build.claude_code_telemetry import (
     HOST_SESSION_PREFIX,
     WATCHDOG_SESSION_PREFIX,
 )
-from osprey.interfaces.web_terminal import session_meta, transcript_map
+from osprey.interfaces.web_terminal import scenario_sessions, session_meta, transcript_map
 from osprey.interfaces.web_terminal.session_key import is_posture_key
 from osprey.mcp_server import session as session_record
 from osprey.stores import session_ledger
@@ -365,6 +365,9 @@ async def list_sessions(request: Request, cursor: str | None = None, drain: str 
             before = _decode_cursor(cursor)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
+    if before is None:
+        # An apply writes the seed while the hub runs: the first page lays it down.
+        await asyncio.to_thread(scenario_sessions.lay_down_scenario_sessions, request.app)
     identity = _identity(request)
     client = record_client()
     body = await asyncio.to_thread(
@@ -641,7 +644,9 @@ def _refusal(app, keys: set[str]) -> str | None:
     return None
 
 
-def _delete_artifacts(app, tid: str, ledger: session_ledger.Ledger) -> list[str]:
+def _delete_artifacts(
+    app, tid: str, ledger: session_ledger.Ledger, actor: str = "human"
+) -> list[str]:
     """Delete the artifacts the tree lists under *tid*; the ids removed.
 
     The same set ``session-list`` shows (operator-visible, owned by *tid* over
@@ -663,7 +668,7 @@ def _delete_artifacts(app, tid: str, ledger: session_ledger.Ledger) -> list[str]
         e.id for e in store.list_entries() if operator_visible(e) and owner_of(e, ledger) == tid
     ]
     removed: list[str] = []
-    with artifact_mutation_actor("human"):
+    with artifact_mutation_actor(actor):
         for artifact_id in owned:
             removed.extend(e.id for e in store.delete_with_group(artifact_id))
     return removed
@@ -688,18 +693,23 @@ def _remove_transcript_files(tid: str, sessions_dir: Path | None) -> int:
 
 
 def _delete_session(
-    app, tid: str, ledger: session_ledger.Ledger, sessions_dir: Path | None
+    app,
+    tid: str,
+    ledger: session_ledger.Ledger,
+    sessions_dir: Path | None,
+    actor: str = "human",
 ) -> dict[str, Any]:
     """Tombstone *tid*, then delete its artifacts, ledger rows, map entries and files.
 
     The tombstone goes first, so a delete cut short leaves the session hidden
     rather than half-there. The agent record is not touched: for a session
-    only the record holds, the tombstone is the whole delete.
+    only the record holds, the tombstone is the whole delete. *actor* is who
+    the artifact deletes are audited as.
     """
     session_meta.mark_deleted(app, tid)
     pending: set[str] = getattr(app.state, "session_naming_pending", set())
     pending.discard(tid)
-    artifacts = _delete_artifacts(app, tid, ledger)
+    artifacts = _delete_artifacts(app, tid, ledger, actor)
     state_dir = session_meta.ledger_state_dir()
     session_ledger.remove_transcript(state_dir, tid)
     after = session_ledger.load(state_dir)
@@ -707,6 +717,42 @@ def _delete_session(
         transcript_map.set(app, key, after.current(key) or key)
     files = _remove_transcript_files(tid, sessions_dir)
     return {"transcript_id": tid, "deleted_artifacts": artifacts, "transcript_files": files}
+
+
+def _announce_deleted(app, tid: str) -> None:
+    """Tell every tab to drop *tid*'s row."""
+    broadcaster = getattr(app.state, "broadcaster", None)
+    if broadcaster is None:
+        return
+    try:
+        broadcaster.broadcast({"type": session_meta.SESSION_DELETED_FRAME, "transcript_id": tid})
+    except Exception:  # a frame is a hint; the next listing omits the row anyway
+        logger.warning("Could not send the session_deleted frame", exc_info=True)
+
+
+def remove_seeded_session(app, tid: str) -> str | None:
+    """Remove a session an earlier scenario laid down, as the operator's delete does.
+
+    Refused while the delete would be: the Agent is on it, a terminal has it
+    open or a turn runs in it. A chat that still holds it, idle or not, also
+    keeps it, since only the delete route can stop one.
+
+    Returns:
+        Why the session cannot go now, or ``None`` once it is removed.
+    """
+    ledger = session_ledger.load(session_meta.ledger_state_dir())
+    keys = _keys_on(app, tid, ledger)
+    refusal = _refusal(app, keys)
+    if refusal:
+        return refusal
+    operators = getattr(app.state, "operator_registry", None)
+    chats = getattr(operators, "chats", None) if operators is not None else None
+    if chats is not None and any(chats.get(key) is not None for key in keys):
+        return "A chat holds this session."
+    # No person asked for this delete: a scenario apply replaced the session.
+    _delete_session(app, tid, ledger, _sessions_dir(app), actor="system")
+    _announce_deleted(app, tid)
+    return None
 
 
 @router.delete("/api/sessions/{transcript_id}")
@@ -739,14 +785,7 @@ async def delete_session(request: Request, transcript_id: str):
             if chats.get(key) is not None:
                 await chats.terminate(key)
     body = await asyncio.to_thread(_delete_session, app, tid, ledger, sessions_dir)
-    broadcaster = getattr(app.state, "broadcaster", None)
-    if broadcaster is not None:
-        try:
-            broadcaster.broadcast(
-                {"type": session_meta.SESSION_DELETED_FRAME, "transcript_id": tid}
-            )
-        except Exception:  # a frame is a hint; the next listing omits the row anyway
-            logger.warning("Could not send the session_deleted frame", exc_info=True)
+    _announce_deleted(app, tid)
     return body
 
 

@@ -169,6 +169,7 @@ async def hand_off_session(key: str, body: HandoffRequest, request: Request) -> 
                 session_key=req.key,
                 app=request.app,
                 posture_source=POSTURE_SOURCE_LIVE,
+                headers=request.headers,
             ),
             resume_id=req.resume_id,
         )

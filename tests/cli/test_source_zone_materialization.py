@@ -467,24 +467,6 @@ def test_layer_deltas_contribute_their_own_providers() -> None:
     assert _referenced_providers(host, {}, ("house-gateway",)) == {"anthropic", "house-gateway"}
 
 
-def test_a_malformed_layer_delta_is_reported_before_anything_is_written(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """One parse validates the emitted deltas and feeds every later reader, so a
-    bad one gets the diagnostic naming its file rather than a raw YAML
-    traceback — and gets it before the target directory exists."""
-    import osprey.cli.build_profile_emit as emit_mod
-    from osprey.cli.profile_cmd import _materialize_profile_directory
-
-    monkeypatch.setattr(emit_mod, "emit_layer_delta_yaml", lambda **kwargs: "provider: [unclosed\n")
-    target = tmp_path / "my-facility"
-
-    with pytest.raises(BuildProfileError, match="is not valid YAML"):
-        _materialize_profile_directory(target, "demo")
-
-    assert not target.exists()
-
-
 @pytest.mark.usefixtures("no_provider_keys")
 def test_unreferenced_exported_keys_are_named_not_dropped_silently(
     runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1454,9 +1436,6 @@ def test_resolves_identical_to_the_preset(runner: CliRunner, tmp_path: Path, pre
         name: ({"build_profile": f"{TIERS_DIRNAME}/{name}.yml"} if rewrites else value)
         for name, value in preset_renders.items()
     }
-    # Init seeds the facility description into the profile and names it by its
-    # path: the profile's copy where the preset selects OSPREY's rule.
-    d_new["rules"] = ["facility" if rule == "rules/facility" else rule for rule in d_new["rules"]]
     assert d_new == d_preset
 
 

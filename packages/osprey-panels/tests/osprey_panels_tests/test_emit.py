@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import gc
 import hashlib
 import json
@@ -29,6 +30,25 @@ from osprey_panels.model import PanelGraph
 from osprey_panels.view import Target
 from osprey_panels_tests._fixture import graph_with_part, graph_with_wide, write_fixture_facility
 from osprey_panels_tests._harness import REPO_ROOT
+
+_schema_problems = screen_ir.problems
+
+
+@functools.cache
+def _problems_of(text: str) -> tuple[str, ...]:
+    return tuple(_schema_problems(json.loads(text)))
+
+
+@pytest.fixture(autouse=True)
+def equal_screens_validate_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every distinct screen document meets the Screen-IR schema; an equal one gets that answer.
+
+    Nearly every test here writes and checks the same fixture screens, and the
+    schema walk is most of the work of both.
+    """
+    monkeypatch.setattr(
+        screen_ir, "problems", lambda document: list(_problems_of(json.dumps(document)))
+    )
 
 
 def _drop(*device_ids: str):
@@ -636,10 +656,8 @@ def _big_graph(devices: int) -> PanelGraph:
 
 
 def test_write_and_check_scale_near_linearly(tmp_path, monkeypatch):
-    # Measure the engine, not the Screen-IR schema walk. jsonschema spends about
-    # 24 ms on each screen in write and again in check: 90% of the time at 8,000
-    # devices, enough to pass the 600 s timeout on a shared CI runner. Its
-    # refusals are tested in test_emit_validation.py.
+    # Measure the engine, not the Screen-IR schema walk, which is most of the
+    # time. Its refusals are tested in test_emit_validation.py.
     monkeypatch.setattr(screen_ir, "problems", lambda document: [])
 
     def once(n: int, tag: int) -> float:
@@ -662,9 +680,9 @@ def test_write_and_check_scale_near_linearly(tmp_path, monkeypatch):
         finally:
             gc.enable()
 
-    small = cost(2_000)
-    ratio = cost(8_000) / small
-    assert ratio < 8, f"4x the size took {ratio:.1f}x the time"
+    small = cost(1_000)
+    ratio = cost(4_000) / small
+    assert ratio < 5.5, f"4x the size took {ratio:.1f}x the time"
 
 
 def test_the_content_hash_moves_with_a_rule_table(panel_facility, panel_graph, tmp_path):

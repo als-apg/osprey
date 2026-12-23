@@ -248,7 +248,7 @@ def _profile_edits() -> dict[str, Any]:
     The preset's server fleet goes as well, ``channel_directory.fleet`` nulled:
     its injector would add the ``server_fleet`` service, and nothing here reads it.
 
-    ``virtual_accelerator.live_standin: null`` switches the preset's live
+    ``virtual_accelerator.standin: null`` switches the preset's live
     stand-in off — the delete-the-line escape the profile documents, spelled as
     a null because an edit states a value rather than removing a key. The
     preset ships a second
@@ -290,7 +290,7 @@ def _profile_edits() -> dict[str, Any]:
         "va_archiver": {
             "port_host": MONGO_PORT_HOST,
         },
-        "virtual_accelerator": {"live_standin": None},
+        "virtual_accelerator": {"standin": None},
         "bluesky": None,
         "bluesky_web": None,
         "dispatch": None,
@@ -1119,15 +1119,15 @@ def test_recorder_idles_on_the_in_process_simulator_and_resumes_after_the_flip(a
             while_idle = collection.count_documents({"date": {"$gt": watch_from}})
         assert while_idle == 0, (
             f"{while_idle} samples were archived in the {settle:.0f}s after the recorder "
-            "announced it was idling on control_system.type='mock'; it must idle rather "
-            "than archive synthesized mock values"
+            "announced it was idling on the in-process simulator; it must idle rather "
+            "than archive values no served machine produced"
         )
         idle_report = (
             f"idle announced {noticed:.0f}s after the config flip; "
             f"{while_idle} samples archived in the {settle:.0f}s that followed"
         )
     finally:
-        _set_serving("served")
+        _set_serving("container")
 
     resumed = _await_recorder_transition(
         _RECORDER_RECORDING_RE, recording_baseline, announce_timeout, "recording"

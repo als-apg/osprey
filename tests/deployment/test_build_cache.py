@@ -407,6 +407,24 @@ def test_any_other_failure_is_not_rebuilt(tmp_path: Path, output: bytes) -> None
     assert builds.argvs == [DIRECT]
 
 
+def test_a_base_image_the_registry_fails_to_serve_in_passing_is_built_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same argv, cache source included: the source was not what failed."""
+    monkeypatch.setattr("osprey.deployment.image_pull.PULL_RETRY_DELAYS_S", (0.0,))
+    bad_gateway = (
+        b"ERROR: failed to build: failed to solve: docker.io/library/python:3.12-slim: failed "
+        b"to resolve source metadata for docker.io/library/python:3.12-slim: unexpected status "
+        b"from HEAD request to https://registry-1.docker.io/v2/library/python/manifests/"
+        b"3.12-slim: 502 Bad Gateway\n"
+    )
+    builds = _Builds(tmp_path, bad_gateway, None)
+
+    run_image_build(DIRECT, builds)
+
+    assert builds.argvs == [DIRECT, DIRECT]
+
+
 def test_a_build_that_read_no_source_is_not_rebuilt(tmp_path: Path) -> None:
     plain = ["docker", "build", "-t", "p:local", "/proj"]
     builds = _Builds(tmp_path, SOURCE_READ_FAILURE)

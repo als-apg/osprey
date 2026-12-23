@@ -40,10 +40,10 @@ const targetLine = (el) => /** @type {HTMLElement | null} */ (el.querySelector('
 test.each([
   ['real', 'live', 'Live — writes move hardware'],
   ['rehearsal', 'standin', 'Rehearsal — nothing moves'],
-  ['simulator', 'va', 'Simulator — nothing moves'],
+  ['virtual', 'va', 'Virtual — nothing moves'],
 ])('a %s write names its machine and kind', (kind, key, words) => {
   const card = createApprovalCard(
-    ask({ target: { key, machine_kind: kind, kind_words: words } }),
+    ask({ target: { key, target_kind: kind, kind_words: words } }),
     hooks()
   );
   const line = targetLine(card.el);
@@ -66,7 +66,7 @@ test('a request without a target field carries no target line', () => {
 
 test('an unknown kind reads as the real machine, words and all', () => {
   const card = createApprovalCard(
-    ask({ target: { key: 'odd', machine_kind: 'bogus', kind_words: 'Rehearsal — nothing moves' } }),
+    ask({ target: { key: 'odd', target_kind: 'bogus', kind_words: 'Rehearsal — nothing moves' } }),
     hooks()
   );
   const line = targetLine(card.el);
@@ -81,7 +81,7 @@ test('the target line sits after the reason, before the summary', () => {
       reason: 'Needs a write',
       target: {
         key: 'standin',
-        machine_kind: 'rehearsal',
+        target_kind: 'rehearsal',
         kind_words: 'Rehearsal — nothing moves',
       },
     }),
@@ -100,7 +100,7 @@ test('a plan card carries no target line', () => {
       input: { plan: 'do it' },
       target: {
         key: 'live',
-        machine_kind: 'real',
+        target_kind: 'real',
         kind_words: 'Live — writes move hardware',
       },
     }),
@@ -112,7 +112,7 @@ test('a plan card carries no target line', () => {
 test('the allow-for-session control is unchanged by a target', () => {
   const target = {
     key: 'standin',
-    machine_kind: 'rehearsal',
+    target_kind: 'rehearsal',
     kind_words: 'Rehearsal — nothing moves',
   };
   const labels = (/** @type {HTMLElement} */ el) =>
@@ -140,7 +140,7 @@ test('allowing a rehearsal write posts the plain answer', async () => {
     ask({
       target: {
         key: 'standin',
-        machine_kind: 'rehearsal',
+        target_kind: 'rehearsal',
         kind_words: 'Rehearsal — nothing moves',
       },
     }),

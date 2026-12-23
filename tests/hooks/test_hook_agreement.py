@@ -65,6 +65,7 @@ PREFIXES = [
 #: tools a plan lane addresses.
 HOOK_CONFIG = {
     "server_prefixes": PREFIXES,
+    "framework_prefixes": PREFIXES[:4],
     "approval_prefixes": PREFIXES,
     "write_tools": [
         "mcp__controls__channel_write",

@@ -80,9 +80,6 @@ def _environment():
 
 def _render(config: dict) -> str:
     context = _inject_project_metadata(config)
-    context["osprey_env_chain"] = []
-    context["osprey_env_present"] = False
-    context["osprey_env_shared_present"] = False
     return _environment().get_template(_WORKER_TEMPLATE).render(**context)
 
 
@@ -289,9 +286,6 @@ def _render_worker(config: dict) -> dict:
     from osprey.deployment.compose_generator import _dispatch_worker_corpus_mounts
 
     context = _inject_project_metadata(config)
-    context["osprey_env_chain"] = []
-    context["osprey_env_present"] = False
-    context["osprey_env_shared_present"] = False
     context["dispatch_worker_corpus_mounts"] = _dispatch_worker_corpus_mounts(
         config, "services/dispatch_worker"
     )

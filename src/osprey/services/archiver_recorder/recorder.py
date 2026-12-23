@@ -20,8 +20,10 @@ written to avoid:
 
 Waveform channels take their own path. A trace is not one number, so it is read
 apart from the scalar channels and written into the waveform collection, one
-document per channel per instant, and only on the tail grid: a trace is hundreds
-of samples, and the tail cadence is the density the seeder stores them at.
+document per channel per instant, and only on the channel's grid, the density
+the seeder stores its traces at: the tail cadence for a waveform stored whole,
+``waveform_reduced_cadence_sec`` (the tail cadence where it is not stated) for
+one stored as block means.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import numpy.typing as npt
 
 from osprey_connectors.simulator import VIRTUAL_ACCELERATOR_PORT_KEY
 from osprey_connectors.types import TARGET_VA
@@ -95,9 +98,13 @@ class Recorder:
         if isinstance(addresses, ChannelSet):
             self._addresses = list(addresses.scalars)
             self._waveforms = list(addresses.waveforms)
+            self._stored = dict(addresses.stored)
+            self._slowed = frozenset(addresses.on_reduced_grid)
         else:
             self._addresses = list(addresses)
             self._waveforms = []
+            self._stored = {}
+            self._slowed = frozenset()
         self._writer = writer
         self._config_path = Path(config_path)
         self._reader = reader if reader is not None else channel_access_reader(settings)
@@ -143,13 +150,16 @@ class Recorder:
         if should_record != self._recording or not self._announced:
             if should_record:
                 logger.info(
-                    "Recording %d channels every %ds and %d waveforms every %ds into %s.%s: "
+                    "Recording %d channels every %ds, %d waveforms every %ds and %d reduced "
+                    "waveforms or images every %ds into %s.%s: "
                     "the `%s` target is this deployment's own virtual accelerator "
                     "(control_system.type=%s).",
                     len(self._addresses),
                     self._settings.cadence_sec,
-                    len(self._waveforms),
+                    len(self._waveforms) - len(self._slowed),
                     self._settings.tail_cadence_sec,
+                    len(self._slowed),
+                    self._settings.waveform_grid_s,
                     self._settings.database,
                     self._settings.collection,
                     RECORDED_TARGET,
@@ -225,11 +235,14 @@ class Recorder:
         return True
 
     async def _record_waveforms(self, slot: int) -> bool:
-        """Record the waveform channels, when ``slot`` is a tail-grid instant.
+        """Record the waveform channels that have ``slot`` as an instant of their grid.
 
-        Only the tail grid's own instants are recorded — the ones the seeder
-        stores traces at — so a slot the loop missed is a gap rather than a
-        trace stamped with an instant it was not read at.
+        Only a grid's own instants are recorded — the ones the seeder stores
+        traces at: every tail cadence for a waveform stored whole, every
+        ``waveform_reduced_cadence_sec`` (or, where that is not stated, every
+        tail cadence) for one stored as block means — so a slot the loop
+        missed is a gap rather than a trace stamped with an instant it was
+        not read at. Every grid is a whole multiple of the tail cadence.
         """
         if (
             not self._waveforms
@@ -239,7 +252,14 @@ class Recorder:
             return False
         self._last_waveform_slot = slot
 
-        traces = await self._read_waveforms()
+        due = [
+            address
+            for address in self._waveforms
+            if slot % self._settings.trace_grid_s(address in self._slowed) == 0
+        ]
+        if not due:
+            return False
+        traces = await self._read_waveforms(due)
         timestamp = datetime.fromtimestamp(slot, tz=UTC)
         if not traces:
             logger.warning(
@@ -248,7 +268,12 @@ class Recorder:
             )
             return False
         try:
-            await asyncio.to_thread(self._writer.write_waveforms, timestamp, traces)
+            if self._stored:
+                await asyncio.to_thread(
+                    self._writer.write_waveforms, timestamp, traces, self._stored
+                )
+            else:
+                await asyncio.to_thread(self._writer.write_waveforms, timestamp, traces)
         except Exception as exc:  # the same reasoning as a failed sample write
             logger.warning("Failed to store the traces at %s: %s", timestamp.isoformat(), exc)
             return False
@@ -302,12 +327,19 @@ class Recorder:
                     )
         return values
 
-    async def _read_waveforms(self) -> dict[str, list[float]]:
-        raw = await self._reader(self._waveforms)
-        traces: dict[str, list[float]] = {}
+    async def _read_waveforms(self, addresses: Sequence[str]) -> dict[str, npt.NDArray[Any]]:
+        """The traces of ``addresses`` that answered, each flat and in the type it was read in.
+
+        No float64 copy and no list is made here: the store reduces a large
+        trace first and lists only what it keeps.
+        """
+        raw = await self._reader(addresses)
+        traces: dict[str, npt.NDArray[Any]] = {}
         for address, value in raw.items():
             try:
-                trace = np.asarray(value, dtype=np.float64).ravel()
+                trace = np.asarray(value).ravel()
+                if trace.dtype.kind not in "biuf":
+                    trace = np.asarray(value, dtype=np.float64).ravel()
             except (TypeError, ValueError):
                 trace = None
             if trace is None or trace.size == 0:
@@ -321,7 +353,7 @@ class Recorder:
                         value,
                     )
                 continue
-            traces[address] = trace.tolist()
+            traces[address] = trace
         return traces
 
 

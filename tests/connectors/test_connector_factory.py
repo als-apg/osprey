@@ -139,15 +139,15 @@ class TestConnectorFactory:
 
 # Written out here rather than read from ``_BUILTIN_CONTROL_SYSTEMS`` /
 # ``_BUILTIN_ARCHIVERS``: a name dropped from a tuple must still produce a case.
-# The connectors floor has no OPC UA connector, so its name is listed where the
-# installed package has it (test_builtin_type_registration.py holds that it does here).
+# The connectors floor has no OPC UA connector and no no_archiver type, so each name
+# is listed where the installed package has it (test_builtin_type_registration.py holds that it does here).
 _EVERY_BUILTIN_CONTROL_SYSTEM = (
     types.EPICS,
     types.VIRTUAL_ACCELERATOR,
     types.DOOCS,
     types.TANGO,
     *((types.OPCUA,) if hasattr(types, "OPCUA") else ()),
-    types.LIVE_STANDIN,
+    types.STANDIN,
 )
 _EVERY_BUILTIN_ARCHIVER = (
     types.MOCK_ARCHIVER,
@@ -155,6 +155,7 @@ _EVERY_BUILTIN_ARCHIVER = (
     types.MONGODB_ARCHIVER,
     types.DOOCS_ARCHIVER,
     types.MYA_ARCHIVER,
+    *((types.NO_ARCHIVER,) if hasattr(types, "NO_ARCHIVER") else ()),
 )
 
 
@@ -220,16 +221,14 @@ class TestBuiltinRegistrationConverges:
         class SentinelArchiver:
             pass
 
-        ConnectorFactory._control_system_connectors[types.LIVE_STANDIN] = SentinelControlSystem
+        ConnectorFactory._control_system_connectors[types.STANDIN] = SentinelControlSystem
         ConnectorFactory._archiver_connectors[types.MONGODB_ARCHIVER] = SentinelArchiver
         # Force the call past its early return so the per-name guard is what runs.
         del ConnectorFactory._control_system_connectors[types.EPICS]
 
         register_builtin_connectors()
 
-        assert (
-            ConnectorFactory._control_system_connectors[types.LIVE_STANDIN] is SentinelControlSystem
-        )
+        assert ConnectorFactory._control_system_connectors[types.STANDIN] is SentinelControlSystem
         assert ConnectorFactory._archiver_connectors[types.MONGODB_ARCHIVER] is SentinelArchiver
         assert types.EPICS in ConnectorFactory._control_system_connectors
 
@@ -255,7 +254,7 @@ class TestBuiltinArchiverRegistration:
         assert set(_BUILTIN_ARCHIVERS) == registry_archivers
 
 
-class TestLiveStandinRegistration:
+class TestStandinRegistration:
     """The live stand-in is a control target of its own, not a mode of ``epics``.
 
     It is served by ``EPICSConnector`` — a stand-in is a soft IOC, so Channel
@@ -267,12 +266,12 @@ class TestLiveStandinRegistration:
     """
 
     @pytest.mark.asyncio
-    async def test_live_standin_builds_an_epics_connector_stamped_with_its_own_type(self):
-        """Building ``live_standin`` yields an EPICS connector stamped ``live_standin``.
+    async def test_standin_builds_an_epics_connector_stamped_with_its_own_type(self):
+        """Building ``standin`` yields an EPICS connector stamped ``standin``.
 
         The stamp is the assertion that matters: ``_connector_type`` comes from
         the config's type key and never from the class, so per-type posture
-        resolves to ``control_system.connector.live_standin.writes_enabled``
+        resolves to ``control_system.connector.standin.writes_enabled``
         rather than to the ``epics`` block's.
         """
         from osprey_connectors import types
@@ -284,14 +283,14 @@ class TestLiveStandinRegistration:
         # No gateways: connect() then touches no EPICS_* environment variable
         # and opens no CA context, so nothing here reaches a network.
         config = {
-            "type": types.LIVE_STANDIN,
-            "connector": {types.LIVE_STANDIN: {"timeout_s": 1.0}},
+            "type": types.STANDIN,
+            "connector": {types.STANDIN: {"timeout_s": 1.0}},
         }
 
         connector = await ConnectorFactory.create_control_system_connector(config)
 
         assert isinstance(connector, EPICSConnector)
-        assert connector._connector_type == types.LIVE_STANDIN
+        assert connector._connector_type == types.STANDIN
         assert connector._timeout == 1.0
 
         await connector.disconnect()
@@ -406,3 +405,17 @@ class TestRegisteredControlSystemPaths:
     def test_an_unusable_entry_is_refused(self, paths, message):
         with pytest.raises(ValueError, match=message):
             ConnectorFactory.register_control_system_paths(paths)
+
+
+@pytest.mark.skipif(not hasattr(types, "NO_ARCHIVER"), reason="the floor has no such type yet")
+def test_the_frameworks_copies_of_the_no_archive_type_are_the_connectors_name() -> None:
+    """Each is a copy only until the released floor carries the name."""
+    from osprey.cli import build_profile_archiver
+    from osprey.deployment import compose_generator
+    from osprey.health.probes import archiver_freshness
+    from osprey.mcp_server.control_system.tools import archiver_read
+
+    assert build_profile_archiver.NO_ARCHIVER == types.NO_ARCHIVER
+    assert compose_generator.NO_ARCHIVER == types.NO_ARCHIVER
+    assert archiver_freshness._NO_ARCHIVER == types.NO_ARCHIVER
+    assert archiver_read._NO_ARCHIVER == types.NO_ARCHIVER

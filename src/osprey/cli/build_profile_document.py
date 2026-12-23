@@ -18,13 +18,14 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from osprey import repo_layout
 from osprey_connectors import yaml_loader
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import (
@@ -47,7 +48,6 @@ _LOGGER = logging.getLogger(__name__)
 # their own parser gives them.
 _EMPTY_COLLECTION_KEYS: dict[str, type] = {
     "hooks": list,
-    "rules": list,
     "skills": list,
     "agents": list,
     "output_styles": list,
@@ -114,6 +114,35 @@ RETIRED_CATALOG_KEY = "personas"
 #: no profile field holds them, so a resolved render document does not carry
 #: them either.
 RENDER_KEYS = frozenset({"extra_mounts", "seed_base", "image"})
+
+#: The rules directory a deployment's own instruction texts sit in.
+_RULES_DIR = repo_layout.display_path("rules")
+
+#: Each retired instruction-selection key, and the refusal naming its fix.
+#: OSPREY places its bundled instruction texts by what a login enables, so no
+#: profile selects, swaps or subtracts them; ``osprey init --revalidate``
+#: deletes every one of these keys.
+RETIRED_INSTRUCTION_KEYS: Mapping[str, str] = {
+    "rules": (
+        "`rules:` is a retired profile key: OSPREY places its own instruction texts by "
+        "what the login enables (its tool servers and helpers), and every file in "
+        f"`{_RULES_DIR}/` is placed without being listed. Delete the `rules:` list, or "
+        "run `osprey init --revalidate`, which deletes it."
+    ),
+    "claude_md_template": (
+        "`claude_md_template:` is a retired profile key: a login's CLAUDE.md follows from "
+        "the tool servers and helpers it enables. Delete the `claude_md_template:` line, "
+        "or run `osprey init --revalidate`, which deletes it."
+    ),
+}
+
+#: The refusal of ``exclude: {rules: …}``.
+RETIRED_EXCLUDE_RULES_REFUSAL = (
+    "`exclude.rules` is retired: OSPREY's own instruction texts cannot be excluded "
+    "(each is placed by what the login enables), and a file in "
+    f"`{_RULES_DIR}/` is taken out by deleting it. Delete the `rules:` entry under "
+    "`exclude:`, or run `osprey init --revalidate`, which deletes it."
+)
 
 #: ``(source, key)`` pairs already warned about. A document is parsed several
 #: times per command (load, hash, lint), and one line per key is the contract.
@@ -876,6 +905,216 @@ def refuse_retired_write_tools(raw: dict[str, Any], source: str) -> None:
     )
 
 
+#: The switch that opened the Scaffold Gallery's writes. The gallery shows the
+#: agent's artifacts and writes none of them, so the key has nothing to switch.
+RETIRED_GALLERY_WRITE_KEY = "web.scaffold_gallery.write_enabled"
+
+
+def retired_gallery_write_spellings(config: Any) -> list[tuple[tuple[dict, str], ...]]:
+    """Every spelling of ``web.scaffold_gallery.write_enabled`` or its block under *config*.
+
+    The block it lived in held nothing else, so the block spelled on its own
+    counts as the key. Each hit is the ``(mapping, key)`` chain from *config*
+    down to the key as spelled (dotted, nested or mixed); the key's own
+    spellings come before the block's, so a caller deleting them in order and
+    pruning what each deletion empties finds a block already gone.
+    """
+    segments = RETIRED_GALLERY_WRITE_KEY.split(".")
+    return _leaf_spellings(config, segments) + _leaf_spellings(config, segments[:-1])
+
+
+def refuse_retired_gallery_write_key(raw: dict[str, Any], source: str) -> None:
+    """Refuse ``web.scaffold_gallery.write_enabled`` under ``config:``, any spelling.
+
+    The block it lived in held nothing else, so the block spelled on its own --
+    even empty -- is refused with the same sentence
+    (:func:`retired_gallery_write_spellings`).
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: When the key or its block is spelled, whatever its
+            value, naming ``osprey init --revalidate``.
+    """
+    if not retired_gallery_write_spellings(raw.get("config")):
+        return
+    raise RetiredSpellingError(
+        source,
+        f"`{RETIRED_GALLERY_WRITE_KEY}` is retired because the scaffold gallery no longer writes",
+        hand_fix="delete it",
+        revalidate="delete it",
+        command_line="drop the pair",
+    )
+
+
+#: The stand-in switch under its retired name, and the name that replaced it.
+RETIRED_STANDIN_KEY = "virtual_accelerator.live_standin"
+STANDIN_KEY = "virtual_accelerator.standin"
+
+
+def refuse_retired_standin_key(raw: dict[str, Any], source: str) -> None:
+    """Refuse ``virtual_accelerator.live_standin``, nested or dotted, naming its successor.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: When the key is spelled, whatever its value.
+    """
+    if not _leaf_spellings(raw, RETIRED_STANDIN_KEY.split(".")):
+        return
+    raise RetiredSpellingError(
+        source,
+        f"`{RETIRED_STANDIN_KEY}` is now `{STANDIN_KEY}`",
+        hand_fix="rename the key",
+        revalidate="rename it",
+        command_line=f"pass `--set {STANDIN_KEY}=<value>` instead",
+    )
+
+
+#: The stand-in's service block under its retired name, and the name that replaced it.
+RETIRED_STANDIN_SERVICE = "services.live_standin"
+STANDIN_SERVICE = "services.standin"
+
+
+def _spells_below(node: Any, segments: list[str]) -> bool:
+    """Whether mapping *node* states the key *segments* or one below it, however spelled."""
+    if not isinstance(node, dict):
+        return False
+    for key in node:
+        if not isinstance(key, str):
+            continue
+        parts = key.split(".")
+        if len(parts) >= len(segments):
+            if parts[: len(segments)] == segments:
+                return True
+        elif segments[: len(parts)] == parts and _spells_below(node[key], segments[len(parts) :]):
+            return True
+    return False
+
+
+def refuse_retired_standin_service(raw: dict[str, Any], source: str) -> None:
+    """Refuse ``services.live_standin`` under ``config:``, in any spelling, naming its successor.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: When the block or a key below it is spelled.
+    """
+    if not _spells_below(raw, ["config", *RETIRED_STANDIN_SERVICE.split(".")]):
+        return
+    raise RetiredSpellingError(
+        source,
+        f"`{RETIRED_STANDIN_SERVICE}` is now `{STANDIN_SERVICE}`",
+        hand_fix="rename the key",
+        revalidate="rename it",
+        command_line=f"pass `--set config.{STANDIN_SERVICE}.<key>=<value>` instead",
+    )
+
+
+@dataclass(frozen=True)
+class RetiredAppLine:
+    """One retired spelling of an ``apps.<name>`` key, and what replaces it.
+
+    Attributes:
+        problem: What is written and what it is now, as a clause.
+        command_line: The ``--set`` pair to pass instead, as a clause.
+    """
+
+    problem: str
+    command_line: str
+
+
+#: What ``osprey init --revalidate`` does to a retired app key.
+RETIRED_APP_LINE_FIX = "rewrite it on the application's line in profile.yml, keeping who sees what"
+
+
+def retired_app_line_spellings(raw: dict[str, Any]) -> list[RetiredAppLine]:
+    """Every retired ``apps.<name>`` spelling of one document, in order.
+
+    A boolean ``shown`` or ``panel_hidden`` and a list (or bare word) ``access``
+    are the spellings of the login-file selection: one value for one render.
+    The deployment's line keys each of them by members instead.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+
+    Returns:
+        The retired spellings; empty when there is none.
+    """
+    apps = raw.get("apps")
+    if not isinstance(apps, dict):
+        return []
+    found: list[RetiredAppLine] = []
+    for name, entry in apps.items():
+        if not isinstance(entry, dict):
+            continue
+        shown = entry.get("shown")
+        if isinstance(shown, bool):
+            found.append(
+                RetiredAppLine(
+                    f"`apps.{name}.shown: {str(shown).lower()}` is retired; `shown` is the "
+                    "list of members the application is shown to, in the deployment's "
+                    f"profile.yml: write `[host, ...]` with `host` to keep {name} on the host "
+                    "render, then the `tier:<tier>`, `roster`, `user:<id>` or card names "
+                    "that see it, or `[]` for nobody",
+                    f"pass `apps.{name}.shown=[host, tier:<tier>]` with the members instead",
+                )
+            )
+        panel_hidden = entry.get("panel_hidden")
+        if isinstance(panel_hidden, bool):
+            found.append(
+                RetiredAppLine(
+                    f"`apps.{name}.panel_hidden: {str(panel_hidden).lower()}` is retired; "
+                    "`panel_hidden` is a mapping from member to true or false, e.g. "
+                    "`{host: true, tier:admin: false}`",
+                    f"pass `apps.{name}.panel_hidden.<member>=true` instead",
+                )
+            )
+        access = entry.get("access")
+        if isinstance(access, list | str):
+            found.append(
+                RetiredAppLine(
+                    f"`apps.{name}.access: {access!r}` is retired; `access` is a mapping from "
+                    "member to the access set its cards open the panel with, e.g. "
+                    "`{tier:admin: [self], alice: [user:bob@example.org]}`",
+                    f"pass `apps.{name}.access.<member>=[...]` instead",
+                )
+            )
+    return found
+
+
+def refuse_retired_app_lines(raw: dict[str, Any], source: str) -> None:
+    """Refuse a retired ``apps.<name>`` spelling (:func:`retired_app_line_spellings`).
+
+    Run on each document before any merge, so a retired spelling in a variant
+    overlay or an ``extends:`` base is refused even where a later layer
+    replaces the key.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: On the first retired spelling, naming its
+            replacement and ``osprey init --revalidate``.
+    """
+    found = retired_app_line_spellings(raw)
+    if found:
+        raise RetiredSpellingError(
+            source,
+            found[0].problem,
+            hand_fix="write the line by hand",
+            revalidate=RETIRED_APP_LINE_FIX,
+            command_line=found[0].command_line,
+        )
+
+
 def refuse_retired_spellings(raw: dict[str, Any], source: str) -> None:
     """Every refusal of a retired spelling one document can carry.
 
@@ -896,6 +1135,10 @@ def refuse_retired_spellings(raw: dict[str, Any], source: str) -> None:
     refuse_retired_write_keys(raw, source)
     refuse_retired_approval_policies(raw, source)
     refuse_retired_write_tools(raw, source)
+    refuse_retired_gallery_write_key(raw, source)
+    refuse_retired_app_lines(raw, source)
+    refuse_retired_standin_key(raw, source)
+    refuse_retired_standin_service(raw, source)
     refuse_config_server_spellings(raw, source)
 
 
@@ -1237,7 +1480,7 @@ def _read_profile_document(path: Path, source: str | None = None) -> Any:
     )
 
 
-def _parse_profile_document(text: str, source: str) -> Any:
+def _parse_profile_document(text: str, source: str, *, record: bool = False) -> Any:
     """Parse one raw profile-YAML document.
 
     The only YAML parse of a profile document in the pipeline (pinned
@@ -1250,6 +1493,9 @@ def _parse_profile_document(text: str, source: str) -> Any:
     Args:
         text: The document.
         source: How to name it in error messages.
+        record: The document is OSPREY's own record of what a preset once
+            produced, not a file anyone configures. A spelling retired since
+            is what the preset said then, so it is read, not refused.
 
     Returns:
         The parsed document — normalized in place when it is a mapping.
@@ -1263,7 +1509,8 @@ def _parse_profile_document(text: str, source: str) -> Any:
         raise BuildProfileError(f"Invalid YAML in {source}: {e}") from e
     if isinstance(raw, dict):
         _normalize_empty_collections(raw)
-        refuse_retired_spellings(raw, source)
+        if not record:
+            refuse_retired_spellings(raw, source)
         normalize_retired_web_keys(raw, source)
         normalize_retired_example_artifact(raw, source)
         normalize_retired_panel(raw, source)

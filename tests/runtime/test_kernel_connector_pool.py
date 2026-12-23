@@ -32,7 +32,7 @@ from osprey_connectors import control_context, posture_store
 from osprey_connectors.control_system._base import ChannelWriteResult, WriteOutcome
 from osprey_connectors.errors import ChannelWriteBlockedError
 from osprey_connectors.refusals import refusal_phrase
-from osprey_connectors.types import baseline_target, configured_targets, resolve_target
+from osprey_connectors.types import configured_targets, default_target, resolve_target
 from osprey_connectors_tests._harness import state_dir_under, write_control_context
 from osprey_connectors_tests._write_fakes import arm_switch, turn_switch
 from osprey_connectors_tests.ipc._pool_connectors import WRITE_LOG_ENV
@@ -49,14 +49,14 @@ SWITCHABLE = {
     "type": "virtual_accelerator",
     "connector": {
         "virtual_accelerator": {"server": "va-server"},
-        "live_standin": {"server": "standin-server"},
+        "standin": {"server": "standin-server"},
     },
 }
 
 #: A deployment with one target, which cannot switch.
 SINGLE = {"type": "epics", "connector": {"epics": {"server": "epics-server"}}}
 
-#: A deployment serving the simulator in process; its baseline target is ``va``.
+#: A deployment serving the simulator in process; its default target is ``va``.
 IN_PROCESS = {
     "type": "virtual_accelerator",
     "connector": {"virtual_accelerator": {"serving": "in_process", "server": "va-server"}},
@@ -144,7 +144,7 @@ def in_process_registry():
     from osprey_connectors_tests._harness import isolated_connector_registries
 
     with isolated_connector_registries():
-        for name in ("epics", "virtual_accelerator", "live_standin"):
+        for name in ("epics", "virtual_accelerator", "standin"):
             ConnectorFactory.register_control_system(name, _FirstContextConnector)
         _FIRST_SERVER.clear()
         _FirstContextConnector.disconnected = []
@@ -395,13 +395,13 @@ class TestTheKernelPool:
         assert not first.disconnected
         assert len(fake_pool[0].asked) == 1
 
-    def test_an_unstamped_cell_reads_the_baseline_target(self, monkeypatch, fake_pool):
+    def test_an_unstamped_cell_reads_the_default_target(self, monkeypatch, fake_pool):
         _serve(monkeypatch, SWITCHABLE)
         runtime._route_connector_through_pool()
 
         assert runtime.read_channel("SR:X") == "va-server/SR:X"
 
-        assert fake_pool[0].asked == [(baseline_target(SWITCHABLE), None)]
+        assert fake_pool[0].asked == [(default_target(SWITCHABLE), None)]
 
     def test_a_switch_in_flight_refuses_before_the_pool_is_built(self, monkeypatch, fake_pool):
         _serve(monkeypatch, SWITCHABLE)
@@ -421,7 +421,7 @@ class TestTheKernelPool:
                 "type": "virtual_accelerator",
                 "connector": {"virtual_accelerator": {"server": "va-server"}},
             },
-            {"type": "live_standin", "connector": {"live_standin": {"server": "standin-server"}}},
+            {"type": "standin", "connector": {"standin": {"server": "standin-server"}}},
             IN_PROCESS,
         ],
         ids=["epics", "va-served", "standin", "in-process"],
@@ -435,7 +435,7 @@ class TestTheKernelPool:
         runtime.read_channel("SR:X")
 
         (pool,) = fake_pool
-        assert pool.asked == [(baseline_target(section), None)]
+        assert pool.asked == [(default_target(section), None)]
         assert runtime._runtime_connector is pool.handles[0]
 
     def test_an_in_process_deployment_beside_a_real_block_asks_for_va_never_live(
@@ -781,7 +781,7 @@ class TestRealChildren:
             "writes_enabled": False,
             "connector": {
                 SLOW: in_process_config(view, response_delay_ms=1),
-                "live_standin": {"timeout_s": 1.0},
+                "standin": {"timeout_s": 1.0},
             },
         }
         assert configured_targets(section) == ["live", "standin"]
@@ -889,7 +889,7 @@ class TestRealChildrenFollowTheSwitch:
         finally:
             asyncio.run(runtime.cleanup_runtime())
 
-        assert refusal_phrase("switch_off", "simulator") in str(off.value)
+        assert refusal_phrase("switch_off", "virtual") in str(off.value)
         assert on_report["writes_enabled"] is True
         assert len({off_pid, on_pid, again_pid}) == 3
         assert not pid_alive(off_pid) and not pid_alive(on_pid)

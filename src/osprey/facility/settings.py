@@ -22,15 +22,15 @@ from osprey.facility.views.benchmarks import BENCHMARK_DATASET_KEY, QUERY_SOURCE
 from osprey.repo_layout import display_path, entry, render_path
 from osprey.simulation import DEFAULT_SCENARIOS_KEY
 from osprey.utils.config_paths import render_facility_relative, resolve_config_relative_path
-from osprey_connectors.simulation.servers import server_addresses
+from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS
 from osprey_connectors.simulation.state import STILL_SCENARIO
-from osprey_connectors.types import LIVE_STANDIN, VIRTUAL_ACCELERATOR
+from osprey_connectors.types import STANDIN, VIRTUAL_ACCELERATOR
 from osprey_connectors.workspace import BUILD_DIR_NAME
-from osprey_facility import DEFAULT_ROLE, TEXTURE, source_tree
+from osprey_facility import DEFAULT_ROLE, source_tree
 from osprey_facility.errors import FacilityBuildError, quoted_slots
 from osprey_facility.records import FacilityRecords
+from osprey_facility.scenario_channels import channel_faults
 from osprey_facility.served import SIMULATION_MODELS_KEY, resolve_served, served_scope
-from osprey_facility.start import start_targets
 
 if TYPE_CHECKING:
     from osprey.cli.build_profile_archiver import VAArchiverConfig
@@ -88,8 +88,7 @@ BENCHMARK_DATASET_PATH = "data/benchmarks/queries.json"
 #: The probe keys of the connector blocks whose channels the build serves, in
 #: the order they are checked: the stand-in copies the virtual accelerator's.
 SERVED_PROBE_KEYS: tuple[str, ...] = tuple(
-    f"control_system.connector.{block}.probe_channel"
-    for block in (VIRTUAL_ACCELERATOR, LIVE_STANDIN)
+    f"control_system.connector.{block}.probe_channel" for block in (VIRTUAL_ACCELERATOR, STANDIN)
 )
 
 
@@ -117,7 +116,6 @@ class _Inputs:
         self.records = records
         self.facility_dir = facility_dir
         self.content_dir = content_dir if content_dir is not None else facility_dir
-        self.mounted = self.content_dir != facility_dir
         self.project_root = project_root
         self.rendered_config = rendered_config
         self.profile_config = profile_config
@@ -240,41 +238,24 @@ def _check_probe(inputs: _Inputs) -> None:
     _check_probe_answers(inputs)
 
 
-def _probe_ioc(inputs: _Inputs, address: str) -> str:
-    """The simulated IOC serving ``address``, by the rule the composite stops IOCs by."""
-    models = sorted(inputs.records.of_kind("model"), key=lambda model: str(model["name"]))
-    physics = [
-        str(model["name"])
-        for model in models
-        if str(model["name"]) in inputs.served
-        and str(model["name"]) != TEXTURE
-        and model.get("engine") != TEXTURE
-    ]
-    # A channel's owner is the first model, by name, whose wiring reads or writes it.
-    owner = next(
-        (
-            str(model["name"])
-            for model in models
-            if any(str(wire.get("address")) == address for wire in model.get("wiring", []))
-        ),
-        None,
-    )
-    by_server = server_addresses(physics, {address: owner}, {}, {})
-    return next(ioc for ioc, addresses in by_server.items() if address in addresses)
-
-
 def _check_probe_answers(inputs: _Inputs) -> None:
-    """Refuse a scenario that stops the IOC serving the target's probe channel.
+    """Refuse a scenario that makes the target's probe channel ``unreachable``.
 
-    The probe is how the fleet knows its read path is up: stopping its IOC
-    reads as the read path down, every IOC unknown, not as one IOC stopped.
+    The probe is how the fleet knows its read path is up: a probe that gives
+    no answer reads as the read path down, every IOC unknown, not as one
+    channel gone.
     """
-    scenarios = [
-        scenario
+    unreachable = [word for word, fault in CHANNEL_FAULTS.items() if not fault.answers]
+    reached = {
+        str(scenario["name"]): {
+            address
+            for address, word in channel_faults(inputs.records, scenario).items()
+            if word in unreachable
+        }
         for scenario in inputs.records.document.get("scenarios", [])
-        if scenario.get("stopped_servers")
-    ]
-    if not scenarios:
+        if scenario.get("channel_faults")
+    }
+    if not any(reached.values()):
         return
     probes = [(key, inputs.stated(key)) for key in SERVED_PROBE_KEYS]
     if probes[0][1] is None:
@@ -282,15 +263,15 @@ def _check_probe_answers(inputs: _Inputs) -> None:
     for key, address in probes:
         if address is None:
             continue
-        ioc = _probe_ioc(inputs, str(address))
-        for scenario in scenarios:
-            if ioc in scenario["stopped_servers"]:
+        for name, addresses in sorted(reached.items()):
+            if str(address) in addresses:
                 raise _refusal(
                     key,
-                    f"the probe channel `{address}` is served by `{ioc}`, which scenario "
-                    f"`{scenario['name']}` stops: the fleet would read as its read path down",
-                    f"remove `{ioc}` from scenario `{scenario['name']}`'s `stopped_servers`, "
-                    f"or set `{key}` to a readback another simulated IOC serves",
+                    f"the probe channel `{address}` is unreachable in scenario `{name}`: the "
+                    "fleet would read as its read path down",
+                    f"take `{address}` out of scenario `{name}`'s "
+                    f"`channel_faults.unreachable`, or set `{key}` to a readback no scenario "
+                    "makes unreachable",
                 )
 
 
@@ -344,62 +325,11 @@ def _derive_freshness(inputs: _Inputs) -> Any:
     return freshness_check_override(derived)[FRESHNESS_CONFIG_KEY]
 
 
-def _start_marks(inputs: _Inputs) -> tuple[dict[str, list[str]], bool]:
-    """Each simulator target's marked scenarios, sorted, and whether a mark names targets.
-
-    ``start: true`` marks a scenario for every simulator instance, ``start_on``
-    for the targets it lists. Marks the facility validator refuses are no mark
-    here.
-    """
-    from osprey.simulation.targets import SIMULATOR_TARGETS
-
-    marks: dict[str, list[str]] = {target: [] for target in SIMULATOR_TARGETS}
-    per_target = False
-    for scenario in inputs.records.document.get("scenarios", []):
-        targets = start_targets(scenario)
-        if not targets:
-            continue
-        per_target = per_target or scenario.get("start") is not True
-        for target in targets:
-            marks[target].append(str(scenario["name"]))
-    return {target: sorted(names) for target, names in marks.items()}, per_target
-
-
-def _marked_scenarios(inputs: _Inputs) -> list[str]:
-    """The names of the facility's scenarios marked to start on any instance, sorted."""
-    marks, _ = _start_marks(inputs)
-    return sorted({name for names in marks.values() for name in names})
-
-
-def _derive_start_set(inputs: _Inputs) -> Any:
-    # Marks that are all `true` derive the plain list, the start set of every
-    # instance; one mark that names targets derives the set of each.
-    marks, per_target = _start_marks(inputs)
-    if per_target:
-        return marks
-    return _marked_scenarios(inputs) or None
-
-
 def _check_start_set(inputs: _Inputs) -> None:
+    # The profile states the start set, mounted or not; the build derives none.
     stated = inputs.stated(DEFAULT_SCENARIOS_KEY)
     if stated is None:
         return
-    marked = _marked_scenarios(inputs)
-    if marked or inputs.mounted:
-        # Mounted, the machine's marks are the only producer of the start set,
-        # so a machine without marks starts no scenario rather than a preset's.
-        found = (
-            f"the facility marks its start set ({quoted_slots(marked)}) with `start: true` or `start_on`"
-            if marked
-            else "the profile mounts a machine root, whose `start: true` and `start_on` marks are the "
-            "only start set"
-        )
-        raise _refusal(
-            DEFAULT_SCENARIOS_KEY,
-            f"{found}, and the profile states one too",
-            f"remove `{DEFAULT_SCENARIOS_KEY}` from the profile; to cancel a value a preset "
-            f"gives, state the dotted key `{DEFAULT_SCENARIOS_KEY}: null`",
-        )
     # A list is every instance's start set, a mapping each target's own; the
     # profile loader has already refused any other shape.
     if isinstance(stated, Mapping):
@@ -516,9 +446,7 @@ def _facility_settings() -> tuple[FacilitySetting, ...]:
         FacilitySetting(
             FRESHNESS_CONFIG_KEY, FRESHNESS_CHANNEL_KEY, _derive_freshness, _check_freshness
         ),
-        FacilitySetting(
-            DEFAULT_SCENARIOS_KEY, DEFAULT_SCENARIOS_KEY, _derive_start_set, _check_start_set
-        ),
+        FacilitySetting(DEFAULT_SCENARIOS_KEY, DEFAULT_SCENARIOS_KEY, None, _check_start_set),
         FacilitySetting(
             VOCABULARY_ENABLED_KEY,
             VOCABULARY_ENABLED_KEY,
@@ -572,8 +500,7 @@ def fill_facility_settings(
             printed again and one printed is added. ``None`` prints it.
         content_dir: The content root, where ARIEL's vocabulary and the
             benchmark query sources are read; ``None`` means ``facility_dir``.
-            Given and different from ``facility_dir``, the roots are mounted
-            and a stated start set is refused.
+            Given and different from ``facility_dir``, the roots are mounted.
 
     Returns:
         The dotted keys to write, each row's derived value under its key.

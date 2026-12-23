@@ -43,8 +43,8 @@ optional fourth, `render` — see *The plan's own view* below):
    - `layout` (list of lists of str) — rows of parameter names; the fields of
      one row share a row of the form, the rest follow after.
    - `summary` (list of str) — the one-line readout above the form's footer,
-     as parts like `"{num} points"`: `{name}` is a parameter's value, `{{` and
-     `}}` are literal braces. Shown parts are joined with " · ", a part shows
+     as parts like `"{num} points"`: `{name}` is a parameter's value, and a
+     brace written twice in a row is one literal brace. Shown parts are joined with " · ", a part shows
      once every parameter it names has a value, a list shows as its count.
 
    **Those five keys are the whole dict.** Unknown keys are refused, not
@@ -675,7 +675,7 @@ failure downgrades the figure instead of losing it.
    `queue_start()` begins draining it. Both consult the validation record:
    the plan's content hash is re-checked at enqueue **and** again at queue
    start, `queue_start` requires `control_system.writes: allowed`, the
-   owner's switch and the launch token, and a human sees an approval prompt. A refusal whose
+   owner's write switch and the launch token, and a human sees an approval prompt. A refusal whose
    `detail.code` starts with `session_plan_` (`session_plan_unvalidated`,
    `session_plan_not_in_namespace`) means exactly one thing: re-validate the
    plan and try again. Use `get_run(run_id)` / `get_run_data(run_id, ...)` to

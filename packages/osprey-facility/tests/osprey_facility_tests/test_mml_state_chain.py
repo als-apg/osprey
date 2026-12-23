@@ -214,11 +214,54 @@ def _parts(**top) -> dict:
 
 
 class TestRefusals:
-    def test_a_base_marker_needs_a_base(self):
-        with pytest.raises(RecordError, match="read it with its base"):
-            state.loads_state(_chain(_parts(AO={"$base": True}), base="0000-state.json"))
-        with pytest.raises(RecordError, match="the base has no part AO"):
-            state.loads_state(_chain(_parts(AO={"$base": True})))
+    @pytest.mark.parametrize(
+        ("chain", "match"),
+        [
+            pytest.param(
+                _chain(_parts(AO={"$base": True}), base="0000-state.json"),
+                "read it with its base",
+                id="a_base_marker_read_without_the_base_it_names",
+            ),
+            pytest.param(
+                _chain(_parts(AO={"$base": True})),
+                "the base has no part AO",
+                id="a_base_marker_with_no_base",
+            ),
+            pytest.param(
+                _chain(_parts(AO={"$same": "AD"}, AD=record.to_entry(numeric(1.0)))),
+                "no earlier written part",
+                id="a_same_of_a_later_part",
+            ),
+            pytest.param(
+                _chain(
+                    _parts(
+                        AO=record.to_entry(numeric(1.0)),
+                        AD={"$same": "AO"},
+                        globals={"X": {"$same": "AD"}},
+                    )
+                ),
+                "no earlier written part",
+                id="a_same_of_a_same",
+            ),
+            pytest.param(
+                _chain(_parts(AO={"$base": True, "class": "double"})),
+                "exactly",
+                id="a_marker_with_another_key",
+            ),
+            pytest.param(_chain(_parts(AO={"$same": 3})), "exactly", id="a_same_that_is_no_name"),
+            pytest.param(
+                _chain(_parts(Other=record.to_entry(numeric(1.0)))),
+                "parts has the keys",
+                id="an_unknown_part",
+            ),
+            pytest.param(
+                _chain(_parts(), extra=1), "base and omitted only", id="an_unknown_top_level_key"
+            ),
+        ],
+    )
+    def test_a_malformed_chain_is_refused(self, chain, match):
+        with pytest.raises(RecordError, match=match):
+            state.loads_state(chain)
 
     def test_the_session_is_always_written(self):
         doc = _parts()
@@ -226,26 +269,6 @@ class TestRefusals:
         base = state.State(SESSION, {})
         with pytest.raises(RecordError, match="session is always written"):
             state.loads_state(_chain(doc, base="x"), base)
-
-    def test_a_same_names_an_earlier_written_part(self):
-        with pytest.raises(RecordError, match="no earlier written part"):
-            state.loads_state(_chain(_parts(AO={"$same": "AD"}, AD=record.to_entry(numeric(1.0)))))
-        doc = _parts(AO=record.to_entry(numeric(1.0)), AD={"$same": "AO"})
-        doc["globals"] = {"X": {"$same": "AD"}}
-        with pytest.raises(RecordError, match="no earlier written part"):
-            state.loads_state(_chain(doc))
-
-    def test_a_marker_has_no_other_key(self):
-        with pytest.raises(RecordError, match="exactly"):
-            state.loads_state(_chain(_parts(AO={"$base": True, "class": "double"})))
-        with pytest.raises(RecordError, match="exactly"):
-            state.loads_state(_chain(_parts(AO={"$same": 3})))
-
-    def test_an_unknown_key_is_refused(self):
-        with pytest.raises(RecordError, match="parts has the keys"):
-            state.loads_state(_chain(_parts(Other=record.to_entry(numeric(1.0)))))
-        with pytest.raises(RecordError, match="base and omitted only"):
-            state.loads_state(_chain(_parts(), extra=1))
 
     def test_the_writer_refuses_what_the_reader_would(self):
         with pytest.raises(RecordError, match="needs a base"):

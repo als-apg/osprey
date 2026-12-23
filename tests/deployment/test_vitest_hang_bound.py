@@ -307,15 +307,33 @@ def source_problems(name: str, src: str, bound: int) -> list[str]:
 
 
 def _tracked_js_sources() -> dict[str, str]:
+    """Every JS test source in the working tree: tracked or not yet added, and present.
+
+    A tracked file deleted in the working tree has nothing left to run, and an
+    added one runs before it is committed, so the listing follows the tree.
+    """
     listed = subprocess.run(
-        ["git", "ls-files", "*.test.js", "*.test.mjs", SETUP_FILE],
+        [
+            "git",
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "*.test.js",
+            "*.test.mjs",
+            SETUP_FILE,
+        ],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         check=True,
         timeout=60,
     ).stdout.split()
-    return {path: (REPO_ROOT / path).read_text(encoding="utf-8") for path in sorted(listed)}
+    return {
+        path: (REPO_ROOT / path).read_text(encoding="utf-8")
+        for path in sorted(set(listed))
+        if (REPO_ROOT / path).is_file()
+    }
 
 
 # --------------------------------------------------------------------------- #

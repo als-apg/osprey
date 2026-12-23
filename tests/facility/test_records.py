@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.errors import FacilityFileError
 from osprey_facility.records import (
     LINK_KINDS,
@@ -114,7 +115,7 @@ def test_from_file_refuses_a_v3_document(tmp_path: Path) -> None:
 
     assert str(raised.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/4 -- rebuild with osprey build"
+        "osprey.facility.facility/6 -- rebuild with osprey build"
     )
 
 
@@ -266,7 +267,9 @@ def test_require_names_the_kind_and_the_id() -> None:
 def _wiring(doc: Mapping[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """Every wiring record of the document with its model's name."""
     return [
-        (model["name"], entry) for model in doc["models"] for entry in model.get("wiring") or []
+        (model["name"], entry)
+        for model in doc["models"]
+        for entry in wired_channels(model.get("wiring") or [])
     ]
 
 
@@ -277,7 +280,7 @@ def test_wired_is_the_wiring_record_naming_an_address(built_demo: Any) -> None:
     wiring = _wiring(doc)
     assert wiring
     for _model, entry in wiring:
-        assert records.wired(entry["address"]) is entry
+        assert records.wired(entry["address"]) == entry
 
 
 def test_an_address_no_model_wires_has_no_wiring_record(built_demo: Any) -> None:
@@ -301,10 +304,14 @@ def test_a_model_without_a_wiring_list_has_no_wiring_records() -> None:
 # --- selection ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("facets", [{}, {"signal": "x"}, {"group": "G"}])
-def test_a_selection_names_a_model_or_a_place(facets: dict[str, str]) -> None:
-    with pytest.raises(ValueError, match="model or a place"):
+@pytest.mark.parametrize("facets", [{}, {"signal": "x"}])
+def test_a_selection_names_a_model_a_place_or_a_group(facets: dict[str, str]) -> None:
+    with pytest.raises(ValueError, match="a model, a place or a group"):
         ChannelSelection(**facets)
+
+
+def test_a_group_alone_is_a_selection() -> None:
+    assert ChannelSelection(group="G").group == "G"
 
 
 def test_a_selection_value_must_be_a_string() -> None:
@@ -320,7 +327,7 @@ def test_a_model_selection_is_the_models_wired_channels(built_demo: Any) -> None
     assert doc["models"]
     for model in doc["models"]:
         name = model["name"]
-        wired = {entry["address"] for entry in model.get("wiring") or []}
+        wired = {entry["address"] for entry in wired_channels(model.get("wiring") or [])}
         assert _ids(records.select_channels(ChannelSelection(model=name))) == _channels_by(
             doc,
             lambda channel, name=name, wired=wired: (
@@ -376,7 +383,12 @@ def test_group_and_signal_facets_and_with_the_scope() -> None:
     records = FacilityRecords(
         {
             "places": [{"id": "P"}, {"id": "Q"}],
-            "models": [{"name": "M", "wiring": [{"address": "A"}, {"address": "B"}]}],
+            "models": [
+                {
+                    "name": "M",
+                    "wiring": [{"reads": [{"address": "A"}]}, {"reads": [{"address": "B"}]}],
+                }
+            ],
             "groups": [{"id": "G", "members": ["D1"]}],
             "devices": [{"id": "D1", "place": "P"}, {"id": "D2", "place": "Q"}],
             "channels": [
@@ -459,8 +471,14 @@ WIRED_DOC = {
         {"id": "PLAIN", "on": {"device": "D"}, "role": "monitor", "plane": "x"},
     ],
     "models": [
-        {"name": "M", "wiring": [{"address": "MON", "engine_role": "monitor", "plane": "x"}]},
-        {"name": "N", "wiring": [{"address": "OTHER", "engine_role": "monitor", "plane": "y"}]},
+        {
+            "name": "M",
+            "wiring": [{"reads": [{"address": "MON"}], "engine_role": "monitor", "plane": "x"}],
+        },
+        {
+            "name": "N",
+            "wiring": [{"reads": [{"address": "OTHER"}], "engine_role": "monitor", "plane": "y"}],
+        },
     ],
 }
 
@@ -510,5 +528,5 @@ def test_an_engine_role_or_plane_outside_the_vocabulary_is_refused_by_name(
 
 
 def test_an_engine_role_alone_names_no_scope() -> None:
-    with pytest.raises(ValueError, match="model or a place"):
+    with pytest.raises(ValueError, match="a model, a place or a group"):
         ChannelSelection(engine_role="monitor")

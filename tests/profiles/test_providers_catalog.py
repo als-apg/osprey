@@ -26,7 +26,7 @@ from osprey_connectors.errors import BuildProfileError
 # test failure, not a silently smaller catalog.
 EXPECTED_PROVIDERS = {
     "als-apg",
-    "amsc-i2",
+    "amsc-mag",
     "anthropic",
     "argo",
     "cborg",
@@ -269,6 +269,11 @@ class TestValidationRefusals:
         for value in (0, -5, 1.5, "18", True, None):
             message = self._refuses_entry(tmp_path, **_entry(requests_per_minute=value))
             assert "providers.gw.requests_per_minute" in message, value
+
+    def test_a_context_window_that_is_not_a_positive_whole_number_refused(self, tmp_path):
+        for value in (0, -5, 1.5, "131072", True, None):
+            message = self._refuses_entry(tmp_path, **_entry(context_window=value))
+            assert "providers.gw.context_window" in message, value
 
     def test_a_supports_images_that_is_not_true_or_false_refused(self, tmp_path):
         for value in ("yes", 1, None, "true"):
