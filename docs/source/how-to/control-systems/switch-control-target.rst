@@ -351,20 +351,30 @@ The login is then never on any other target:
   way home, if the default is not on your list.
 - A list of one target that leaves the default out is also the login's start,
   so you do not need to set ``start`` beside it.
-- If the start is refused, or has not been answered yet, the login has **no
-  control target**. Channel reads and writes are refused as
-  ``no_control_target``, and the message names the start's own refusal. Scripts
-  and notebooks raise ``NoControlTargetError`` with the same words. Tools that
-  stay pinned to the default target, such as Phoebus, health and the plan
-  lanes, refuse in the same words. The chip reads *No control target*, and the
-  agent's control-context block reads ``target: none`` with the start's line
-  and a ``targets:`` line under it. Nothing falls back to another target.
+- If your list leaves the default out and the start is refused, or has not
+  been answered yet, the login has **no control target**. If the default is on
+  your list, a refused start leaves the login on the default, as it would
+  without a list. With no control target, channel reads and writes are refused
+  as ``no_control_target``, and the message names the start's own refusal.
+  Scripts and notebooks raise ``NoControlTargetError`` with the same words.
+  Phoebus, health and the plan lanes refuse in the same words. The chip reads
+  *No control target*, and the agent's control-context block reads
+  ``target: none`` with the start's line and a ``targets:`` line under it.
 - The same holds wherever a login reaches a machine without a channel call:
   archive reads, the channel directory, the viewer's value sets and plan queue,
   and application backends answer for no target rather than for the default.
+  The channel directory and application backends learn this from the login's
+  record, so in the moment between the login starting and its record first
+  being written they still answer for the default.
+- Phoebus and health read only the default target, whatever target the login
+  is on. If your list leaves the default out, they refuse as
+  ``no_control_target`` even while the login is on one of its own targets.
+- A read-only run is refused the start, like any switch. So in a read-only run,
+  a login whose list leaves the default out never gets a control target.
 - While the login has no control target, its start is asked again every 30
   seconds, so a start refused because the gateway was down lands once the
-  gateway is back.
+  gateway is back. If you have tried a switch of your own in the meantime, a
+  refused repeat of the start does not replace the answer you were given.
 
 You can list more than one target, for example ``[live, standin]`` for a login
 that may also rehearse. If your list leaves the default out, set ``start`` as
