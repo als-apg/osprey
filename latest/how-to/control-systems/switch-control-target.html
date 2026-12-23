@@ -813,6 +813,9 @@ reachability row. So while a controls server is live, it is still refused as
 direction-blind and has nothing to read.</p></li>
 </ul>
 <p>In each of the three, the target switch has nothing to prove the return with.</p>
+<p>One more refusal applies to a single login rather than to the deployment. A
+login whose own targets leave the default out may not come home to it; see
+<a class="reference internal" href="#a-login-s-own-targets">A login’s own targets</a>.</p>
 </section>
 <section id="coming-home">
 <h3>Coming home<a class="headerlink" href="#coming-home" title="Link to this heading">#</a></h3>
@@ -850,10 +853,71 @@ as for any switch:</p>
 refusal, and the agent’s control-context block carries the line
 <code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">live</span>&#160; <span class="pre">refused:&lt;reason&gt;</span></code>. The start is asked again the next time
 the login opens, not on a timer.</p></li>
-<li><p>A read-only run is refused the start, like any switch.</p></li>
+<li><p>A read-only run is refused the start, like any switch. Whether a run is
+read-only is decided when it starts, not by the build, so <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>
+cannot warn you about it.</p></li>
 <li><p>Home is still the default target, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code>, Phoebus and the
 first plan lane stay pinned to it.</p></li>
 </ul>
+</section>
+<section id="a-login-s-own-targets">
+<span id="switch-login-targets"></span><h3>A login’s own targets<a class="headerlink" href="#a-login-s-own-targets" title="Link to this heading">#</a></h3>
+<p>A start alone fails open. When the start is refused, for example because the
+gateway is down, the login stays on the default target. For a login that
+exists only to answer questions about the real machine, landing on the
+simulator means its answers quietly describe the wrong machine.</p>
+<p>To prevent that, name the targets the login may be on at all:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># tiers/ops.yml</span>
+<span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">control_system.target_switch.targets</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">live</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<p>The login is then never on any other target:</p>
+<ul class="simple">
+<li><p>The chip and the <code class="docutils literal notranslate"><span class="pre">control_target</span></code> tool offer only your listed targets, and
+a switch to any other is refused as <code class="docutils literal notranslate"><span class="pre">not_login_target</span></code>. That includes the
+way home, if the default is not on your list.</p></li>
+<li><p>A list of one target that leaves the default out is also the login’s start,
+so you do not need to set <code class="docutils literal notranslate"><span class="pre">start</span></code> beside it.</p></li>
+<li><p>If your list leaves the default out and the start is refused, or has not
+been answered yet, the login has <strong>no control target</strong>. If the default is on
+your list, a refused start leaves the login on the default, as it would
+without a list. With no control target, channel reads and writes are refused
+as <code class="docutils literal notranslate"><span class="pre">no_control_target</span></code>, and the message names the start’s own refusal.
+Scripts and notebooks raise <code class="docutils literal notranslate"><span class="pre">NoControlTargetError</span></code> with the same words.
+Phoebus, health and the plan lanes refuse in the same words. The chip reads
+<em>No control target</em>, and the agent’s control-context block reads
+<code class="docutils literal notranslate"><span class="pre">target:</span> <span class="pre">none</span></code> with the start’s line and a <code class="docutils literal notranslate"><span class="pre">targets:</span></code> line under it.</p></li>
+<li><p>The same holds wherever a login reaches a machine without a channel call:
+archive reads, the channel directory, the viewer’s value sets and plan queue,
+and application backends answer for no target rather than for the default.
+The channel directory and application backends learn this from the login’s
+record, so in the moment between the login starting and its record first
+being written they still answer for the default.</p></li>
+<li><p>Phoebus and health read only the default target, whatever target the login
+is on. If your list leaves the default out, they refuse as
+<code class="docutils literal notranslate"><span class="pre">no_control_target</span></code> even while the login is on one of its own targets.</p></li>
+<li><p>A read-only run is refused the start, like any switch. So in a read-only run,
+a login whose list leaves the default out never gets a control target.</p></li>
+<li><p>While the login has no control target, its start is asked again every 30
+seconds, so a start refused because the gateway was down lands once the
+gateway is back. If you have tried a switch of your own in the meantime, a
+refused repeat of the start does not replace the answer you were given.</p></li>
+</ul>
+<p>You can list more than one target, for example <code class="docutils literal notranslate"><span class="pre">[live,</span> <span class="pre">standin]</span></code> for a login
+that may also rehearse. If your list leaves the default out, set <code class="docutils literal notranslate"><span class="pre">start</span></code> as
+well, because the build cannot guess which of your targets the login starts
+on.</p>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses a list that is empty, that repeats a target, that
+names something other than <code class="docutils literal notranslate"><span class="pre">va</span></code>, <code class="docutils literal notranslate"><span class="pre">live</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>, or that names a
+target this deployment does not configure. It also refuses a start that is not
+on your list, and the key in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>. Each refusal names the file and
+line. A login with no list may be on every target the deployment configures,
+as before.</p>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> still moves a login file’s <code class="docutils literal notranslate"><span class="pre">control_system.type:</span>
+<span class="pre">epics</span></code> to <code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">live</span></code> and does not add a list. The old type let the login
+switch to the other targets too, so whether a login should be kept to the live
+machine is your decision for each login file.</p>
 </section>
 <section id="from-the-web-terminal">
 <h3>From the Web Terminal<a class="headerlink" href="#from-the-web-terminal" title="Link to this heading">#</a></h3>
@@ -1151,32 +1215,40 @@ else.</p></td>
 </tr>
 <tr class="row-odd"><td><p><strong>Already there</strong></p></td>
 <td><p>Your login is on that target already. The active target always
-answers this, whatever else would also be true of it.</p></td>
+answers this, whatever else would also be true of it, unless the login
+may not be on it: then the answer is <em>not one of this login’s targets</em>.</p></td>
 </tr>
-<tr class="row-even"><td><p><strong>Switching not supported</strong></p></td>
+<tr class="row-even"><td><p><strong>Not one of this login’s targets</strong> (<code class="docutils literal notranslate"><span class="pre">not_login_target</span></code>)</p></td>
+<td><p>The login file lists the targets this login may be on, and this is not
+one of them. Coming home to the default target is refused the same way
+when the list leaves the default out. Edit
+<code class="docutils literal notranslate"><span class="pre">control_system.target_switch.targets</span></code> in the login file if the login
+should reach it. See <a class="reference internal" href="#a-login-s-own-targets">A login’s own targets</a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Switching not supported</strong></p></td>
 <td><p>The target’s connector type is not reached over Channel Access, and the
 switch has no way to dial it. Nothing is missing from the config, and the
 deployment still runs on that control system. A session cannot be moved
 onto it.</p></td>
 </tr>
-<tr class="row-odd"><td><p><strong>The target is not configured</strong></p></td>
+<tr class="row-even"><td><p><strong>The target is not configured</strong></p></td>
 <td><p>No connector block for that target, no gateways table, or no entry for
 the gateway role this deployment would select. This is a build or config
 gap, not something a target switch can resolve.</p></td>
 </tr>
-<tr class="row-even"><td><p><strong>No probe channel</strong></p></td>
+<tr class="row-odd"><td><p><strong>No probe channel</strong></p></td>
 <td><p>The target names no <code class="docutils literal notranslate"><span class="pre">probe_channel</span></code>, so nothing could prove it
 reachable. For the live machine this is the shipped state. See
 <a class="reference internal" href="#what-a-deployment-needs-first">What a deployment needs first</a>.</p></td>
 </tr>
-<tr class="row-odd"><td><p><strong>The stand-in is not this deployment’s</strong></p></td>
+<tr class="row-even"><td><p><strong>The stand-in is not this deployment’s</strong></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">standin</span></code> is refused unless the endpoint its block selects really is
 the stand-in this deployment co-deploys, on that port over loopback.
 Anything else, such as a tunnel or a gateway someone repointed, is a
 machine in its own right. It must not sit behind a soft label. Use
 <code class="docutils literal notranslate"><span class="pre">live</span></code> for the machine your facility runs.</p></td>
 </tr>
-<tr class="row-even"><td><p><strong>A simulated present with an invented past</strong></p></td>
+<tr class="row-odd"><td><p><strong>A simulated present with an invented past</strong></p></td>
 <td><p>The target switch refuses to move to a target that this deployment stands up
 for itself and serves over the network, while the deployment’s archiver
 is the mock one. Those targets are the virtual accelerator from its
@@ -1185,7 +1257,7 @@ time. The pairing would put a made-up past next to a modelled present,
 with nothing linking them. See “The honesty rule” in
 <a class="reference internal" href="use-virtual-accelerator.html"><span class="doc">Use the Virtual Accelerator</span></a>.</p></td>
 </tr>
-<tr class="row-odd"><td><p><strong>The live machine’s gate</strong></p></td>
+<tr class="row-even"><td><p><strong>The live machine’s gate</strong></p></td>
 <td><p>The operator acknowledgment, the live machine’s alone. See <a class="reference internal" href="#go-live">Go live</a>.</p></td>
 </tr>
 </tbody>
@@ -1484,6 +1556,7 @@ the target stamp pins them to.</p></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#go-live">Go live</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#coming-home">Coming home</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-login-s-own-start">A login’s own start</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-login-s-own-targets">A login’s own targets</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#from-the-web-terminal">From the Web Terminal</a></li>
 </ul>
 </li>

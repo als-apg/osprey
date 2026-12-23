@@ -3277,13 +3277,28 @@ somewhere else is worse than no record at all. An unresolvable root makes
 <a class="reference internal" href="#osprey_connectors.control_context.record_path" title="osprey_connectors.control_context.record_path"><code class="xref py py-func docutils literal notranslate"><span class="pre">record_path()</span></code></a> <code class="docutils literal notranslate"><span class="pre">None</span></code>, which reads as “no record” and makes
 <a class="reference internal" href="#osprey_connectors.control_context.write_record" title="osprey_connectors.control_context.write_record"><code class="xref py py-func docutils literal notranslate"><span class="pre">write_record()</span></code></a> raise — a route surfaces that as <code class="docutils literal notranslate"><span class="pre">store_unavailable</span></code>
 rather than writing where no reader will look.</p>
-<p><strong>2. What a payload must carry.</strong> <code class="docutils literal notranslate"><span class="pre">schema</span></code> (exactly
-<code class="xref py py-data docutils literal notranslate"><span class="pre">_SCHEMA_VERSION</span></code>), <code class="docutils literal notranslate"><span class="pre">target</span></code> (a member of
+<p><strong>2. What a payload must carry.</strong> <code class="docutils literal notranslate"><span class="pre">schema</span></code> (<code class="xref py py-data docutils literal notranslate"><span class="pre">_SCHEMA_VERSION</span></code>, or
+<code class="xref py py-data docutils literal notranslate"><span class="pre">_NO_TARGET_SCHEMA_VERSION</span></code> for a record on no target, below), <code class="docutils literal notranslate"><span class="pre">target</span></code> (a member of
 <code class="xref py py-data docutils literal notranslate"><span class="pre">CONTROL_TARGETS</span></code>) and <code class="docutils literal notranslate"><span class="pre">generation</span></code> (a
 non-negative integer) are the record’s identity. If any of the three is
 absent, of the wrong type, or unrecognised, there is no record: this is a
 file that decides whether a real machine is written to, so a hand-edited or
 future-version payload must not be honoured in part.</p>
+<p><code class="docutils literal notranslate"><span class="pre">target</span></code> may also be <code class="docutils literal notranslate"><span class="pre">null</span></code>, and then the payload is schema
+<code class="xref py py-data docutils literal notranslate"><span class="pre">_NO_TARGET_SCHEMA_VERSION</span></code> and must carry a
+<code class="docutils literal notranslate"><span class="pre">no_target</span></code> block, <code class="docutils literal notranslate"><span class="pre">{&quot;targets&quot;:</span> <span class="pre">[...],</span> <span class="pre">&quot;start&quot;:</span> <span class="pre">&lt;target&gt;</span> <span class="pre">|</span> <span class="pre">null}</span></code>: the
+login this record belongs to may be on the listed targets only and is on none
+of them, because its start was refused or has not been answered yet
+(<a class="reference internal" href="#osprey_connectors.control_context.NoTarget" title="osprey_connectors.control_context.NoTarget"><code class="xref py py-class docutils literal notranslate"><span class="pre">NoTarget</span></code></a>). That is a state of the record, not a reading of it: a
+reader that knows nothing about a login’s own targets reads <code class="docutils literal notranslate"><span class="pre">target</span></code> as
+<code class="docutils literal notranslate"><span class="pre">None</span></code> and resolves no connector, archiver or lane from it. A <code class="docutils literal notranslate"><span class="pre">null</span></code>
+target without a usable block is no record, like any other unusable identity,
+and so is a schema-1 payload with a <code class="docutils literal notranslate"><span class="pre">null</span></code> target or a schema-2 payload with
+one. A record on a target is written at schema 1 exactly as before, so a login
+whose file names no targets writes the same bytes as a version without them;
+the second schema marks the one shape a reader from before it cannot read.
+Such a reader takes it as no record, as it took a <code class="docutils literal notranslate"><span class="pre">null</span></code> target at schema 1:
+the bump states the version, it does not change what an older reader does.</p>
 <p>The other fields are annotations on that identity and degrade on their
 own, because each has a meaningful “not stated” value that a reader can act
 on safely:</p>
@@ -3372,7 +3387,7 @@ where the dependency budget is the lean connector chain. The import direction
 is one-way — the posture store below it, never the reverse at module scope.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.control_context.claimed">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_context.</span></span><span class="sig-name descname"><span class="pre">claimed</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">record</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">baseline</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">targets</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_context.html#claimed"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_context.claimed" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_context.</span></span><span class="sig-name descname"><span class="pre">claimed</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">record</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">baseline</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">targets</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">own</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_context.html#claimed"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_context.claimed" title="Link to this definition">#</a></dt>
 <dd><p><em>record</em> as a process claiming it holds it, given the deployment’s <em>baseline</em> and <em>targets</em>.</p>
 <p>A record nobody has switched follows the deployment’s baseline; every
 applied switch mints <code class="docutils literal notranslate"><span class="pre">generation</span> <span class="pre">+</span> <span class="pre">1</span></code>, so generation 0 is a claim and
@@ -3388,6 +3403,11 @@ switch and the last switch terminus are kept.</p>
 is returned as it is. So is every switched record when <em>targets</em> is not
 given: a caller that does not know what the deployment configures moves
 nothing on that ground.</p>
+<p><em>own</em> is the login’s own targets (<code class="docutils literal notranslate"><span class="pre">None</span></code> when its login file names none)
+and <em>start</em> its start. A claim that would leave the record on a target
+outside <em>own</em> leaves it on no target instead (<code class="xref py py-func docutils literal notranslate"><span class="pre">_without_target()</span></code>). A
+record already on no target stays there while <em>own</em> leaves <em>baseline</em> out,
+and moves to <em>baseline</em> at a new generation once the login may be on it.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.control_context.ControlContext" title="osprey_connectors.control_context.ControlContext"><em>ControlContext</em></a></p>
@@ -3460,7 +3480,7 @@ one. The gesture’s words and every reader’s order. <code class="docutils lit
 
 <dl class="py class">
 <dt class="sig sig-object py" id="osprey_connectors.control_context.ControlContext">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_context.</span></span><span class="sig-name descname"><span class="pre">ControlContext</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">generation</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">owner</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">posture</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">last_switch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">switch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">switch_epoch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_context.html#ControlContext"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_context.ControlContext" title="Link to this definition">#</a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_context.</span></span><span class="sig-name descname"><span class="pre">ControlContext</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">generation</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">owner</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">posture</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">last_switch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">switch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">switch_epoch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">no_target</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_context.html#ControlContext"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_context.ControlContext" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
 <p>One deployment’s control context. Treat an instance as immutable.</p>
 <p><a class="reference internal" href="#osprey_connectors.control_context.read_record" title="osprey_connectors.control_context.read_record"><code class="xref py py-func docutils literal notranslate"><span class="pre">read_record()</span></code></a> hands back the cached instance, so a caller that needs
@@ -3470,7 +3490,9 @@ process.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Variables<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>target</strong> (<em>str</em>) – The control target the deployment is pointed at.</p></li>
+<li><p><strong>target</strong> (<em>str</em><em> | </em><em>None</em>) – The control target the deployment is pointed at, or <code class="docutils literal notranslate"><span class="pre">None</span></code>
+when the login this record belongs to has no control target
+(<a class="reference internal" href="#osprey_connectors.control_context.ControlContext.no_target" title="osprey_connectors.control_context.ControlContext.no_target"><code class="xref py py-attr docutils literal notranslate"><span class="pre">no_target</span></code></a> says why).</p></li>
 <li><p><strong>generation</strong> (<em>int</em>) – How many times that has moved. Minted by the owner and
 by nobody else; a reader pins its work to it.</p></li>
 <li><p><strong>owner</strong> (<a class="reference internal" href="#osprey_connectors.control_context.Owner" title="osprey_connectors.control_context.Owner"><em>osprey_connectors.control_context.Owner</em></a><em> | </em><em>None</em>) – The process allowed to write this file, or <code class="docutils literal notranslate"><span class="pre">None</span></code> when the
@@ -3489,12 +3511,18 @@ never changes it — it keeps whatever the file on disk says.</p></li>
 <li><p><strong>switch_epoch</strong> (<em>int</em><em> | </em><em>None</em>) – The <code class="docutils literal notranslate"><span class="pre">time.time_ns()</span></code> stamp of the last stop or loss
 of the record, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for a record written before epochs
 existed. Kept by <a class="reference internal" href="#osprey_connectors.control_context.write_record" title="osprey_connectors.control_context.write_record"><code class="xref py py-func docutils literal notranslate"><span class="pre">write_record()</span></code></a> like <code class="docutils literal notranslate"><span class="pre">switch</span></code>.</p></li>
+<li><p><strong>no_target</strong> (<a class="reference internal" href="#osprey_connectors.control_context.NoTarget" title="osprey_connectors.control_context.NoTarget"><em>osprey_connectors.control_context.NoTarget</em></a><em> | </em><em>None</em>) – Set exactly when <a class="reference internal" href="#osprey_connectors.control_context.ControlContext.target" title="osprey_connectors.control_context.ControlContext.target"><code class="xref py py-attr docutils literal notranslate"><span class="pre">target</span></code></a> is <code class="docutils literal notranslate"><span class="pre">None</span></code>: the targets the
+login may be on and its start. A record built with a target drops
+it, so a switch that lands (<a class="reference internal" href="#osprey_connectors.control_context.terminus" title="osprey_connectors.control_context.terminus"><code class="xref py py-func docutils literal notranslate"><span class="pre">terminus()</span></code></a>) clears it.</p></li>
 </ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – On construction, a <code class="docutils literal notranslate"><span class="pre">None</span></code> target with no <code class="docutils literal notranslate"><span class="pre">no_target</span></code>.</p>
 </dd>
 </dl>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.control_context.ControlContext.target">
-<span class="sig-name descname"><span class="pre">target</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#osprey_connectors.control_context.ControlContext.target" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">target</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#osprey_connectors.control_context.ControlContext.target" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">
@@ -3527,6 +3555,11 @@ existed. Kept by <a class="reference internal" href="#osprey_connectors.control_
 <span class="sig-name descname"><span class="pre">switch_epoch</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#osprey_connectors.control_context.ControlContext.switch_epoch" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.control_context.ControlContext.no_target">
+<span class="sig-name descname"><span class="pre">no_target</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.control_context.NoTarget" title="osprey_connectors.control_context.NoTarget"><span class="pre">NoTarget</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#osprey_connectors.control_context.ControlContext.no_target" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.control_context.ControlContext.to_payload">
 <span class="sig-name descname"><span class="pre">to_payload</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_context.html#ControlContext.to_payload"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_context.ControlContext.to_payload" title="Link to this definition">#</a></dt>
@@ -3545,7 +3578,41 @@ never <a class="reference internal" href="#osprey_connectors.control_context.Con
 
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.control_context.ControlContext.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">generation</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">owner</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">posture</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">last_switch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">switch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">switch_epoch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#osprey_connectors.control_context.ControlContext.__init__" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">generation</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">owner</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">posture</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">last_switch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">switch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">switch_epoch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">no_target</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#osprey_connectors.control_context.ControlContext.__init__" title="Link to this definition">#</a></dt>
+<dd><dl class="field-list simple">
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="osprey_connectors.control_context.NoTarget">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_context.</span></span><span class="sig-name descname"><span class="pre">NoTarget</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">targets</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_context.html#NoTarget"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_context.NoTarget" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
+<p>Why a record names no control target: the login’s own targets, and its start.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Variables<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>targets</strong> (<em>tuple</em><em>[</em><em>str</em><em>, </em><em>...</em><em>]</em>) – The targets the login may be on, in its login file’s order.</p></li>
+<li><p><strong>start</strong> (<em>str</em><em> | </em><em>None</em>) – The target the login is started on, or <code class="docutils literal notranslate"><span class="pre">None</span></code> when it names
+none. Whether the start was refused, and why, is the record’s
+<code class="docutils literal notranslate"><span class="pre">last_switch</span></code>.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.control_context.NoTarget.targets">
+<span class="sig-name descname"><span class="pre">targets</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.control_context.NoTarget.targets" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.control_context.NoTarget.start">
+<span class="sig-name descname"><span class="pre">start</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#osprey_connectors.control_context.NoTarget.start" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.control_context.NoTarget.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">targets</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#osprey_connectors.control_context.NoTarget.__init__" title="Link to this definition">#</a></dt>
 <dd><dl class="field-list simple">
 </dl>
 </dd></dl>
@@ -3602,6 +3669,19 @@ server, which serves nothing an operator can open.</p></li>
 </dl>
 </dd></dl>
 
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.control_context.opened">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_context.</span></span><span class="sig-name descname"><span class="pre">opened</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">baseline</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">owner</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">own</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_context.html#opened"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_context.opened" title="Link to this definition">#</a></dt>
+<dd><p>The record a claim starts when there is none: <em>baseline</em>, generation 0.</p>
+<p>On no target instead when <em>own</em>, the login’s own targets, leaves <em>baseline</em>
+out (see <a class="reference internal" href="#osprey_connectors.control_context.claimed" title="osprey_connectors.control_context.claimed"><code class="xref py py-func docutils literal notranslate"><span class="pre">claimed()</span></code></a>).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.control_context.ControlContext" title="osprey_connectors.control_context.ControlContext"><em>ControlContext</em></a></p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py class">
@@ -5184,8 +5264,15 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ControlContext.last_switch"><code class="docutils literal notranslate"><span class="pre">ControlContext.last_switch</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ControlContext.switch"><code class="docutils literal notranslate"><span class="pre">ControlContext.switch</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ControlContext.switch_epoch"><code class="docutils literal notranslate"><span class="pre">ControlContext.switch_epoch</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ControlContext.no_target"><code class="docutils literal notranslate"><span class="pre">ControlContext.no_target</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ControlContext.to_payload"><code class="docutils literal notranslate"><span class="pre">ControlContext.to_payload()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ControlContext.__init__"><code class="docutils literal notranslate"><span class="pre">ControlContext.__init__()</span></code></a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.NoTarget"><code class="docutils literal notranslate"><span class="pre">NoTarget</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.NoTarget.targets"><code class="docutils literal notranslate"><span class="pre">NoTarget.targets</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.NoTarget.start"><code class="docutils literal notranslate"><span class="pre">NoTarget.start</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.NoTarget.__init__"><code class="docutils literal notranslate"><span class="pre">NoTarget.__init__()</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.Owner"><code class="docutils literal notranslate"><span class="pre">Owner</span></code></a><ul class="visible nav section-nav flex-column">
@@ -5196,6 +5283,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.Owner.__init__"><code class="docutils literal notranslate"><span class="pre">Owner.__init__()</span></code></a></li>
 </ul>
 </li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.opened"><code class="docutils literal notranslate"><span class="pre">opened()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ServerReport"><code class="docutils literal notranslate"><span class="pre">ServerReport</span></code></a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ServerReport.server_pid"><code class="docutils literal notranslate"><span class="pre">ServerReport.server_pid</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ServerReport.session"><code class="docutils literal notranslate"><span class="pre">ServerReport.session</span></code></a></li>

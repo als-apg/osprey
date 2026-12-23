@@ -454,13 +454,29 @@
 <span class="sd">:func:`write_record` raise — a route surfaces that as ``store_unavailable``</span>
 <span class="sd">rather than writing where no reader will look.</span>
 
-<span class="sd">**2. What a payload must carry.** ``schema`` (exactly</span>
-<span class="sd">:data:`_SCHEMA_VERSION`), ``target`` (a member of</span>
+<span class="sd">**2. What a payload must carry.** ``schema`` (:data:`_SCHEMA_VERSION`, or</span>
+<span class="sd">:data:`_NO_TARGET_SCHEMA_VERSION` for a record on no target, below), ``target`` (a member of</span>
 <span class="sd">:data:`~osprey_connectors.types.CONTROL_TARGETS`) and ``generation`` (a</span>
 <span class="sd">non-negative integer) are the record&#39;s identity. If any of the three is</span>
 <span class="sd">absent, of the wrong type, or unrecognised, there is no record: this is a</span>
 <span class="sd">file that decides whether a real machine is written to, so a hand-edited or</span>
 <span class="sd">future-version payload must not be honoured in part.</span>
+
+<span class="sd">``target`` may also be ``null``, and then the payload is schema</span>
+<span class="sd">:data:`_NO_TARGET_SCHEMA_VERSION` and must carry a</span>
+<span class="sd">``no_target`` block, ``{&quot;targets&quot;: [...], &quot;start&quot;: &lt;target&gt; | null}``: the</span>
+<span class="sd">login this record belongs to may be on the listed targets only and is on none</span>
+<span class="sd">of them, because its start was refused or has not been answered yet</span>
+<span class="sd">(:class:`NoTarget`). That is a state of the record, not a reading of it: a</span>
+<span class="sd">reader that knows nothing about a login&#39;s own targets reads ``target`` as</span>
+<span class="sd">``None`` and resolves no connector, archiver or lane from it. A ``null``</span>
+<span class="sd">target without a usable block is no record, like any other unusable identity,</span>
+<span class="sd">and so is a schema-1 payload with a ``null`` target or a schema-2 payload with</span>
+<span class="sd">one. A record on a target is written at schema 1 exactly as before, so a login</span>
+<span class="sd">whose file names no targets writes the same bytes as a version without them;</span>
+<span class="sd">the second schema marks the one shape a reader from before it cannot read.</span>
+<span class="sd">Such a reader takes it as no record, as it took a ``null`` target at schema 1:</span>
+<span class="sd">the bump states the version, it does not change what an older reader does.</span>
 
 <span class="sd">The other fields are annotations on that identity and degrade on their</span>
 <span class="sd">own, because each has a meaningful &quot;not stated&quot; value that a reader can act</span>
@@ -602,7 +618,9 @@
     <span class="s2">&quot;SWITCH_POSITIONS&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SWITCH_REFUSED&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ControlContext&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;NoTarget&quot;</span><span class="p">,</span>
     <span class="s2">&quot;Owner&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;opened&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ServerReport&quot;</span><span class="p">,</span>
     <span class="s2">&quot;StoppedSince&quot;</span><span class="p">,</span>
     <span class="s2">&quot;applied_detail&quot;</span><span class="p">,</span>
@@ -635,10 +653,14 @@
     <span class="s2">&quot;RecordUnavailable&quot;</span><span class="p">,</span>
 <span class="p">]</span>
 
-<span class="c1">#: The payload version. There is exactly one, and a payload that does not</span>
-<span class="c1">#: spell it is not this record: hooks and record change together, and a</span>
-<span class="c1">#: deployment is regenerated rather than migrated.</span>
+<span class="c1">#: The payload version of a record on a target. A payload that spells neither</span>
+<span class="c1">#: this nor :data:`_NO_TARGET_SCHEMA_VERSION` is not this record: hooks and</span>
+<span class="c1">#: record change together, and a deployment is regenerated rather than migrated.</span>
 <span class="n">_SCHEMA_VERSION</span> <span class="o">=</span> <span class="mi">1</span>
+
+<span class="c1">#: The payload version of a record on no target (``target`` null, with a</span>
+<span class="c1">#: ``no_target`` block). The stdlib hooks restate this literal.</span>
+<span class="n">_NO_TARGET_SCHEMA_VERSION</span> <span class="o">=</span> <span class="mi">2</span>
 
 <span class="c1">#: The record&#39;s filename inside the state directory. The stdlib hooks restate</span>
 <span class="c1">#: this literal.</span>
@@ -746,6 +768,42 @@
 
 
 
+<div class="viewcode-block" id="NoTarget">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.control_context.NoTarget">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">NoTarget</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Why a record names no control target: the login&#39;s own targets, and its start.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        targets: The targets the login may be on, in its login file&#39;s order.</span>
+<span class="sd">        start: The target the login is started on, or ``None`` when it names</span>
+<span class="sd">            none. Whether the start was refused, and why, is the record&#39;s</span>
+<span class="sd">            ``last_switch``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">targets</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+    <span class="n">start</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_no_target_payload</span><span class="p">(</span><span class="n">block</span><span class="p">:</span> <span class="n">NoTarget</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;*block* as the record&#39;s ``no_target`` object.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;targets&quot;</span><span class="p">:</span> <span class="nb">list</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">targets</span><span class="p">),</span> <span class="s2">&quot;start&quot;</span><span class="p">:</span> <span class="n">block</span><span class="o">.</span><span class="n">start</span><span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_parse_no_target</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">NoTarget</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The ``no_target`` block, or ``None`` when it is absent or unusable.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">targets</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;targets&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">targets</span><span class="p">,</span> <span class="nb">list</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">targets</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">start</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;start&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">start</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="n">NoTarget</span><span class="p">(</span><span class="n">targets</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">targets</span><span class="p">),</span> <span class="n">start</span><span class="o">=</span><span class="n">start</span><span class="p">)</span>
+
+
 <div class="viewcode-block" id="ControlContext">
 <a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.control_context.ControlContext">[docs]</a>
 <span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -758,7 +816,9 @@
 <span class="sd">    process.</span>
 
 <span class="sd">    Attributes:</span>
-<span class="sd">        target: The control target the deployment is pointed at.</span>
+<span class="sd">        target: The control target the deployment is pointed at, or ``None``</span>
+<span class="sd">            when the login this record belongs to has no control target</span>
+<span class="sd">            (:attr:`no_target` says why).</span>
 <span class="sd">        generation: How many times that has moved. Minted by the owner and</span>
 <span class="sd">            by nobody else; a reader pins its work to it.</span>
 <span class="sd">        owner: The process allowed to write this file, or ``None`` when the</span>
@@ -777,15 +837,28 @@
 <span class="sd">        switch_epoch: The ``time.time_ns()`` stamp of the last stop or loss</span>
 <span class="sd">            of the record, or ``None`` for a record written before epochs</span>
 <span class="sd">            existed. Kept by :func:`write_record` like ``switch``.</span>
+<span class="sd">        no_target: Set exactly when :attr:`target` is ``None``: the targets the</span>
+<span class="sd">            login may be on and its start. A record built with a target drops</span>
+<span class="sd">            it, so a switch that lands (:func:`terminus`) clears it.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: On construction, a ``None`` target with no ``no_target``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
-    <span class="n">target</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
     <span class="n">generation</span><span class="p">:</span> <span class="nb">int</span>
     <span class="n">owner</span><span class="p">:</span> <span class="n">Owner</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">posture</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">dict</span><span class="p">)</span>
     <span class="n">last_switch</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">switch</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">dict</span><span class="p">)</span>
     <span class="n">switch_epoch</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">no_target</span><span class="p">:</span> <span class="n">NoTarget</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">target</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">&quot;no_target&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">no_target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;A control-context record with no target must say why (no_target)&quot;</span><span class="p">)</span>
 
 <div class="viewcode-block" id="ControlContext.to_payload">
 <a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.control_context.ControlContext.to_payload">[docs]</a>
@@ -799,7 +872,7 @@
 <span class="sd">        never :attr:`posture`: a narrowing is not something a writer can store.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="p">{</span>
-            <span class="s2">&quot;schema&quot;</span><span class="p">:</span> <span class="n">_SCHEMA_VERSION</span><span class="p">,</span>
+            <span class="s2">&quot;schema&quot;</span><span class="p">:</span> <span class="n">_SCHEMA_VERSION</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">target</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">_NO_TARGET_SCHEMA_VERSION</span><span class="p">,</span>
             <span class="s2">&quot;owner&quot;</span><span class="p">:</span> <span class="kc">None</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">owner</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">owner</span><span class="o">.</span><span class="n">to_payload</span><span class="p">(),</span>
             <span class="s2">&quot;target&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">target</span><span class="p">,</span>
             <span class="s2">&quot;generation&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">generation</span><span class="p">,</span>
@@ -807,6 +880,7 @@
             <span class="s2">&quot;last_switch&quot;</span><span class="p">:</span> <span class="kc">None</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">last_switch</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">dict</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">last_switch</span><span class="p">),</span>
             <span class="s2">&quot;switch&quot;</span><span class="p">:</span> <span class="nb">dict</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">switch</span><span class="p">),</span>
             <span class="s2">&quot;switch_epoch&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">switch_epoch</span><span class="p">,</span>
+            <span class="o">**</span><span class="p">({}</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">no_target</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{</span><span class="s2">&quot;no_target&quot;</span><span class="p">:</span> <span class="n">_no_target_payload</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">no_target</span><span class="p">)}),</span>
         <span class="p">}</span></div>
 </div>
 
@@ -856,7 +930,12 @@
 <div class="viewcode-block" id="claimed">
 <a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.control_context.claimed">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">claimed</span><span class="p">(</span>
-    <span class="n">record</span><span class="p">:</span> <span class="n">ControlContext</span><span class="p">,</span> <span class="n">baseline</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">targets</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">record</span><span class="p">:</span> <span class="n">ControlContext</span><span class="p">,</span>
+    <span class="n">baseline</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">targets</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">own</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">start</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ControlContext</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;*record* as a process claiming it holds it, given the deployment&#39;s *baseline* and *targets*.</span>
 
@@ -876,7 +955,70 @@
 <span class="sd">    is returned as it is. So is every switched record when *targets* is not</span>
 <span class="sd">    given: a caller that does not know what the deployment configures moves</span>
 <span class="sd">    nothing on that ground.</span>
+
+<span class="sd">    *own* is the login&#39;s own targets (``None`` when its login file names none)</span>
+<span class="sd">    and *start* its start. A claim that would leave the record on a target</span>
+<span class="sd">    outside *own* leaves it on no target instead (:func:`_without_target`). A</span>
+<span class="sd">    record already on no target stays there while *own* leaves *baseline* out,</span>
+<span class="sd">    and moves to *baseline* at a new generation once the login may be on it.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">record</span><span class="o">.</span><span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">own</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">baseline</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">own</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">_without_target</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">own</span><span class="p">,</span> <span class="n">start</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="n">baseline</span><span class="p">,</span> <span class="n">generation</span><span class="o">=</span><span class="n">record</span><span class="o">.</span><span class="n">generation</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="n">placed</span> <span class="o">=</span> <span class="n">_claimed_on_a_target</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">baseline</span><span class="p">,</span> <span class="n">targets</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">own</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">placed</span><span class="o">.</span><span class="n">target</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">own</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">_without_target</span><span class="p">(</span><span class="n">placed</span><span class="p">,</span> <span class="n">own</span><span class="p">,</span> <span class="n">start</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">placed</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_without_target</span><span class="p">(</span>
+    <span class="n">record</span><span class="p">:</span> <span class="n">ControlContext</span><span class="p">,</span> <span class="n">own</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">start</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ControlContext</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;*record* on no control target: the login may be on *own* only and is on none.</span>
+
+<span class="sd">    A record that was on a target mints ``generation + 1``, because leaving a</span>
+<span class="sd">    target is a move and nothing still bound to it may read as arrived; one</span>
+<span class="sd">    already on none keeps its generation and has its block restated.</span>
+<span class="sd">    Everything else is kept, the last switch terminus with it, which is where</span>
+<span class="sd">    a refused start says why.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">block</span> <span class="o">=</span> <span class="n">NoTarget</span><span class="p">(</span><span class="n">targets</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">own</span><span class="p">),</span> <span class="n">start</span><span class="o">=</span><span class="n">start</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">record</span><span class="o">.</span><span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">no_target</span><span class="o">=</span><span class="n">block</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">generation</span><span class="o">=</span><span class="n">record</span><span class="o">.</span><span class="n">generation</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">no_target</span><span class="o">=</span><span class="n">block</span><span class="p">)</span>
+
+
+<div class="viewcode-block" id="opened">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.control_context.opened">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">opened</span><span class="p">(</span>
+    <span class="n">baseline</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">owner</span><span class="p">:</span> <span class="n">Owner</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">own</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">start</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ControlContext</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The record a claim starts when there is none: *baseline*, generation 0.</span>
+
+<span class="sd">    On no target instead when *own*, the login&#39;s own targets, leaves *baseline*</span>
+<span class="sd">    out (see :func:`claimed`).</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">own</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">baseline</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">own</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">ControlContext</span><span class="p">(</span>
+            <span class="n">target</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+            <span class="n">generation</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+            <span class="n">owner</span><span class="o">=</span><span class="n">owner</span><span class="p">,</span>
+            <span class="n">no_target</span><span class="o">=</span><span class="n">NoTarget</span><span class="p">(</span><span class="n">targets</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">own</span><span class="p">),</span> <span class="n">start</span><span class="o">=</span><span class="n">start</span><span class="p">),</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">ControlContext</span><span class="p">(</span><span class="n">target</span><span class="o">=</span><span class="n">baseline</span><span class="p">,</span> <span class="n">generation</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">owner</span><span class="o">=</span><span class="n">owner</span><span class="p">)</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_claimed_on_a_target</span><span class="p">(</span>
+    <span class="n">record</span><span class="p">:</span> <span class="n">ControlContext</span><span class="p">,</span> <span class="n">baseline</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">targets</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ControlContext</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;:func:`claimed` for a record on a target, before the login&#39;s own targets apply.&quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="n">record</span><span class="o">.</span><span class="n">target</span> <span class="o">==</span> <span class="n">baseline</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">record</span>
     <span class="k">if</span> <span class="n">record</span><span class="o">.</span><span class="n">generation</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
@@ -895,8 +1037,7 @@
         <span class="n">baseline</span><span class="p">,</span>
         <span class="n">record</span><span class="o">.</span><span class="n">generation</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="n">baseline</span><span class="p">,</span> <span class="n">generation</span><span class="o">=</span><span class="n">record</span><span class="o">.</span><span class="n">generation</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span></div>
-
+    <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="n">baseline</span><span class="p">,</span> <span class="n">generation</span><span class="o">=</span><span class="n">record</span><span class="o">.</span><span class="n">generation</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
 
 
 <span class="c1"># -- path resolution --------------------------------------------------------</span>
@@ -1036,17 +1177,25 @@
             <span class="k">return</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">raw</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
         <span class="k">return</span> <span class="kc">None</span>
-    <span class="k">if</span> <span class="n">raw</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;schema&quot;</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">_SCHEMA_VERSION</span><span class="p">:</span>
-        <span class="c1"># Identity comparison, so a JSON ``true`` cannot pass for schema 1.</span>
-        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">schema</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;schema&quot;</span><span class="p">)</span>
     <span class="n">target</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;target&quot;</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">target</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">CONTROL_TARGETS</span><span class="p">:</span>
+    <span class="n">no_target</span><span class="p">:</span> <span class="n">NoTarget</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="c1"># Identity comparisons, so a JSON ``true`` cannot pass for schema 1.</span>
+    <span class="k">if</span> <span class="n">schema</span> <span class="ow">is</span> <span class="n">_SCHEMA_VERSION</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">target</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">CONTROL_TARGETS</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">elif</span> <span class="n">schema</span> <span class="ow">is</span> <span class="n">_NO_TARGET_SCHEMA_VERSION</span><span class="p">:</span>
+        <span class="n">no_target</span> <span class="o">=</span> <span class="n">_parse_no_target</span><span class="p">(</span><span class="n">raw</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;no_target&quot;</span><span class="p">))</span> <span class="k">if</span> <span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">no_target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">else</span><span class="p">:</span>
         <span class="k">return</span> <span class="kc">None</span>
     <span class="n">generation</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;generation&quot;</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">generation</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">generation</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">or</span> <span class="n">generation</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
         <span class="k">return</span> <span class="kc">None</span>
     <span class="n">last_switch</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;last_switch&quot;</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">ControlContext</span><span class="p">(</span>
+        <span class="n">no_target</span><span class="o">=</span><span class="n">no_target</span><span class="p">,</span>
         <span class="n">target</span><span class="o">=</span><span class="n">target</span><span class="p">,</span>
         <span class="n">generation</span><span class="o">=</span><span class="n">generation</span><span class="p">,</span>
         <span class="n">owner</span><span class="o">=</span><span class="n">_parse_owner</span><span class="p">(</span><span class="n">raw</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;owner&quot;</span><span class="p">)),</span>

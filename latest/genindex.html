@@ -469,6 +469,8 @@
 </li>
         <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.ControlContext.__init__">(osprey_connectors.control_context.ControlContext method)</a>
 </li>
+        <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.NoTarget.__init__">(osprey_connectors.control_context.NoTarget method)</a>
+</li>
         <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.Owner.__init__">(osprey_connectors.control_context.Owner method)</a>
 </li>
         <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.ServerReport.__init__">(osprey_connectors.control_context.ServerReport method)</a>
@@ -2367,13 +2369,15 @@
 </li>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.composite.Composite.next_deadline">next_deadline() (osprey_connectors.simulation.composite.Composite method)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="reference/connectors-api/building.html#osprey_connectors.types.NO_ARCHIVER">NO_ARCHIVER (in module osprey_connectors.types)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="reference/connectors-api/services.html#osprey_connectors.service_answers.Outcome.NO_MATCH">NO_MATCH (osprey_connectors.service_answers.Outcome attribute)</a>
 </li>
       <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.posture_store.NO_OWNER">NO_OWNER (in module osprey_connectors.posture_store)</a>
+</li>
+      <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.ControlContext.no_target">no_target (osprey_connectors.control_context.ControlContext attribute)</a>
 </li>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.NoInverse">NoInverse</a>
 </li>
@@ -2392,6 +2396,8 @@
       <li><a href="reference/connectors-api/errors-logging.html#osprey_connectors.errors.NOT_A_CHANNEL">NOT_A_CHANNEL (in module osprey_connectors.errors)</a>
 </li>
       <li><a href="reference/connectors-api/services.html#osprey_connectors.service_answers.Outcome.NOT_LISTED">NOT_LISTED (osprey_connectors.service_answers.Outcome attribute)</a>
+</li>
+      <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.NoTarget">NoTarget (class in osprey_connectors.control_context)</a>
 </li>
       <li><a href="reference/connectors-api/contracts.html#osprey_connectors.control_system.ChannelWriteResult.notes">notes (osprey_connectors.control_system.ChannelWriteResult attribute)</a>
 </li>
@@ -2432,6 +2438,8 @@
       <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.session_hold.open_flag">open_flag() (in module osprey_connectors.session_hold)</a>
 </li>
       <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.session_hold.open_flags">open_flags() (in module osprey_connectors.session_hold)</a>
+</li>
+      <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.opened">opened() (in module osprey_connectors.control_context)</a>
 </li>
       <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.session_hold.HoldFlag.opened_at">opened_at (osprey_connectors.session_hold.HoldFlag attribute)</a>
 </li>
@@ -3599,14 +3607,14 @@
 </li>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.signal_reset">signal_reset() (in module osprey_connectors.simulation.state)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.records.ModelEntry.simulated">simulated (osprey_connectors.simulation.records.ModelEntry attribute)</a>
 
       <ul>
         <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.view.Model.simulated">(osprey_connectors.simulation.view.Model attribute)</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.simulated">simulated() (osprey_connectors.simulation.view.SimulatorView method)</a>
 </li>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SIMULATED_MODELS_FILE">SIMULATED_MODELS_FILE (in module osprey_connectors.simulation.view)</a>
@@ -3657,9 +3665,11 @@
 </li>
       <li><a href="reference/connectors-api/building.html#osprey_connectors.types.STANDIN_TYPES">STANDIN_TYPES (in module osprey_connectors.types)</a>
 </li>
-      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.archive.SeedReport.start">start (osprey_connectors.simulation.archive.SeedReport attribute)</a>
+      <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.NoTarget.start">start (osprey_connectors.control_context.NoTarget attribute)</a>
 
       <ul>
+        <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.archive.SeedReport.start">(osprey_connectors.simulation.archive.SeedReport attribute)</a>
+</li>
         <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.records.BehaviourRecord.start">(osprey_connectors.simulation.records.BehaviourRecord attribute)</a>
 </li>
       </ul></li>
@@ -3867,8 +3877,12 @@
 </li>
       <li><a href="reference/connectors-api/supervision.html#osprey_connectors.ipc.TargetDerivation">TargetDerivation (class in osprey_connectors.ipc)</a>
 </li>
-      <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.ServerReport.targets">targets (osprey_connectors.control_context.ServerReport attribute)</a>
+      <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.NoTarget.targets">targets (osprey_connectors.control_context.NoTarget attribute)</a>
+
+      <ul>
+        <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.ServerReport.targets">(osprey_connectors.control_context.ServerReport attribute)</a>
 </li>
+      </ul></li>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.topoff.tau_period">tau_period() (in module osprey_connectors.simulation.topoff)</a>
 </li>
       <li><a href="reference/connectors-api/utilities.html#osprey_connectors.identity.TERMINAL_USER_ENV">TERMINAL_USER_ENV (in module osprey_connectors.identity)</a>
@@ -3903,10 +3917,10 @@
 </li>
       <li><a href="reference/connectors-api/building.html#osprey_connectors.types.TIER_WORDS">TIER_WORDS (in module osprey_connectors.types)</a>
 </li>
-      <li><a href="reference/connectors-api/building.html#osprey_connectors.types.tier_writes">tier_writes() (in module osprey_connectors.types)</a>
-</li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="reference/connectors-api/building.html#osprey_connectors.types.tier_writes">tier_writes() (in module osprey_connectors.types)</a>
+</li>
       <li><a href="reference/connectors-api/building.html#osprey_connectors.types.TierWord">TierWord (in module osprey_connectors.types)</a>
 </li>
       <li><a href="reference/connectors-api/services.html#osprey_connectors.alarm_log.AlarmHistoryRow.time">time (osprey_connectors.alarm_log.AlarmHistoryRow attribute)</a>

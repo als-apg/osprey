@@ -700,7 +700,8 @@
     <span class="k">else</span><span class="p">:</span>
         <span class="n">record</span><span class="p">,</span> <span class="n">status</span> <span class="o">=</span> <span class="n">control_context</span><span class="o">.</span><span class="n">read_record_status</span><span class="p">(</span><span class="n">path</span><span class="o">=</span><span class="n">record_path</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">record</span><span class="o">.</span><span class="n">target</span>
+        <span class="c1"># A record on no target names no machine: the write is refused as unresolved.</span>
+        <span class="k">return</span> <span class="n">UNRESOLVED</span> <span class="k">if</span> <span class="n">record</span><span class="o">.</span><span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">record</span><span class="o">.</span><span class="n">target</span>
     <span class="k">if</span> <span class="n">stamped</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">stamped</span> <span class="o">=</span> <span class="n">posture_store</span><span class="o">.</span><span class="n">stamped_agent_data_root</span><span class="p">()</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="n">status</span> <span class="o">!=</span> <span class="s2">&quot;missing&quot;</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">stamped</span><span class="p">:</span>
