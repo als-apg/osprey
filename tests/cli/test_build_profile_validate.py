@@ -114,7 +114,11 @@ def test_validate_accumulates_every_failure_into_one_error(tmp_path: Path) -> No
 
 
 def test_valid_profile_validates_silently(tmp_path: Path) -> None:
-    """A profile with no faults returns None rather than raising."""
+    """A profile with no faults returns None rather than raising.
+
+    It declares no ``dispatch:``, ``bluesky_web:`` or ARIEL block, and none of
+    them is required.
+    """
     assert BuildProfile(name="x").validate(tmp_path) is None
 
 
@@ -254,7 +258,8 @@ def test_unknown_bundled_template_is_refused(tmp_path: Path) -> None:
 
 
 def test_shipped_bundled_template_is_accepted(tmp_path: Path) -> None:
-    """A bundled name OSPREY ships produces no failure."""
+    """A bundled name OSPREY ships produces no failure, though the profile dir
+    holds no such template."""
     BuildProfile(name="x", services={"db": ServiceDef(template="osprey.mongodb")}).validate(
         tmp_path
     )
@@ -994,12 +999,6 @@ def test_a_malformed_sidecar_port_override_is_not_reported_as_a_missing_block(
         deploy_services=False,
         config={**HYBRID_SEARCH_ON, "services.qmd.port": "not-a-port"},
     ).validate(tmp_path)
-
-
-def test_a_profile_without_ariel_needs_no_sidecar(tmp_path: Path) -> None:
-    """The prerequisite belongs to the hybrid module; a profile with no ARIEL passes."""
-    BuildProfile(name="x").validate(tmp_path)
-    BuildProfile(name="x", deploy_services=False).validate(tmp_path)
 
 
 # ---------------------------------------------------------------------------

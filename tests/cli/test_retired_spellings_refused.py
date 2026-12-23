@@ -180,6 +180,7 @@ def test_an_unknown_per_server_key_is_refused_naming_the_known_keys() -> None:
         _parse_profile(raw)
 
     message = str(refused.value)
+    assert "`mcp_servers.facility`" in message
     assert "'facility'" in message
     assert "'write'" in message
     assert "did you mean 'writes'" in message
@@ -397,13 +398,6 @@ def test_the_keys_the_build_persists_for_a_config_server_parse() -> None:
         "    phoebus2: {extends: phoebus, env: {A: b}}\n"
         "    controls: {enabled: false}\n"
     )
-
-
-def test_an_unknown_key_of_a_profile_server_names_its_path() -> None:
-    raw = {"name": "t", "mcp_servers": {"facility": {"url": "http://f:9000/mcp", "write": []}}}
-
-    with pytest.raises(BuildProfileError, match=r"`mcp_servers\.facility`"):
-        _parse_profile(raw)
 
 
 def test_an_undeclared_tool_names_the_spelling_its_server_is_declared_in() -> None:

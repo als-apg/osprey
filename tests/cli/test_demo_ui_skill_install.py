@@ -45,13 +45,6 @@ class TestDemoUiRegistry:
         assert art.template_path == SKILL_REL
 
 
-class TestDemoUiTemplateExists:
-    """Wiring point 2: the skill bundle template file itself."""
-
-    def test_skill_file_exists(self):
-        assert SKILL_PATH.exists(), f"SKILL.md not found at {SKILL_PATH}"
-
-
 class TestDemoUiPresetWiring:
     """Wiring point 3: the preset's ``skills:`` directive."""
 
@@ -72,6 +65,7 @@ class TestDemoUiSkillStructure:
 
     @pytest.fixture()
     def skill_text(self):
+        """Wiring point 2: the skill bundle template file itself."""
         return SKILL_PATH.read_text(encoding="utf-8")
 
     def test_has_frontmatter(self, skill_text):

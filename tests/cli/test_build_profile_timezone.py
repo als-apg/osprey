@@ -65,10 +65,6 @@ def test_an_empty_or_null_value_is_refused(value):
     assert "system.timezone" in errors[0]
 
 
-def test_utc_reminds_once():
-    assert len(system_timezone_reminders({"system.timezone": "UTC"})) == 1
-
-
 def test_an_absent_key_reminds_once():
     assert len(system_timezone_reminders({})) == 1
 

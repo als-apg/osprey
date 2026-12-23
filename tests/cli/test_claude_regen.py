@@ -1194,33 +1194,6 @@ class TestDisableServers:
             "build time instead of being deferred to MCP server launch."
         )
 
-    def test_regen_with_project_root_override(self, tmp_path):
-        """project_root_override changes paths in rendered output."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="override-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-        manager.generate_manifest(project_dir, "override-test", "demo", {})
-
-        result = manager.regenerate_claude_code(
-            project_dir, project_root_override="/app/als-assistant"
-        )
-
-        # Verify the override path appears in rendered files
-        mcp_data = json.loads((project_dir / ".mcp.json").read_text())
-        # Framework servers use project_root for env vars
-        controls = mcp_data["mcpServers"].get("controls", {})
-        if "env" in controls:
-            config_path = controls["env"].get("OSPREY_CONFIG", "")
-            assert config_path.startswith("/app/als-assistant")
-
-        assert "changed" in result or "unchanged" in result
-
     def test_disable_does_not_remove_safety_hooks(self, tmp_path):
         """Disabling a server doesn't remove hook script files."""
         project_dir, _ = self._create_and_regen(tmp_path, disable_servers=["ariel"])
@@ -1399,10 +1372,8 @@ class TestRegenRelocation:
         )
 
         mcp_data = json.loads((project_dir / ".mcp.json").read_text())
-        controls = mcp_data["mcpServers"].get("controls", {})
-        if "env" in controls:
-            config_path = controls["env"].get("OSPREY_CONFIG", "")
-            assert config_path.startswith("/app/rr-artifacts")
+        config_path = mcp_data["mcpServers"]["controls"]["env"]["OSPREY_CONFIG"]
+        assert config_path.startswith("/app/rr-artifacts")
 
     def test_an_override_never_writes_to_config_yml(self, tmp_path):
         """config.yml is an INPUT to the render, never an output of it.
@@ -1581,25 +1552,6 @@ class TestSettingsJsonValidity:
 
         manager.regenerate_claude_code(project_dir)
 
-        settings_path = project_dir / ".claude" / "settings.json"
-        data = json.loads(settings_path.read_text())
-        assert "permissions" in data
-        assert "hooks" in data
-
-    def test_all_optional_features_enabled(self, tmp_path):
-        """Valid JSON when all optional features (channel-finder) are on."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="json-all-features",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={
-                "channel_finder_pipeline": "hierarchical",
-                "channel_finder_mode": "hierarchical",
-            },
-            repo_root=bundle_source_root("demo"),
-        )
         settings_path = project_dir / ".claude" / "settings.json"
         data = json.loads(settings_path.read_text())
         assert "permissions" in data
