@@ -112,6 +112,18 @@ def evaluate(rule, values) -> str:
     return "unknown"
 
 
+#: What a health.csv row of the IOC's own severities cites, before its locator.
+XR_IOC = "database-severity,stated,xr-ioc,0a1b2c3"
+
+
+def _ruled_graph(tmp_path: Path, *rows: str):
+    """The fixture graph with *rows* added to ``health.csv``."""
+    tables = copy_tables(tmp_path / "panels")
+    with (tables / "health.csv").open("a") as health:
+        health.writelines(f"{row}\n" for row in rows)
+    return load_graph(write_fixture_facility(tmp_path / "facility.json"), tables)
+
+
 def flagged(state: str, item: Light) -> str:
     """The engine's state as a light draws it: a light with unsupported rows is never
     normal; disagreement elsewhere does not colour a value every row calls normal."""
@@ -205,10 +217,10 @@ def test_a_light_with_rows_it_cannot_evaluate_is_never_normal(panel_graph) -> No
 
 
 def test_a_text_label_row_cannot_be_written_and_the_light_is_unknown(tmp_path) -> None:
-    tables = copy_tables(tmp_path / "panels")
-    with (tables / "health.csv").open("a") as rows:
-        rows.write("XR01-PS1:On-Sts,ON,normal,screen,stated,xr-screens,4d5e6f7,ps.screen:1\n")
-    graph = load_graph(write_fixture_facility(tmp_path / "facility.json"), tables)
+    graph = _ruled_graph(
+        tmp_path,
+        "XR01-PS1:On-Sts,ON,normal,screen,stated,xr-screens,4d5e6f7,ps.screen:1",
+    )
     assert ladder(graph, [light(graph, "XR01-PS1:On-Sts")]) == "label condition"
     doc, _ = draw(card("label", light(graph, "XR01-PS1:On-Sts")), graph)
     assert unexpressed(doc) == 1
@@ -408,12 +420,14 @@ def test_a_dense_strip_breaks_into_rows_instead_of_shrinking(panel_graph) -> Non
     doc, _ = draw(invented_views()[0], panel_graph)
     axes = _axes(doc)
     assert len(axes) > 1
-    for n in nodes(doc):
-        thing = n["props"].get("tooltip", "")
-        if thing.startswith("D") and n["type"] == "polygon":
-            kind = ("quadrupole_f", "quadrupole_d", "bend")[int(thing[1:]) % 3]
-            natural = symbols.WIDTH_UNITS[kind] * SYMBOL_UNIT
-            assert n["geometry"]["width"] >= natural * MIN_STRIP_SCALE - 1  # whole pixels
+    drawn_symbols = [
+        n for n in _by_type(doc, "polygon") if n["props"].get("tooltip", "").startswith("D")
+    ]
+    assert drawn_symbols
+    for n in drawn_symbols:
+        kind = ("quadrupole_f", "quadrupole_d", "bend")[int(n["props"]["tooltip"][1:]) % 3]
+        natural = symbols.WIDTH_UNITS[kind] * SYMBOL_UNIT
+        assert n["geometry"]["width"] >= natural * MIN_STRIP_SCALE - 1  # whole pixels
 
 
 def test_each_row_of_a_strip_has_a_locator_of_its_own_stretch(panel_graph) -> None:
@@ -660,13 +674,13 @@ def _shapes(doc: dict, thing: str) -> list[dict]:
 
 def test_a_strip_symbols_state_is_a_live_ring_and_word_never_its_fill(tmp_path) -> None:
     channel = "XR01-QF1:Current-RB"
-    tables = copy_tables(tmp_path / "panels")
-    with (tables / "health.csv").open("a") as rows:
-        for value, state in ((">=7", "bad"), ("<1", "warn"), ("2", "normal")):
-            rows.write(
-                f"{channel},{value},{state},database-severity,stated,xr-ioc,0a1b2c3,m.db:1\n"
-            )
-    graph = load_graph(write_fixture_facility(tmp_path / "facility.json"), tables)
+    graph = _ruled_graph(
+        tmp_path,
+        *(
+            f"{channel},{value},{state},{XR_IOC},m.db:1"
+            for value, state in ((">=7", "bad"), ("<1", "warn"), ("2", "normal"))
+        ),
+    )
     view = place_view(with_symbols(graph, SYMBOLS, ABOVE), "XR/XR01")
     doc = stub_render(view, graph, colours={"quadrupole": "#2f9e52"})
     ring, word = _ring(doc, "XR01:QF1")
@@ -905,11 +919,11 @@ def test_a_light_over_many_channels_names_their_count_not_each(panel_graph) -> N
 
 
 def test_agreeing_sources_write_a_condition_once_and_literals_never_disagree(tmp_path) -> None:
-    tables = copy_tables(tmp_path / "panels")
-    with (tables / "health.csv").open("a") as rows:
-        rows.write("XR01-PS1:On-Sts,1,normal,screen,stated,xr-screens,4d5e6f7,ps.screen:1\n")
-        rows.write("XR01-PS1:On-Sts,0,warn,screen,stated,xr-screens,4d5e6f7,ps.screen:2\n")
-    graph = load_graph(write_fixture_facility(tmp_path / "facility.json"), tables)
+    graph = _ruled_graph(
+        tmp_path,
+        "XR01-PS1:On-Sts,1,normal,screen,stated,xr-screens,4d5e6f7,ps.screen:1",
+        "XR01-PS1:On-Sts,0,warn,screen,stated,xr-screens,4d5e6f7,ps.screen:2",
+    )
     item = light(graph, "XR01-PS1:On-Sts")
     rule = ladder(graph, [item])
     assert rule.arms == (("{0} == 0", "warn"), ("{0} == 1", "normal"))
@@ -928,10 +942,10 @@ def test_a_one_channel_roll_up_node_over_the_limit_is_an_aggregate(panel_graph, 
 
 
 def test_an_unwritable_channel_leaves_its_siblings_arms_and_never_normal(tmp_path) -> None:
-    tables = copy_tables(tmp_path / "panels")
-    with (tables / "health.csv").open("a") as rows:
-        rows.write("XR01-PS1:On-Sts,ON,normal,screen,stated,xr-screens,4d5e6f7,ps.screen:1\n")
-    graph = load_graph(write_fixture_facility(tmp_path / "facility.json"), tables)
+    graph = _ruled_graph(
+        tmp_path,
+        "XR01-PS1:On-Sts,ON,normal,screen,stated,xr-screens,4d5e6f7,ps.screen:1",
+    )
     items = [light(graph, "XR01-PS1:On-Sts"), light(graph, "XR02-IP1:Pressure-RB")]
     assert ladder(graph, items[:1]) == "label condition"  # alone, its light is unknown
     rule = ladder(graph, items)
@@ -968,11 +982,11 @@ def shown(state: str) -> dict:
 
 
 def test_a_drawn_node_with_an_unwritable_channel_shows_its_siblings_states(tmp_path) -> None:
-    tables = copy_tables(tmp_path / "panels")
-    with (tables / "health.csv").open("a") as rows:
-        rows.write("XR01-PS1:On-Sts,ON,normal,screen,stated,xr-screens,4d5e6f7,ps.screen:1\n")
-        rows.write("XR02-IP1:Pressure-RB,3,normal,screen,stated,xr-screens,4d5e6f7,vac.screen:1\n")
-    graph = load_graph(write_fixture_facility(tmp_path / "facility.json"), tables)
+    graph = _ruled_graph(
+        tmp_path,
+        "XR01-PS1:On-Sts,ON,normal,screen,stated,xr-screens,4d5e6f7,ps.screen:1",
+        "XR02-IP1:Pressure-RB,3,normal,screen,stated,xr-screens,4d5e6f7,vac.screen:1",
+    )
     a, b = "XR02-IP1:Pressure-RB", "XR01-PS1:On-Sts"  # A: >=5 bad, <1 warn, 3 normal; B: a label
     alone, _ = draw(card("a", Light(a)), graph)
     assert drawn(alone, _by_type(alone, "polygon")[0], {a: 3}) == shown(
@@ -1161,16 +1175,18 @@ def test_each_prop_of_a_light_reads_its_channels_and_writes_only_its_arms(panel_
     doc, _ = draw(card("node", Node("n", None, RULED, False)), panel_graph)
     rule = ladder(panel_graph, items, node=True)
     arms = [condition for condition, _ in rule.arms]
+    writable = set(arms) | {  # one arm, or arms of one look joined
+        " or ".join(f"({arm})" for arm in some)
+        for count in range(2, len(arms) + 1)
+        for some in itertools.combinations(arms, count)
+    }
     ruled = [n for n in nodes(doc) if n.get("rules")]
     assert len(ruled) == 2  # the shape and its mark
     for node in ruled:
         for found in node["rules"]:
             assert [pv["name"] for pv in found["pvs"]] == list(RULED)
-            for condition in found["conditions"]:  # one arm, or arms of one look joined
-                assert condition["expression"] in arms or all(
-                    f"({arm})" in condition["expression"] or arm not in condition["expression"]
-                    for arm in arms
-                )
+            assert found["conditions"]
+            assert {condition["expression"] for condition in found["conditions"]} <= writable
     assert max(_engine_lengths(doc)) == layout.engine_length(rule)
 
 
@@ -1452,36 +1468,54 @@ def test_a_channel_writes_the_shortest_condition_per_state(tmp_path) -> None:
     )
 
 
-def test_a_run_of_integer_values_is_one_test(tmp_path) -> None:
-    tables = copy_tables(tmp_path / "panels")
-    with (tables / "health.csv").open("a") as rows:
-        for value in (1, 2, 3, 4):
-            rows.write(
-                f"XR09-LOOSE1:Fault-Sts,{value},bad,database-severity,stated,xr-ioc,0a1b2c3,l.db:{value}\n"
-            )
-        rows.write(
-            "XR09-LOOSE1:Fault-Sts,0,normal,database-severity,stated,xr-ioc,0a1b2c3,l.db:9\n"
-        )
-    graph = load_graph(write_fixture_facility(tmp_path / "facility.json"), tables)
-    item = light(graph, "XR09-LOOSE1:Fault-Sts")
+@pytest.mark.parametrize(
+    ("rows", "first_arms", "values"),
+    [
+        pytest.param(
+            (
+                *(f"XR09-LOOSE1:Fault-Sts,{v},bad,{XR_IOC},l.db:{v}" for v in (1, 2, 3, 4)),
+                f"XR09-LOOSE1:Fault-Sts,0,normal,{XR_IOC},l.db:9",
+            ),
+            (("{0} == {0} // 1 and 1 <= {0} <= 4", "bad"),),
+            (-1, 0, 0.5, 1, 1.5, 2, 3, 4, 4.5, 5),
+            id="a-run-of-integer-values-is-one-test",
+        ),
+        pytest.param(
+            (f"XR02-QD1:Current-RB,>=8,bad,{XR_IOC},m.db:9",),
+            (),
+            (-3, -2, -1, 0, 0.5, 1, 2, 3, 4, 5, 6, 7, 7.5, 8, 9, 10, 11),
+            id="bit-tests-and-other-rows",
+        ),
+        pytest.param(
+            (
+                f"XR09-LOOSE1:Fault-Sts,>1,bad,{XR_IOC},l.db:3",
+                f"XR09-LOOSE1:Fault-Sts,<0,warn,{XR_IOC},l.db:4",
+            ),
+            (("{0} >= 1", "bad"), ("{0} < 0", "warn")),
+            (-1, -0.5, 0, 0.5, 1, 1.5, 2),
+            id="bad-above-its-last-value-writes-an-open-bound",
+        ),
+    ],
+)
+def test_a_channels_ladder_is_exact_at_every_value(tmp_path, rows, first_arms, values) -> None:
+    graph = _ruled_graph(tmp_path, *rows)
+    item = light(graph, rows[0].split(",")[0])
     rule = ladder(graph, [item])
-    assert rule.arms[0] == ("{0} == {0} // 1 and 1 <= {0} <= 4", "bad")
-    for value in (-1, 0, 0.5, 1, 1.5, 2, 3, 4, 4.5, 5):
+    assert rule.arms[: len(first_arms)] == first_arms
+    for value in values:
         assert evaluate(rule, [value]) == flagged(channel_state(graph, item.channel, value), item)
 
 
 def test_the_simplified_ladder_is_the_worst_state_for_every_combination(tmp_path) -> None:
     import itertools
 
-    tables = copy_tables(tmp_path / "panels")
-    with (tables / "health.csv").open("a") as rows:
-        rows.write(
-            "XR09-LOOSE1:Fault-Sts,0,normal,database-severity,stated,xr-ioc,0a1b2c3,l.db:3\n"
-        )
-        rows.write("XR09-LOOSE1:Fault-Sts,3,warn,database-severity,stated,xr-ioc,0a1b2c3,l.db:4\n")
-        rows.write("XR09-LOOSE1:Fault-Sts,>=4,bad,database-severity,stated,xr-ioc,0a1b2c3,l.db:5\n")
-        rows.write("XR02-QD1:Current-RB,>=6,bad,database-severity,stated,xr-ioc,0a1b2c3,m.db:7\n")
-    graph = load_graph(write_fixture_facility(tmp_path / "facility.json"), tables)
+    graph = _ruled_graph(
+        tmp_path,
+        f"XR09-LOOSE1:Fault-Sts,0,normal,{XR_IOC},l.db:3",
+        f"XR09-LOOSE1:Fault-Sts,3,warn,{XR_IOC},l.db:4",
+        f"XR09-LOOSE1:Fault-Sts,>=4,bad,{XR_IOC},l.db:5",
+        f"XR02-QD1:Current-RB,>=6,bad,{XR_IOC},m.db:7",
+    )
     # literals with agreeing and disagreeing sources, comparisons, bit tests beside a
     # comparison, a flagged light
     channels = ("XR09-LOOSE1:Fault-Sts", "XR01-IP1:State-Sts", "XR02-QD1:Current-RB")
@@ -1497,30 +1531,6 @@ def test_the_simplified_ladder_is_the_worst_state_for_every_combination(tmp_path
         assert evaluate(rule, list(combo)) == expected, combo
     formula = " ".join(condition for condition, _ in rule.arms)
     assert "not (" not in formula  # no negation of what an earlier arm already ruled out
-
-
-def test_a_channel_with_bit_tests_and_other_rows_is_exact_too(tmp_path) -> None:
-    tables = copy_tables(tmp_path / "panels")
-    with (tables / "health.csv").open("a") as rows:
-        rows.write("XR02-QD1:Current-RB,>=8,bad,database-severity,stated,xr-ioc,0a1b2c3,m.db:9\n")
-    graph = load_graph(write_fixture_facility(tmp_path / "facility.json"), tables)
-    item = light(graph, "XR02-QD1:Current-RB")
-    rule = ladder(graph, [item])
-    for value in (-3, -2, -1, 0, 0.5, 1, 2, 3, 4, 5, 6, 7, 7.5, 8, 9, 10, 11):
-        assert evaluate(rule, [value]) == flagged(channel_state(graph, item.channel, value), item)
-
-
-def test_a_channel_bad_above_its_last_value_writes_an_open_bound(tmp_path) -> None:
-    tables = copy_tables(tmp_path / "panels")
-    with (tables / "health.csv").open("a") as rows:
-        rows.write("XR09-LOOSE1:Fault-Sts,>1,bad,database-severity,stated,xr-ioc,0a1b2c3,l.db:3\n")
-        rows.write("XR09-LOOSE1:Fault-Sts,<0,warn,database-severity,stated,xr-ioc,0a1b2c3,l.db:4\n")
-    graph = load_graph(write_fixture_facility(tmp_path / "facility.json"), tables)
-    item = light(graph, "XR09-LOOSE1:Fault-Sts")
-    rule = ladder(graph, [item])
-    assert rule.arms[:2] == (("{0} >= 1", "bad"), ("{0} < 0", "warn"))
-    for value in (-1, -0.5, 0, 0.5, 1, 1.5, 2):
-        assert evaluate(rule, [value]) == flagged(channel_state(graph, item.channel, value), item)
 
 
 def test_a_rack_unit_draws_one_light_over_its_channels_and_its_parts(tmp_path):

@@ -89,34 +89,26 @@ def test_a_written_property_is_a_setpoint_and_a_read_one_a_readback(
 
 
 @pytest.mark.parametrize("axis", ["x", "y"])
-def test_an_orbit_result_is_a_monitor_on_its_axis(axis: str) -> None:
-    description = vocabulary.describe(
-        record({"result": "orbit", "axis": axis}, element=MONITORS[0])
-    )
+@pytest.mark.parametrize(
+    ("result", "element", "role", "kind"),
+    [
+        pytest.param({"result": "orbit"}, MONITORS[0], "monitor", "monitor", id="orbit"),
+        *(
+            pytest.param(
+                {"result": "twiss", "parameter": parameter}, MONITORS[0], "output", None,
+                id=f"twiss-{parameter}",
+            )
+            for parameter in ("beta", "alpha", "nu")
+        ),
+        pytest.param({"result": "tune"}, None, "output", None, id="tune-with-no-element"),
+    ],
+)  # fmt: skip
+def test_a_result_is_a_monitor_or_an_output_on_its_axis(
+    result: dict[str, str], element: str | None, role: str, kind: str | None, axis: str
+) -> None:
+    description = vocabulary.describe(record({**result, "axis": axis}, element=element))
 
-    assert description == {
-        "engine_role": "monitor",
-        "plane": axis,
-        "refresh": "pass",
-        "kind": "monitor",
-    }
-
-
-@pytest.mark.parametrize("parameter", ["beta", "alpha", "nu"])
-@pytest.mark.parametrize("axis", ["x", "y"])
-def test_a_twiss_result_is_an_output_on_its_axis(parameter: str, axis: str) -> None:
-    description = vocabulary.describe(
-        record({"result": "twiss", "parameter": parameter, "axis": axis}, element=MONITORS[0])
-    )
-
-    assert description == {"engine_role": "output", "plane": axis, "refresh": "pass", "kind": None}
-
-
-@pytest.mark.parametrize("axis", ["x", "y"])
-def test_a_tune_is_an_output_with_no_element(axis: str) -> None:
-    description = vocabulary.describe(record({"result": "tune", "axis": axis}, element=None))
-
-    assert description == {"engine_role": "output", "plane": axis, "refresh": "pass", "kind": None}
+    assert description == {"engine_role": role, "plane": axis, "refresh": "pass", "kind": kind}
 
 
 def test_describe_reads_a_record_by_attribute_too() -> None:
@@ -127,12 +119,6 @@ def test_describe_reads_a_record_by_attribute_too() -> None:
         engine = {"property": "main_strength"}
 
     assert vocabulary.describe(Record())["engine_role"] == "setpoint"
-
-
-def test_describe_returns_only_the_four_contract_keys() -> None:
-    description = vocabulary.describe(record({"property": "main_strength"}))
-
-    assert set(description) == {"engine_role", "plane", "refresh", "kind"}
 
 
 @pytest.mark.parametrize(
@@ -298,20 +284,24 @@ def test_an_rf_setpoint_on_a_4d_deck_stops_naming_the_cavity(
     assert "6D" in stop.detail
 
 
-@pytest.mark.parametrize("prop", ["frequency", "voltage"])
-def test_an_rf_readback_on_a_4d_deck_is_accepted(ring_4d: LoadedDeck, prop: str) -> None:
-    entry = vocabulary.check_record(record({"property": prop}, element=RF_CAVITY), ring_4d)
-
-    assert entry.engine_role == "readback"
-
-
-def test_a_corrector_setpoint_on_a_4d_deck_is_accepted(ring_4d: LoadedDeck) -> None:
+@pytest.mark.parametrize(
+    ("prop", "element", "direction", "role"),
+    [
+        pytest.param("frequency", RF_CAVITY, "read", "readback", id="frequency-readback"),
+        pytest.param("voltage", RF_CAVITY, "read", "readback", id="voltage-readback"),
+        pytest.param(
+            "x_kick", HORIZONTAL_CORRECTORS[0], "write", "setpoint", id="corrector-setpoint"
+        ),
+    ],
+)
+def test_a_4d_deck_takes_rf_readbacks_and_corrector_setpoints(
+    ring_4d: LoadedDeck, prop: str, element: str, direction: str, role: str
+) -> None:
     entry = vocabulary.check_record(
-        record({"property": "x_kick"}, element=HORIZONTAL_CORRECTORS[0], direction="write"),
-        ring_4d,
+        record({"property": prop}, element=element, direction=direction), ring_4d
     )
 
-    assert entry.engine_role == "setpoint"
+    assert entry.engine_role == role
 
 
 @pytest.mark.parametrize("element", [MONITORS[0], DIPOLE, QUADRUPOLES[0]])

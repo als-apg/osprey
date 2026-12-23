@@ -286,11 +286,15 @@ class TestAttrs:
         }
         assert not refusals
 
-    def test_a_value_may_hold_an_equals_sign(self) -> None:
-        assert parse_attrs("note=a=b", Refusals(), "relations.csv", 2) == {"note": "a=b"}
-
-    def test_an_empty_cell_is_no_attributes(self) -> None:
-        assert parse_attrs("", Refusals(), "relations.csv", 2) == {}
+    @pytest.mark.parametrize(
+        ("text", "attrs"),
+        [
+            pytest.param("note=a=b", {"note": "a=b"}, id="a_value_may_hold_an_equals_sign"),
+            pytest.param("", {}, id="an_empty_cell_is_no_attributes"),
+        ],
+    )
+    def test_a_cell_gives_its_attributes(self, text: str, attrs: dict[str, str]) -> None:
+        assert parse_attrs(text, Refusals(), "relations.csv", 2) == attrs
 
     @pytest.mark.parametrize(
         ("text", "value", "problem"),

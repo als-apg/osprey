@@ -115,7 +115,7 @@ def test_header_less_document_is_refused() -> None:
 
 
 def test_non_string_header_is_refused() -> None:
-    with pytest.raises(FacilityDocumentError, match="rebuild with osprey build"):
+    with pytest.raises(FacilityDocumentError, match="is 4; this reader reads"):
         FacilityDocument(_document(schema=4))
 
 
@@ -142,7 +142,7 @@ def test_non_object_is_refused(tmp_path: Path, text: str) -> None:
 def test_unreadable_file_is_refused(tmp_path: Path) -> None:
     path = tmp_path / FACILITY_FILE
     path.write_bytes(b"\xff\xfe\x00bad")
-    with pytest.raises(FacilityDocumentError, match="rebuild with osprey build"):
+    with pytest.raises(FacilityDocumentError, match="cannot be read"):
         FacilityDocument.from_file(path)
 
 

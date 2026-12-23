@@ -247,7 +247,7 @@ class TestStubs:
             _row(type="cabled_to", subject="QF2", object="QX9", attrs="cable=C2"),
             stub_unknown=True,
         )
-        assert out == [] or all("QX9" not in str(c) for c in out)
+        assert out == []
         assert "QX9" not in stubs
         assert len(messages) == 1
         assert "stubbed with two classes: PowerSupply, Quadrupole" in messages[0]

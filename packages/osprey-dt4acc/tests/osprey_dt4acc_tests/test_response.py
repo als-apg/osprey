@@ -138,35 +138,31 @@ def by_row(answer: ResponseMatrix) -> dict[str, np.ndarray]:
 # -- refusals, before anything is solved ----------------------------------------------
 
 
+NOT_A_CORRECTOR = "is not a wired corrector setpoint"
+NOT_A_STEP = "give a finite non-zero step"
+
+
 @pytest.mark.parametrize(
-    ("corrector", "reason"),
+    ("correctors", "step", "says"),
     [
-        ("SR:NOT:WIRED", "not wired"),
-        (HCM_RB, "a readback"),
-        (QF, "a strength setpoint"),
-        (BPMS_X[0], "a monitor"),
-        (TUNE_X, "a tune"),
+        pytest.param(["SR:NOT:WIRED"], {"SR:NOT:WIRED": 1.0}, NOT_A_CORRECTOR, id="not-wired"),
+        pytest.param([HCM_RB], {HCM_RB: 1.0}, NOT_A_CORRECTOR, id="a-readback"),
+        pytest.param([QF], {QF: 1.0}, NOT_A_CORRECTOR, id="a-strength-setpoint"),
+        pytest.param([BPMS_X[0]], {BPMS_X[0]: 1.0}, NOT_A_CORRECTOR, id="a-monitor"),
+        pytest.param([TUNE_X], {TUNE_X: 1.0}, NOT_A_CORRECTOR, id="a-tune"),
+        pytest.param([HCM, VCM, HCM], STEPS, "is named twice", id="named-twice"),
+        pytest.param([HCM], {}, NOT_A_STEP, id="step-missing"),
+        pytest.param([HCM], {HCM: 0.0}, NOT_A_STEP, id="step-zero"),
+        pytest.param([HCM], {HCM: math.nan}, NOT_A_STEP, id="step-nan"),
+        pytest.param([HCM], {HCM: math.inf}, NOT_A_STEP, id="step-inf"),
+        pytest.param([HCM], {HCM: "wide"}, NOT_A_STEP, id="step-not-a-number"),
     ],
 )
-def test_a_corrector_that_is_no_wired_kick_setpoint_is_refused(
-    deck: Path, corrector: str, reason: str
+def test_a_request_the_engine_cannot_step_is_refused(
+    deck: Path, correctors: list[str], step: dict[str, Any], says: str
 ) -> None:
-    del reason
-    with pytest.raises(RequestRefused, match=f"corrector {corrector} is not a wired corrector"):
-        response_matrix(deck, wiring(), None, [corrector], {corrector: 1.0})
-
-
-def test_a_corrector_named_twice_is_refused(deck: Path) -> None:
-    with pytest.raises(RequestRefused, match=f"corrector {HCM} is named twice"):
-        response_matrix(deck, wiring(), None, [HCM, VCM, HCM], STEPS)
-
-
-@pytest.mark.parametrize("width", [None, 0.0, math.nan, math.inf, "wide"])
-def test_a_step_that_is_missing_not_finite_or_zero_is_refused(deck: Path, width: Any) -> None:
-    step = {} if width is None else {HCM: width}
-
-    with pytest.raises(RequestRefused, match="give a finite non-zero step"):
-        response_matrix(deck, wiring(), None, [HCM], step)
+    with pytest.raises(RequestRefused, match=f"corrector {correctors[0]} .*{says}"):
+        response_matrix(deck, wiring(), None, correctors, step)
 
 
 @pytest.mark.parametrize("kind", ["trajectory", "Orbit", ""])
@@ -184,6 +180,7 @@ def test_settings_are_refused_as_the_engine_takes_none(deck: Path) -> None:
         response_matrix(deck, wiring(), {"dt4acc": {"tol": 1}}, [HCM], STEPS)
 
     assert stop.value.kind == "engine-invalid"
+    assert "takes no settings" in str(stop.value)
 
 
 def test_the_engine_exports_the_response_matrix() -> None:

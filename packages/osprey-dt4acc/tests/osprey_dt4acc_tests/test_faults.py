@@ -165,18 +165,28 @@ def test_the_engine_exports_the_package_s_error_variables() -> None:
 # -- build: refusals before anything is solved --------------------------------------------
 
 
-@pytest.mark.parametrize("key", ["HCM_01/dx", "BPM_01/dy", "QF_01/roll", "QD_01/dx", "nowhere"])
-def test_build_refuses_a_key_that_is_no_setpoint_and_no_declared_fault(
-    deck: Path, key: str
+NO_SLOT = "names no wired setpoint of the model and no error it declares"
+OUT_OF_RANGE = "write a value inside"
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "says"),
+    [
+        pytest.param("HCM_01/dx", SHIFT, NO_SLOT, id="a-corrector"),
+        pytest.param("BPM_01/dy", SHIFT, NO_SLOT, id="a-monitor"),
+        pytest.param("QF_01/roll", SHIFT, NO_SLOT, id="no-such-field"),
+        pytest.param("QD_01/dx", SHIFT, NO_SLOT, id="a-readback-only-quadrupole"),
+        pytest.param("nowhere", SHIFT, NO_SLOT, id="no-element"),
+        pytest.param("QF_01/dx", 2 * faults.MAX_OFFSET_M, OUT_OF_RANGE, id="over-its-range"),
+        pytest.param("QF_01/dx", -math.inf, OUT_OF_RANGE, id="minus-infinity"),
+        pytest.param("QF_01/dx", math.nan, OUT_OF_RANGE, id="nan"),
+    ],
+)
+def test_build_refuses_an_undeclared_key_and_a_seed_outside_its_range(
+    deck: Path, key: str, value: float, says: str
 ) -> None:
-    with pytest.raises(RequestRefused, match=key):
-        engine.build(MODEL, wiring(), deck, None, active={key: SHIFT})
-
-
-@pytest.mark.parametrize("value", [2 * faults.MAX_OFFSET_M, -math.inf, math.nan])
-def test_build_refuses_a_seed_outside_its_range(deck: Path, value: float) -> None:
-    with pytest.raises(RequestRefused, match="QF_01/dx"):
-        engine.build(MODEL, wiring(), deck, None, active={"QF_01/dx": value})
+    with pytest.raises(RequestRefused, match=f"{key} .*{says}"):
+        engine.build(MODEL, wiring(), deck, None, active={key: value})
 
 
 @pytest.mark.parametrize("key", [HCM, "QF_01/dx"])
