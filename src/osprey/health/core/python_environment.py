@@ -1,10 +1,10 @@
 """Core ``python_environment`` health category.
 
-Reports the running Python version (warn below 3.11), whether a virtual
+Reports the running Python version (warn below 3.11.5), whether a virtual
 environment is active, and whether the core runtime dependencies import.
 Emits three rows:
 
-* ``python_version`` — ``warning`` below 3.11, else ``ok``;
+* ``python_version`` — ``warning`` below 3.11.5, else ``ok``;
 * ``virtual_environment`` — ``warning`` when not running inside a venv, else ``ok``;
 * ``core_dependencies`` — ``error`` listing any of ``click``/``rich``/``yaml``/
   ``jinja2``/``litellm`` that fail to import, else ``ok``.
@@ -63,12 +63,12 @@ def _check_python_environment() -> list[CheckResult]:
 def _check_python_version() -> CheckResult:
     version = sys.version_info
     version_str = f"{version.major}.{version.minor}.{version.micro}"
-    if version < (3, 11):
+    if version < (3, 11, 5):
         return CheckResult(
             "python_version",
             CATEGORY,
             Status.WARNING,
-            f"Python {version_str} (recommended: 3.11+)",
+            f"Python {version_str} (recommended: 3.11.5+)",
         )
     return CheckResult("python_version", CATEGORY, Status.OK, f"Python {version_str}")
 

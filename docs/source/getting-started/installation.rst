@@ -379,7 +379,7 @@ Troubleshooting
       you're using). Re-source your shell profile if needed: ``source ~/.zshrc``
 
    **Python version mismatch**
-      OSPREY requires Python 3.11+. Check with ``python3 --version``. The ``uv`` tool
+      OSPREY requires Python 3.11.5+. Check with ``python3 --version``. The ``uv`` tool
       can install the right version automatically.
 
    **Verification checklist:**

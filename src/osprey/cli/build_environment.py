@@ -367,7 +367,7 @@ def _project_requires_python() -> str:
         requires = distribution("osprey-framework").metadata["Requires-Python"]
     except PackageNotFoundError:
         requires = None
-    return requires or ">=3.11"
+    return requires or ">=3.11.5"
 
 
 def _requirement_key(requirement: str) -> tuple[str, bool]:

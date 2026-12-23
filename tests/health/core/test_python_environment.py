@@ -11,6 +11,8 @@ import importlib.util
 import sys
 from collections import namedtuple
 
+import pytest
+
 from osprey.health.core.python_environment import (
     CORE_DEPENDENCIES,
     python_environment,
@@ -46,12 +48,13 @@ def test_python_version_ok_on_supported(monkeypatch) -> None:
     assert "3.12.4" in row.message
 
 
-def test_python_version_warns_below_311(monkeypatch) -> None:
-    monkeypatch.setattr(sys, "version_info", _VersionInfo(3, 10, 9, "final", 0))
+@pytest.mark.parametrize("version", [(3, 10, 9), (3, 11, 4)])
+def test_python_version_warns_below_the_floor(monkeypatch, version) -> None:
+    monkeypatch.setattr(sys, "version_info", _VersionInfo(*version, "final", 0))
     row = _run()["python_version"]
     assert row.status is Status.WARNING
-    assert "3.10.9" in row.message
-    assert "3.11+" in row.message
+    assert ".".join(map(str, version)) in row.message
+    assert "3.11.5+" in row.message
 
 
 def test_virtual_environment_active_via_base_prefix(monkeypatch) -> None:
