@@ -113,49 +113,142 @@ def test_every_refusal_is_a_configuration_error() -> None:
         parse_deploy_block({"deploy": {}})
 
 
+_BEAM_VIEWER = {
+    "name": "beam-viewer",
+    "url": "git.example.org:5050/physics/beam-viewer",
+    "image": "beam-viewer:latest",
+}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "fragments"),
+    [
+        # ci -- the platform name, and only platforms with a template
+        pytest.param({"ci": None}, ("'ci' is required", "'gitlab'"), id="ci-missing"),
+        pytest.param(
+            {"ci": "jenkins"},
+            ("'jenkins'", "no pipeline template", *map(repr, SUPPORTED_CI_PLATFORMS)),
+            id="ci-unsupported-names-the-supported",
+        ),
+        # `ci:` names the platform, not a mapping of pipeline coordinates: everything
+        # else comes from the CI environment at run time.
+        pytest.param(
+            {"ci": {"provider": "gitlab", "project_id": 951}},
+            ("names the platform as a string", "not a mapping"),
+            id="ci-legacy-mapping",
+        ),
+        # A `gitlab:` block is not a deploy key: the platform is named through `ci:`.
+        pytest.param(
+            {"gitlab": {"host": "git.example.org", "project_id": 951}},
+            ("'gitlab' is not a deploy key", 'ci: "gitlab"'),
+            id="removed-gitlab-block",
+        ),
+        # image_source and registry
+        pytest.param(
+            {"registry": None},
+            ("'registry' is required when image_source is 'registry'",),
+            id="registry-missing-when-images-are-pulled",
+        ),
+        pytest.param(
+            {"image_source": "rsync"},
+            ("'rsync'", *map(repr, IMAGE_SOURCES)),
+            id="image-source-unknown-names-the-valid",
+        ),
+        pytest.param(
+            {"registry": {"url": ""}}, ("'registry.url' is required",), id="registry-url-empty"
+        ),
+        # An image reference built from a scheme-prefixed URL is unpullable, and the
+        # failure would otherwise surface only on the deploy host.
+        pytest.param(
+            {"registry": {"url": "https://git.example.org:5050/physics"}},
+            ("'registry.url' must not include a scheme",),
+            id="registry-url-with-a-scheme",
+        ),
+        pytest.param(
+            {"registry": {"url": "git.example.org:5050/p", "provider": "gitlab"}},
+            ("'registry' has unknown key(s): 'provider'",),
+            id="registry-unknown-subkey",
+        ),
+        pytest.param(
+            {
+                "registry": {
+                    **VALID_DEPLOY["registry"],
+                    "token_env_var": "FACILITY_REGISTRY_TOKEN\n",
+                }
+            },
+            ("must be an environment variable NAME", "not starting with a digit"),
+            id="token-env-var-trailing-newline",
+        ),
+        # The block references variable names; a value here would land a secret in a
+        # version-controlled file.
+        pytest.param(
+            {
+                "registry": {
+                    **VALID_DEPLOY["registry"],
+                    "token_env_var": "glpat-XxYyZz123",  # gitleaks:allow — refused by the schema
+                }
+            },
+            ("must be an environment variable NAME",),
+            id="token-value-where-a-name-belongs",
+        ),
+        # host -- where the deployment actually runs
+        pytest.param({"host": None}, ("'host' is required",), id="host-missing"),
+        # It is resolved on the deploy host, where nobody's working directory is
+        # knowable from here.
+        pytest.param(
+            {"host": {**VALID_DEPLOY["host"], "project_path": "projects/facility-profiles"}},
+            ("'host.project_path' must be absolute",),
+            id="host-project-path-relative",
+        ),
+        pytest.param(
+            {"host": {**VALID_DEPLOY["host"], "port": 22}},
+            ("'host' has unknown key(s): 'port'",),
+            id="host-unknown-subkey",
+        ),
+        # external_projects
+        pytest.param(
+            {"external_projects": [{"name": "beam-viewer"}]},
+            (
+                "'external_projects[0].url' is required",
+                "'external_projects[0].image' is required",
+            ),
+            id="external-project-without-url-and-image",
+        ),
+        pytest.param(
+            {"external_projects": [_BEAM_VIEWER, dict(_BEAM_VIEWER)]},
+            ("repeats 'beam-viewer'",),
+            id="external-projects-sharing-a-name",
+        ),
+        pytest.param(
+            {"external_projects": {"beam-viewer": {}}},
+            ("'external_projects' must be a list",),
+            id="external-projects-not-a-list",
+        ),
+        pytest.param(
+            {"registries": {"url": "git.example.org:5050/p"}},
+            ("unknown key 'registries'", "did you mean 'registry'?"),
+            id="unknown-key-names-its-closest-spelling",
+        ),
+    ],
+)
+def test_an_invalid_block_is_refused_naming_the_problem(
+    overrides: dict[str, Any], fragments: tuple[str, ...]
+) -> None:
+    message = _refusal(_deploy(**overrides))
+
+    for fragment in fragments:
+        assert fragment in message
+
+
 # ---------------------------------------------------------------------------
 # ci — the platform name, and only platforms with a template
 # ---------------------------------------------------------------------------
-
-
-def test_ci_is_required() -> None:
-    message = _refusal(_deploy(ci=None))
-
-    assert "'ci' is required" in message
-    assert "'gitlab'" in message
-
-
-def test_an_unsupported_ci_platform_names_the_supported_ones() -> None:
-    message = _refusal(_deploy(ci="jenkins"))
-
-    assert "'jenkins'" in message
-    assert "no pipeline template" in message
-    for platform in SUPPORTED_CI_PLATFORMS:
-        assert repr(platform) in message
 
 
 def test_gitlab_is_the_only_platform_with_a_template_today() -> None:
     """Pinned so adding a platform to the tuple is a deliberate act that has to
     come with the template the scaffolding verbs look up by this name."""
     assert SUPPORTED_CI_PLATFORMS == ("gitlab",)
-
-
-def test_the_legacy_ci_mapping_shape_is_rejected() -> None:
-    """`ci:` names the platform, not a mapping of pipeline coordinates:
-    everything else comes from the CI environment at run time."""
-    message = _refusal(_deploy(ci={"provider": "gitlab", "project_id": 951}))
-
-    assert "names the platform as a string" in message
-    assert "not a mapping" in message
-
-
-def test_the_removed_gitlab_block_is_rejected_by_name() -> None:
-    """A `gitlab:` block is not a deploy key: the platform is named
-    through `ci:` instead."""
-    message = _refusal(_deploy(gitlab={"host": "git.example.org", "project_id": 951}))
-
-    assert "'gitlab' is not a deploy key" in message
-    assert 'ci: "gitlab"' in message
 
 
 # ---------------------------------------------------------------------------
@@ -178,47 +271,9 @@ def test_image_source_local_needs_no_registry() -> None:
     assert parsed.registry is None
 
 
-def test_registry_is_required_when_images_are_pulled() -> None:
-    message = _refusal(_deploy(registry=None))
-
-    assert "'registry' is required when image_source is 'registry'" in message
-
-
-def test_an_unknown_image_source_names_the_valid_ones() -> None:
-    message = _refusal(_deploy(image_source="rsync"))
-
-    assert "'rsync'" in message
-    for source in IMAGE_SOURCES:
-        assert repr(source) in message
-
-
-def test_registry_url_is_required() -> None:
-    assert "'registry.url' is required" in _refusal(_deploy(registry={"url": ""}))
-
-
-def test_a_scheme_prefixed_registry_url_is_rejected() -> None:
-    """An image reference built from a scheme-prefixed URL is unpullable, and
-    the failure would otherwise surface only on the deploy host."""
-    message = _refusal(_deploy(registry={"url": "https://git.example.org:5050/physics"}))
-
-    assert "'registry.url' must not include a scheme" in message
-
-
-def test_registry_rejects_an_unknown_subkey() -> None:
-    message = _refusal(_deploy(registry={"url": "git.example.org:5050/p", "provider": "gitlab"}))
-
-    assert "'registry' has unknown key(s): 'provider'" in message
-
-
 # ---------------------------------------------------------------------------
 # host — where the deployment actually runs
 # ---------------------------------------------------------------------------
-
-
-def test_host_is_required() -> None:
-    message = _refusal(_deploy(host=None))
-
-    assert "'host' is required" in message
 
 
 @pytest.mark.parametrize("missing", ["name", "user", "project_path"])
@@ -234,20 +289,6 @@ def test_host_fqdn_is_optional() -> None:
 
     assert parsed is not None
     assert parsed.host.fqdn is None
-
-
-def test_host_project_path_must_be_absolute() -> None:
-    """It is resolved on the deploy host, where nobody's working directory is
-    knowable from here."""
-    host = {**VALID_DEPLOY["host"], "project_path": "projects/facility-profiles"}
-
-    assert "'host.project_path' must be absolute" in _refusal(_deploy(host=host))
-
-
-def test_host_rejects_an_unknown_subkey() -> None:
-    host = {**VALID_DEPLOY["host"], "port": 22}
-
-    assert "'host' has unknown key(s): 'port'" in _refusal(_deploy(host=host))
 
 
 # ---------------------------------------------------------------------------
@@ -274,30 +315,6 @@ def test_external_projects_parse_into_typed_entries() -> None:
     assert parsed is not None
     assert [entry.name for entry in parsed.external_projects] == ["beam-viewer"]
     assert parsed.external_projects[0].token_env_var == "BEAM_VIEWER_DEPLOY_TOKEN"
-
-
-def test_an_external_project_needs_name_url_and_image() -> None:
-    message = _refusal(_deploy(external_projects=[{"name": "beam-viewer"}]))
-
-    assert "'external_projects[0].url' is required" in message
-    assert "'external_projects[0].image' is required" in message
-
-
-def test_two_external_projects_may_not_share_a_name() -> None:
-    entry = {
-        "name": "beam-viewer",
-        "url": "git.example.org:5050/physics/beam-viewer",
-        "image": "beam-viewer:latest",
-    }
-    message = _refusal(_deploy(external_projects=[entry, dict(entry)]))
-
-    assert "repeats 'beam-viewer'" in message
-
-
-def test_external_projects_must_be_a_list() -> None:
-    message = _refusal(_deploy(external_projects={"beam-viewer": {}}))
-
-    assert "'external_projects' must be a list" in message
 
 
 # ---------------------------------------------------------------------------
@@ -332,31 +349,6 @@ def test_the_deploy_block_declares_no_environment_variables(key: str) -> None:
 
     assert f"'{key}' is not a deploy key" in message
     assert "`env.required` / `env.defaults`" in message
-
-
-def test_a_token_env_var_with_a_trailing_newline_is_rejected() -> None:
-    registry = {**VALID_DEPLOY["registry"], "token_env_var": "FACILITY_REGISTRY_TOKEN\n"}
-    message = _refusal(_deploy(registry=registry))
-
-    assert "must be an environment variable NAME" in message
-    assert "not starting with a digit" in message
-
-
-def test_a_token_value_written_where_a_name_belongs_is_rejected() -> None:
-    """The block references variable names; a value here would land a secret in
-    a version-controlled file."""
-    fake_value = "glpat-XxYyZz123"  # gitleaks:allow — refused by the schema
-    registry = {**VALID_DEPLOY["registry"], "token_env_var": fake_value}
-    message = _refusal(_deploy(registry=registry))
-
-    assert "must be an environment variable NAME" in message
-
-
-def test_an_unknown_deploy_key_names_its_closest_spelling() -> None:
-    message = _refusal(_deploy(registries={"url": "git.example.org:5050/p"}))
-
-    assert "unknown key 'registries'" in message
-    assert "did you mean 'registry'?" in message
 
 
 # ---------------------------------------------------------------------------

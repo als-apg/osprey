@@ -54,17 +54,19 @@ def test_extends_by_former_preset_name_builds_on_the_demo_bundle(tmp_path: Path)
     assert _profile_data_bundle(resolved) == "demo"
 
 
-def test_preset_exists_returns_none_for_unknown_name() -> None:
-    """`_preset_exists` is non-raising — unknown names return None."""
-    assert _preset_exists("definitely-not-a-real-preset") is None
-
-
-def test_preset_exists_returns_none_for_path_shaped_value() -> None:
-    """Backward-compat guard: ``extends: als-base.yml`` (path-shaped) must NOT
-    accidentally match a preset, so it falls through to filesystem resolution.
-    """
-    # Normalization is `_→-`; the probe is for `als-base.yml.yml`, which doesn't exist.
-    assert _preset_exists("als-base.yml") is None
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("definitely-not-a-real-preset", id="unknown"),
+        # Backward-compat guard: ``extends: als-base.yml`` (path-shaped) must NOT
+        # accidentally match a preset, so it falls through to filesystem resolution.
+        # Normalization is `_→-`; the probe is for `als-base.yml.yml`, which doesn't exist.
+        pytest.param("als-base.yml", id="path-shaped"),
+    ],
+)
+def test_preset_exists_returns_none(name: str) -> None:
+    """`_preset_exists` is non-raising."""
+    assert _preset_exists(name) is None
 
 
 def test_extends_by_preset_name_resolves(tmp_path: Path) -> None:
@@ -179,31 +181,24 @@ def test_presets_dir_returns_directory_with_known_presets() -> None:
     assert "hello-world.yml" in files
 
 
-def test_load_preset_raw_invalid_yaml_raises_build_profile_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("name", "text", "problem"),
+    [
+        ("broken", "name: [unterminated\n", "Invalid YAML"),
+        ("listy", "- one\n- two\n", "must be a YAML mapping"),
+    ],
+    ids=["invalid-yaml", "non-mapping-yaml"],
+)
+def test_load_preset_raw_malformed_file_raises_build_profile_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, text: str, problem: str
 ) -> None:
-    """A preset file with invalid YAML raises `BuildProfileError` naming the preset."""
+    """A malformed preset file raises `BuildProfileError` naming the preset."""
     from osprey_connectors.errors import BuildProfileError
 
     monkeypatch.setattr(build_profile_presets, "_presets_dir", lambda: tmp_path)
-    (tmp_path / "broken.yml").write_text("name: [unterminated\n", encoding="utf-8")
+    (tmp_path / f"{name}.yml").write_text(text, encoding="utf-8")
     with pytest.raises(BuildProfileError) as exc:
-        _load_preset_raw("broken")
+        _load_preset_raw(name)
     msg = str(exc.value)
-    assert "Invalid YAML" in msg
-    assert "broken" in msg
-
-
-def test_load_preset_raw_non_mapping_yaml_raises_build_profile_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A preset file whose YAML parses to a list (not a mapping) is rejected."""
-    from osprey_connectors.errors import BuildProfileError
-
-    monkeypatch.setattr(build_profile_presets, "_presets_dir", lambda: tmp_path)
-    (tmp_path / "listy.yml").write_text("- one\n- two\n", encoding="utf-8")
-    with pytest.raises(BuildProfileError) as exc:
-        _load_preset_raw("listy")
-    msg = str(exc.value)
-    assert "must be a YAML mapping" in msg
-    assert "listy" in msg
+    assert problem in msg
+    assert name in msg

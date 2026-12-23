@@ -21,61 +21,58 @@ UTC_LINE = "  system.timezone: UTC"
 # --------------------------------------------------------------------------- #
 
 
-def test_a_real_zone_draws_no_error():
-    assert system_timezone_errors({"system.timezone": "Europe/Berlin"}) == []
-
-
-def test_utc_draws_no_error():
-    assert system_timezone_errors({"system.timezone": "UTC"}) == []
-
-
-def test_an_absent_key_draws_no_error():
-    assert system_timezone_errors({}) == []
-
-
-def test_a_misspelt_zone_is_refused_by_key_and_value():
-    errors = system_timezone_errors({"system.timezone": "Amerika/Los_Angeles"})
-    assert len(errors) == 1
-    assert "system.timezone" in errors[0]
-    assert "'Amerika/Los_Angeles'" in errors[0]
-    assert "'America/Los_Angeles'" in errors[0]
-
-
-def test_a_wrongly_cased_zone_is_refused():
-    errors = system_timezone_errors({"system.timezone": "america/los_angeles"})
-    assert len(errors) == 1
-    assert "'America/Los_Angeles'" in errors[0]
-
-
-def test_a_nested_spelling_is_judged():
-    errors = system_timezone_errors({"system": {"timezone": "Nowhere/City"}})
-    assert len(errors) == 1
-    assert "system: timezone" in errors[0]
-
-
-def test_an_environment_reference_is_left_to_health(monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.parametrize(
+    "config",
+    [
+        pytest.param({"system.timezone": "Europe/Berlin"}, id="real-zone"),
+        pytest.param({"system.timezone": "UTC"}, id="utc"),
+        pytest.param({}, id="absent-key"),
+        pytest.param({"system.timezone": "${FACILITY_TZ}"}, id="env-reference-left-to-health"),
+    ],
+)
+def test_draws_no_error(monkeypatch: pytest.MonkeyPatch, config: dict):
     monkeypatch.delenv("FACILITY_TZ", raising=False)
-    assert system_timezone_errors({"system.timezone": "${FACILITY_TZ}"}) == []
+    assert system_timezone_errors(config) == []
 
 
-@pytest.mark.parametrize("value", ["", None])
-def test_an_empty_or_null_value_is_refused(value):
-    errors = system_timezone_errors({"system.timezone": value})
+@pytest.mark.parametrize(
+    ("config", "fragments"),
+    [
+        pytest.param(
+            {"system.timezone": "Amerika/Los_Angeles"},
+            ("system.timezone", "'Amerika/Los_Angeles'", "'America/Los_Angeles'"),
+            id="misspelt",
+        ),
+        pytest.param(
+            {"system.timezone": "america/los_angeles"}, ("'America/Los_Angeles'",), id="wrong-case"
+        ),
+        pytest.param(
+            {"system": {"timezone": "Nowhere/City"}}, ("system: timezone",), id="nested-spelling"
+        ),
+        pytest.param({"system.timezone": ""}, ("system.timezone",), id="empty"),
+        pytest.param({"system.timezone": None}, ("system.timezone",), id="null"),
+    ],
+)
+def test_a_value_that_is_no_zone_is_refused(config: dict, fragments: tuple[str, ...]):
+    errors = system_timezone_errors(config)
     assert len(errors) == 1
-    assert "system.timezone" in errors[0]
+    for fragment in fragments:
+        assert fragment in errors[0]
 
 
-def test_an_absent_key_reminds_once():
-    assert len(system_timezone_reminders({})) == 1
-
-
-def test_a_real_zone_draws_no_reminder():
-    assert system_timezone_reminders({"system.timezone": "Europe/Berlin"}) == []
-
-
-def test_an_environment_reference_draws_no_reminder(monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.parametrize(
+    ("config", "count"),
+    [
+        pytest.param({}, 1, id="absent-key"),
+        pytest.param({"system.timezone": "Europe/Berlin"}, 0, id="real-zone"),
+        pytest.param({"system.timezone": "${FACILITY_TZ}"}, 0, id="env-reference"),
+    ],
+)
+def test_reminds_only_when_no_zone_is_stated(
+    monkeypatch: pytest.MonkeyPatch, config: dict, count: int
+):
     monkeypatch.delenv("FACILITY_TZ", raising=False)
-    assert system_timezone_reminders({"system.timezone": "${FACILITY_TZ}"}) == []
+    assert len(system_timezone_reminders(config)) == count
 
 
 def test_the_reminder_names_the_key_and_profile():
