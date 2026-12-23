@@ -600,7 +600,7 @@ This guide covers how to configure providers for both.</p>
 
   <rect class="nb" x="640" y="162" width="280" height="64" rx="6"/>
   <text class="tn" x="780" y="184" text-anchor="middle">OpenAI-compatible endpoint</text>
-  <text class="ts" x="780" y="201" text-anchor="middle">stanford · argo · asksage · amsc-i2</text>
+  <text class="ts" x="780" y="201" text-anchor="middle">stanford · argo · asksage · amsc-mag</text>
   <text class="ts" x="780" y="216" text-anchor="middle">ollama · vllm · ds4</text>
 
   <!-- mcp lane -->
@@ -671,12 +671,12 @@ This guide covers how to configure providers for both.</p>
 <td><p>No</p></td>
 <td><p>No</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">amsc-i2</span></code></p></td>
-<td><p>American Science Cloud proxy</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">amsc-mag</span></code></p></td>
+<td><p>American Science Cloud Model Access Gateway</p></td>
 <td><p>Cloud</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">AMSC_I2_API_KEY</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">AMSC_MAG_API_KEY</span></code></p></td>
 <td><p>OpenAI (proxied)</p></td>
-<td><p>No</p></td>
+<td><p>Yes</p></td>
 <td><p>No</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">argo</span></code></p></td>
@@ -778,6 +778,18 @@ thinking. A site whose model sees images turns them on for a provider marked
 </section>
 <section id="setting-up-api-keys">
 <h2>Setting Up API Keys<a class="headerlink" href="#setting-up-api-keys" title="Link to this heading">#</a></h2>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p><code class="docutils literal notranslate"><span class="pre">amsc-mag</span></code> serves most models from more than one cloud. The packaged
+catalog lists bare ids (<code class="docutils literal notranslate"><span class="pre">claude-sonnet-5-5</span></code>), which leave the choice to
+the gateway. To pin one, list the id with a vendor suffix in your
+<code class="docutils literal notranslate"><span class="pre">providers.yml</span></code>: <code class="docutils literal notranslate"><span class="pre">claude-sonnet-5-5&#64;amazon</span></code>, <code class="docutils literal notranslate"><span class="pre">claude-sonnet-5-5&#64;google</span></code>,
+<code class="docutils literal notranslate"><span class="pre">gpt-6-luna&#64;openai</span></code> or <code class="docutils literal notranslate"><span class="pre">gpt-6-luna&#64;microsoft</span></code>. Models hosted at LBL
+use <code class="docutils literal notranslate"><span class="pre">&#64;cborg</span></code>. MAG bills each cloud separately, so pin only a cloud your
+project holds an allocation for; pinning any other gets a 403 error.
+Access and API keys are described in
+the <a class="reference external" href="https://docs.amsc.energy.gov/model-access-gateway">AmSC Model Access Gateway documentation</a>.</p>
+</div>
 <p>Set the API key as an environment variable before running Osprey:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Direct vendors</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">ANTHROPIC_API_KEY</span><span class="o">=</span><span class="s2">&quot;sk-ant-...&quot;</span>
@@ -787,7 +799,7 @@ thinking. A site whose model sees images turns them on for a provider marked
 
 <span class="c1"># Institutional proxies</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">CBORG_API_KEY</span><span class="o">=</span><span class="s2">&quot;...&quot;</span>
-<span class="nb">export</span><span class="w"> </span><span class="nv">AMSC_I2_API_KEY</span><span class="o">=</span><span class="s2">&quot;...&quot;</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">AMSC_MAG_API_KEY</span><span class="o">=</span><span class="s2">&quot;...&quot;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">ALS_APG_API_KEY</span><span class="o">=</span><span class="s2">&quot;...&quot;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">ARGO_API_KEY</span><span class="o">=</span><span class="s2">&quot;...&quot;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">STANFORD_API_KEY</span><span class="o">=</span><span class="s2">&quot;...&quot;</span>
@@ -919,7 +931,7 @@ versioned ids a gateway serves: an unversioned alias such as
 detection to match.</p>
 <p><code class="docutils literal notranslate"><span class="pre">base_url</span></code> is the endpoint the agent itself talks to. Every entry the shipped
 catalog carries names one, and a value here replaces it: the institutional
-gateways (<code class="docutils literal notranslate"><span class="pre">cborg</span></code>, <code class="docutils literal notranslate"><span class="pre">amsc-i2</span></code>, <code class="docutils literal notranslate"><span class="pre">stanford</span></code>, <code class="docutils literal notranslate"><span class="pre">als-apg</span></code>) and the vendors’
+gateways (<code class="docutils literal notranslate"><span class="pre">cborg</span></code>, <code class="docutils literal notranslate"><span class="pre">amsc-mag</span></code>, <code class="docutils literal notranslate"><span class="pre">stanford</span></code>, <code class="docutils literal notranslate"><span class="pre">als-apg</span></code>) and the vendors’
 own APIs are spelled out, while <code class="docutils literal notranslate"><span class="pre">ollama</span></code> and <code class="docutils literal notranslate"><span class="pre">argo</span></code> are spelled as a
 variable with the well-known host as its default. For <code class="docutils literal notranslate"><span class="pre">als-apg</span></code>,
 <code class="docutils literal notranslate"><span class="pre">ALS_APG_BASE_URL</span></code> overrides the entry in turn, as above. A gateway a
@@ -1115,7 +1127,7 @@ LiteLLM SDK path used by MCP servers sets the same identity as the OpenAI
 of the agent’s request. It never forwards a header it sets itself
 (<code class="docutils literal notranslate"><span class="pre">Authorization</span></code>, <code class="docutils literal notranslate"><span class="pre">Content-Type</span></code>, <code class="docutils literal notranslate"><span class="pre">Host</span></code>, <code class="docutils literal notranslate"><span class="pre">Content-Length</span></code>,
 <code class="docutils literal notranslate"><span class="pre">x-api-key</span></code>) or a hop-by-hop header, and it logs any such name you declared.</p>
-<p>The built-in <code class="docutils literal notranslate"><span class="pre">als-apg</span></code> and <code class="docutils literal notranslate"><span class="pre">cborg</span></code> providers are LiteLLM proxies and get
+<p>The built-in <code class="docutils literal notranslate"><span class="pre">als-apg</span></code>, <code class="docutils literal notranslate"><span class="pre">amsc-mag</span></code> and <code class="docutils literal notranslate"><span class="pre">cborg</span></code> providers are LiteLLM proxies and get
 this automatically; a <code class="docutils literal notranslate"><span class="pre">gateway:</span></code> key on one of those names overrides that
 default, and <code class="docutils literal notranslate"><span class="pre">gateway:</span> <span class="pre">none</span></code> turns attribution off for an entry that points
 the name at a direct endpoint. A custom gateway declares it in its
