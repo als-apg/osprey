@@ -979,8 +979,14 @@ async def _consume_forever(runtime: _Runtime) -> None:
             await in_thread(runtime.consumer.consume)
         except Exception:  # one failed pass never ends the loop
             logger.exception("spool pass failed")
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(runtime.wake.wait(), timeout=SPOOL_INTERVAL_S)
+        # Not ``asyncio.wait_for``: on Python 3.11 it swallows a cancel that
+        # arrives once the event is set, and shutdown then waits on this loop
+        # for ever. ``asyncio.wait`` lets the cancel through.
+        waiter = asyncio.ensure_future(runtime.wake.wait())
+        try:
+            await asyncio.wait({waiter}, timeout=SPOOL_INTERVAL_S)
+        finally:
+            waiter.cancel()
         runtime.wake.clear()
 
 
