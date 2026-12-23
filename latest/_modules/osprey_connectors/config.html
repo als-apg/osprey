@@ -983,8 +983,12 @@
 
 <div class="viewcode-block" id="load_project_dotenv">
 <a class="viewcode-back" href="../../reference/connectors-api/configuration.html#osprey_connectors.config.load_project_dotenv">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">load_project_dotenv</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Load the cwd&#39;s env chain into ``os.environ``, overriding existing values.</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">load_project_dotenv</span><span class="p">(</span><span class="n">root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Load ``root``&#39;s env chain into ``os.environ``, overriding existing values.</span>
+
+<span class="sd">    ``root`` is the directory holding the chain, normally a deployment</span>
+<span class="sd">    repository; ``None`` reads the current working directory, which is what the</span>
+<span class="sd">    CLI&#39;s root group does before it knows which repository a verb is about.</span>
 
 <span class="sd">    This is the env → environ passthrough the framework depends on: it</span>
 <span class="sd">    feeds the ``${VAR}`` references Claude Code expands in ``.mcp.json`` at MCP</span>
@@ -1014,9 +1018,12 @@
 <span class="sd">    files set is recorded once rather than twice.</span>
 
 <span class="sd">    ``override=True`` and the breadth of the copy are exactly why this must be</span>
-<span class="sd">    called deliberately. Call it from process entry points only; never at</span>
-<span class="sd">    import time, and never from library code that a host application merely</span>
-<span class="sd">    imports. Missing files and an unreadable file are non-fatal.</span>
+<span class="sd">    called deliberately. Call it from process entry points only: the CLI&#39;s root</span>
+<span class="sd">    group, a verb that moves into the repository it operates on, a server at</span>
+<span class="sd">    start-up. Never call it at import time, and never from library code that a</span>
+<span class="sd">    host application merely imports; reading a config</span>
+<span class="sd">    (:func:`load_project_config`) does not call it. Missing files and an</span>
+<span class="sd">    unreadable file are non-fatal.</span>
 
 <span class="sd">    A process stamped with</span>
 <span class="sd">    :data:`~osprey_connectors.dotenv.ENV_CHAIN_APPLIED_ENV` was handed its</span>
@@ -1028,7 +1035,7 @@
     <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">ENV_CHAIN_APPLIED_ENV</span><span class="p">):</span>
         <span class="k">return</span>
 
-    <span class="n">repo_root</span> <span class="o">=</span> <span class="n">Path</span><span class="o">.</span><span class="n">cwd</span><span class="p">()</span>
+    <span class="n">repo_root</span> <span class="o">=</span> <span class="n">Path</span><span class="o">.</span><span class="n">cwd</span><span class="p">()</span> <span class="k">if</span> <span class="n">root</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">Path</span><span class="p">(</span><span class="n">root</span><span class="p">)</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.dotenv</span><span class="w"> </span><span class="kn">import</span> <span class="n">chain_files</span>
 
@@ -1086,9 +1093,13 @@
 <span class="sd">                environ passthrough is load-bearing: it feeds the ``${VAR}``</span>
 <span class="sd">                references Claude Code expands in ``.mcp.json`` at MCP server</span>
 <span class="sd">                launch time.</span>
-<span class="sd">                Pass False only when the caller has already populated the</span>
-<span class="sd">                environment (or must not mutate it) and wants a config load with</span>
-<span class="sd">                no side effects on ``os.environ``.</span>
+<span class="sd">                True belongs to the process&#39;s own config (the singleton behind</span>
+<span class="sd">                :func:`get_config_builder`). Library code that reads a named</span>
+<span class="sd">                project&#39;s config passes False, or calls</span>
+<span class="sd">                :func:`load_project_config`: it runs inside a process whose entry</span>
+<span class="sd">                point already loaded the chain, and a load here would read the</span>
+<span class="sd">                chain of the current directory, not of the project, and leave it</span>
+<span class="sd">                in the caller&#39;s environment.</span>
 
 <span class="sd">        Raises:</span>
 <span class="sd">            FileNotFoundError: If config.yml is not found and no path is provided.</span>
@@ -1383,11 +1394,17 @@
 <span class="sd">    uses to read a project&#39;s effective config: :class:`ConfigBuilder`, with the</span>
 <span class="sd">    loader&#39;s own INFO chatter quieted. Going through one function is what keeps</span>
 <span class="sd">    those consumers agreeing on what the config *says* — a caller that</span>
-<span class="sd">    hand-rolled ``yaml.safe_load`` would resolve ``${VAR}`` without the ``.env``</span>
-<span class="sd">    passthrough ConfigBuilder performs (see :func:`load_project_dotenv`), and</span>
-<span class="sd">    would miss the module flags and derived fields ConfigBuilder computes. It</span>
-<span class="sd">    could then report on — or render from — a config the deploy would never</span>
-<span class="sd">    have produced.</span>
+<span class="sd">    hand-rolled ``yaml.safe_load`` would miss the module flags and derived</span>
+<span class="sd">    fields ConfigBuilder computes. It could then report on — or render from — a</span>
+<span class="sd">    config the deploy would never have produced.</span>
+
+<span class="sd">    **Reading never touches** ``os.environ``. ``${VAR}`` placeholders expand</span>
+<span class="sd">    against the environment as it stands, so the process entry point loads the</span>
+<span class="sd">    env chain first (:func:`load_project_dotenv`): the CLI&#39;s root group, and a</span>
+<span class="sd">    verb that moves into the repository it operates on. A reader that loaded</span>
+<span class="sd">    the chain itself would load the chain of whatever directory the process</span>
+<span class="sd">    happened to stand in, not of the project being read, and would leave it in</span>
+<span class="sd">    the environment of every library caller, a test process included.</span>
 
 <span class="sd">    This lives here, next to ``ConfigBuilder``, rather than in a CLI helper</span>
 <span class="sd">    module: the deployment layer is one of its consumers and imports nothing</span>
@@ -1416,7 +1433,9 @@
 
     <span class="k">try</span><span class="p">:</span>
         <span class="k">with</span> <span class="n">quiet_logger</span><span class="p">([</span><span class="s2">&quot;registry&quot;</span><span class="p">,</span> <span class="s2">&quot;CONFIG&quot;</span><span class="p">]):</span>
-            <span class="n">config</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">ContractAny</span><span class="p">]</span> <span class="o">=</span> <span class="n">ConfigBuilder</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">config_path</span><span class="p">))</span><span class="o">.</span><span class="n">raw_config</span>
+            <span class="n">config</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">ContractAny</span><span class="p">]</span> <span class="o">=</span> <span class="n">ConfigBuilder</span><span class="p">(</span>
+                <span class="nb">str</span><span class="p">(</span><span class="n">config_path</span><span class="p">),</span> <span class="n">load_env</span><span class="o">=</span><span class="kc">False</span>
+            <span class="p">)</span><span class="o">.</span><span class="n">raw_config</span>
     <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">wrap_errors</span><span class="p">:</span>
             <span class="k">raise</span>

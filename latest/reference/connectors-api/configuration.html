@@ -529,9 +529,13 @@ current working directory into <code class="docutils literal notranslate"><span 
 environ passthrough is load-bearing: it feeds the <code class="docutils literal notranslate"><span class="pre">${VAR}</span></code>
 references Claude Code expands in <code class="docutils literal notranslate"><span class="pre">.mcp.json</span></code> at MCP server
 launch time.
-Pass False only when the caller has already populated the
-environment (or must not mutate it) and wants a config load with
-no side effects on <code class="docutils literal notranslate"><span class="pre">os.environ</span></code>.</p></li>
+True belongs to the process’s own config (the singleton behind
+<a class="reference internal" href="#osprey_connectors.config.get_config_builder" title="osprey_connectors.config.get_config_builder"><code class="xref py py-func docutils literal notranslate"><span class="pre">get_config_builder()</span></code></a>). Library code that reads a named
+project’s config passes False, or calls
+<a class="reference internal" href="#osprey_connectors.config.load_project_config" title="osprey_connectors.config.load_project_config"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_project_config()</span></code></a>: it runs inside a process whose entry
+point already loaded the chain, and a load here would read the
+chain of the current directory, not of the project, and leave it
+in the caller’s environment.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
@@ -558,9 +562,13 @@ current working directory into <code class="docutils literal notranslate"><span 
 environ passthrough is load-bearing: it feeds the <code class="docutils literal notranslate"><span class="pre">${VAR}</span></code>
 references Claude Code expands in <code class="docutils literal notranslate"><span class="pre">.mcp.json</span></code> at MCP server
 launch time.
-Pass False only when the caller has already populated the
-environment (or must not mutate it) and wants a config load with
-no side effects on <code class="docutils literal notranslate"><span class="pre">os.environ</span></code>.</p></li>
+True belongs to the process’s own config (the singleton behind
+<a class="reference internal" href="#osprey_connectors.config.get_config_builder" title="osprey_connectors.config.get_config_builder"><code class="xref py py-func docutils literal notranslate"><span class="pre">get_config_builder()</span></code></a>). Library code that reads a named
+project’s config passes False, or calls
+<a class="reference internal" href="#osprey_connectors.config.load_project_config" title="osprey_connectors.config.load_project_config"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_project_config()</span></code></a>: it runs inside a process whose entry
+point already loaded the chain, and a load here would read the
+chain of the current directory, not of the project, and leave it
+in the caller’s environment.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
@@ -994,11 +1002,16 @@ rendered config).</p>
 uses to read a project’s effective config: <a class="reference internal" href="#osprey_connectors.config.ConfigBuilder" title="osprey_connectors.config.ConfigBuilder"><code class="xref py py-class docutils literal notranslate"><span class="pre">ConfigBuilder</span></code></a>, with the
 loader’s own INFO chatter quieted. Going through one function is what keeps
 those consumers agreeing on what the config <em>says</em> — a caller that
-hand-rolled <code class="docutils literal notranslate"><span class="pre">yaml.safe_load</span></code> would resolve <code class="docutils literal notranslate"><span class="pre">${VAR}</span></code> without the <code class="docutils literal notranslate"><span class="pre">.env</span></code>
-passthrough ConfigBuilder performs (see <a class="reference internal" href="#osprey_connectors.config.load_project_dotenv" title="osprey_connectors.config.load_project_dotenv"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_project_dotenv()</span></code></a>), and
-would miss the module flags and derived fields ConfigBuilder computes. It
-could then report on — or render from — a config the deploy would never
-have produced.</p>
+hand-rolled <code class="docutils literal notranslate"><span class="pre">yaml.safe_load</span></code> would miss the module flags and derived
+fields ConfigBuilder computes. It could then report on — or render from — a
+config the deploy would never have produced.</p>
+<p><strong>Reading never touches</strong> <code class="docutils literal notranslate"><span class="pre">os.environ</span></code>. <code class="docutils literal notranslate"><span class="pre">${VAR}</span></code> placeholders expand
+against the environment as it stands, so the process entry point loads the
+env chain first (<a class="reference internal" href="#osprey_connectors.config.load_project_dotenv" title="osprey_connectors.config.load_project_dotenv"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_project_dotenv()</span></code></a>): the CLI’s root group, and a
+verb that moves into the repository it operates on. A reader that loaded
+the chain itself would load the chain of whatever directory the process
+happened to stand in, not of the project being read, and would leave it in
+the environment of every library caller, a test process included.</p>
 <p>This lives here, next to <code class="docutils literal notranslate"><span class="pre">ConfigBuilder</span></code>, rather than in a CLI helper
 module: the deployment layer is one of its consumers and imports nothing
 from <code class="xref py py-mod docutils literal notranslate"><span class="pre">osprey.cli</span></code> at module scope, so a CLI home would have made this
@@ -1031,8 +1044,11 @@ operator sees which file failed rather than a bare YAML error.</p></li>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.config.load_project_dotenv">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.config.</span></span><span class="sig-name descname"><span class="pre">load_project_dotenv</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/config.html#load_project_dotenv"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.config.load_project_dotenv" title="Link to this definition">#</a></dt>
-<dd><p>Load the cwd’s env chain into <code class="docutils literal notranslate"><span class="pre">os.environ</span></code>, overriding existing values.</p>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.config.</span></span><span class="sig-name descname"><span class="pre">load_project_dotenv</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">root</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/config.html#load_project_dotenv"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.config.load_project_dotenv" title="Link to this definition">#</a></dt>
+<dd><p>Load <code class="docutils literal notranslate"><span class="pre">root</span></code>’s env chain into <code class="docutils literal notranslate"><span class="pre">os.environ</span></code>, overriding existing values.</p>
+<p><code class="docutils literal notranslate"><span class="pre">root</span></code> is the directory holding the chain, normally a deployment
+repository; <code class="docutils literal notranslate"><span class="pre">None</span></code> reads the current working directory, which is what the
+CLI’s root group does before it knows which repository a verb is about.</p>
 <p>This is the env → environ passthrough the framework depends on: it
 feeds the <code class="docutils literal notranslate"><span class="pre">${VAR}</span></code> references Claude Code expands in <code class="docutils literal notranslate"><span class="pre">.mcp.json</span></code> at MCP
 server launch time (<code class="docutils literal notranslate"><span class="pre">EPICS_CA_ADDR_LIST</span></code>, <code class="docutils literal notranslate"><span class="pre">PHOEBUS_BRIDGE_URL</span></code>,
@@ -1058,9 +1074,12 @@ is taken once per key against the value the chain <em>applied</em>, as
 so that is the value the shell’s export is judged against, and a key both
 files set is recorded once rather than twice.</p>
 <p><code class="docutils literal notranslate"><span class="pre">override=True</span></code> and the breadth of the copy are exactly why this must be
-called deliberately. Call it from process entry points only; never at
-import time, and never from library code that a host application merely
-imports. Missing files and an unreadable file are non-fatal.</p>
+called deliberately. Call it from process entry points only: the CLI’s root
+group, a verb that moves into the repository it operates on, a server at
+start-up. Never call it at import time, and never from library code that a
+host application merely imports; reading a config
+(<a class="reference internal" href="#osprey_connectors.config.load_project_config" title="osprey_connectors.config.load_project_config"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_project_config()</span></code></a>) does not call it. Missing files and an
+unreadable file are non-fatal.</p>
 <p>A process stamped with
 <a class="reference internal" href="#osprey_connectors.dotenv.ENV_CHAIN_APPLIED_ENV" title="osprey_connectors.dotenv.ENV_CHAIN_APPLIED_ENV"><code class="xref py py-data docutils literal notranslate"><span class="pre">ENV_CHAIN_APPLIED_ENV</span></code></a> was handed its
 environment by a parent that chose it, and this returns without loading
