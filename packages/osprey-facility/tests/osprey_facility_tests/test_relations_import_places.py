@@ -52,28 +52,72 @@ def _cite(document: str, **rest: str) -> dict[str, str]:
 
 
 class TestPlacing:
-    def test_within_an_authored_place(self, tmp_path: Path) -> None:
-        assert _ok(tmp_path, "place,within\nRACK1,S01\n") == [{"id": "SR/S01/RACK1"}]
-
-    def test_within_a_path(self, tmp_path: Path) -> None:
-        assert _ok(tmp_path, "place,within\nRACK1,SR/S01\n") == [{"id": "SR/S01/RACK1"}]
-
-    def test_a_path_cell_is_the_id(self, tmp_path: Path) -> None:
-        assert _ok(tmp_path, "place\nSR/S01/RACK1\n") == [{"id": "SR/S01/RACK1"}]
-
-    def test_a_path_with_its_parent_beside_it(self, tmp_path: Path) -> None:
-        assert _ok(tmp_path, "place,within\nSR/S01/RACK1,S01\n") == [{"id": "SR/S01/RACK1"}]
-
-    def test_within_a_place_of_the_same_table(self, tmp_path: Path) -> None:
-        out = _ok(tmp_path, "place,within\nSHELF2,RACK1\nRACK1,S01\n")
-        assert out == [{"id": "SR/S01/RACK1"}, {"id": "SR/S01/RACK1/SHELF2"}]
-
-    def test_the_citation_is_kept_and_basis_rule_are_not(self, tmp_path: Path) -> None:
-        out = _ok(
-            tmp_path,
-            "place,within,basis,rule,document,locator\nRACK1,S01,inferred,r7,DWG-1,p. 3\n",
-        )
-        assert out == [{"id": "SR/S01/RACK1", "citations": [_cite("DWG-1", locator="p. 3")]}]
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param(
+                "place,within\nRACK1,S01\n", [{"id": "SR/S01/RACK1"}], id="within_an_authored_place"
+            ),
+            pytest.param(
+                "place,within\nRACK1,SR/S01\n", [{"id": "SR/S01/RACK1"}], id="within_a_path"
+            ),
+            pytest.param(
+                "place\nSR/S01/RACK1\n", [{"id": "SR/S01/RACK1"}], id="a_path_cell_is_the_id"
+            ),
+            pytest.param(
+                "place,within\nSR/S01/RACK1,S01\n",
+                [{"id": "SR/S01/RACK1"}],
+                id="a_path_with_its_parent_beside_it",
+            ),
+            pytest.param(
+                "place,within,document\nRACK1,SR,D-A\nRACK1,SR,D-A\n",
+                [{"id": "SR/RACK1", "citations": [_cite("D-A")]}],
+                id="equal_citations_are_one",
+            ),
+            pytest.param(
+                "place,within\nHALL\n",
+                [{"id": "HALL"}],
+                id="unplaced_and_uncited_is_top_level_without_citations",
+            ),
+            pytest.param(
+                "place,document\nHALL,SITE-PLAN\n",
+                [{"id": "HALL", "citations": [_cite("SITE-PLAN")]}],
+                id="unplaced_and_cited_is_top_level_cited",
+            ),
+            pytest.param(
+                "place,within,document\nS01,SR,D-A\nSR,,D-B\n",
+                [],
+                id="an_authored_place_is_not_recreated",
+            ),
+            pytest.param(
+                "place,within\nSHELF2,RACK1\nRACK1,S01\n",
+                [{"id": "SR/S01/RACK1"}, {"id": "SR/S01/RACK1/SHELF2"}],
+                id="within_a_place_of_the_same_table",
+            ),
+            pytest.param(
+                "place,within,basis,rule,document,locator\nRACK1,S01,inferred,r7,DWG-1,p. 3\n",
+                [{"id": "SR/S01/RACK1", "citations": [_cite("DWG-1", locator="p. 3")]}],
+                id="the_citation_is_kept_and_basis_rule_are_not",
+            ),
+            pytest.param(
+                "place,within,document\nRACK1,SR,D-A\nRACK1,SR/S01,D-B\nRACK1,,D-C\n",
+                [{"id": "SR/S01/RACK1", "citations": [_cite("D-A"), _cite("D-B"), _cite("D-C")]}],
+                id="parents_on_one_chain_give_the_deepest",
+            ),
+            pytest.param(
+                "place,within,document\nRACK1,SR,D-A\nRACK1,BR,D-B\nRACK1,,\n",
+                [
+                    {"id": "BR/RACK1", "citations": [_cite("D-B")]},
+                    {"id": "SR/RACK1", "citations": [_cite("D-A")]},
+                ],
+                id="parents_off_one_chain_give_one_record_each",
+            ),
+        ],
+    )
+    def test_a_table_gives_its_places(
+        self, tmp_path: Path, text: str, expected: list[dict[str, Any]]
+    ) -> None:
+        assert _ok(tmp_path, text) == expected
 
     def test_output_is_sorted_and_independent_of_row_order(self, tmp_path: Path) -> None:
         rows = ["B,SR", "A,BR", "C,A", "B,SR/S01", "A"]
@@ -84,45 +128,13 @@ class TestPlacing:
 
 
 class TestChainRule:
-    def test_parents_on_one_chain_give_the_deepest(self, tmp_path: Path) -> None:
-        out = _ok(
-            tmp_path,
-            "place,within,document\nRACK1,SR,D-A\nRACK1,SR/S01,D-B\nRACK1,,D-C\n",
-        )
-        assert out == [
-            {"id": "SR/S01/RACK1", "citations": [_cite("D-A"), _cite("D-B"), _cite("D-C")]}
-        ]
-
-    def test_parents_off_one_chain_give_one_record_each(self, tmp_path: Path) -> None:
-        out = _ok(tmp_path, "place,within,document\nRACK1,SR,D-A\nRACK1,BR,D-B\nRACK1,,\n")
-        assert out == [
-            {"id": "BR/RACK1", "citations": [_cite("D-B")]},
-            {"id": "SR/RACK1", "citations": [_cite("D-A")]},
-        ]
-
     def test_off_chain_a_cited_unplaced_row_is_its_own_root(self, tmp_path: Path) -> None:
         out = _ok(tmp_path, "place,within,document\nRACK1,SR,D-A\nRACK1,BR,\nRACK1,,D-C\n")
         assert [r["id"] for r in out] == ["BR/RACK1", "RACK1", "SR/RACK1"]
         assert out[1] == {"id": "RACK1", "citations": [_cite("D-C")]}
 
-    def test_equal_citations_are_one(self, tmp_path: Path) -> None:
-        out = _ok(tmp_path, "place,within,document\nRACK1,SR,D-A\nRACK1,SR,D-A\n")
-        assert out == [{"id": "SR/RACK1", "citations": [_cite("D-A")]}]
-
-
-class TestRoots:
-    def test_unplaced_and_uncited_is_top_level_without_citations(self, tmp_path: Path) -> None:
-        assert _ok(tmp_path, "place,within\nHALL\n") == [{"id": "HALL"}]
-
-    def test_unplaced_and_cited_is_top_level_cited(self, tmp_path: Path) -> None:
-        out = _ok(tmp_path, "place,document\nHALL,SITE-PLAN\n")
-        assert out == [{"id": "HALL", "citations": [_cite("SITE-PLAN")]}]
-
 
 class TestOtherSources:
-    def test_an_authored_place_is_not_recreated(self, tmp_path: Path) -> None:
-        assert _ok(tmp_path, "place,within,document\nS01,SR,D-A\nSR,,D-B\n") == []
-
     def test_another_imported_layers_place_is_written_all_the_same(self, tmp_path: Path) -> None:
         text = "place,within,document\nRACK1,S01,D-A\nSHELF,RACK1,D-B\n"
         alone = _ok(tmp_path, text, _index(tmp_path / "a"))

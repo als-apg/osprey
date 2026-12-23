@@ -293,19 +293,18 @@ class TestDrop:
         assert (err.kind, err.record_kind) == ("fix-referenced", "model")
         assert "place BR (span)" in err.detail
 
-    def test_drop_of_a_group_named_by_a_measurement_is_fix_referenced(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        "quad",
+        [
+            pytest.param("SR/QUAD", id="named_alone"),
+            pytest.param(["SR/OTHER", "SR/QUAD"], id="inside_a_role_list"),
+        ],
+    )
+    def test_drop_of_a_group_named_by_a_measurement_is_fix_referenced(
+        self, tmp_path: Path, quad: str | list[str]
+    ) -> None:
         fix = {"op": "drop", "kind": "group", "id": "SR/QUAD", "why": "x"}
-        measurement = {"kinds": ["orm"], "groups": {"quad": "SR/QUAD"}}
-        result = _build(
-            tmp_path, _fixes(fix), **{"simulation__measurement__lattice.yaml": measurement}
-        )
-        err = _one(result.errors)
-        assert (err.kind, err.record_kind) == ("fix-referenced", "group")
-        assert "simulation/measurement/lattice.yaml (groups)" in err.detail
-
-    def test_drop_of_a_group_inside_a_role_list_is_fix_referenced(self, tmp_path: Path) -> None:
-        fix = {"op": "drop", "kind": "group", "id": "SR/QUAD", "why": "x"}
-        measurement = {"kinds": ["orm"], "groups": {"quad": ["SR/OTHER", "SR/QUAD"]}}
+        measurement = {"kinds": ["orm"], "groups": {"quad": quad}}
         result = _build(
             tmp_path, _fixes(fix), **{"simulation__measurement__lattice.yaml": measurement}
         )

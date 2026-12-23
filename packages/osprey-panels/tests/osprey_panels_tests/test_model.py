@@ -98,22 +98,27 @@ def test_a_pair_whose_readback_is_excluded_is_absent(tmp_path: Path) -> None:
     assert graph.pair("XR01-QF1:Current-SP") is None
 
 
-def test_a_pair_the_facility_file_states_is_stated_by_the_file_that_states_it(
-    panel_graph: PanelGraph,
+@pytest.mark.parametrize(
+    ("setpoint", "expected"),
+    [
+        pytest.param(
+            "XR01-QF1:Current-SP",
+            ("XR01-QF1:Current-RB", "stated", None, "records/channels.yaml"),
+            id="the-facility-file-states-is-stated-by-that-file",
+        ),
+        pytest.param(  # states no pair; one status of its quantity
+            "XR01-PS1:On-Cmd",
+            ("XR01-PS1:On-Sts", "inferred", PAIR_RULE, None),
+            id="the-build-derives-is-inferred-by-its-rule",
+        ),
+    ],
+)
+def test_a_pair_says_what_it_rests_on(
+    panel_graph: PanelGraph, setpoint: str, expected: tuple[str | None, ...]
 ) -> None:
-    pair = panel_graph.pair("XR01-QF1:Current-SP")
+    pair = panel_graph.pair(setpoint)
     assert pair is not None
-    assert (pair.readback, pair.basis, pair.rule) == ("XR01-QF1:Current-RB", "stated", None)
-    assert pair.source == "records/channels.yaml"
-
-
-def test_a_pair_the_build_derives_is_inferred_by_the_build_s_rule(
-    panel_graph: PanelGraph,
-) -> None:
-    pair = panel_graph.pair("XR01-PS1:On-Cmd")  # states no pair; one status of its quantity
-    assert pair is not None
-    assert (pair.readback, pair.basis, pair.rule) == ("XR01-PS1:On-Sts", "inferred", PAIR_RULE)
-    assert pair.source is None
+    assert (pair.readback, pair.basis, pair.rule, pair.source) == expected
 
 
 def test_a_pair_a_layer_infers_by_a_rule_is_inferred_by_that_rule(tmp_path: Path) -> None:
@@ -331,7 +336,7 @@ def test_a_derived_ring_row_is_not_a_beam_position(panel_graph: PanelGraph) -> N
 def test_two_things_at_one_s_are_both_placed(panel_graph: PanelGraph) -> None:
     magnet, pump = panel_graph.pose("XR01:QF1"), panel_graph.pose("XR01:IP1")
     assert magnet is not None and pump is not None
-    assert magnet.s_m == pump.s_m
+    assert magnet.s_m == pump.s_m == 1.25
 
 
 def test_a_thing_with_a_pose_and_no_channel(panel_graph: PanelGraph) -> None:
@@ -582,22 +587,25 @@ def test_a_part_with_no_place_is_in_the_place_of_its_whole(tmp_path: Path) -> No
     assert "XR01:CARD1" not in [thing.id for thing in graph.contents("XR/XR02")]
 
 
-def test_a_part_follows_its_whole_up_to_the_nearest_whole_with_a_place(tmp_path: Path):
-    def deeper(document: dict[str, Any]) -> None:
-        add_part(document, "XR01:CHIP1", "XR01:CARD1")
-
-    graph = graph_with_part(tmp_path, deeper)
-    assert graph.whole_of("XR01:CHIP1") == ("XR01:CH1", ("XR/XR01/RK1",))
-    assert "XR01:CHIP1" in [thing.id for thing in graph.contents("XR/XR01/RK1")]
-
-
-def test_a_whole_placed_by_its_claims_lends_the_claimed_places(tmp_path: Path) -> None:
-    def on_contested(document: dict[str, Any]) -> None:
-        add_part(document, "XR02:CARD5", "XR02:CH5")
-
-    graph = graph_with_part(tmp_path, on_contested)
-    assert graph.whole_of("XR02:CARD5") == ("XR02:CH5", ("XR/XR01/RK1", "XR/XR02/RK2"))
-    assert "XR02:CARD5" in [thing.id for thing in graph.contents("XR/XR02/RK2")]
+@pytest.mark.parametrize(
+    ("part", "whole", "placed_by", "places"),
+    [
+        pytest.param(
+            "XR01:CHIP1", "XR01:CARD1", "XR01:CH1", ("XR/XR01/RK1",),
+            id="up-to-the-nearest-whole-with-a-place",
+        ),
+        pytest.param(
+            "XR02:CARD5", "XR02:CH5", "XR02:CH5", ("XR/XR01/RK1", "XR/XR02/RK2"),
+            id="to-the-places-its-whole-is-claimed-in",
+        ),
+    ],
+)  # fmt: skip
+def test_a_part_follows_its_whole(
+    tmp_path: Path, part: str, whole: str, placed_by: str, places: tuple[str, ...]
+) -> None:
+    graph = graph_with_part(tmp_path, lambda document: add_part(document, part, whole))
+    assert graph.whole_of(part) == (placed_by, places)
+    assert part in [thing.id for thing in graph.contents(places[-1])]
 
 
 def test_a_part_never_overrides_a_stated_place_or_claim(tmp_path: Path) -> None:
@@ -749,23 +757,27 @@ def test_a_kind_applies_under_a_model(tmp_path) -> None:
     assert graph.thing("XR02:IP1", "device").model == "XB"
 
 
-def test_an_absolute_tolerance_holds_for_each_number_of_a_tuple(tmp_path) -> None:
-    near = "centre/QF1/near,centre,XR01:QF1,-2.5;-10.0,um,,bench,,2023-02-24,D,A,Released,,accepted"
-    graph = _graph_with(tmp_path, claims=[near])
-    assert graph.calibration("XR01:QF1", "centre").state == "bench"  # 4.5 um apart, 5 allowed
-    far = near.replace("-10.0", "-20.0").replace("near", "far")
-    graph = _graph_with(tmp_path / "far", claims=[far])
-    found = graph.calibration("XR01:QF1", "centre")
-    assert found.state == "contested" and [c.id for c in found.rivals] == ["centre/QF1/bench"]
+@pytest.mark.parametrize(
+    ("kind", "near", "far", "rival"),
+    [
+        pytest.param(  # 4.5 um apart, 5 allowed
+            "centre", "-2.5;-10.0,um", "-2.5;-20.0,um", "centre/QF1/bench",
+            id="absolute-for-each-number-of-a-tuple",
+        ),
+        pytest.param(  # 0.2 % of 4.91
+            "integrated_gradient", "-4.9100,T", "-4.9000,T", "ig/QF1/bench",
+            id="relative-to-the-value-in-force",
+        ),
+    ],
+)  # fmt: skip
+def test_a_claim_outside_the_kinds_tolerance_is_a_rival(tmp_path, kind, near, far, rival) -> None:
+    def calibration(name: str, value: str):
+        claim = f"new,{kind},XR01:QF1,{value},,bench,,2023-03-01,D,A,Released,,accepted"
+        return _graph_with(tmp_path / name, claims=[claim]).calibration("XR01:QF1", kind)
 
-
-def test_a_relative_tolerance_is_a_fraction_of_the_value_in_force(tmp_path) -> None:
-    near = "ig/QF1/near,integrated_gradient,XR01:QF1,-4.9100,T,,bench,,2023-03-01,D,A,Released,,accepted"
-    graph = _graph_with(tmp_path, claims=[near])
-    assert graph.calibration("XR01:QF1", "integrated_gradient").state == "bench"  # 0.2 % of 4.91
-    far = near.replace("-4.9100", "-4.9000").replace("near", "far")
-    graph = _graph_with(tmp_path / "far", claims=[far])
-    assert graph.calibration("XR01:QF1", "integrated_gradient").state == "contested"
+    assert calibration("near", near).state == "bench"
+    found = calibration("far", far)
+    assert found.state == "contested" and [c.id for c in found.rivals] == [rival]
 
 
 def test_a_kind_with_no_tolerance_is_contested_only_by_standing(tmp_path) -> None:

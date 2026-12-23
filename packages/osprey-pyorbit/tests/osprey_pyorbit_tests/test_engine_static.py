@@ -264,8 +264,9 @@ def test_prepare_ignores_field_maps_off_the_path():
 
 
 def test_prepare_refuses_a_deck_that_does_not_exist(tmp_path):
-    with pytest.raises(FacilityBuildError):
+    with pytest.raises(FacilityBuildError) as caught:
         engine.prepare(tmp_path / "absent.xdxf", _settings(), model=MODEL)
+    assert "the deck cannot be read" in caught.value.detail
 
 
 # --- locate, element_index, deck_length -------------------------------------
