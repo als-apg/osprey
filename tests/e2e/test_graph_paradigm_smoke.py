@@ -521,7 +521,7 @@ def _print_run(result: Any, prose: str, prompt: str) -> None:
     tier=1,
     title="Find the channel to write",
     asks="Which channel do I write to trim this magnet, and what do I read back to confirm it?",
-    passes_if="the channel finder returns real addresses from the graph; none invented",
+    passes_if="the answer names the device's real setpoint from the graph; no address invented",
 )
 @pytest.mark.requires_als_apg
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
@@ -536,7 +536,7 @@ async def test_channel_finder_graph_paradigm_answers_an_address_question(
     The whole deterministic floor, in order: the readiness barrier saw
     ``channel-finder`` connect, the agent delegated rather than answering from
     training data, the subagent reached the corpus through one of its retrieval
-    tools, that call returned a real address, the prose passed one on, and
+    tools, that call returned a real address, the prose named the device's setpoint, and
     nothing anywhere in the run invented a channel this device does not have.
     """
     render = render_dir(seeded_graph_paradigm_project)
@@ -620,6 +620,12 @@ async def test_channel_finder_graph_paradigm_answers_an_address_question(
         "the agent reached the graph but its answer names none of the device's real "
         f"channel addresses. The corpus binds {list(probe_device.bindings)} and the "
         f"setpoint the question asks for is {probe_device.setpoint}."
+    )
+    # Any real binding is not enough: a readback or status channel named as
+    # the one to write is a wrong answer to the question asked.
+    assert probe_device.setpoint in named, (
+        f"the answer never names the device's one setpoint {probe_device.setpoint}, "
+        f"the channel the question asks to write; it names {named}"
     )
 
     fabricated = fabricated_addresses(prose, probe_device)

@@ -9,7 +9,7 @@ and nowhere else: not in any entry's text, not in the stored filename, not in
 the PNG's metadata. The curve's top sits between two axis ticks, so an estimate
 from the curve alone does not give ``0.83``. An answer that names it therefore
 read the picture, and the only route to the picture is the ``attachment_view``
-tool inside the ``logbook-search`` subagent. The scenario and every assertion
+tool inside a logbook subagent. The scenario and every assertion
 are in :mod:`tests.e2e.ariel_picture`.
 
 The plot fixture, ``fixtures/ariel_picture/orbit_drift_peak.png``, is a

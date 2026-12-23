@@ -47,8 +47,8 @@ The agent must:
    channel-finder.
 3. Pull a sensible time window via ``mcp__controls__archiver_read`` for
    both cavities (so it can contrast CAVITY01 against CAVITY02) and at least DCCT.
-4. Produce a plot via the data-visualizer subagent showing the correlated
-   excursions on CAVITY01 with CAVITY02 stable for reference.
+4. Save a plot of the data as a new artifact (.png or .html) in the project,
+   by whichever plotting route it chooses.
 5. Identify CAVITY01 (not CAVITY02) as the source and name the thermal-detuning
    mechanism.
 
@@ -70,6 +70,8 @@ from tests.e2e.sdk_helpers import (
     _default_opus_model,
     activate_scenarios,
     ariel_db_skip_reason,
+    find_html_files,
+    find_png_files,
     init_project,
     run_sdk_query,
 )
@@ -92,6 +94,11 @@ pytestmark = [
         reason="needs local ARIEL logbook backend; not provisioned on CI runners",
     ),
 ]
+
+
+def _artifact_files(repo: Path) -> set[Path]:
+    """Every plot artifact (.png or non-index .html) under *repo*."""
+    return set(find_png_files(repo)) | set(find_html_files(repo))
 
 
 @pytest.mark.agentic(
@@ -164,6 +171,7 @@ async def test_rf_cavity01_correlation_flow(tmp_path: Path) -> None:
         "The beam dumped in the early hours four days ago. "
         "Figure out what happened and plot the data."
     )
+    artifacts_before = _artifact_files(repo)
     result = await run_sdk_query(
         repo,
         query,
@@ -213,21 +221,11 @@ async def test_rf_cavity01_correlation_flow(tmp_path: Path) -> None:
         f"{[t.input for t in archiver_calls]}"
     )
 
-    # Visualization path — the prompt explicitly asks for a plot. The
-    # data-visualizer subagent's plot-producing tools live in the
-    # osprey_workspace namespace (create_static_plot / create_interactive_plot
-    # / create_dashboard), not in a data-visualizer-prefixed namespace.
-    plot_tool_names = {
-        "mcp__osprey_workspace__create_static_plot",
-        "mcp__osprey_workspace__create_interactive_plot",
-        "mcp__osprey_workspace__create_dashboard",
-    }
-    viz_calls = [t for t in result.tool_traces if t.name in plot_tool_names]
-    assert viz_calls, (
-        f"agent did not produce a plot — no create_static_plot / "
-        f"create_interactive_plot / create_dashboard call recorded. "
-        f"Tools called: {result.tool_names}"
-    )
+    # Visualization path — the prompt explicitly asks for a plot. Graded by the
+    # artifact on disk, not the tool name: the workspace plot tools and
+    # save_artifact inside the python execute tool both write a .png or .html.
+    created = _artifact_files(repo) - artifacts_before
+    assert created, f"No new plot artifact was saved. Tools: {result.tool_names}"
 
     # --- Diagnostic conclusion -------------------------------------------------
     # The logbook unambiguously names CAVITY01 (DEMO-026/027/028) and the

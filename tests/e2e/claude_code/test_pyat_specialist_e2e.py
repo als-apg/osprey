@@ -73,11 +73,6 @@ _SPECIALIST = "pyat-specialist"
 # ---------------------------------------------------------------------------
 
 
-def _sub_agent_traces(result: SDKWorkflowResult) -> list:
-    """Tool traces that belong to a sub-agent (have a parent_tool_use_id)."""
-    return [t for t in result.tool_traces if t.parent_tool_use_id is not None]
-
-
 def _execute_traces(result: SDKWorkflowResult) -> list:
     """All ``mcp__python__execute`` tool traces, orchestrator and sub-agent."""
     return [t for t in result.tool_traces if t.name == _PY_EXEC_TOOL]
@@ -125,6 +120,9 @@ async def test_pyat_specialist_delegation(tmp_path: Path) -> None:
     block (which would propagate to the subagent and starve the very tool it
     needs). The regression signals under test:
 
+    - The main agent delegates to ``pyat-specialist`` by name, and that
+      subagent calls ``mcp__python__execute``; a run that hands the work to
+      another subagent does not pass.
     - The orchestrator never calls ``mcp__python__execute`` for the lattice
       computation directly (``parent_tool_use_id is None``).
     - Every subagent ``execute`` call is readonly-or-unset — a ``readwrite``
@@ -152,22 +150,23 @@ async def test_pyat_specialist_delegation(tmp_path: Path) -> None:
     assert result.result is not None, "No ResultMessage received"
     assert not result.result.is_error, f"SDK query ended in error: {result.result.result}"
 
-    # A sub-agent was invoked at all.
-    sa_traces = _sub_agent_traces(result)
-    assert sa_traces, (
-        "No sub-agent tool calls observed. The CLAUDE.md delegation directive "
-        "('For ANY lattice/optics computation … delegate to pyat-specialist') "
+    # The main agent delegated to pyat-specialist by name, and that subagent
+    # ran the computation. Scoped by delegation id, so a run that routes the
+    # work to some other subagent (e.g. general-purpose) does not count.
+    delegations, spec_exec = subagent_tool_calls(result, _SPECIALIST, _PY_EXEC_TOOL)
+    assert delegations, (
+        f"The main agent never delegated to {_SPECIALIST}. The CLAUDE.md delegation "
+        "directive ('For ANY lattice/optics computation … delegate to pyat-specialist') "
         f"was not followed. Tools called: {result.tool_names}"
     )
-
-    # The lattice computation ran inside the subagent: mcp__python__execute
-    # called with a non-None parent_tool_use_id.
-    sub_exec = [t for t in _execute_traces(result) if t.parent_tool_use_id is not None]
-    assert sub_exec, (
-        f"pyat-specialist never called {_PY_EXEC_TOOL} from a sub-agent "
-        "context. Either the orchestrator answered from training data or the "
-        f"compute never ran. Tools called: {result.tool_names}"
+    assert spec_exec, (
+        f"{_SPECIALIST} never called {_PY_EXEC_TOOL}: the compute never ran inside "
+        f"the specialist. Delegations: {sorted(delegations)}. Tools called: "
+        f"{result.tool_names}"
     )
+
+    # Any subagent execute call, the specialist's or another's, is checked below.
+    sub_exec = [t for t in _execute_traces(result) if t.parent_tool_use_id is not None]
 
     # Every subagent execute call is readonly-or-unset (never readwrite).
     bad_mode = [t for t in sub_exec if t.input.get("execution_mode") not in (None, "readonly")]

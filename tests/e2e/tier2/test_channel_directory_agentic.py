@@ -14,7 +14,8 @@ records the PV and IOC it expects:
 
 Alarm and put history have no source on the simulator and are not in this set.
 
-A scenario passes on the facts of its answer. How the agent got there is
+A scenario passes on the facts of its answer, checked against what the tools
+returned where a fact could be guessed. How the agent got there is
 reported as scores, never asserted: whether it asked the curated channel finder
 before the full list, whether it labels a full-list PV as a control-system name,
 and, when the question asks to see a PV or IOC, whether it opened the panel (an
@@ -400,24 +401,46 @@ def _opened_panel(result: Any, link: str) -> bool:
     )
 
 
-def _looked_up_server(result: Any, server: str) -> bool:
-    """The agent looked up *server*: its server record, or the fleet filtered to it.
+def _server_lookups(result: Any, server: str) -> list[Any]:
+    """The agent's lookups of *server* that answered: its server record, or the fleet filtered to it.
 
     A fleet read counts only when its ``text`` filter is the server's name. An
-    unfiltered fleet read lists every server, so it does not count.
+    unfiltered fleet read lists every server, so it does not count. A call that
+    answered an error is not a lookup.
     """
+    found = []
     for t in result.tool_traces:
+        if t.is_error:
+            continue
         tool_input = t.input or {}
         if t.name == SERVER_RECORD and server in json.dumps(tool_input):
-            return True
+            found.append(t)
+            continue
         text = tool_input.get("text")
         if (
             t.name == SERVER_FLEET
             and isinstance(text, str)
             and text.strip().casefold() == server.casefold()
         ):
-            return True
-    return False
+            found.append(t)
+    return found
+
+
+def _reported_state(trace: Any, server: str) -> str | None:
+    """The fleet state of *server* in one lookup's result, ``None`` when it carries none."""
+    try:
+        body = json.loads(trace.result or "")
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(body, dict):
+        return None
+    if trace.name == SERVER_RECORD:
+        fleet = body.get("fleet")
+        return fleet.get("state") if isinstance(fleet, dict) else None
+    for row in body.get("rows") or ():
+        if isinstance(row, dict) and row.get("name") == server:
+            return row.get("state")
+    return None
 
 
 class Labelling(BaseModel):
@@ -549,15 +572,23 @@ async def test_curated_hit_shown(
     tier=2,
     title="Find a PV only the full list has",
     asks="Which PV tells how long the storage-ring IOC, sim-SR, has been running?",
-    passes_if="names erf:SIM:SR:UPTIME",
+    passes_if="names erf:SIM:SR:UPTIME, a name a tool result returned",
 )
 @pytest.mark.asyncio
 async def test_curated_miss_server_uptime(
     request, deployed_repo, tmp_path, scoreboard, record_property
 ) -> None:
     expected = Expected(channel="erf:SIM:SR:UPTIME", server="sim-SR", curated=False)
-    _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
+    result, final = await _ask(
+        request, deployed_repo, tmp_path, expected, scoreboard, record_property
+    )
     _assert_names(final, expected.channel)
+    # The name follows a pattern a model could assemble unseen; any tool that
+    # returned it counts as having looked it up.
+    assert any(expected.channel in (t.result or "") for t in result.tool_traces), (
+        f"{expected.channel} appears in no tool result: the name was not looked up. "
+        f"Tools: {result.tool_names}"
+    )
 
 
 @pytest.mark.agentic(
@@ -590,7 +621,7 @@ class Aliveness(BaseModel):
     tier=2,
     title="Is an IOC alive",
     asks="Is the storage-ring IOC, sim-SR, alive?",
-    passes_if="looks up sim-SR's server record or the fleet filtered to it; answers alive",
+    passes_if="looks up sim-SR's server record or the fleet filtered to it; answers alive, the state the fleet reported",
 )
 @pytest.mark.asyncio
 async def test_server_alive(request, deployed_repo, tmp_path, scoreboard, record_property) -> None:
@@ -602,10 +633,16 @@ async def test_server_alive(request, deployed_repo, tmp_path, scoreboard, record
     result, final = await _ask(
         request, deployed_repo, tmp_path, expected, scoreboard, record_property
     )
-    assert _looked_up_server(result, expected.server), (
+    lookups = _server_lookups(result, expected.server)
+    assert lookups, (
         f"{expected.server} was never looked up: no {SERVER_RECORD} call for it and no "
-        f"{SERVER_FLEET} call filtered to it. Tools: {result.tool_names}"
+        f"{SERVER_FLEET} call filtered to it answered. Tools: {result.tool_names}"
     )
+    # The expected answer is the state the fleet reported; a stack that did not
+    # report sim-SR alive is a setup fault, not the model's miss.
+    states = [_reported_state(t, expected.server) for t in lookups]
+    if "alive" not in states:
+        pytest.fail(f"setup: the fleet reported {states} for {expected.server}, not alive")
     judge = LLMJudge(provider=JUDGE_PROVIDER)
     reported = await judge.extract(
         final,

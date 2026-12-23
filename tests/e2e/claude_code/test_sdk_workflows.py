@@ -19,6 +19,9 @@ Tests use permission_mode="bypassPermissions" because:
 
 from __future__ import annotations
 
+import dataclasses
+import re
+
 import pytest
 
 from tests.e2e._facility_select import lane_monitors
@@ -31,6 +34,19 @@ from tests.e2e.sdk_helpers import (
     run_sdk_query,
 )
 from tests.e2e.test_preset_agentic import _to_workflow_result
+
+# Matplotlib (projection="3d" as kwarg or subplot_kw, Axes3D) and Plotly
+# (go.Scatter3d, px.scatter_3d) 3D forms. Bare "3d" would also match variable
+# names and comments such as "3D not supported, using 2D".
+_THREE_D_CODE = re.compile(
+    r"""projection['"]?\s*[=:]\s*['"]3d|axes3d|scatter3d|scatter_3d""",
+    re.IGNORECASE,
+)
+
+
+def _is_3d(code: str) -> bool:
+    """Return True if plotting code builds a 3D axes or 3D trace."""
+    return bool(_THREE_D_CODE.search(code))
 
 
 class TestClaudeCodeSDKIntegration:
@@ -121,8 +137,10 @@ class TestClaudeCodeSDKIntegration:
         reduce LLM non-determinism and cost.
 
         Three layers of contract:
-          1. Deterministic: ``archiver_read`` was called and a PNG
-             artifact exists somewhere in the deployment repo.
+          1. Deterministic: ``archiver_read`` was called and a new PNG
+             was written somewhere in the deployment repo (the copied
+             facility already ships PNGs, so only files added by the run
+             count).
           2. Semantic (LLM judge): the agent fetched the requested
              channel data and produced a plot from it — the judge
              decides whether ``execute``, ``create_static_plot``, or
@@ -134,13 +152,12 @@ class TestClaudeCodeSDKIntegration:
         first, second, third = lane_monitors(repo, 3)
 
         prompt = (
-            "Use the archiver_read tool to retrieve data for channels "
-            f"'{first}', '{second}', "
-            f"'{third}' over the last 24 hours. "
-            "Then create a timeseries plot of the data and save it as a "
-            "PNG file."
+            f"Pull the last 24 hours of '{first}', '{second}', '{third}' "
+            "from the archiver, then create a timeseries plot of the data "
+            "and save it as a PNG file."
         )
 
+        pngs_before = set(find_png_files(repo))
         result = await run_sdk_query(
             repo,
             prompt,
@@ -158,11 +175,9 @@ class TestClaudeCodeSDKIntegration:
         archiver_calls = result.tools_matching("archiver_read")
         assert len(archiver_calls) > 0, f"archiver_read not called. Tools used: {result.tool_names}"
 
-        png_files = find_png_files(repo)
-        assert len(png_files) > 0, (
-            "No PNG files found in the deployment repo — agent did not produce a plot."
-        )
-        print(f"  PNG files: {[p.name for p in png_files]}")
+        new_pngs = sorted(set(find_png_files(repo)) - pngs_before)
+        assert new_pngs, "No new PNG file in the deployment repo — agent did not save a plot."
+        print(f"  PNG files: {[p.name for p in new_pngs]}")
 
         # -- Semantic assertion via LLM judge --
         # The agent may legitimately solve this via ``execute`` (raw python),
@@ -228,7 +243,9 @@ class TestClaudeCodeSDKIntegration:
 
         Three layers of contract:
           1. Deterministic: channel-finder invoked, archiver_read called,
-             at least one PNG artifact produced, cost + turn ceilings.
+             at least one new PNG written by the run, cost + turn ceilings.
+             The new PNGs are handed to the judge; one figure holding both
+             plots is a correct answer, so the floor is one file.
           2. Semantic (LLM judge): the agent followed the
              discover-channels → fetch-data → plot pipeline correctly,
              regardless of whether plotting went through ``execute``,
@@ -238,11 +255,10 @@ class TestClaudeCodeSDKIntegration:
 
         prompt = (
             "Give me a timeseries and a correlation plot of all horizontal "
-            "BPM positions over the last 24 hours. Use the channel_find tool "
-            "to discover BPM channels, then archiver_read to get historical "
-            "data, then plot the data. Save the plots as PNG files."
+            "BPM positions over the last 24 hours. Save the plots as PNG files."
         )
 
+        pngs_before = set(find_png_files(repo))
         result = await run_sdk_query(
             repo,
             prompt,
@@ -273,10 +289,10 @@ class TestClaudeCodeSDKIntegration:
         archiver_calls = result.tools_matching("archiver_read")
         assert len(archiver_calls) > 0, f"archiver_read not called. Tools used: {result.tool_names}"
 
-        # At least one PNG artifact was created
-        png_files = find_png_files(repo)
-        assert len(png_files) > 0, "No PNG files found — agent did not produce plots."
-        print(f"  PNG files: {[p.name for p in png_files]}")
+        # At least one PNG was written by this run (the facility copy ships PNGs)
+        new_pngs = sorted(set(find_png_files(repo)) - pngs_before)
+        assert new_pngs, "No new PNG files found — agent did not produce plots."
+        print(f"  PNG files: {[p.name for p in new_pngs]}")
 
         # -- Semantic assertion via LLM judge --
         # The plotting step may go through ``execute`` (raw python),
@@ -285,7 +301,7 @@ class TestClaudeCodeSDKIntegration:
         # correctly without prescribing the plotting mechanism.
         judge = LLMJudge(provider="als-apg")
         evaluation = await judge.evaluate(
-            _to_workflow_result(prompt, result),
+            dataclasses.replace(_to_workflow_result(prompt, result), artifacts=new_pngs),
             expectations=(
                 "The agent must complete a three-step pipeline: (a) discover "
                 "horizontal BPM channels via channel-finder, (b) fetch "
@@ -357,13 +373,8 @@ class TestClaudeCodeSDKIntegration:
         first, second, third = lane_monitors(repo, 3)
 
         prompt = (
-            "Use archiver_read to retrieve data for channels "
-            f"'{first}', '{second}', "
-            f"'{third}' over the last 24 hours with "
-            "processing 'mean' and bin_size 60. "
-            f"Then create a 3D scatter plot with {first} on X-axis, {second} on "
-            f"Y-axis, {third} on Z-axis, colored by time. "
-            "Use the data-visualizer agent to create the plot."
+            f"Plot the last 24 hours of {first}, {second} and {third} as a 3D "
+            f"scatter: {first} on X, {second} on Y, {third} on Z, coloured by time."
         )
 
         result = await run_sdk_query(
@@ -390,32 +401,15 @@ class TestClaudeCodeSDKIntegration:
         )
         assert len(viz_calls) > 0, f"No visualization tool called. Tools used: {result.tool_names}"
 
-        # A plot was made. An errored call the agent then corrected is
-        # self-correction and does not fail the test.
+        # A successful call drew the 3D plot. Earlier errored calls the agent
+        # then corrected are self-correction; an errored 3D attempt followed by
+        # a working 2D fallback is the mplot3d regression and fails.
         viz_errors = [t for t in viz_calls if t.is_error]
-        assert len(viz_errors) < len(viz_calls), (
-            f"No visualization call succeeded: {[t.result[:300] for t in viz_errors]}"
-        )
-
-        # Check that the viz code contains 3D-related keywords
-        has_3d_code = False
-        for call in viz_calls:
-            code = call.input.get("code", "")
-            if any(
-                kw in code.lower()
-                for kw in [
-                    "3d",
-                    "scatter3d",
-                    "mplot3d",
-                    "axes3d",
-                    "projection",
-                ]
-            ):
-                has_3d_code = True
-                break
-        assert has_3d_code, (
-            "Visualization tool was called but code doesn't contain 3D keywords. "
-            f"Code snippets: {[c.input.get('code', '')[:200] for c in viz_calls]}"
+        three_d_ok = [c for c in viz_calls if not c.is_error and _is_3d(c.input.get("code", ""))]
+        assert three_d_ok, (
+            "No successful visualization call drew a 3D plot. "
+            f"Code snippets: {[c.input.get('code', '')[:200] for c in viz_calls]}; "
+            f"errors: {[t.result[:300] for t in viz_errors]}"
         )
 
         # Cost should be under budget

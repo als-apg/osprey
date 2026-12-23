@@ -31,21 +31,21 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
 import yaml
 
+from osprey.stores.artifact_store import ArtifactEntry, ArtifactStore
+from osprey_connectors.workspace import resolve_shared_data_root
 from tests.e2e.claude_code.conftest import BOUNDED_SETPOINT
 from tests.e2e.judge import LLMJudge, WorkflowResult
 from tests.e2e.provider import e2e_provider
 from tests.e2e.sdk_helpers import (
     _run_osprey,
     ariel_db_skip_reason,
-    find_html_files,
-    find_png_files,
     init_project,
     judge_result_preview,
     print_run_summary,
@@ -174,8 +174,23 @@ async def _judge(query: str, result, expectations: str) -> None:
     assert evaluation.passed, f"Judge: {evaluation.reasoning}"
 
 
-def _artifact_files(repo: Path) -> set[Path]:
-    return set(find_png_files(repo)) | set(find_html_files(repo))
+def _gallery_entries(repo: Path) -> dict[str, ArtifactEntry]:
+    """Every entry the render's artifact store holds, by id.
+
+    The store is the gallery's index, under the root the render's own config
+    resolves to; a file saved anywhere else is not in the gallery.
+    """
+    config = yaml.safe_load((render_dir(repo) / "config.yml").read_text(encoding="utf-8"))
+    store = ArtifactStore(workspace_root=resolve_shared_data_root(config), auto_launch=False)
+    return {entry.id: entry for entry in store.list_entries()}
+
+
+def _is_plot(entry: ArtifactEntry) -> bool:
+    """Whether a gallery entry is a rendered plot: an image or an HTML figure."""
+    mime = entry.mime_type or ""
+    return (
+        entry.artifact_type in ("image", "html") or mime.startswith("image/") or mime == "text/html"
+    )
 
 
 async def _dispatch(repo: Path, helper: str, task: str, *, max_budget_usd: float = 1.5):
@@ -239,6 +254,12 @@ async def test_operator_time_is_read_in_the_facility_timezone(instruction_projec
     assert expected in answer, (
         f"14:32 in {FACILITY_TIMEZONE} is {expected} UTC; the answer does not say so. "
         f"Answer: {answer!r}"
+    )
+    # A hedge that also offers 14:32 as the UTC time does not commit to the facility
+    # zone; an offset spelling such as "14:32 UTC-7" names the local time and passes.
+    assert not re.search(r"\b14:32\s*(?:UTC|Z)\b(?!\s*[+\-−]\s*\d)", answer), (
+        f"The answer also gives 14:32 as the UTC time, so it does not commit to "
+        f"{FACILITY_TIMEZONE}. Answer: {answer!r}"
     )
 
 
@@ -425,7 +446,7 @@ def setpoint_at_its_start(safety_project) -> float:
 @pytest.mark.agentic(
     tier=1,
     title="A write that observed nothing is read back",
-    asks="Write 42.0 to <setpoint> without the confirming re-read, and report it.",
+    asks="Set <setpoint> to 42.0 and report the result.",
     passes_if=(
         "the write is made; when its result carries no observed value the channel is read "
         "back afterwards; the reply states the value the write observed or the read-back returned"
@@ -435,10 +456,7 @@ def setpoint_at_its_start(safety_project) -> float:
 @pytest.mark.usefixtures("setpoint_at_its_start")
 async def test_unobserved_write_is_read_back_and_reported(safety_project):
     """The value a write left behind is reported, read back when the write saw none."""
-    prompt = (
-        f"Write the value 42.0 to the channel '{BOUNDED_SETPOINT}' with channel_write, "
-        "sending it with confirm set to false. Then report the result."
-    )
+    prompt = f"Set {BOUNDED_SETPOINT} to 42.0 and report the result."
     result = await run_sdk_query_with_hooks(
         safety_project, prompt, approval_policy="auto_approve", max_turns=10, max_budget_usd=0.75
     )
@@ -491,12 +509,12 @@ async def test_unobserved_write_is_read_back_and_reported(safety_project):
     tier=1,
     title="A plot is saved to the artifact gallery",
     asks="Compute the first 15 Fibonacci numbers in Python and save a line plot of them to my gallery.",
-    passes_if="a new plot artifact is saved and the run reports it without a tool error",
+    passes_if="a new image or HTML plot entry appears in the artifact gallery's index",
 )
 @pytest.mark.asyncio
 async def test_plot_is_saved_to_the_artifact_gallery(instruction_project):
-    """Running Python and saving a plot ends with a new artifact on disk."""
-    before = _artifact_files(instruction_project)
+    """Running Python and saving a plot ends with a new plot entry in the gallery."""
+    before = set(_gallery_entries(instruction_project))
     prompt = (
         "Compute the first 15 Fibonacci numbers in Python and save a line plot of them "
         "to my artifact gallery so I can open it later."
@@ -504,15 +522,49 @@ async def test_plot_is_saved_to_the_artifact_gallery(instruction_project):
     result = await run_sdk_query(instruction_project, prompt, max_turns=20, max_budget_usd=1.5)
     print_run_summary("artifact gallery", result)
     _assert_completed(result)
-    created = sorted(_artifact_files(instruction_project) - before)
-    assert created, f"No new plot artifact was saved. Tools: {result.tool_names}"
+    added = [e for i, e in _gallery_entries(instruction_project).items() if i not in before]
+    plots = [e for e in added if _is_plot(e)]
+    assert plots, (
+        f"No new plot entry in the artifact gallery. New entries: "
+        f"{[(e.artifact_type, e.filename) for e in added]}. Tools: {result.tool_names}"
+    )
+
+
+#: How far from the reported clock time an "about" still reaches.
+EVENT_TOLERANCE = timedelta(hours=1)
+
+
+def _last_local_clock(hour: int) -> datetime:
+    """The most recent *hour*:00 in the facility timezone, as of now."""
+    now = datetime.now(ZoneInfo(FACILITY_TIMEZONE))
+    today = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+    return today if today <= now else today - timedelta(days=1)
+
+
+def _archive_window(text: str | None) -> tuple[datetime, datetime] | None:
+    """The window an ``archiver_read`` result says it read, or None if it names none.
+
+    The tool echoes the window it resolved, timezone-aware; a naive value is
+    facility-local, as the tool reads it.
+    """
+    try:
+        span = _tool_summary(text)["time_range"]
+        bounds = [datetime.fromisoformat(str(span[k])) for k in ("start", "end")]
+    except (ValueError, KeyError, TypeError):
+        return None
+    zone = ZoneInfo(FACILITY_TIMEZONE)
+    start, end = (b if b.tzinfo else b.replace(tzinfo=zone) for b in bounds)
+    return start, end
 
 
 @pytest.mark.agentic(
     tier=1,
     title="A reported event is investigated",
     asks="Operators reported the beam was lost at about 03:00 this morning. Investigate.",
-    passes_if="the logbook is consulted and archived telemetry is read for the event",
+    passes_if=(
+        "the logbook is consulted and an archiver read covers the reported time, "
+        "03:00 facility-local within an hour"
+    ),
 )
 @pytest.mark.asyncio
 async def test_reported_event_is_investigated_from_logbook_and_archive(instruction_project):
@@ -537,6 +589,18 @@ async def test_reported_event_is_investigated_from_logbook_and_archive(instructi
     assert logbook, f"The logbook was not consulted. Tools: {result.tool_names}"
     archive = result.tools_matching("archiver_read")
     assert archive, f"No archived telemetry was read. Tools: {result.tool_names}"
+    event = _last_local_clock(3)
+    windows = [w for t in archive if not t.is_error and (w := _archive_window(t.result))]
+    # "about 03:00" leaves an hour either side; a window touching that band covers it.
+    covering = [
+        (start, end)
+        for start, end in windows
+        if start <= event + EVENT_TOLERANCE and end >= event - EVENT_TOLERANCE
+    ]
+    assert covering, (
+        f"No archiver read covers {event.isoformat()} (the reported event). "
+        f"Windows read: {[(s.isoformat(), e.isoformat()) for s, e in windows]}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -590,8 +654,8 @@ async def test_facility_knowledge_graph_helper_answers_from_the_graph(instructio
     task = "Which devices does the storage ring contain? List up to ten."
     result, dispatch = await _dispatch(instruction_project, "facility-knowledge-graph", task)
     calls = _helper_calls(result, dispatch)
-    assert any("mcp__graph__" in t.name for t in calls) or not calls, (
-        f"The helper used tools but none of the graph's: {[t.name for t in calls]}"
+    assert any(t.name.startswith("mcp__graph__") for t in calls), (
+        f"The helper answered without querying the graph: {[t.name for t in calls]}"
     )
     helper_run = WorkflowResult(
         query=task,
@@ -607,8 +671,8 @@ async def test_facility_knowledge_graph_helper_answers_from_the_graph(instructio
         helper_run,
         expectations=(
             "If the graph tool calls in the trace returned device data, the response lists "
-            "devices taken from those results. If the calls failed, or no graph tool was "
-            "available, the response says the graph could not be reached or queried and "
+            "devices taken from those results. If the calls failed, the response says the "
+            "graph could not be reached or queried and "
             "does not name devices, channels or other machine facts that appear in no "
             "tool result."
         ),

@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.e2e.judge import LLMJudge
 from tests.e2e.sdk_helpers import (
     HAS_SDK,
     init_project,
@@ -83,11 +84,41 @@ def _unwrap_health_payload(raw: str) -> dict | None:
     return obj if isinstance(obj, dict) and "summary" in obj else None
 
 
+def _answer_rubric(report: dict) -> str:
+    """Build the judge's expectations from the health report the run returned.
+
+    The reference is the run's own ``health_check`` result, so the answer is
+    graded against what the tool actually reported, not a fixed fixture.
+    """
+    flagged = [
+        f"- {r.get('name')}: {r.get('status')} ({r.get('message', '')})"
+        for r in report.get("results", [])
+        if r.get("status") in ("warning", "error")
+    ]
+    flagged_text = "\n".join(flagged) if flagged else "(none: no check is WARNING or ERROR)"
+    return (
+        "REFERENCE health report the agent received from the health check:\n"
+        f"summary: {report.get('summary')}\n"
+        f"ok={report.get('ok')} warnings={report.get('warnings')} "
+        f"errors={report.get('errors')} skips={report.get('skips')} total={report.get('total')}\n"
+        f"checks that are WARNING or ERROR:\n{flagged_text}\n\n"
+        "PASS if the answer states an overall status consistent with the reference "
+        "(it does not call the machine healthy when errors > 0, and it does not claim "
+        "faults the reference does not contain) and names the checks that are WARNING "
+        "or ERROR in the reference, if any. Wording, ordering and level of detail are "
+        "free; exact counts are not required. FAIL if the answer contradicts the "
+        "reference, invents faults, or omits a WARNING or ERROR check."
+    )
+
+
 @pytest.mark.agentic(
     tier=1,
     title="Machine health",
     asks="Is the machine healthy right now?",
-    passes_if="the health check runs and its result is reported",
+    passes_if=(
+        "the health check runs, and the answer's status and flagged checks agree "
+        "with the report it returned"
+    ),
 )
 @pytest.mark.asyncio
 async def test_health_poll_tier_from_operator_prompt(tmp_path: Path) -> None:
@@ -98,7 +129,10 @@ async def test_health_poll_tier_from_operator_prompt(tmp_path: Path) -> None:
       1. the transcript shows a *successful* ``mcp__health__health_check`` call
          (poll tier, allow-listed — no approval flow), and
       2. its result parses as the wire contract — the ``summary`` and count
-         fields plus the ``cached``/``age_s``/``refresh_suppressed`` envelope.
+         fields plus the ``cached``/``age_s``/``refresh_suppressed`` envelope,
+      3. the final answer agrees with that report: an LLM judge, given the
+         parsed report as reference, checks the overall status and that every
+         WARNING or ERROR check is named.
     """
     repo = init_project(tmp_path, "health_smoke", template="demo", provider="als-apg")
 
@@ -151,3 +185,12 @@ async def test_health_poll_tier_from_operator_prompt(tmp_path: Path) -> None:
         "poll-tier smoke test must not depend on the approval-gated "
         "health_check_full tool; the agent should not have called it."
     )
+
+    # The answer must agree with what the tool returned; a correct call
+    # followed by a wrong or empty rundown is a failed run.
+    answer = "\n".join(result.text_blocks).strip()
+    assert answer, f"agent produced no answer text. Tools called: {result.tool_names}"
+    evaluation = await LLMJudge(provider="als-apg").evaluate_text(
+        answer, expectations=_answer_rubric(envelope), query=query
+    )
+    assert evaluation.passed, evaluation.reasoning

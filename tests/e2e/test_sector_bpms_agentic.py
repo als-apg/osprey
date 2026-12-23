@@ -120,6 +120,17 @@ async def test_the_agent_names_the_sector_bpms_by_position(
     prose = "\n".join(result.text_blocks).strip()
     logger.info("tools called: %s", result.tool_names)
 
+    # The barrier's snapshot tells an unconnected server (infrastructure)
+    # apart from an agent that never reached the graph (model).
+    graph_status = next(
+        (s.get("status") for s in result.mcp_servers if s.get("name") == "graph"), None
+    )
+    assert graph_status == "connected", (
+        f"the graph MCP server never reached 'connected' (status={graph_status!r}); "
+        f"full snapshot: {[(s.get('name'), s.get('status')) for s in result.mcp_servers]}. "
+        "This is an infrastructure failure, not a model miss."
+    )
+
     graph_calls = [
         t for t in result.tool_traces if t.name.startswith("mcp__graph__") and not t.is_error
     ]

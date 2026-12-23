@@ -16,7 +16,8 @@ for them belongs alongside that profile.
 These tests use real API calls via the Claude Agent SDK — zero mocking.
 
 **LOCAL-ONLY E2E.** Skipped in CI; the per-agent backends are not
-provisioned on GitHub Actions runners. To run locally you need:
+provisioned on GitHub Actions runners. The logbook test skips when the
+seeded ARIEL database is unreachable. To run locally you need:
 
 - Claude Code CLI installed (`brew install claude`)
 - `claude_agent_sdk` Python package installed
@@ -33,6 +34,8 @@ collected.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from osprey_facility import FACILITY_FILE
@@ -48,24 +51,6 @@ from tests.e2e.sdk_helpers import (
     run_sdk_query,
 )
 from tests.e2e.tool_errors import assert_no_tool_errors
-
-# ---------------------------------------------------------------------------
-# Service availability helpers (evaluated at collection time)
-# ---------------------------------------------------------------------------
-
-
-def _is_ariel_db_available() -> bool:
-    """Check if ARIEL PostgreSQL is reachable with data.
-
-    Delegates to :func:`ariel_db_skip_reason`, which honors the
-    ``OSPREY_ARIEL_DB_URI`` override. The matrix runner provisions a
-    per-cell database and exports that override, so concurrent cells never
-    share one logbook DB — a scenario test in another cell cannot drop
-    this cell's ``text_embeddings_*`` tables mid-test. Hardcoding
-    ``dbname="ariel"`` here would check the wrong (shared) database.
-    """
-    return ariel_db_skip_reason() is None
-
 
 # ---------------------------------------------------------------------------
 # Module-level markers
@@ -104,6 +89,28 @@ def sub_agent_traces(result):
     return [t for t in result.tool_traces if t.parent_tool_use_id is not None]
 
 
+def saved_artifact_ids(trace) -> list[str]:
+    """Return the artifact ids a successful workspace viz call reports saving.
+
+    The tool answers with a JSON object carrying ``artifact_ids``; the SDK may
+    wrap that object as a string under ``result``. A call whose plotting code
+    never saved a figure still answers ``success``, with an empty list.
+    """
+    if trace.is_error or not trace.result:
+        return []
+    start = trace.result.find("{")
+    if start < 0:
+        return []
+    try:
+        payload, _end = json.JSONDecoder().raw_decode(trace.result[start:])
+        if isinstance(payload, dict) and isinstance(payload.get("result"), str):
+            payload = json.loads(payload["result"])
+    except ValueError:
+        return []
+    ids = payload.get("artifact_ids") if isinstance(payload, dict) else None
+    return [i for i in ids if i] if isinstance(ids, list) else []
+
+
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
@@ -121,26 +128,24 @@ class TestAgentDelegation:
         title="Search the logbook",
         asks="Search the logbook for beam-loss or injection entries and summarize them.",
         passes_if=(
-            "the logbook subagent runs the search; the main agent does not query the logbook itself"
+            "the logbook subagent runs the search and completes without tool errors; "
+            "the main agent does not query the logbook itself"
         ),
     )
     @pytest.mark.asyncio
     async def test_logbook_search_delegation(self, delegation_project):
-        """Logbook-search agent: delegation contract + (when ARIEL is up) retrieval.
+        """Logbook-search agent: delegation contract and retrieval.
 
-        This test does not gate on ARIEL availability — it always runs the LLM
-        pipeline and always asserts the **delegation contract** (orchestrator
-        must hand off to the logbook-search subagent; the orchestrator must
-        not call ARIEL MCP tools directly). When ARIEL is reachable, the test
-        also asserts the **retrieval-success contract** (subagent completes
-        with ``submit_response`` and no tool errors).
-
-        Splitting into two test cases would mean re-running the same LLM
-        pipeline twice. Instead, conditionally skipping assertions keeps it
-        to one run: the delegation half always validates the new CLAUDE.md
-        directives; the retrieval half validates the backend pipeline when
-        the backend is up.
+        Skips when the seeded ARIEL database is not reachable: with every
+        search failing, a pass would rest on routing alone. The orchestrator
+        must hand off to the logbook-search subagent and must not call ARIEL
+        MCP tools directly; the subagent must complete with
+        ``submit_response`` and no tool errors.
         """
+        reason = ariel_db_skip_reason()
+        if reason:
+            pytest.skip(reason)
+
         prompt = (
             "Search the facility logbook for any entries about beam loss or "
             "injection issues. Just find what's in the logbook and summarize it."
@@ -155,7 +160,7 @@ class TestAgentDelegation:
 
         print_run_summary("logbook-search delegation", result)
 
-        # --- Delegation contract (always asserted) ---
+        # --- Delegation contract ---
 
         # Session completed without an SDK-level error.
         assert result.result is not None, "No ResultMessage received"
@@ -190,19 +195,18 @@ class TestAgentDelegation:
             f"directive was ignored. Names: {[t.name for t in direct_logbook_calls]}"
         )
 
-        # --- Retrieval-success contract (only when ARIEL is reachable) ---
+        # --- Retrieval-success contract ---
 
-        if _is_ariel_db_available():
-            submit_calls = result.tools_matching("submit_response")
-            assert len(submit_calls) > 0, (
-                f"submit_response not called — agent didn't complete. Tools: {result.tool_names}"
-            )
-            # Projects built here run without their services, so the demo
-            # preset's hybrid search has no qmd sidecar to answer through.
-            # Only that report is exempt; every other tool error still fails.
-            assert_no_tool_errors(result, exempt=absent_qmd_sidecar)
+        submit_calls = result.tools_matching("submit_response")
+        assert len(submit_calls) > 0, (
+            f"submit_response not called — agent didn't complete. Tools: {result.tool_names}"
+        )
+        # Projects built here run without their services, so the demo
+        # preset's hybrid search has no qmd sidecar to answer through.
+        # Only that report is exempt; every other tool error still fails.
+        assert_no_tool_errors(result, exempt=absent_qmd_sidecar)
 
-        # Cost under budget (always asserted).
+        # Cost under budget.
         if result.cost_usd is not None:
             budget = 1.0 * e2e_budget_scale()
             assert result.cost_usd < budget, (
@@ -306,7 +310,8 @@ class TestAgentDelegation:
         title="Make a static plot",
         asks="Plot y = sin(x) over one period, labelled, and save it as an artifact.",
         passes_if=(
-            "the data-visualizer subagent makes the plot; the main agent does not plot it itself"
+            "the data-visualizer subagent makes the plot and saves it as an "
+            "artifact; the main agent does not plot it itself"
         ),
     )
     @pytest.mark.asyncio
@@ -377,6 +382,13 @@ class TestAgentDelegation:
             "directly instead of delegating to data-visualizer. The "
             "CLAUDE.md instruction ('do NOT generate plots yourself') was "
             f"ignored. Names: {[t.name for t in direct_viz_calls]}"
+        )
+
+        # The request asks for a saved artifact; a viz call whose code never
+        # saved a figure still answers success, so check what it saved.
+        saved = [t for t in viz_calls if saved_artifact_ids(t)]
+        assert saved, (
+            f"No viz call saved an artifact. Results: {[(t.result or '')[:300] for t in viz_calls]}"
         )
 
         # No tool errors

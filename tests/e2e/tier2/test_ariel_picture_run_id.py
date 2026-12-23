@@ -12,7 +12,7 @@ the trend is in the attached plot. The plot carries the nonsense token
 ``QX-7713`` in its pixels and nowhere else: not in the entry's text, not in the
 stored filename, not in the PNG's metadata. An answer that names the token
 therefore read the picture, and the only route to the picture is the
-``attachment_view`` tool inside the ``logbook-search`` subagent. A model that
+``attachment_view`` tool inside a logbook subagent. A model that
 answers with the entry id instead has taken the logbook's key for something the
 entry records. The scenario and every assertion are in
 :mod:`tests.e2e.ariel_picture`.

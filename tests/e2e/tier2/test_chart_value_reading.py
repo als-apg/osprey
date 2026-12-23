@@ -34,7 +34,7 @@ overlay, with the filesystem-search tools closed as in every scenario benchmark.
 Grading has three layers. A deterministic floor over the trace:
 ``archiver_read`` ran on the DCCT (the agent may take the address from the
 channel finder or from the plot, whose title is the channel),
-``attachment_view`` ran on the seeded picture inside the ``logbook-search`` subagent, no ARIEL tool erred. A
+``attachment_view`` ran on the seeded picture inside a logbook subagent, no ARIEL tool erred. A
 number check: the judge extracts the two magnitudes and the stated direction
 without seeing the references, and code compares them with tolerances. A prose
 check: the judge rules whether the answer compares the two events coherently.
@@ -249,7 +249,7 @@ def _init_args(repo: Path) -> list[str]:
     """``osprey init`` arguments (after the verb) for the deployment at *repo*.
 
     The model is named at build, not only per query: the build writes it into
-    every subagent's definition, and the plot is read inside ``logbook-search``.
+    every subagent's definition, and the plot is read inside a logbook subagent.
     Left unnamed, the provider catalog's default would read it whatever model
     the run asked for.
     """

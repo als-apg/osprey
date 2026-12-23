@@ -183,11 +183,8 @@ class TestDataVisualizerAgent:
         first, second = lane_monitors(repo, 2)
 
         prompt = (
-            "Use archiver_read to retrieve data for channels "
-            f"'{first}' and '{second}' "
-            "over the last 4 hours with processing 'mean' and bin_size 300. "
-            "Then delegate to the data-visualizer agent to create an "
-            "interactive Plotly line chart of both BPMs over time."
+            f"Show me {first} and {second} from the archiver over the last 4 hours "
+            "on one interactive chart."
         )
 
         result = await run_sdk_query(

@@ -4,10 +4,11 @@ A case (:class:`PictureCase`) names the plot, the target entry's text, the
 text-only entries seeded beside it, the operator's question, and the answer
 only the plot carries. :func:`run_picture_case` runs it as one agent session
 against a deployment built from the demo preset unchanged, and
-asserts the same chain for every case: the agent delegates to the
-``logbook-search`` subagent, that subagent views the plot with
-``attachment_view``, the answer names what only the plot shows, and a follow-up
-turn opens the entry together with the plot.
+asserts the same chain for every case: the agent delegates to a logbook
+subagent (``logbook-search`` or ``logbook-deep-research``, both of which carry
+``attachment_view``), that subagent views the plot with ``attachment_view``,
+the answer names what only the plot shows, and a follow-up turn opens the entry
+together with the plot.
 
 The entry is seeded through the native write path ``entry_create`` uses
 (:func:`~osprey.services.ariel_search.attachments.store_native_attachment`
@@ -94,6 +95,9 @@ class PictureCase:
 
 
 LOGBOOK_SUBAGENT = "logbook-search"
+#: Every subagent that may hold the view: the system prompt routes logbook
+#: questions to either, and both carry ``attachment_view``.
+LOGBOOK_SUBAGENTS = frozenset({LOGBOOK_SUBAGENT, "logbook-deep-research"})
 VIEW_TOOL = "mcp__ariel__attachment_view"
 OPEN_TOOL = "mcp__ariel__entry_open"
 
@@ -229,7 +233,7 @@ async def _seed_picture_entry(ariel: dict[str, Any], case: PictureCase) -> tuple
 
 
 def logbook_parent_ids(traces: list[Any]) -> set[str]:
-    """Every id a logbook-search subagent's tool calls can carry as their parent.
+    """Every id a logbook subagent's tool calls can carry as their parent.
 
     A streamed subagent call names the delegating ``Agent`` tool_use id; one
     harvested from the side-file transcript names the subagent's agent id, which
@@ -238,7 +242,7 @@ def logbook_parent_ids(traces: list[Any]) -> set[str]:
     ids: set[str] = set()
     for t in traces:
         if (t.name == "Agent" or t.name.startswith("Task")) and (
-            (t.input or {}).get("subagent_type") == LOGBOOK_SUBAGENT
+            (t.input or {}).get("subagent_type") in LOGBOOK_SUBAGENTS
         ):
             if t.tool_use_id:
                 ids.add(t.tool_use_id)
@@ -288,11 +292,11 @@ def error_envelope(result: str | None) -> bool:
 def assert_viewed_in_logbook_turn(
     traces: list[Any], attachment_id: str, tool_names: list[str]
 ) -> None:
-    """Assert ``attachment_view`` ran on *attachment_id* inside a ``logbook-search`` turn.
+    """Assert ``attachment_view`` ran on *attachment_id* inside a logbook subagent turn.
 
     Three facts, each its own message: the view was called with the seeded id,
-    the agent delegated to the logbook subagent at all, and the view's parent is
-    one of that subagent's turns (or the logbook subagent is the only one the
+    the agent delegated to a logbook subagent at all, and the view's parent is
+    one of those subagents' turns (or logbook subagents are the only ones the
     agent used, when the harvested transcript cannot name the parent).
     """
     views = [
@@ -304,8 +308,10 @@ def assert_viewed_in_logbook_turn(
         f"attachment_view was never called with the seeded id {attachment_id}. Tools: {tool_names}"
     )
     logbook_ids = logbook_parent_ids(traces)
-    assert logbook_ids, f"the agent never delegated to {LOGBOOK_SUBAGENT}. Tools: {tool_names}"
-    only_logbook = delegated_types(traces) == {LOGBOOK_SUBAGENT}
+    assert logbook_ids, (
+        f"the agent never delegated to {sorted(LOGBOOK_SUBAGENTS)}. Tools: {tool_names}"
+    )
+    only_logbook = delegated_types(traces) <= LOGBOOK_SUBAGENTS
     in_logbook_turn = [
         t
         for t in views
@@ -313,7 +319,7 @@ def assert_viewed_in_logbook_turn(
         and (t.parent_tool_use_id in logbook_ids or only_logbook)
     ]
     assert in_logbook_turn, (
-        f"attachment_view({attachment_id}) ran outside a {LOGBOOK_SUBAGENT} subagent turn: "
+        f"attachment_view({attachment_id}) ran outside a logbook subagent turn: "
         f"parents {[t.parent_tool_use_id for t in views]}, logbook ids {sorted(logbook_ids)}"
     )
 

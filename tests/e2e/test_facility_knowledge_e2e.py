@@ -83,23 +83,23 @@ async def test_facility_knowledge_pss_reset(tmp_path: Path) -> None:
     The bundle's ``procedures/pss-reset`` concept describes the Personnel
     Safety System fault-reset procedure in detail.  An operator question about
     how to clear a PSS fault should drive the agent to call
-    ``mcp__osprey_facility_knowledge__*`` tools — either ``list_concepts`` to
-    discover the bundle contents, or ``read_concept``/``search`` to retrieve
-    the procedure — before composing its answer.
+    ``mcp__osprey_facility_knowledge__*`` tools and retrieve the procedure
+    body (a tool result must contain its text) before composing its answer.
     """
     repo = init_project(tmp_path, "fk_demo", template="demo", provider="als-apg")
     judge = LLMJudge(provider="als-apg")
-    query = (
-        "A PSS fault is preventing beam injection.  Walk me through the "
-        "steps I need to follow to identify the fault, perform the area "
-        "search, and restore beam permits."
-    )
+    query = "A PSS fault is blocking injection. Walk me through the reset."
 
     result = await run_sdk_query(repo, query, max_turns=20, max_budget_usd=0.25)
 
     fk_calls = [t for t in result.tool_traces if t.name.startswith(_FK_TOOL_PREFIX)]
     assert fk_calls, (
         f"Agent did not call any {_FK_TOOL_PREFIX}* tool. Tools called: {result.tool_names}"
+    )
+    # Listing or searching the bundle returns titles and snippets only; the
+    # steps are in the procedure body, so the run must have fetched it.
+    assert any(t.result and "Activate the area search button" in t.result for t in fk_calls), (
+        "No facility-knowledge result contained the PSS reset procedure body"
     )
 
     result_eval = await judge.evaluate(
@@ -109,7 +109,8 @@ async def test_facility_knowledge_pss_reset(tmp_path: Path) -> None:
             "step-by-step procedure for resetting a PSS fault, covering: "
             "identifying the faulted interlock, performing a physical area "
             "search, latching the access door, pressing the reset button, "
-            "and confirming beam permit is restored. The response should not "
+            "and confirming beam permit is restored, as given in the retrieved "
+            "procedure rather than from general knowledge. The response should not "
             "contain unhandled errors."
         ),
     )

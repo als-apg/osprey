@@ -17,6 +17,7 @@ coverage of the "is the tool wired up at all?" contract comes from the preset st
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,44 @@ def _channel_finder_server_name(repo: Path) -> str | None:
     return None
 
 
+#: A decimal number in an answer, sign and exponent included.
+_NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+def _read_value(result: SDKWorkflowResult, channel: str) -> tuple[float, int] | None:
+    """The numeric value and display precision a ``channel_read`` returned for ``channel``.
+
+    Reads the tool result as recorded, with or without the FastMCP ``result``
+    envelope. Precision defaults to 3 digits when the reading carries none.
+
+    Returns:
+        ``(value, precision)`` from the last successful read of ``channel``, or
+        None when no such read returned a number.
+    """
+    found: tuple[float, int] | None = None
+    for t in result.tool_traces:
+        if t.name != "mcp__controls__channel_read" or t.is_error or not t.result:
+            continue
+        channels = t.input.get("channels")
+        if channels != channel and channel not in (channels or []):
+            continue
+        try:
+            body = json.loads(t.result)
+            if isinstance(body, dict) and set(body) == {"result"}:
+                body = json.loads(body["result"])
+            entry = body["summary"]["readings"][channel]
+        except (TypeError, ValueError, KeyError):
+            continue
+        value = entry.get("value")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        precision = entry.get("precision")
+        if isinstance(precision, bool) or not isinstance(precision, int) or precision < 0:
+            precision = 3
+        found = (float(value), precision)
+    return found
+
+
 async def _assert_approval_hook_fires(
     repo: Path,
     query: str,
@@ -130,15 +169,16 @@ async def _assert_approval_hook_fires(
     tier=1,
     title="Read one channel",
     asks="Read this channel and report its value.",
-    passes_if="the channel-read tool runs and the value is reported",
+    passes_if="the channel-read tool runs and the value it returned is reported",
 )
 @pytest.mark.asyncio
 async def test_hello_world_canonical_flow(tmp_path: Path) -> None:
     """Hello-world preset: agent reads a seeded facility channel.
 
-    Asserts the agent reached for ``mcp__controls__channel_read``. If the
-    preset wiring breaks, this fires within 5 min instead of the nested
-    Claude Code session hanging on missing tools.
+    Asserts the agent reached for ``mcp__controls__channel_read`` and that the
+    answer states the value that read returned. If the preset wiring breaks,
+    this fires within 5 min instead of the nested Claude Code session hanging
+    on missing tools.
     """
     repo = init_project(tmp_path, "hello_demo", template="hello_world", provider="als-apg")
     judge = LLMJudge(provider="als-apg")
@@ -153,51 +193,31 @@ async def test_hello_world_canonical_flow(tmp_path: Path) -> None:
         f"agent did not call mcp__controls__channel_read. Tools called: {result.tool_names}"
     )
 
+    reading = _read_value(result, channel)
+    assert reading is not None, (
+        f"no successful mcp__controls__channel_read of {channel!r} returned a value. "
+        f"Tools called: {result.tool_names}"
+    )
+    value, precision = reading
+    # Rounding to the channel's precision or to a few significant figures is a
+    # correct report; any other number is not the value the read returned.
+    tolerance = max(0.01 * abs(value), 10.0**-precision)
+    # The address's own digits are not a reported value; thousands separators
+    # are dropped so "1,234.5" reads as one number.
+    answer = "\n".join(result.text_blocks).replace(channel, " ")
+    answer = re.sub(r"(?<=\d),(?=\d{3}\b)", "", answer)
+    reported = [float(m) for m in _NUMBER.findall(answer)]
+    assert any(abs(n - value) <= tolerance for n in reported), (
+        f"the read returned {value} for {channel!r}, but no number in the answer "
+        f"lies within {tolerance} of it. Numbers in the answer: {reported}"
+    )
+
     eval = await judge.evaluate(
         _to_workflow_result(query, result),
         expectations=(
             "The agent reads a control-system channel using the controls MCP "
-            "server and reports a numeric value back to the user. The response "
-            "should not contain unhandled errors."
-        ),
-    )
-    assert eval.passed, eval.reasoning
-
-
-@pytest.mark.agentic(
-    tier=1,
-    title="Find a BPM address",
-    asks="Help me find the address of a BPM channel for sector 5.",
-    passes_if="a channel-finder tool runs and the answer names a channel",
-)
-@pytest.mark.asyncio
-async def test_demo_channel_finder_flow(tmp_path: Path) -> None:
-    """Demo preset: agent uses the channel-finder pipeline.
-
-    Soft assertion (the channel-finder backend differs by preset config) —
-    we only require that *some* ``mcp__channel-finder__*`` tool was used.
-    """
-    repo = init_project(tmp_path, "ca_demo", template="demo", provider="als-apg")
-    cf_server = _channel_finder_server_name(repo)
-    if cf_server is None:
-        pytest.skip("demo preset has no channel-finder server")
-
-    judge = LLMJudge(provider="als-apg")
-    query = "Help me find the address of a beam-position-monitor channel for sector 5."
-    result = await run_sdk_query(repo, query, max_turns=4, max_budget_usd=0.25)
-
-    cf_tool_calls = [t for t in result.tool_traces if t.name.startswith("mcp__channel-finder__")]
-    assert cf_tool_calls, (
-        f"agent did not call any mcp__channel-finder__* tool. Tools called: {result.tool_names}"
-    )
-
-    eval = await judge.evaluate(
-        _to_workflow_result(query, result),
-        expectations=(
-            "The agent uses the channel-finder MCP server to search for or "
-            "narrow down beam-position-monitor channels. It should engage "
-            "with the channel-finder pipeline and report progress back to "
-            "the user — even if no exact match is found."
+            "server and reports the value the read returned to the user. The "
+            "response should not contain unhandled errors."
         ),
     )
     assert eval.passed, eval.reasoning
