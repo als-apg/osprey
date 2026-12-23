@@ -424,6 +424,14 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         moved_from=("mcp_servers",),
     ),
     RootEntry(
+        "optimizer",
+        "optimizer",
+        _DIR,
+        "The optimizer's environment files, one YAML file each under environments/.",
+        zone=Zone.SOURCE,
+        init=InitRole.SEEDED,
+    ),
+    RootEntry(
         "services",
         "ops/services",
         _DIR,

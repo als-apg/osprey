@@ -329,7 +329,7 @@ That is the entire setup for the preset's roster: the preset ships the
 ``modules.web_terminals`` block above, so no extra flags or configuration are
 needed. Alongside the web tier,
 ``osprey up`` brings up everything else the demo tutorial deploys
-— the virtual accelerator, the bluesky services, and the supporting
+— the virtual accelerator, the bluesky services, the optimizer, and the supporting
 PostgreSQL and agent-record containers — so the control-room terminals open onto a
 working machine, the logbook login onto a live logbook and the knowledge
 login onto a seeded facility graph, not an empty shell.

@@ -468,14 +468,17 @@ def test_mcp_server_packages_are_read_and_seeded_at_the_moved_path(
     assert server["source"] == "agent/mcp_servers/beamline"
     assert server["artifact"] == "mcp_servers/beamline"
     assert probe["unpaired"] == [["unpaired", "absent"]]
-    assert probe["tables"]["WRITE_ONCE_DIRS"] == {"agent/mcp_servers": "agent/mcp_servers"}
+    assert probe["tables"]["WRITE_ONCE_DIRS"] == {
+        "agent/mcp_servers": "agent/mcp_servers",
+        "optimizer": "optimizer",
+    }
 
 
 def test_the_init_keys_stay_keys_and_the_init_paths_follow(probe: dict[str, Any]) -> None:
     tables = probe["tables"]
     assert tables["MCP_SERVER_SOURCE_DIR"] == "mcp_servers"
     assert tables["FACILITY_RULE_DIR"] == "rules"
-    assert set(tables["WRITE_ONCE_DIRS"]) == {"agent/mcp_servers"}
+    assert set(tables["WRITE_ONCE_DIRS"]) == {"agent/mcp_servers", "optimizer"}
     assert tables["WRITE_ONCE_FILES"] == [
         ".gitignore",
         ".env.shared",

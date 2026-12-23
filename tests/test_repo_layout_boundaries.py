@@ -39,6 +39,7 @@ EXAMPLE_ROOT_ENTRIES: tuple[str, ...] = (
     "scripts/",
     "watchdogs/",
     ".osprey/",
+    "optimizer/",
     "agent/",
     "ops/",
     "rules/",
@@ -119,6 +120,7 @@ def test_executed_code_may_not_write_exactly_these_paths(deployment: Path) -> No
         "scripts",
         "watchdogs",
         ".osprey",
+        "optimizer",
         # The dissolved data tree the facility and web content moved out of,
         # which an unmigrated tree still holds.
         "data",
@@ -227,6 +229,7 @@ def test_image_staging_leaves_out_exactly_these_root_entries(
         "scripts",
         "watchdogs",
         ".osprey",
+        "optimizer",
         # The agent and ops groups, and the paths their entries moved from.
         "agent",
         "ops",

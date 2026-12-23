@@ -96,6 +96,7 @@ What ``osprey init`` writes
      README.md       explains the layout, for whoever opens the repository next
      triggers.yml    the events the agent runs on (dispatch profiles only)
      tiers/          one file per web-terminal login (multi-user presets only)
+     optimizer/      the optimizer's environment files (optimizer presets only)
      apps/           one directory per application the profile lists, with a
                      .provenance sidecar (only when it lists one)
      agent/          what the agent is told and runs with, by kind:
@@ -115,7 +116,7 @@ What ``osprey init`` writes
      build/          rendered by `osprey build`; disposable
      var/            agent memory and audit log; durable
 
-``triggers.yml``, ``tiers/`` and ``web/`` appear only when the preset calls for them. A
+``triggers.yml``, ``tiers/``, ``optimizer/`` and ``web/`` appear only when the preset calls for them. A
 ``demo`` deployment has all of them; a ``hello-world`` deployment has none. Inside
 ``agent/``, every deployment has ``code_review/``; a ``demo`` deployment also
 has ``rules/``, ``context/`` and ``watchdogs/``, and a ``hello-world``

@@ -277,7 +277,7 @@ web_panels:
   - system-health   # Health tab, a framework health dashboard
   - jupyter         # JUPYTER tab, JupyterLab with kernels that follow the terminal session
   - canopy          # SCREENS tab, CANOPY, the operator GUI: machine screens and Trace, one per terminal
-  # The events and bluesky panels are added by the write-armed tiers
+  # The events, bluesky and optimizer panels are added by the write-armed tiers
   # (readwrite and admin) instead, so the read-only login is built without them.
 
 # The tab the web terminal opens on: CANOPY, the operator GUI.
@@ -332,6 +332,23 @@ virtual_accelerator:
 # The block's presence is the switch, and its only key — `port:` — comes from
 # this deployment's port block, so there is nothing to write inside it.
 bluesky_web: {}
+
+# ── Optimizer ────────────────────────────────────────────────────────────────
+# These two blocks give you a working optimizer on the simulator: the optimizer
+# service (Xopt) with its Redis job store, and the OPTIMIZER tab where a person
+# reviews and starts the run the agent drafted. To drop it, delete this
+# section, the `optimizer` entry under `web_panels:` in tiers/readwrite.yml and
+# tiers/admin.yml, AND the `claude_code.servers.optimizer.enabled: true` line
+# under `config:` below — the block deploys the service, the line switches on
+# the server that dials it, and the build refuses the line left on alone.
+optimizer:
+  # One YAML file per environment: the knobs a run may set and what it
+  # measures. The two shipped here correct the storage ring's orbit.
+  environments_dir: optimizer/environments
+
+# The block's presence is the switch, and its only key — `port:` — comes from
+# this deployment's port block, so there is nothing to write inside it.
+optimizer_web: {}
 
 # ── Stored archive (MongoDB) ─────────────────────────────────────────────────
 # With this block, `osprey up` runs a real archive: a MongoDB store that is
@@ -421,8 +438,8 @@ watchdogs:
 # `provider:` / `model:` above), the channel-finder pipeline block (from
 # `channel_finder_mode:`), the panel selection (from `web_panels:`), every
 # host port, and everything the `bluesky:`, `virtual_accelerator:`,
-# `va_archiver:` and `agent_record:` sections above and the `dispatch:`
-# section below stand for.
+# `optimizer:`, `va_archiver:` and `agent_record:` sections above and the
+# `dispatch:` section below stand for.
 config:
   # ── Facility ───────────────────────────────────────────────────────────────
   # Your facility's own registry module — the file that registers its
@@ -442,7 +459,8 @@ config:
   # of Channel Access. Those five are every type `osprey init` will materialize;
   # `osprey config --defaults` lists them too.
   # `control_system.connector.virtual_accelerator.serving: in_process` runs the
-  # same simulator without containers, but cannot complete a plan.
+  # same simulator without containers, but cannot complete a plan or an
+  # optimizer run.
   # `control_target_set live` moves a session onto the machine authored under
   # `epics:`. The template ships that block unconfigured — author its
   # `gateways` and `probe_channel` first — then the switch probes that target
@@ -688,6 +706,11 @@ config:
   # here is code you choose to run. To publish a host directory instead, add
   # `plan_dir:` to the `bluesky:` section above.
   # bluesky.plan_dirs: [/app/project/extra_plans]
+
+  # ── Optimizer ──────────────────────────────────────────────────────────────
+  # Off by default in OSPREY. On, the agent reads the environments and drafts
+  # a run; only a person starts one, from the OPTIMIZER tab.
+  claude_code.servers.optimizer.enabled: true
 
   # ── Channel finder ─────────────────────────────────────────────────────────
   # The pipeline itself is derived from `channel_finder_mode:` above. When that
@@ -1008,12 +1031,12 @@ config:
   # ── Services ───────────────────────────────────────────────────────────────
   # Containerized companion services. Declare one as `services.<name>.*` and
   # add its name to `deployed_services` below to launch it with `osprey up`.
-  # The `bluesky:`, `virtual_accelerator:` and `va_archiver:` sections above
-  # and the `dispatch:` section below add their own services at build time. No
-  # host ports are written here: each service publishes on its fixed slot above
-  # `deployment.port_base` (set that key to move the whole block). Add
-  # `services.<name>.port` (`port_host` for the stores) only to pin one
-  # outside it.
+  # The `bluesky:`, `virtual_accelerator:`, `optimizer:` and `va_archiver:`
+  # sections above and the `dispatch:` section below add their own services at
+  # build time. No host ports are written here: each service publishes on its
+  # fixed slot above `deployment.port_base` (set that key to move the whole
+  # block). Add `services.<name>.port` (`port_host` for the stores) only to pin
+  # one outside it.
   #
   # PostgreSQL backs ARIEL logbook search. Compose directory, under build/.
   services.postgresql.path: ./services/postgresql
@@ -1575,26 +1598,6 @@ panel_presets: {}
 #       base_form: plots
 #       viewer: viewers/beam_scan.js
 
-# --- Optimizer ---------------------------------------------------------------
-# Tunes machine variables against an objective with Bayesian optimization. The
-# service takes the optimizer slot of this deployment's port block and keeps
-# its jobs in a Redis sidecar. `targets` lists the control targets it may
-# drive (va, standin); the live machine is not allowed yet. Environment files
-# (YAML) in `environments_dir` are mounted read-only into the service.
-#
-# optimizer:
-#   targets: [va]
-#   environments_dir: optimizer/environments
-
-# --- Optimizer web panel -----------------------------------------------------
-# The OPTIMIZER tab for the web terminal (requires the optimizer block): where
-# a person reviews and starts the run an agent drafted. The sidecar takes the
-# optimizer_web slot of this deployment's port block; a `port` key in this
-# block pins it outside that block.
-#
-# optimizer_web:
-#   port: <host port>
-
 # --- Settings pull requests --------------------------------------------------
 # Lets the admin turn accepted settings changes into one pull request on the
 # deployment's repository. The forge and its token are named in .env
@@ -1766,13 +1769,14 @@ name: Als Exemplar (readwrite)
 
 # The write-oriented panels, added by name to the deployment's builtin set.
 # Each tab's URL, path and label are not spelled here: the deployment's build
-# derives them when it injects the event dispatcher and the bluesky-web
-# sidecar, and this tier's render is told them from the deployment's render
-# (the Reach Contract, `osprey.deployment.reach`), so a sidecar moved in the
-# deployment's profile moves the tab with it.
+# derives them when it injects the event dispatcher, the bluesky-web sidecar
+# and the optimizer-web sidecar, and this tier's render is told them from the
+# deployment's render (the Reach Contract, `osprey.deployment.reach`), so a
+# sidecar moved in the deployment's profile moves the tab with it.
 web_panels:
   - events          # EVENTS dashboard tab (event dispatcher)
   - bluesky         # Plan authoring, the plan queue, and the run's live results
+  - optimizer       # OPTIMIZER tab: review and start the run the agent drafted
 
 # ── Config overrides ─────────────────────────────────────────────────────────
 # Dotted keys ONLY, as in the deployment's own config: block.
@@ -1809,12 +1813,13 @@ name: Als Exemplar (admin)
 # admin tier is a full operator desk plus deployment editing, never an operator
 # desk minus. Added by name to the deployment's builtin set. Each tab's URL,
 # path and label are not spelled here: the deployment's build derives them when
-# it injects the event dispatcher and the bluesky-web sidecar, and this tier's
-# render is told them from the deployment's render (the Reach Contract,
-# `osprey.deployment.reach`).
+# it injects the event dispatcher, the bluesky-web sidecar and the
+# optimizer-web sidecar, and this tier's render is told them from the
+# deployment's render (the Reach Contract, `osprey.deployment.reach`).
 web_panels:
   - events          # EVENTS dashboard tab (event dispatcher)
   - bluesky         # Plan authoring, the plan queue, and the run's live results
+  - optimizer       # OPTIMIZER tab: review and start the run the agent drafted
 
 # The guided configuration workflow, left out of the deployment's own
 # selection on purpose because it edits config.yml and .mcp.json. Added by name
@@ -2365,12 +2370,12 @@ in `profile.yml`, not the folder name.
 
 | What | Where | In git? | Kept? |
 | --- | --- | --- | --- |
-| Your settings | `profile.yml`, `providers.yml`, `facility/`, `web/`, `tiers/`, `apps/`, `triggers.yml`, `agent/context/`, `agent/watchdogs/`, `agent/code_review/`, `agent/rules/` | yes | yes |
+| Your settings | `profile.yml`, `providers.yml`, `facility/`, `web/`, `tiers/`, `apps/`, `triggers.yml`, `agent/context/`, `agent/watchdogs/`, `agent/code_review/`, `optimizer/`, `agent/rules/` | yes | yes |
 | Your API keys | `.env` | no | yes |
 | Generated files | `build/` | no | no, safe to delete |
 | The agent's memory and record | `var/agent_data/`, `var/agent_record/` | no | yes |
 
-In full, the first row is: `profile.yml`, `providers.yml`, `facility/`, `web/`, `tiers/`, `apps/`, `.osprey/`, `triggers.yml`, `agent/context/`, `.env.example`, `agent/watchdogs/`, `agent/code_review/`, `agent/rules/`, `.gitignore`, `.env.shared`, `README.md`, `ops/ci-extra.yml`.
+In full, the first row is: `profile.yml`, `providers.yml`, `facility/`, `web/`, `tiers/`, `apps/`, `.osprey/`, `triggers.yml`, `agent/context/`, `.env.example`, `agent/watchdogs/`, `agent/code_review/`, `optimizer/`, `agent/rules/`, `.gitignore`, `.env.shared`, `README.md`, `ops/ci-extra.yml`.
 
 `build/` is generated from your settings every time you run `osprey build`.
 Deleting it is always safe: no settings, no keys and no agent memory live there.

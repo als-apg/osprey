@@ -12,8 +12,8 @@ variants, ``workspace``, ``python_executor``, ``ariel``,
 when the config has a ``channel_directory`` section. Four more ship in-tree but are
 off by default: ``phoebus``, ``optimizer``, ``bluesky`` and ``health``. A profile
 enables one with ``claude_code.servers.<name>.enabled: true``. The
-``demo`` preset enables ``bluesky`` and ``health``; ``phoebus`` and
-``optimizer`` stay off in every preset. Build profiles can inject additional servers beyond
+``demo`` preset enables ``bluesky``, ``optimizer`` and ``health``; ``phoebus``
+stays off in every preset. Build profiles can inject additional servers beyond
 these.
 
 .. raw:: html
@@ -472,8 +472,9 @@ Optimizer
 Package: ``osprey.mcp_server.optimizer``
 
 Reads the optimizer service a profile deploys with its ``optimizer:`` section
-(:doc:`/reference/configuration/profile`). It is off in every preset and
-switched on with ``claude_code.servers.optimizer.enabled: true``. The build
+(:doc:`/reference/configuration/profile`). It is off by default and
+switched on with ``claude_code.servers.optimizer.enabled: true``, as the
+``demo`` preset does. The build
 refuses that switch on a render with no optimizer to dial: a deployment that
 does not run one, or an attached render whose host publishes no
 ``services.optimizer.port``. The server dials ``services.optimizer.port`` on

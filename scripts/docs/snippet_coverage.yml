@@ -591,6 +591,11 @@ tested:
     contains: "synthetic_deployment"
     what: runs both example tests against a scaffold copy named corrector-trim, through the plugin's fixture
 
+  - test: tests/docs/test_optimizer_pages.py
+    pages: [how-to/optimizer/set-up.rst]
+    languages: [literalinclude]
+    kind: runs
+    what: each environment file the page includes loads with the optimizer's own loader
 not_counted:
   - test: tests/docs/test_no_model_tier_words.py
     why: bans haiku/sonnet/opus as YAML keys on every page; says nothing else about the block
@@ -740,6 +745,21 @@ not_testable:
   - pages: [how-to/bluesky/run-first-plan.rst]
     languages: [text]
     contains: "Set up a 2-D grid scan"
+    reason: llm
+    why: a request the user types to the agent in plain English
+  - pages: [how-to/optimizer/run-first-optimization.rst]
+    languages: [text]
+    contains: "Draft an optimizer run that lowers the horizontal orbit RMS"
+    reason: llm
+    why: a request the user types to the agent in plain English
+  - pages: [how-to/optimizer/run-first-optimization.rst]
+    languages: [text]
+    contains: "Draft a run that lowers the vertical orbit RMS"
+    reason: llm
+    why: a request the user types to the agent in plain English
+  - pages: [how-to/optimizer/set-up.rst]
+    languages: [text]
+    contains: "List the optimizer environments."
     reason: llm
     why: a request the user types to the agent in plain English
   - pages: [getting-started/osprey-install.rst]

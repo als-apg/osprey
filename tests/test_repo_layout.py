@@ -134,6 +134,7 @@ _DIRECTORY_KEYS = frozenset(
         "watchdogs",
         "code_review",
         "mcp_servers",
+        "optimizer",
         "services",
         "project",
         "profiles",
@@ -866,7 +867,7 @@ def test_lookups_follow_a_rebound_registry(tmp_path: Path) -> None:
     assert child_display_path("scripts", "verify-script") == "ops/scripts/verify.sh"
     assert child_display_path("web", "landing") == "web/landing"
     assert watchdogs_source_dir(tmp_path) == tmp_path / "agent" / "watchdogs"
-    assert paths(rows_with_init(InitRole.SEEDED)) == ("agent/mcp_servers",)
+    assert paths(rows_with_init(InitRole.SEEDED)) == ("agent/mcp_servers", "optimizer")
 
 
 def test_a_nested_layout_changes_the_top_level_names(monkeypatch: pytest.MonkeyPatch) -> None:

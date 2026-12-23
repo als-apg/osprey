@@ -143,6 +143,13 @@ Integrations
       agent, review, start and stop in the BLUESKY panel, and add plans
       of your own.
 
+   .. grid-item-card:: Optimizer
+      :link: optimizer/index
+      :link-type: doc
+
+      Tune setpoints against a measured objective: the OSPREY agent drafts a
+      run, and you review, start and follow it in the OPTIMIZER tab.
+
    .. grid-item-card:: Build Your Own OSPREY Apps
       :link: apps/index
       :link-type: doc
@@ -184,4 +191,5 @@ Integrations
 
    pyaml/index
    bluesky/index
+   optimizer/index
    OSPREY Apps <apps/index>

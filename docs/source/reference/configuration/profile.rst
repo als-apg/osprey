@@ -2169,6 +2169,11 @@ there; every write is then refused ``auth_unreadable``.
    optimizer:
      environments_dir: optimizer/environments
 
+.. seealso::
+
+   :doc:`/how-to/optimizer/set-up`
+      How to turn the optimizer on and how to write an environment file.
+
 .. _profile-change-proposals:
 
 change_proposals

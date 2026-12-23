@@ -24,6 +24,7 @@ def test_source_zone_entries() -> None:
         "apps",
         "facility",
         "ops",
+        "optimizer",
         "personas",  # retired-spelling
         "profile.yml",
         "profiles",
@@ -68,6 +69,7 @@ def test_known_root_entries() -> None:
         "build",
         "facility",
         "ops",
+        "optimizer",
         "personas",  # retired-spelling
         "profile.yml",
         "profiles",
@@ -242,7 +244,7 @@ def test_write_once_files_keys() -> None:
 
 
 def test_write_once_dirs_keys() -> None:
-    assert tuple(init_cmd.WRITE_ONCE_DIRS) == ("agent/mcp_servers",)
+    assert tuple(init_cmd.WRITE_ONCE_DIRS) == ("agent/mcp_servers", "optimizer")
 
 
 def test_ci_emitted_paths() -> None:
@@ -267,6 +269,7 @@ def test_preserved_by_force() -> None:
         ".gitlab-ci.yml",
         "ops/scripts/verify.sh",
         "agent/mcp_servers/",
+        "optimizer/",
         "agent/rules/",
     )
 
@@ -336,6 +339,7 @@ def test_profile_source_entries() -> None:
         "hooks",
         "web-terminal-context",
         "mcp_servers",
+        "optimizer",
         "services",
         "project",
     }

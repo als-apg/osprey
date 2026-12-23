@@ -459,6 +459,10 @@ search, historical plotting, and operator skills. Where to go next:
   the agent for a grid scan, review it in the BLUESKY panel, and start it from
   the BLUESKY panel, all against the Virtual Accelerator.
   :doc:`../how-to/bluesky/run-first-plan` walks through it in ten minutes.
+- **Run your first optimization**: this project also has an optimizer. Ask
+  the agent to draft a run, review it in the OPTIMIZER tab and start it, all
+  against the Virtual Accelerator.
+  :doc:`../how-to/optimizer/run-first-optimization` walks through it.
 - **Channel finder in depth**: :doc:`../how-to/use-channel-finder` compares the
   graph, hierarchical, in-context, and middle-layer strategies and explains
   each one's data format.

@@ -390,10 +390,13 @@ def _server_fleet_deltas(*documents: str) -> tuple[Delta, ...]:
     return tuple(deltas)
 
 
-#: The demo root's live ``deployed_services`` before the server fleet: the live
-#: switches injector places ``live_switches`` after the web terminals' bluesky panel.
+#: The demo root's live ``deployed_services`` before the server fleet: the
+#: optimizer's two services follow the web terminals' bluesky panel, and the live
+#: switches injector places ``live_switches`` after them.
 _DEMO_LIVE_DEPLOYED_SERVICES = (
     *_DEMO_DEPLOYED_SERVICES[: _DEMO_DEPLOYED_SERVICES.index("bluesky_web") + 1],
+    "optimizer",
+    "optimizer_web",
     "live_switches",
     *_DEMO_DEPLOYED_SERVICES[_DEMO_DEPLOYED_SERVICES.index("bluesky_web") + 1 :],
 )
@@ -425,6 +428,45 @@ def _live_switches_deltas() -> tuple[Delta, ...]:
     return tuple(deltas)
 
 
+def _optimizer_deltas() -> tuple[Delta, ...]:
+    """The optimizer the demo preset deploys, its agent server and its panel.
+
+    The root deploys the service and its panel sidecar, and names the panel
+    switched off; the readwrite and admin renders switch it on. The people's
+    renders carry the agent's server and the service's port. The root's
+    ``deployed_services`` gain is declared once, with the server fleet's, in
+    :func:`_server_fleet_deltas`.
+
+    Returns:
+        The deltas of the root and the people's documents.
+    """
+    deltas = [
+        Delta(
+            document="root",
+            path="services.optimizer.environments_dir",
+            live="./optimizer/environments",
+        ),
+        Delta(document="root", path="services.optimizer.path", live="./services/optimizer"),
+        Delta(document="root", path="services.optimizer_web.path", live="./services/optimizer_web"),
+        Delta(document="root", path="services.optimizer_web.port", live=10083),
+    ]
+    for document in ("root", "admin", "readonly", "readwrite"):
+        deltas.append(
+            Delta(document=document, path="claude_code.servers.optimizer.enabled", live=True)
+        )
+        deltas.append(Delta(document=document, path="services.optimizer.port", live=10082))
+    panel = {
+        "label": "Optimizer",
+        "path": "/optimizer/",
+        "read_timeout_s": 90.0,
+        "url": "${OPTIMIZER_WEB_URL:-http://localhost:10083}",
+    }
+    for document, enabled in (("root", False), ("admin", True), ("readwrite", True)):
+        for key, value in {"enabled": enabled, **panel}.items():
+            deltas.append(Delta(document=document, path=f"web.panels.optimizer.{key}", live=value))
+    return tuple(deltas)
+
+
 #: The protected-path set ``osprey build`` writes into every render, per preset:
 #: the inputs the preset's profile names, in its own spelling.
 _PROTECTED_PATHS: dict[str, list[str]] = {
@@ -434,6 +476,7 @@ _PROTECTED_PATHS: dict[str, list[str]] = {
         "agent/rules",
         "facility",
         "facility/knowledge",
+        "optimizer/environments",
         "profile.yml",
         "tiers/admin.yml",
         "tiers/channel-finder.yml",
@@ -549,6 +592,7 @@ CELL_DELTAS: dict[str, tuple[Delta, ...]] = {
             *_catalog_addition_deltas(*_DEMO_RENDERS),
             *_canopy_theme_deltas(*_DEMO_RENDERS),
             *_server_fleet_deltas(*_DEMO_RENDERS),
+            *_optimizer_deltas(),
             *_live_switches_deltas(),
             *_protected_paths_deltas("demo", *_DEMO_RENDERS),
             *_rule_copy_ownership_deltas(*_DEMO_RENDERS),
@@ -569,10 +613,15 @@ STAGED_LOGIN_DELTAS: dict[str, dict[str, tuple[Any, Any]]] = {}
 
 #: Build-relative ``config.yml`` documents a cell's build gains over the count
 #: its freeze recorded, keyed by cell directory — the completeness twin of
-#: :data:`CELL_DELTAS`. Every demo cell stages the server fleet's and the live
-#: switches service's copies.
+#: :data:`CELL_DELTAS`. Every demo cell stages the copies of the server fleet,
+#: the live switches service, the optimizer and its panel sidecar.
 BUILD_CONFIG_GAINS: dict[str, tuple[str, ...]] = {
-    f"demo/{mode}": ("services/server_fleet/config.yml", "services/live_switches/config.yml")
+    f"demo/{mode}": (
+        "services/server_fleet/config.yml",
+        "services/live_switches/config.yml",
+        "services/optimizer/config.yml",
+        "services/optimizer_web/config.yml",
+    )
     for mode in ("in_context", "hierarchical", "middle_layer", "graph")
 }
 
