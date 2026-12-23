@@ -95,7 +95,9 @@ def test_a_record_is_never_built_unvalidated():
         Sample.model_construct(count="1")
 
 
-@pytest.mark.parametrize("base", [Record, ForeignRecord])
+@pytest.mark.parametrize(
+    ("base", "by_name"), [(Record, False), (ForeignRecord, True)], ids=["record", "foreign"]
+)
 @pytest.mark.parametrize(
     ("rule", "value"),
     [
@@ -103,10 +105,11 @@ def test_a_record_is_never_built_unvalidated():
         ("extra", "allow"),
         ("frozen", False),
         ("validate_default", False),
-        ("validate_by_name", False),
+        ("validate_by_name", None),
     ],
 )
-def test_a_subclass_cannot_change_a_rule(base, rule, value):
+def test_a_subclass_cannot_change_a_rule(base, by_name, rule, value):
+    value = by_name if rule == "validate_by_name" else value
     with pytest.raises(TypeError, match=f"changes '{rule}'"):
         type("Loose", (base,), {"model_config": {rule: value}})
 
@@ -176,6 +179,17 @@ def test_a_foreign_record_skips_unknown_names_and_is_strict_otherwise():
         Theirs.model_validate({"count": "1"})
     with pytest.raises(ValidationError, match="frozen"):
         theirs.count = 2
+
+
+def test_a_foreign_record_reads_a_field_only_under_their_name_for_it():
+    class Theirs(ForeignRecord):
+        total: int = Field(default=0, alias="totalResults")
+
+    assert Theirs.model_validate({"total": 999}).total == 0
+    theirs = Theirs.model_validate({"totalResults": 3, "total": 999})
+    assert theirs.total == 3
+    assert theirs.model_copy() == theirs
+    assert theirs.model_copy(update={"total": 4}).total == 4
 
 
 def test_a_list_and_a_dict_given_are_held_frozen():

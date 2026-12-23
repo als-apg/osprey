@@ -174,12 +174,14 @@ version-file = "src/osprey_connectors/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/osprey_connectors"]
+exclude = ["ruff.toml"]
 
 # Unreleased changelog fragments are repository workflow, not package content:
 # the release fold empties the directory into CHANGELOG.md, which does ship. So
-# is the package's checks module, which only the repository's check command reads.
+# is the package's checks module, which only the repository's check command reads,
+# and a folder's lint rules, which extend the repository's.
 [tool.hatch.build.targets.sdist]
-exclude = ["changelog.d", "repo_checks.py"]
+exclude = ["changelog.d", "repo_checks.py", "ruff.toml"]
 
 # The package suite's test dependencies: a group, not an extra, so they never
 # reach the wheel's metadata. `uv sync --package osprey-connectors` installs it.
