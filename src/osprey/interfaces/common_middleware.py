@@ -376,10 +376,17 @@ FORM_BODY_TYPES: frozenset[str] = frozenset(
 FORM_UPLOAD_HEADER: str = "X-Osprey-Upload"
 
 #: The ``(method, path)`` routes that take a form-type body by design, and only
-#: with :data:`FORM_UPLOAD_HEADER`. One today: ARIEL's multipart entry upload,
-#: which carries files beside the entry fields. Matched exactly on the path the
+#: with :data:`FORM_UPLOAD_HEADER`. All are ARIEL's: the multipart entry upload,
+#: which carries files beside the entry fields, and the two draft routes that
+#: take a logged screen's picture and record. Matched exactly on the path the
 #: gate sees, so the header unlocks nothing else.
-FORM_BODY_ROUTES: frozenset[tuple[str, str]] = frozenset({("POST", "/api/entries/upload")})
+FORM_BODY_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/api/entries/upload"),
+        ("POST", "/api/drafts/screen"),
+        ("POST", "/api/drafts/files"),
+    }
+)
 
 #: A proxied panel path: relayed by the web terminal to the panel's own app,
 #: which keeps the body types it was built with. A first-party panel app runs

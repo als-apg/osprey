@@ -1983,6 +1983,8 @@ def test_row_view_carries_the_c_row_fields(field_service):
         },
         "attachment_count": 1,
         "has_images": True,
+        "record_count": 0,
+        "channel_count": 0,
         "enhancements": {"image_caption": "stale", "text_embedding": "complete"},
         "entry_url": None,
         "score": None,

@@ -15,7 +15,8 @@
  * registry in `reader-seam.js`. The caller routes keydowns through
  * `runReaderKey`. Every render is handed a `ReaderContext` and placed only
  * while its entry is still the newest call's, so a stale entry's work is
- * discarded. The thread section (`reader-thread.js`) is the first section.
+ * discarded. The thread section (`reader-thread.js`) is the first section, the
+ * screen records (`screen-record.js`) the second.
  */
 
 import { entriesApi, apiUrl } from './api.js';
@@ -30,6 +31,7 @@ import {
 } from './components.js';
 import { renderEntryTextHtml, renderFacilityReferencesList } from './reader-facility.js';
 import { seam, place, renderActionButtons, renderTabStrip } from './reader-seam.js';
+import './screen-record.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 
 /**

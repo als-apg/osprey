@@ -420,6 +420,43 @@ and every web terminal mounts it. Anyone who can open the panel can save a
 set, and the agent of a terminal can write these files as well, so read the
 values in the restore dialog before you confirm it.
 
+.. _canopy-log-screen:
+
+Log a screen
+~~~~~~~~~~~~
+
+To put a screen into the logbook, open the **More** menu (**⋯**) in the
+screen's header and choose **Log this screen**. The Logbook panel opens with a
+new draft: the subject is the screen's title, the text names the control
+target and the capture time, and a picture of the screen and its data are
+attached. Complete the draft and press **Submit**. Nothing is in the logbook
+before that. If your terminal has no Logbook panel, the menu does not offer
+the action.
+
+To add a further screen to the same entry, leave the draft unsent, go to that
+screen and choose **Add to open draft** in its **More** menu. The text you
+typed stays, but files you attached by hand are dropped, so attach those last.
+An entry holds up to eight screens. The draft expires an hour after the last
+screen was added.
+
+For each screen the entry holds:
+
+- the picture;
+- the data: the value (for a waveform or an image, only its size), units, alarm
+  severity and limits of every channel shown, not of those on hidden tab pages;
+- the writes sent from the screen since it was opened, each with its outcome. A
+  write you declined, or one refused before it was sent, is not listed.
+
+Data larger than 1 MiB is cut to that size. What an operator can set on the
+screen is dropped last, and the entry says that the record was cut.
+
+The entry lists the control target, the capture time and the writes under its
+text. A logbook search for a channel's full name also finds the entries whose
+logged screens show that channel.
+
+A facility logbook that takes only text receives only the text. The Logbook
+panel keeps the picture and the data.
+
 .. _canopy-queue-plan:
 
 Queue a plan from a button
