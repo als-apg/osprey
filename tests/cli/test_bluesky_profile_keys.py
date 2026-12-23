@@ -21,7 +21,6 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from osprey.cli import build_profile_presets
 from osprey.cli.build_profile_load import (
     _KNOWN_BLUESKY_KEYS,
     _parse_profile,
@@ -97,7 +96,10 @@ def test_every_valid_key_is_accepted_and_read() -> None:
 
 
 def test_empty_block_still_takes_the_defaults() -> None:
-    """The check rejects unknown keys, it does not require any."""
+    """The check rejects unknown keys, it does not require any.
+
+    An unstated key takes the dataclass default the bridge falls back to.
+    """
     profile = _parse_profile({"name": "x", "bluesky": {}})
 
     assert profile.bluesky == BlueskyConfig()
@@ -152,24 +154,6 @@ def test_device_page_size_accepts_one() -> None:
     assert profile.bluesky.device_page_size == 1
 
 
-def test_settle_keys_default_when_unstated() -> None:
-    """Unstated settle keys take the dataclass defaults the bridge falls back to."""
-    profile = _parse_profile({"name": "x", "bluesky": {}})
-
-    assert profile.bluesky is not None
-    assert profile.bluesky.settle_timeout_s == BlueskyConfig.settle_timeout_s
-    assert profile.bluesky.settle_tolerance == BlueskyConfig.settle_tolerance
-
-
-def test_live_buffer_caps_default_when_unstated() -> None:
-    """Unstated caps take the dataclass defaults the bridge falls back to."""
-    profile = _parse_profile({"name": "x", "bluesky": {}})
-
-    assert profile.bluesky is not None
-    assert profile.bluesky.live_max_runs == BlueskyConfig.live_max_runs
-    assert profile.bluesky.live_max_bytes_per_run == BlueskyConfig.live_max_bytes_per_run
-
-
 def test_settle_keys_read_an_authored_integer_as_a_float() -> None:
     """`settle_timeout_s: 30` is a number, and reaches the config typed as one."""
     profile = _parse_profile(
@@ -183,16 +167,6 @@ def test_settle_keys_read_an_authored_integer_as_a_float() -> None:
 
 
 # ── unknown keys are rejected ────────────────────────────────────────────────
-
-
-def test_unknown_bluesky_key_is_rejected_naming_the_key() -> None:
-    """The offender is named, so the operator knows which line to delete."""
-    with pytest.raises(BuildProfileError) as excinfo:
-        _parse_profile({"name": "x", "bluesky": {"zzz_nonsense": 1}})
-
-    message = str(excinfo.value)
-    assert "'zzz_nonsense'" in message
-    assert "bluesky" in message
 
 
 def test_typo_gets_its_nearest_match_suggested() -> None:
@@ -254,21 +228,13 @@ def test_error_style_matches_the_top_level_check() -> None:
     )
 
 
-def test_stale_demo_runner_key_fails_loudly() -> None:
-    """Regression pin for a retired knob.
-
-    ``bluesky.demo_runner`` names a runner OSPREY does not have. A profile
-    carrying it must stop the build rather than be quietly ignored — an
-    unhonored key has to announce itself.
-    """
-    with pytest.raises(BuildProfileError) as excinfo:
-        _parse_profile({"name": "x", "bluesky": {"demo_runner": "mock"}})
-
-    assert "'demo_runner'" in str(excinfo.value)
-
-
 def test_unknown_key_survives_a_file_load(tmp_path: Path) -> None:
-    """The check is on the parse path every profile file takes."""
+    """The check is on the parse path every profile file takes.
+
+    ``bluesky.demo_runner`` is a retired knob: it names a runner OSPREY does not
+    have. A profile carrying it must stop the build rather than be quietly
+    ignored — an unhonored key has to announce itself.
+    """
     profile = _write_yaml(tmp_path / "p.yml", {"name": "p", "bluesky": {"demo_runner": True}})
 
     with pytest.raises(BuildProfileError, match="'demo_runner'"):
@@ -323,12 +289,6 @@ def test_unknown_key_from_a_set_pair_is_rejected(fake_presets: Path) -> None:
 
 
 # ── the shipped presets survive the promotion ────────────────────────────────
-
-
-def test_every_bundled_preset_still_resolves() -> None:
-    """Every top-level bundled preset resolves with the promoted block."""
-    for name in build_profile_presets.list_presets():
-        resolve_build_profile(None, name)
 
 
 @pytest.fixture(scope="module")

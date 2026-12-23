@@ -329,7 +329,8 @@ def test_a_password_env_starting_with_a_digit_is_refused_with_that_rule() -> Non
 
 
 def test_the_defaults_validate() -> None:
-    """The shipped store must be a legal store."""
+    """The shipped store must be a legal store, and a self-deploying project
+    (``deploy_services: true``, the default here) needs no host."""
     assert _errors() == []
 
 
@@ -348,10 +349,6 @@ def test_an_attached_project_must_name_the_host_it_reads() -> None:
 
 def test_an_attached_project_with_a_host_validates() -> None:
     assert _errors(deploy_services=False, host="archive.example.org") == []
-
-
-def test_a_self_deploying_project_needs_no_host() -> None:
-    assert _errors(deploy_services=True) == []
 
 
 def test_a_blank_host_is_refused() -> None:
@@ -375,12 +372,6 @@ def test_a_connection_key_spelled_in_config_is_refused(config: dict[str, Any]) -
 
     assert any("one fact, two homes" in error for error in errors)
     assert any("The va_archiver block is the home" in error for error in errors)
-
-
-def test_config_may_still_select_the_archiver_type() -> None:
-    """Declaring where the archive lives and selecting it as the deployment's
-    archiver are separate decisions — only the first belongs to this block."""
-    assert _errors(config={"archiver.type": "mongodb_archiver"}) == []
 
 
 def test_a_profile_without_the_block_is_free_to_write_connection_keys(tmp_path: Path) -> None:
@@ -672,6 +663,8 @@ def test_a_store_beside_a_stated_no_archive_is_refused(config: dict[str, Any]) -
 
 
 def test_a_store_beside_any_other_archiver_type_is_left_alone() -> None:
+    """Declaring where the archive lives and selecting it as the deployment's
+    archiver are separate decisions — only the first belongs to this block."""
     assert _errors({"archiver.type": "mongodb_archiver"}) == []
     assert _errors({"archiver.type": "epics_archiver"}) == []
     assert _errors({}) == []

@@ -14,6 +14,9 @@ tag's tree and from the working tree, without importing it, and fails on:
   see a value changed inside a ``Literal`` annotation: such a change is recorded
   by hand in ``ACCEPTED_UNSEEN_CHANGES``.
 
+The V2 API, ``osprey_connectors.v2``, is built beside V1 and is not part of
+what is frozen: a name under it is no departure.
+
 A public object is one griffe judges public: in ``__all__`` where a module has
 one, otherwise not ``_``-prefixed; names re-exported from private modules count
 under their public path.
@@ -50,6 +53,8 @@ V1_CONTRACT_TAG = "osprey-connectors-v2026.12.4"
 PACKAGE = "osprey_connectors"
 SOURCE = "packages/osprey-connectors/src"
 RULE = 'the contribute skill, "osprey-connectors V1 is frozen"'
+#: The V2 API, built beside V1 in its own subpackage: not part of the frozen surface.
+V2 = f"{PACKAGE}.v2"
 
 #: Public names accepted into V1 after the tag: the stated exceptions to the freeze.
 ACCEPTED_NAMES: frozenset[str] = frozenset(
@@ -436,7 +441,7 @@ def public_paths(package: griffe.Object | griffe.Alias) -> set[str]:
                 walk(target, here)
 
     walk(package, package.path)
-    return paths
+    return {path for path in paths if path != V2 and not path.startswith(f"{V2}.")}
 
 
 def _load(repo: Path, tag: str | None) -> griffe.Object | griffe.Alias:

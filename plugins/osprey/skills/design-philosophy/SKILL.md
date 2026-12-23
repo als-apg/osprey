@@ -12,7 +12,7 @@ description: >-
 
 # OSPREY Design Philosophy
 
-> **Working draft.** Principles are still being collected and refined with the maintainer. The eight
+> **Working draft.** Principles are still being collected and refined with the maintainer. The nine
 > below are confirmed. Each states a rule, its rationale, and the guidance an agent should apply.
 > Principles are written generically: do not hard-code lists of current features or subsystems into
 > this document — they go stale. Refer to "existing peer subsystems" and let the reader inspect the
@@ -155,6 +155,28 @@ looks cheap at the seam and leaves the product carrying two half-designs where i
 5. This applies to every branch, integration branch, sweep and merge, and to every agent that resolves a merge,
    assesses base drift, or writes a plan against a moved base.
 
+## 9. Few concepts, enforced by the code
+
+A design is a small set of plain nouns with one way to do each thing, and its rules hold because the
+code refuses anything else. Redis is the model: little to learn, and what is there can be read top to
+bottom.
+
+This prevents two failures that feed each other: the layer, option or helper added "in case", which every
+later reader must understand, and the rule that lives only in a docstring, which the next change in a hurry
+goes around.
+
+- Before adding a name, option, layer or helper, look for one to delete, or for what the language or a
+  library already gives.
+- Name a thing for what it is, in the words of its own domain, not after the library it is built on.
+- Put a rule in the type, the constructor, an import contract or a CI check, once, at the base. The easy
+  way to use a thing must be the correct way: make the standard call safe rather than adding a safe
+  alternative beside it.
+- Minimal means fewer concepts, not fewer checks. An enforcing mechanism earns its place by being smaller
+  than the mistakes it prevents; a safety guard is never the thing to trim (Principle 1).
+- Judge the finished design. Conversion work that exists only during a transition is not an argument
+  against it.
+- Test each change against: "What can be deleted, and how would someone go around this?"
+
 ---
 
 ## How to apply
@@ -165,7 +187,8 @@ the work back in line. The questions behind the principles: Is the unsafe path h
 the safe one? Would this be wrong at another facility? Does this follow the shape of its peers? Can
 this dependency be swapped later without a rewrite? Could a user discover and use this without
 reading the source? Does this fact have exactly one producer? Which existing workflow will exercise
-this next month? What does the finished OSPREY need at this seam?
+this next month? What does the finished OSPREY need at this seam? What can be deleted, and how would
+someone go around this?
 
 At a merge, a rebase, a re-cut, or a plan written against an older tree, apply Principle 8 before
 resolving anything.

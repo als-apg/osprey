@@ -535,23 +535,6 @@ class TestClaudeCodeManifest:
 class TestChannelFinderAgent:
     """Test channel-finder agent generation."""
 
-    def test_demo_generates_agent_file(self, tmp_path):
-        """demo template produces .claude/agents/channel-finder.md."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="agent-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-
-        agent_path = project_dir / ".claude" / "agents" / "channel-finder.md"
-        assert agent_path.exists()
-        content = agent_path.read_text()
-        assert len(content.strip()) > 0, "Agent file should not be empty"
-
     def test_agent_has_correct_frontmatter(self, tmp_path):
         """Agent file has YAML frontmatter with name, description, maxTurns, mcpServers."""
         manager = TemplateManager()
@@ -799,23 +782,7 @@ class TestGraphParadigmRender:
 
 
 class TestLogbookSearchAgent:
-    """Test logbook-search agent generation."""
-
-    def test_agent_file_generated(self, tmp_path):
-        """All templates produce .claude/agents/logbook-search.md (unconditional)."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="logbook-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-        agent_path = project_dir / ".claude" / "agents" / "logbook-search.md"
-        assert agent_path.exists()
-        content = agent_path.read_text()
-        assert len(content.strip()) > 0
+    """Test logbook-search agent generation (every template produces it, unconditionally)."""
 
     def test_agent_has_correct_frontmatter(self, tmp_path):
         """Agent file has YAML frontmatter with name, description, disallowedTools."""
@@ -885,22 +852,6 @@ class TestLogbookSearchAgent:
 
 class TestLogbookDeepResearchAgent:
     """Test logbook-deep-research agent generation."""
-
-    def test_agent_file_generated(self, tmp_path):
-        """All templates produce .claude/agents/logbook-deep-research.md."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="deep-research-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-        agent_path = project_dir / ".claude" / "agents" / "logbook-deep-research.md"
-        assert agent_path.exists()
-        content = agent_path.read_text()
-        assert len(content.strip()) > 0
 
     def test_agent_has_correct_frontmatter(self, tmp_path):
         """Agent file has correct YAML frontmatter."""

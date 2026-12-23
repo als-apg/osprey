@@ -17,11 +17,11 @@ from osprey.cli.templates.artifact_library import (
 
 
 class TestListArtifacts:
-    @pytest.mark.parametrize("kind", ["hooks", "rules", "skills", "agents", "output_styles"])
+    @pytest.mark.parametrize("kind", ARTIFACT_TYPES)
     def test_returns_a_non_empty_list(self, kind):
         names = list_artifacts(kind)
         assert isinstance(names, list)
-        assert len(names) > 0
+        assert names, f"no {kind} in the built-in library"
 
     @pytest.mark.parametrize("kind", ["hooks", "rules", "skills", "agents"])
     def test_is_sorted(self, kind):
@@ -78,12 +78,6 @@ class TestListArtifacts:
         with pytest.raises(ValueError, match="Unknown artifact type"):
             list_artifacts("web_panels")
 
-    def test_all_types_covered(self):
-        for artifact_type in ARTIFACT_TYPES:
-            names = list_artifacts(artifact_type)
-            assert isinstance(names, list)
-            assert names, f"no {artifact_type} in the built-in library"
-
 
 # ---------------------------------------------------------------------------
 # validate_artifacts
@@ -94,7 +88,8 @@ class TestValidateArtifacts:
     @pytest.mark.parametrize(
         "selection",
         [
-            # Hooks use user-facing short names (osprey_ prefix stripped, _ → -)
+            # Hooks use user-facing short names (osprey_ prefix stripped, _ → -).
+            # approval needs helper hooks, which ship with it and are not named.
             pytest.param({"hooks": ["approval", "writes-check"]}, id="hooks"),
             pytest.param({"rules": ["safety", "error-handling"]}, id="rules"),
             pytest.param({"skills": ["diagnose", "setup-mode"]}, id="skills"),
@@ -129,9 +124,6 @@ class TestValidateArtifacts:
         with pytest.raises(ValueError, match="Remove it from hooks:") as exc_info:
             validate_artifacts({"hooks": ["hook-log"]})
         assert "hooks/hook-log: ships with the hooks that need it." in str(exc_info.value)
-
-    def test_a_hook_that_needs_helpers_passes(self):
-        validate_artifacts({"hooks": ["approval"]})
 
     def test_an_unknown_name_and_a_helper_are_refused_together(self):
         with pytest.raises(ValueError) as exc_info:
