@@ -73,13 +73,14 @@ class AlarmLog(ABC):
         """
 
     @abstractmethod
-    async def config_for(
+    async def configs(
         self, channel: str, *, deadline: float
-    ) -> AlarmConfig | None | Unavailable:
-        """The configuration of *channel* the log last saw in force.
+    ) -> tuple[AlarmConfig, ...] | Unavailable:
+        """Every configuration of *channel* the log last saw in force, the last edited first.
 
-        ``None`` is a log that holds none, or whose last word is that it was
-        deleted. Neither says what the alarm system holds now.
+        There is one for each place in an alarm tree that holds the channel, and none
+        when the log holds none or saw each deleted. It does not say what the alarm
+        system holds now.
         """
 
     @abstractmethod
