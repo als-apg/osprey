@@ -82,6 +82,9 @@ class Cell:
     # from *this* var (CBORG_API_KEY, STANFORD_API_KEY, ...). None when keyless.
     sut_key_env: str | None = None
     judge_key_env: str | None = None
+    # The OSPREY provider adapter the judge calls through, when the grader's
+    # provider declares one (``adapter:``). "" = the gateway adapter the tests name.
+    judge_adapter: str = ""
     # Facts about the served model that belong in the provider's catalog entry
     # (CATALOG_FACTS), as sorted (key, value) pairs. Every project the cell
     # builds carries them in its providers.yml.
@@ -248,6 +251,7 @@ def build_cell(cfg: MatrixConfig, model: dict[str, Any], seed: int) -> Cell:
         key=resolve_key(pconf),
         sut_key_env=provider_key_env(provider, pconf),
         judge_key_env=provider_key_env(judge_via, judge_pconf),
+        judge_adapter=judge_pconf.get("adapter", ""),
         catalog=catalog_facts(model, pconf),
     )
 
@@ -373,9 +377,12 @@ def cell_env(cell: Cell) -> dict[str, str]:
         json.dumps(dict(cell.catalog), sort_keys=True) if cell.catalog else ""
     )
 
-    # --- LLM judge (tests/e2e/judge.py reads these three) -----------------
+    # --- LLM judge (tests/e2e/judge.py reads these four) ------------------
     env["ALS_APG_BASE_URL"] = cell.judge_base_url
     env["OSPREY_E2E_JUDGE_MODEL"] = cell.judge_model
+    # Blank unless the grader's provider declares an adapter, so a stale value
+    # in the ambient env cannot redirect this cell's judge.
+    env["OSPREY_E2E_JUDGE_PROVIDER"] = cell.judge_adapter
     # ALS_APG_API_KEY = judge key, and ALSO the routing key when the SUT provider
     # is als-apg (single env var, consistent because such cells judge via als-apg).
     env["ALS_APG_API_KEY"] = cell.judge_key or cell.key

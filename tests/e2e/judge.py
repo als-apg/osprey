@@ -39,6 +39,12 @@ VERDICT_FIELDS = """Your reply has four fields, and each holds one thing:
 A reply without passed and confidence is not an evaluation."""
 
 
+#: Names the provider adapter every judge call goes through, for a run whose
+#: grader is not behind the gateway (the benchmark runner sets it from a
+#: provider's ``adapter`` in its config). Unset or empty: each test's own choice.
+JUDGE_PROVIDER_ENV = "OSPREY_E2E_JUDGE_PROVIDER"
+
+
 def _default_provider_config(provider: str) -> dict[str, str] | None:
     """Build a self-contained provider_config from env vars for known providers.
 
@@ -58,6 +64,11 @@ def _default_provider_config(provider: str) -> dict[str, str] | None:
         if not api_key or not base_url:
             return None
         return {"api_key": api_key, "base_url": base_url}
+    if provider == os.environ.get(JUDGE_PROVIDER_ENV):
+        # A redirected judge speaks its adapter's own protocol at the adapter's
+        # own endpoint; the judge key is still the one the run supplies.
+        api_key = os.environ.get("ALS_APG_API_KEY")
+        return {"api_key": api_key} if api_key else None
     return None
 
 
@@ -181,12 +192,13 @@ class LLMJudge:
                 config.yml lookup. Defaults to env-var-derived config for the
                 known ``als-apg`` provider.
         """
-        self.provider = provider
+        # A run may redirect every judge to one adapter (see JUDGE_PROVIDER_ENV).
+        self.provider = os.environ.get(JUDGE_PROVIDER_ENV) or provider
         # Model overridable via env so a redirected provider (e.g. cborg) can use
         # a valid model id. Explicit arg wins; unset env -> unchanged default.
         self.model = model or os.environ.get("OSPREY_E2E_JUDGE_MODEL", "claude-haiku-5-5")
         self.verbose = verbose
-        self.provider_config = provider_config or _default_provider_config(provider)
+        self.provider_config = provider_config or _default_provider_config(self.provider)
 
     def _verdict(self, full_prompt: str) -> JudgeEvaluation:
         """Ask the judge for its structured verdict, again if it cannot be read."""

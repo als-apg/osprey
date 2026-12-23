@@ -19,6 +19,8 @@
 # `judge` declares the grader for this provider's cells: `via` names a provider
 # whose base_url + key back the judge (must be a reachable, capable model —
 # NEVER the model under test); `model` is a model id valid at that endpoint.
+# The judge calls an OpenAI-compatible gateway unless the provider it goes
+# `via` names another OSPREY provider adapter (`adapter: anthropic`).
 providers:
   cborg:
     base_url: https://api.cborg.lbl.gov/v1

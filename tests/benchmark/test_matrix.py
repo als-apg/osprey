@@ -253,6 +253,29 @@ def test_cell_env_alsapg_reference_is_direct():
 
 
 @pytest.mark.usefixtures("keys")
+def test_cell_env_names_no_judge_adapter_for_a_gateway_grader():
+    cell = matrix.build_cell(_cfg(), {"id": "gpt-oss-20b", "provider": "cborg"}, 1)
+    # set, and empty: a stale ambient value must not redirect the judge
+    assert matrix.cell_env(cell)["OSPREY_E2E_JUDGE_PROVIDER"] == ""
+
+
+def test_cell_env_names_the_adapter_a_grader_provider_declares(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_JUDGE_KEY", "ant-key")
+    cfg = _cfg()
+    cfg.providers["anthropic"] = {
+        "base_url": "https://api.anthropic.com",
+        "key_env": "ANTHROPIC_JUDGE_KEY",
+        "adapter": "anthropic",
+    }
+    cfg.providers["ds4"]["judge"] = {"via": "anthropic", "model": "claude-haiku-5-5"}
+    env = matrix.cell_env(matrix.build_cell(cfg, {"id": "deepseek-v4-flash", "provider": "ds4"}, 1))
+    assert env["OSPREY_E2E_JUDGE_PROVIDER"] == "anthropic"
+    assert env["ALS_APG_API_KEY"] == "ant-key"
+    assert env["ALS_APG_BASE_URL"] == "https://api.anthropic.com"
+    assert env["OSPREY_E2E_JUDGE_MODEL"] == "claude-haiku-5-5"
+
+
+@pytest.mark.usefixtures("keys")
 def test_cell_env_ds4_local_keyless_judge_stays_remote():
     cell = matrix.build_cell(_cfg(), {"id": "deepseek-v4-flash", "provider": "ds4"}, 1)
     env = matrix.cell_env(cell)

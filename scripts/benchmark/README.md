@@ -64,7 +64,10 @@ models:
 the Anthropic route and everything else on the OpenAI route under one provider.
 `judge.via` names a provider whose endpoint+key back the grader, which is always
 a reachable remote, **never the model under test** (so a local `vllm` cell judges
-via `als-apg`). `budget_scale` multiplies the per-query `$` cap so a pricey
+via `als-apg`). The grader is called as an OpenAI-compatible gateway; a provider
+that is not one names the OSPREY adapter to use instead, for example
+`anthropic: { base_url: https://api.anthropic.com, key_env: ANTHROPIC_JUDGE_KEY,
+adapter: anthropic }` for the Anthropic API itself. `budget_scale` multiplies the per-query `$` cap so a pricey
 reference model doesn't blow the haiku-tuned ceiling mid-query. It applies to
 direct (`anthropic`) cells only: a proxied model reaches the SDK under a Claude
 alias and is priced at Claude rates, so its dollar figure is fiction and the
